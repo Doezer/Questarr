@@ -324,7 +324,18 @@ export function releaseMatchesGame(releaseName: string, gameTitle: string): bool
     const releaseWords = normalizeTitleForMatch(apostrophes(releaseName)).split(" ");
     const releaseWordSet = new Set(releaseWords);
     if (gameWords.every((word) => releaseWordSet.has(word))) return true;
-    return releaseWords.join("").includes(gameWords.join(""));
+    // Glued names: the title, stopwords included, must equal a run of whole release words
+    // ("Left4Dead" + "2", "Marvels" + "SpiderMan" + "Remastered"), and the word after the run
+    // must not be a sequel marker ("HalfLife.2" is not "Half-Life").
+    const glued = normalizeTitleForMatch(apostrophes(gameTitle)).replaceAll(" ", "");
+    for (let start = 0; start < releaseWords.length; start++) {
+      let run = "";
+      for (let end = start; end < releaseWords.length && run.length < glued.length; end++) {
+        run += releaseWords[end];
+        if (run === glued) return !isSequelMarker(releaseWords[end + 1]);
+      }
+    }
+    return false;
   });
 }
 

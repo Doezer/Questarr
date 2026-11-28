@@ -142,6 +142,18 @@ describe("title-utils", () => {
       ).toBe(true);
     });
 
+    it("keeps glued-name matching on whole release words", () => {
+      expect(releaseMatchesGame("HalfLife.2-GROUP", "Half-Life")).toBe(false);
+      expect(releaseMatchesGame("Left4Dead.2-GROUP", "Left 4 Dead")).toBe(false);
+      expect(releaseMatchesGame("Storage.Hunter-GROUP", "Rage")).toBe(false);
+      expect(releaseMatchesGame("Assassins.Identity-GROUP", "Inside")).toBe(false);
+      expect(releaseMatchesGame("Baldur s Gate 3-GOG", "Baldurs Gate")).toBe(false);
+      expect(releaseMatchesGame("Baldur s Gate-GOG", "Baldurs Gate")).toBe(true);
+      expect(releaseMatchesGame("OriAndTheBlindForest-GROUP", "Ori and the Blind Forest")).toBe(
+        true
+      );
+    });
+
     it("does not let an apostrophe variant match a numbered sequel to the base game", () => {
       expect(releaseMatchesGame("Baldur's.Gate.3-GOG", "Baldurs Gate")).toBe(false);
       expect(releaseMatchesGame("Baldurs.Gate.3-GOG", "Baldur's Gate")).toBe(false);

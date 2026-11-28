@@ -81,6 +81,13 @@ function scanFixturePaths(root: string): { libraryRoot: string; gameDir: string 
   return { libraryRoot, gameDir };
 }
 
+async function writeContentTestFile(root: string, relativePath: string): Promise<string> {
+  const filePath = path.join(root, "library", relativePath);
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  await fs.writeFile(filePath, "test file");
+  return filePath;
+}
+
 function mockScanLibrary(gameDir: string, libraryRoot: string): void {
   vi.mocked(storage.getGame).mockResolvedValue(
     makeGame({ libraryPath: gameDir }) as unknown as Awaited<ReturnType<typeof storage.getGame>>
@@ -107,6 +114,75 @@ describe("Game file routes", () => {
   afterEach(async () => {
     await fs.rm(tempRoot, { recursive: true, force: true });
     resetScanBudgets();
+  });
+
+  describe("game library path recovery", () => {
+    it("reports a missing saved game folder", async () => {
+      const { libraryRoot, gameDir } = scanFixturePaths(tempRoot);
+      await fs.mkdir(libraryRoot, { recursive: true });
+      vi.mocked(storage.getGame).mockResolvedValue(
+        makeGame({ libraryPath: gameDir }) as unknown as Awaited<ReturnType<typeof storage.getGame>>
+      );
+
+      const response = await request(app).get(`/api/games/${gameId}/library-path-status`);
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ state: "missing", libraryPath: gameDir });
+    });
+
+    it("creates the saved folder only after the explicit create action", async () => {
+      const { libraryRoot, gameDir } = scanFixturePaths(tempRoot);
+      await fs.mkdir(libraryRoot, { recursive: true });
+      vi.mocked(storage.getGame).mockResolvedValue(
+        makeGame({ libraryPath: gameDir }) as unknown as Awaited<ReturnType<typeof storage.getGame>>
+      );
+      vi.mocked(storage.getImportConfig).mockResolvedValue({
+        libraryRoot,
+      } as unknown as ImportConfig);
+
+      const response = await request(app)
+        .post(`/api/games/${gameId}/library-path-repair`)
+        .send({ action: "create" });
+
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({ action: "created", libraryPath: gameDir });
+      expect((await fs.stat(gameDir)).isDirectory()).toBe(true);
+    });
+
+    it("relocates the game and rewrites tracked file paths relative to the selected folder", async () => {
+      const { libraryRoot, gameDir: oldGameDir } = scanFixturePaths(tempRoot);
+      const renamedGameDir = path.join(libraryRoot, "PC", "Renamed Game");
+      const trackedFilePath = path.join(oldGameDir, "game.nsp");
+      await fs.mkdir(renamedGameDir, { recursive: true });
+      await fs.writeFile(path.join(renamedGameDir, "game.nsp"), "game");
+      vi.mocked(storage.getGame).mockResolvedValue(
+        makeGame({ libraryPath: oldGameDir }) as unknown as Awaited<
+          ReturnType<typeof storage.getGame>
+        >
+      );
+      vi.mocked(storage.getImportConfig).mockResolvedValue({
+        libraryRoot,
+      } as unknown as ImportConfig);
+      vi.mocked(storage.getGameFiles).mockResolvedValue([
+        { id: "file-1", filePath: trackedFilePath },
+      ] as GameFile[]);
+
+      const response = await request(app)
+        .post(`/api/games/${gameId}/library-path-repair`)
+        .send({ action: "relocate", path: renamedGameDir });
+
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({ action: "relocated", libraryPath: renamedGameDir });
+      expect(storage.updateLibraryPathsBatch).toHaveBeenCalledWith([
+        { kind: "game", id: gameId, oldPath: oldGameDir, newPath: renamedGameDir },
+        {
+          kind: "file",
+          id: "file-1",
+          oldPath: trackedFilePath,
+          newPath: path.join(renamedGameDir, "game.nsp"),
+        },
+      ]);
+    });
   });
 
   describe("GET /api/games/:gameId/files", () => {
@@ -404,6 +480,7 @@ describe("Game file routes", () => {
 
   describe("GET /api/games/:gameId/content", () => {
     it("groups game files by category into slots", async () => {
+      const filePath = await writeContentTestFile(tempRoot, "game.exe");
       vi.mocked(storage.getGame).mockResolvedValue(
         makeGame() as unknown as Awaited<ReturnType<typeof storage.getGame>>
       );
@@ -415,7 +492,7 @@ describe("Game file routes", () => {
           originalName: "game.exe",
           storedName: "game.exe",
           category: "main",
-          filePath: "/library/game.exe",
+          filePath,
           fileSize: 100,
           igdbContentId: null,
           createdAt: new Date("2024-01-01T00:00:00.000Z"),
@@ -429,8 +506,41 @@ describe("Game file routes", () => {
       expect(mainSlot.present).toBe(true);
       expect(mainSlot.files).toHaveLength(1);
       expect(mainSlot.files[0].igdbContentId).toBeNull();
+      expect(mainSlot.files[0].exists).toBe(true);
       const dlcSlot = response.body.slots.find((s: { category: string }) => s.category === "dlc");
       expect(dlcSlot.present).toBe(false);
+    });
+
+    it("marks a tracked file as missing when its saved path no longer exists", async () => {
+      const missingFilePath = path.join(tempRoot, "library", "game.exe");
+      vi.mocked(storage.getGame).mockResolvedValue(
+        makeGame() as unknown as Awaited<ReturnType<typeof storage.getGame>>
+      );
+      vi.mocked(storage.getGameFiles).mockResolvedValue([
+        {
+          id: "gf-missing",
+          gameId,
+          downloadId: null,
+          originalName: "game.exe",
+          storedName: "game.exe",
+          category: "main",
+          filePath: missingFilePath,
+          fileSize: 100,
+          igdbContentId: null,
+          createdAt: new Date("2024-01-01T00:00:00.000Z"),
+        } as GameFile,
+      ]);
+
+      const response = await request(app).get(`/api/games/${gameId}/content`);
+
+      expect(response.status).toBe(200);
+      const mainSlot = response.body.slots.find(
+        (slot: { category: string }) => slot.category === "main"
+      );
+      expect(mainSlot).toMatchObject({
+        present: false,
+        files: [{ id: "gf-missing", exists: false }],
+      });
     });
 
     it("uses live IGDB videos when stored game videos are empty", async () => {
@@ -495,6 +605,7 @@ describe("Game file routes", () => {
 
     it("does not assign a generic update to an unrelated IGDB expansion", async () => {
       const expansionId = 2001;
+      const filePath = await writeContentTestFile(tempRoot, "update/Game Update v1.zip");
       vi.mocked(storage.getGame).mockResolvedValue(
         makeGame({
           expansions: [
@@ -516,7 +627,7 @@ describe("Game file routes", () => {
           originalName: "Game Update v1.zip",
           storedName: "Game Update v1.zip",
           category: "update",
-          filePath: "/library/update/Game Update v1.zip",
+          filePath,
           fileSize: 100,
           igdbContentId: null,
           createdAt: new Date(),
@@ -539,6 +650,7 @@ describe("Game file routes", () => {
 
     it("does not place a stale incompatible association in an IGDB content slot", async () => {
       const expansionId = 2001;
+      const filePath = await writeContentTestFile(tempRoot, "update/Expansion.zip");
       vi.mocked(storage.getGame).mockResolvedValue(
         makeGame({
           expansions: [
@@ -560,7 +672,7 @@ describe("Game file routes", () => {
           originalName: "Expansion.zip",
           storedName: "Expansion.zip",
           category: "update",
-          filePath: "/library/update/Expansion.zip",
+          filePath,
           fileSize: 100,
           igdbContentId: expansionId,
           createdAt: new Date(),
@@ -582,6 +694,7 @@ describe("Game file routes", () => {
     });
 
     it("keeps live IGDB update and expansion slots distinct from generic files", async () => {
+      const filePath = await writeContentTestFile(tempRoot, "update/Game Update v1.zip");
       vi.mocked(storage.getGame).mockResolvedValue(
         makeGame({ igdbId: 42, expansions: [] }) as unknown as Awaited<
           ReturnType<typeof storage.getGame>
@@ -612,7 +725,7 @@ describe("Game file routes", () => {
           originalName: "Game Update v1.zip",
           storedName: "Game Update v1.zip",
           category: "update",
-          filePath: "/library/update/Game Update v1.zip",
+          filePath,
           fileSize: 100,
           igdbContentId: null,
           createdAt: new Date(),
@@ -682,6 +795,7 @@ describe("Game file routes", () => {
       const expandedGameId = 4101;
       const parentGameId = 4201;
       const linkedGameId = "323e4567-e89b-12d3-a456-426614174000";
+      const filePath = await writeContentTestFile(tempRoot, "dlc/Linked Expansion.zip");
       vi.mocked(storage.getGame).mockResolvedValue(
         makeGame({ igdbId: 42, expansions: [] }) as unknown as Awaited<
           ReturnType<typeof storage.getGame>
@@ -708,7 +822,7 @@ describe("Game file routes", () => {
           originalName: "Linked Expansion.zip",
           storedName: "Linked Expansion.zip",
           category: "dlc",
-          filePath: "/library/dlc/Linked Expansion.zip",
+          filePath,
           fileSize: 100,
           igdbContentId: parentGameId,
           createdAt: new Date(),

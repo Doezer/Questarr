@@ -127,6 +127,8 @@ import { config as appConfig } from "./config.js";
 import { configLoader } from "./config-loader.js";
 import { notificationUrl } from "./notification-links.js";
 import { assessLibraryTarget } from "./library-path.js";
+import { replacePathPrefix } from "./library-migration.js";
+import { assertWithinRoots, isSensitivePath } from "./path-security.js";
 import { prowlarrClient } from "./prowlarr.js";
 import {
   loadProwlarrSyncSettings,
@@ -3265,6 +3267,174 @@ export async function registerRoutes(app: Express): Promise<Server> {
     return { libraryRoot, scanRoot };
   };
 
+  app.get(
+    "/api/games/:gameId/library-path-status",
+    authenticateToken,
+    gameIdParamValidation,
+    validateRequest,
+    async (req: Request, res: Response) => {
+      try {
+        const gameId = (req.params as { gameId: string }).gameId;
+        const game = await resolveOwnedGame(gameId, req.user!.id, res);
+        if (!game) return;
+        if (!game.libraryPath) return res.json({ state: "unset", libraryPath: null });
+
+        try {
+          await fs.promises.stat(game.libraryPath);
+          return res.json({ state: "available", libraryPath: game.libraryPath });
+        } catch (error) {
+          if (!isExpectedFsError(error)) throw error;
+          return res.json({ state: "missing", libraryPath: game.libraryPath });
+        }
+      } catch (error) {
+        routesLogger.error({ error }, "error checking game library path");
+        return res.status(500).json({ error: "Failed to check game library path" });
+      }
+    }
+  );
+
+  app.post(
+    "/api/games/:gameId/library-path-repair",
+    authenticateToken,
+    sensitiveEndpointLimiter,
+    gameIdParamValidation,
+    validateRequest,
+    async (req: Request, res: Response) => {
+      try {
+        const body = z
+          .object({
+            action: z.enum(["create", "relocate"]),
+            path: z.string().trim().min(1).optional(),
+          })
+          .parse(req.body);
+        if (body.action === "relocate" && !body.path) {
+          return res.status(400).json({ error: "Choose an existing folder" });
+        }
+
+        const gameId = (req.params as { gameId: string }).gameId;
+        const game = await resolveOwnedGame(gameId, req.user!.id, res);
+        if (!game) return;
+        if (!game.libraryPath) {
+          return res.status(409).json({ error: "Game does not have a saved library path" });
+        }
+        let currentPathMissing = false;
+        try {
+          await fs.promises.stat(game.libraryPath);
+        } catch (error) {
+          if (!isExpectedFsError(error)) throw error;
+          currentPathMissing = true;
+        }
+        if (!currentPathMissing) {
+          return res.status(409).json({ error: "Game library path is already available" });
+        }
+
+        const config = await storage.getImportConfig(req.user!.id);
+        const libraryRoot = path.resolve(config.libraryRoot || "/data");
+        const rootFolders = await storage.getEnabledRootFolders();
+        const allowedRoots = [
+          libraryRoot,
+          ...rootFolders.map((folder) => path.resolve(folder.path)),
+        ];
+        const trackedFiles = await storage.getGameFiles(game.id);
+        const storedPath = path.resolve(game.libraryPath);
+        const storedPathIsFile = trackedFiles.some(
+          (file) => path.resolve(file.filePath) === storedPath
+        );
+        const targetPath =
+          body.action === "create"
+            ? storedPathIsFile
+              ? path.dirname(storedPath)
+              : storedPath
+            : path.resolve(body.path!);
+
+        if (await isSensitivePath(targetPath)) {
+          return res.status(400).json({ error: "Access to this path is not allowed" });
+        }
+        await assertWithinRoots(
+          targetPath,
+          allowedRoots,
+          "Game folder must be inside the configured library or an enabled root folder"
+        );
+        const targetSafety = assessLibraryTarget(libraryRoot, targetPath);
+        if (!targetSafety.safe && targetSafety.reason !== "outside-library-root") {
+          return res.status(400).json({ error: "A game folder cannot be the library root" });
+        }
+        if (allowedRoots.some((root) => path.resolve(root) === targetPath)) {
+          return res.status(400).json({ error: "Choose a folder inside a configured root" });
+        }
+
+        if (body.action === "create") {
+          await fsExtra.mkdir(targetPath, { recursive: true });
+          if (storedPathIsFile) {
+            await storage.updateLibraryPathsBatch([
+              {
+                kind: "game",
+                id: game.id,
+                oldPath: game.libraryPath,
+                newPath: targetPath,
+              },
+            ]);
+          }
+          return res.json({ state: "available", libraryPath: targetPath, action: "created" });
+        }
+
+        const newGamePath = storedPathIsFile
+          ? path.join(targetPath, path.basename(storedPath))
+          : targetPath;
+        const targetStats = await fs.promises.stat(newGamePath).catch(() => null);
+        if (!targetStats?.isDirectory()) {
+          if (!storedPathIsFile || !targetStats?.isFile()) {
+            return res.status(400).json({
+              error: storedPathIsFile
+                ? "The selected folder does not contain the tracked game file"
+                : "Relocation target must be an existing folder",
+            });
+          }
+        }
+        const userGames = await storage.getUserGames(req.user!.id, true);
+        const collidingGame = userGames.find(
+          (candidate) =>
+            candidate.id !== game.id &&
+            candidate.libraryPath &&
+            path.resolve(candidate.libraryPath) === newGamePath
+        );
+        if (collidingGame) {
+          return res.status(409).json({ error: "Another game already uses that folder" });
+        }
+
+        const changes = [
+          {
+            kind: "game" as const,
+            id: game.id,
+            oldPath: game.libraryPath,
+            newPath: newGamePath,
+          },
+          ...trackedFiles.flatMap((file) => {
+            const newPath = replacePathPrefix(
+              file.filePath,
+              storedPathIsFile ? path.dirname(game.libraryPath!) : game.libraryPath!,
+              targetPath
+            );
+            return newPath
+              ? [{ kind: "file" as const, id: file.id, oldPath: file.filePath, newPath }]
+              : [];
+          }),
+        ];
+        await storage.updateLibraryPathsBatch(changes);
+        return res.json({ state: "available", libraryPath: newGamePath, action: "relocated" });
+      } catch (error) {
+        if (error instanceof z.ZodError) {
+          return respondWithZodError(res, error, "Invalid library path repair request");
+        }
+        if (error instanceof Error && error.message.includes("configured library")) {
+          return res.status(400).json({ error: error.message });
+        }
+        routesLogger.error({ error }, "error repairing game library path");
+        return res.status(500).json({ error: "Failed to repair game library path" });
+      }
+    }
+  );
+
   // Recursively scan a game library folder. This endpoint is read-only; imports are handled separately.
   // The walk is bounded (file count + wall-clock budget) and rate-limited per user,
   // since a very large library tree can otherwise exhaust filesystem I/O and memory.
@@ -3578,6 +3748,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
         const gameFiles = await storage.getGameFiles(gameId);
         const userGames = await storage.getUserGames(userId);
+        const existingFilePaths = new Set<string>();
+        await Promise.all(
+          gameFiles.map(async (file) => {
+            try {
+              const stats = await fs.promises.stat(file.filePath);
+              if (stats.isFile()) existingFilePaths.add(path.resolve(file.filePath));
+            } catch (error) {
+              if (!isExpectedFsError(error)) throw error;
+            }
+          })
+        );
         const relatedGamesByIgdbId = new Map(
           userGames
             .filter((userGame) => userGame.igdbId != null)
@@ -3592,6 +3773,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           fileSize: file.fileSize,
           igdbContentId: file.igdbContentId,
           createdAt: file.createdAt,
+          exists: existingFilePaths.has(path.resolve(file.filePath)),
         });
 
         // A file linked to a specific IGDB item belongs only to that item. In
@@ -3622,7 +3804,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             igdbId: game.igdbId ?? null,
             igdbCategory: 0,
             coverUrl: game.coverUrl ?? null,
-            present: baseFiles.length > 0,
+            present: baseFiles.some((file) => existingFilePaths.has(path.resolve(file.filePath))),
             files: baseFiles.map(toFileResponse),
           },
           ...contentItems.map((item) => {
@@ -3646,7 +3828,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               gameId: relatedGamesByIgdbId.get(item.id)?.id,
               // `present` describes files on disk. `gameId` separately indicates
               // that the related content is already in this user's library.
-              present: files.length > 0,
+              present: files.some((file) => file.exists),
               files,
             };
           }),
@@ -3660,7 +3842,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             const files = gameFiles
               .filter((file) => file.category === category && !isKnownLinkedFile(file))
               .map(toFileResponse);
-            return { category, label, present: files.length > 0, files };
+            return { category, label, present: files.some((file) => file.exists), files };
           }),
         ];
 

@@ -185,6 +185,7 @@ export function createStorageMock() {
     addGameFile: vi.fn(),
     addGameFilesBatch: vi.fn(),
     updateGameFilePath: vi.fn(),
+    updateLibraryPathsBatch: vi.fn().mockResolvedValue(undefined),
     updateGameFileCategory: vi.fn(),
     updateGameFileContentId: vi.fn(),
     removeGameFile: vi.fn(),

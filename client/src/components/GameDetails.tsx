@@ -33,6 +33,7 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { TagList } from "@/components/ui/tag-list";
 import { Card, CardContent } from "@/components/ui/card";
@@ -121,6 +122,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { cn, safeUrl, formatBytes, isDiscoveryId } from "@/lib/utils";
 import { addDiscoveryGameToLibrary, hideDiscoveryGame } from "@/lib/discover-hidden-mutation";
 import { carriesBaseGameVersion } from "@shared/version-utils";
+import { FileBrowser } from "./FileBrowser";
 
 const GameDownloadDialog = lazy(() => import("./GameDownloadDialog"));
 const AddDdlLinksDialog = lazy(() => import("./AddDdlLinksDialog"));
@@ -158,6 +160,7 @@ interface GameContentFile {
   fileSize: number | null;
   igdbContentId: number | null;
   createdAt: string | Date | null;
+  exists: boolean;
 }
 
 interface GameContentSlot {
@@ -694,6 +697,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const [deleteFiles, setDeleteFiles] = useState(true);
   const [activeSection, setActiveSection] = useState("overview");
   const [filesWanted, setFilesWanted] = useState(false);
+  const [libraryPathBrowserOpen, setLibraryPathBrowserOpen] = useState(false);
   const [scanResults, setScanResults] = useState<ScannedGameFile[]>([]);
   const [scanTruncated, setScanTruncated] = useState(false);
   const [scanningDisk, setScanningDisk] = useState(false);
@@ -1153,6 +1157,42 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     // Files section is close to the viewport rather than on every page open.
     enabled: filesWanted && !isDiscoveryId(game.id),
   });
+
+  const { data: libraryPathStatus } = useQuery<{
+    state: "unset" | "available" | "missing";
+    libraryPath: string | null;
+  }>({
+    queryKey: [`/api/games/${game.id}/library-path-status`],
+    queryFn: async () => {
+      const res = await apiRequest("GET", `/api/games/${game.id}/library-path-status`);
+      return res.json();
+    },
+    enabled: filesWanted && !isDiscoveryId(game.id),
+  });
+
+  const repairLibraryPathMutation = useMutation({
+    mutationFn: async (body: { action: "create" } | { action: "relocate"; path: string }) => {
+      await apiRequest("POST", `/api/games/${game.id}/library-path-repair`, body);
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["/api/games"] }),
+        queryClient.invalidateQueries({ queryKey: [`/api/games/${game.id}/files`] }),
+        queryClient.invalidateQueries({
+          queryKey: [`/api/games/${game.id}/library-path-status`],
+        }),
+        queryClient.invalidateQueries({ queryKey: [`/api/games/${game.id}/content`] }),
+      ]);
+      toast({ description: "Game folder path updated" });
+    },
+    onError: (error: Error) => {
+      toast({
+        description: error.message || "Failed to repair game folder path",
+        variant: "destructive",
+      });
+    },
+  });
+  const libraryPathMissing = libraryPathStatus?.state === "missing";
 
   const scanDisk = useCallback(async () => {
     setScanningDisk(true);
@@ -2140,6 +2180,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                   <div className="space-y-3">
                     {contentSlots.map((slot) => {
                       const slotKey = `${slot.category}-${slot.igdbId ?? slot.label}`;
+                      const existingFileCount = slot.files.filter((file) => file.exists).length;
                       const categoryLabel =
                         EXPANSION_CATEGORY_LABELS[slot.category] ?? slot.category;
                       const specificCategoryLabel =
@@ -2179,7 +2220,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                                 </div>
                                 <p className="mt-1 text-xs text-muted-foreground">
                                   {slot.present
-                                    ? `${slot.files.length} file${slot.files.length === 1 ? "" : "s"} on disk`
+                                    ? `${existingFileCount} file${existingFileCount === 1 ? "" : "s"} on disk`
                                     : "Missing"}
                                 </p>
                               </div>
@@ -2291,6 +2332,11 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                                     >
                                       {file.originalName}
                                     </span>
+                                    {!file.exists && (
+                                      <Badge variant="outline" className="shrink-0 text-xs">
+                                        Missing on disk
+                                      </Badge>
+                                    )}
                                     {file.fileSize != null && (
                                       <span className="shrink-0 text-xs text-muted-foreground">
                                         {formatBytes(file.fileSize)}
@@ -2497,18 +2543,58 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                 innerRef={filesRef}
               >
                 <div className="space-y-4">
+                  {libraryPathMissing && libraryPathStatus?.libraryPath && (
+                    <Alert className="border-amber-500/50 bg-amber-500/5">
+                      <AlertCircle className="h-4 w-4" />
+                      <AlertTitle>Game folder not found</AlertTitle>
+                      <AlertDescription className="space-y-3">
+                        <p>
+                          Questarr&apos;s saved folder no longer exists. Choose its renamed folder
+                          or recreate the saved folder. Recreating it does not restore files that
+                          were previously stored there.
+                        </p>
+                        <p className="break-all font-mono text-xs">
+                          {libraryPathStatus.libraryPath}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={repairLibraryPathMutation.isPending}
+                            onClick={() => setLibraryPathBrowserOpen(true)}
+                          >
+                            Choose existing folder
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={repairLibraryPathMutation.isPending}
+                            onClick={() => repairLibraryPathMutation.mutate({ action: "create" })}
+                          >
+                            {repairLibraryPathMutation.isPending
+                              ? "Creating…"
+                              : "Create saved folder"}
+                          </Button>
+                        </div>
+                      </AlertDescription>
+                    </Alert>
+                  )}
                   <div className="flex flex-wrap justify-end gap-2">
                     <Button
                       type="button"
                       variant="secondary"
                       size="sm"
                       className="gap-2"
-                      disabled={scanningDisk || !game.libraryPath}
+                      disabled={scanningDisk || !game.libraryPath || libraryPathMissing}
                       onClick={scanDisk}
                       title={
-                        game.libraryPath
-                          ? "Scan the game's folder for untracked files"
-                          : "Set a library folder before scanning"
+                        libraryPathMissing
+                          ? "Repair the missing game folder before scanning"
+                          : game.libraryPath
+                            ? "Scan the game's folder for untracked files"
+                            : "Set a library folder before scanning"
                       }
                       data-testid="button-scan-disk"
                     >
@@ -2520,6 +2606,12 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                       variant="secondary"
                       size="sm"
                       className="gap-2"
+                      disabled={libraryPathMissing}
+                      title={
+                        libraryPathMissing
+                          ? "Repair the missing game folder before importing"
+                          : "Manually import a file for this game"
+                      }
                       onClick={() => {
                         setManualImportCategory(undefined);
                         setManualImportContentId(undefined);
@@ -2868,6 +2960,17 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
           />
         </Suspense>
       )}
+
+      <FileBrowser
+        open={libraryPathBrowserOpen}
+        onOpenChange={setLibraryPathBrowserOpen}
+        onSelect={(selectedPath) =>
+          repairLibraryPathMutation.mutate({ action: "relocate", path: selectedPath })
+        }
+        initialPath="/"
+        root="/"
+        title="Choose the game folder"
+      />
 
       <AlertDialog
         open={deleteContentFileId !== null}

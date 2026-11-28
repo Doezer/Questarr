@@ -73,6 +73,7 @@ const MANUAL_IMPORT_SUPPORTED_EXTENSIONS = new Set([
   ".iso",
   ".nca",
   ".nsp",
+  ".nsz",
   ".pkg",
   ".pup",
   ".rar",

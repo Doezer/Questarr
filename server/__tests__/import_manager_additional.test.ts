@@ -1126,6 +1126,7 @@ describe("ImportManager - manual-import source policy", () => {
 
   it("accepts only supported game-file extensions", () => {
     expect(isSupportedManualImportFile("/downloads/game.nsp")).toBe(true);
+    expect(isSupportedManualImportFile("/downloads/update.nsz")).toBe(true);
     expect(isSupportedManualImportFile("/downloads/readme.txt")).toBe(false);
   });
 });

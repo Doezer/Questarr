@@ -1427,8 +1427,21 @@ describe("API Routes - Extended Coverage", () => {
         libraryPath: "/data/library/MyGame",
       } as unknown as Game);
       vi.mocked(storage.getImportConfig).mockResolvedValue({
+        enablePostProcessing: false,
+        autoUnpack: false,
+        renamePattern: "{Game Name}",
+        overwriteExisting: false,
+        transferMode: "move",
+        importPlatformIds: [],
+        ignoredExtensions: [],
+        minFileSize: 0,
         libraryRoot: "/data/library",
-      } as any);
+        autoDeleteAfterImport: false,
+        sortExtras: false,
+        upgradeReplaceMode: "off",
+        folderForSingleFiles: false,
+        addonSubfolders: false,
+      });
       vi.mocked(storage.removeGame).mockResolvedValue(true);
       vi.mocked(fsExtra.remove).mockResolvedValue(undefined as never);
 

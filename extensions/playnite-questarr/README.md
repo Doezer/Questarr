@@ -54,8 +54,8 @@ feedback is the two notifications plus the detail in `extensions.log`.
   the `/api/integration` endpoints. The unified sync needs `POST
 /api/integration/library/sync`, `POST /api/integration/library/import`, `POST
 /api/integration/play-status` and `POST /api/integration/play-time-totals`;
-finished play sessions need `POST /api/integration/play-sessions`, available
-from Questarr 1.7.
+  finished play sessions need `POST /api/integration/play-sessions`, available
+  from Questarr 1.7.
 
 ## Install
 
@@ -197,10 +197,10 @@ Playnite's own GOG and Epic plugins read the libraries; the extension never talk
 
 Extension logs go to Playnite's `extensions.log`, next to `playnite.log`.
 
-| Message                                                 | Cause                                                                        |
-| ------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `Questarr rejected the API key (401)`                   | Key revoked, mistyped, or from another Questarr instance.                    |
-| `Questarr has no integration API at this address (404)` | Wrong address, or the server predates the integration API.                   |
-| `stored API key could not be decrypted`                 | `config.json` was copied from another Windows account or machine. Reconnect. |
-| `Questarr is rate limiting this client (429)`           | Too many requests in a short window; retry shortly.                          |
-| `a background sync is already running` (log only)      | A sync is in flight, so the new request was skipped. If the skipped request covered library changes made after the active sync started, run the sync again once it finishes. |
+| Message                                                 | Cause                                                                                                                                                                        |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Questarr rejected the API key (401)`                   | Key revoked, mistyped, or from another Questarr instance.                                                                                                                    |
+| `Questarr has no integration API at this address (404)` | Wrong address, or the server predates the integration API.                                                                                                                   |
+| `stored API key could not be decrypted`                 | `config.json` was copied from another Windows account or machine. Reconnect.                                                                                                 |
+| `Questarr is rate limiting this client (429)`           | Too many requests in a short window; retry shortly.                                                                                                                          |
+| `a background sync is already running` (log only)       | A sync is in flight, so the new request was skipped. If the skipped request covered library changes made after the active sync started, run the sync again once it finishes. |

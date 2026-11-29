@@ -901,32 +901,119 @@ function Add-QuestarrQueuedSession {
 }
 
 <#
+    Number of sessions currently queued, read under the mutex; -1 when the
+    lock cannot be taken or the file cannot be read (state unknown).
+#>
+function Get-QuestarrQueueCount {
+    param([Parameter(Mandatory)] [string] $DataDir)
+
+    $mutex = Get-QuestarrQueueMutex
+    $acquired = $false
+    try {
+        $acquired = Wait-QuestarrQueueMutex $mutex
+        if (-not $acquired) { return -1 }
+        return @(Read-QuestarrPlayQueueFile -DataDir $DataDir).Count
+    }
+    catch { return -1 }
+    finally {
+        if ($acquired) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
+    }
+}
+
+<#
+    Records one per-game timestamp in the recent-stops map under the queue
+    mutex. OnGameStarted writes a time 24 hours ahead ("in flight": the
+    totals hold-back treats the game as busy until its stop time replaces
+    it), OnGameStopped writes the real stop time. Returns $true when saved.
+#>
+function Set-QuestarrRecentStop {
+    param(
+        [Parameter(Mandatory)] [string] $DataDir,
+        [Parameter(Mandatory)] [string] $Key,
+        [Parameter(Mandatory)] [DateTime] $Time
+    )
+
+    $mutex = Get-QuestarrQueueMutex
+    $acquired = $false
+    try {
+        $acquired = Wait-QuestarrQueueMutex $mutex
+        if (-not $acquired) { return $false }
+        $stops = Read-QuestarrRecentStopsFile -DataDir $DataDir
+        $stops[$Key] = $Time
+        Write-QuestarrRecentStopsFile -DataDir $DataDir -Map $stops
+        return $true
+    }
+    finally {
+        if ($acquired) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
+    }
+}
+
+<#
+    At startup no game is running, so any "in flight" marker (a time far in
+    the future) is debris from a crash; drop it so the hold-back cannot
+    outlive the run that set it.
+#>
+function Clear-QuestarrInFlightStops {
+    param([Parameter(Mandatory)] [string] $DataDir)
+
+    $mutex = Get-QuestarrQueueMutex
+    $acquired = $false
+    try {
+        $acquired = Wait-QuestarrQueueMutex $mutex
+        if (-not $acquired) { return }
+        $stops = Read-QuestarrRecentStopsFile -DataDir $DataDir
+        $limit = [DateTime]::UtcNow.AddHours(1)
+        $keep = @{}
+        foreach ($k in $stops.Keys) {
+            if (([DateTime]$stops[$k]).ToUniversalTime() -le $limit) { $keep[$k] = $stops[$k] }
+        }
+        if ($keep.Count -ne $stops.Count) {
+            Write-QuestarrRecentStopsFile -DataDir $DataDir -Map $keep
+        }
+    }
+    finally {
+        if ($acquired) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
+    }
+}
+
+<#
     Drains the queue: snapshots it under the mutex, sends each entry OUTSIDE
     the lock (network waits never hold it), then re-takes the lock, re-reads
     the file and removes only the entries actually acknowledged or
     permanently rejected. A session appended while the sends were running
     stays on disk untouched.
 
-    Returns @{ Sent; Dropped; Remaining }: Sent are accepted by Questarr,
-    Dropped are permanently rejected (unknown game and the like), Remaining
-    are still queued. A transient failure stops the drain early and leaves
-    everything unsent on disk; the server dedupes a re-sent session by its
-    start time, so a duplicate send is harmless.
+    Returns @{ Sent; Dropped; Remaining; Retained; Unknown; RetryReason }:
+    Sent are accepted by Questarr, Dropped are permanently rejected, Remaining
+    are still queued and can land (these gate the store totals), Retained are
+    sessions whose game Questarr does not know yet: they are only dropped
+    once the import confirmed the game cannot be matched
+    ($ConfirmedMissingIds, by Playnite game id) or after a week, otherwise
+    they wait for a later import. Unknown is set when the queue could not be
+    read safely (lock timeout): nothing was touched. RetryReason carries the
+    HTTP status that stopped the drain. A transient failure stops the drain
+    early and leaves everything unsent on disk; the server dedupes a re-sent
+    session by its start time, so a duplicate send is harmless.
 #>
 function Invoke-QuestarrQueueDrain {
     param(
         [Parameter(Mandatory)] $Config,
         [Parameter(Mandatory)] [string] $DataDir,
-        $GameIdByExternalId = @{}
+        $GameIdByExternalId = @{},
+        $ConfirmedMissingIds = @{}
     )
 
-    $result = @{ Sent = 0; Dropped = 0; Remaining = 0 }
+    $result = @{ Sent = 0; Dropped = 0; Remaining = 0; Retained = 0; Unknown = $false; RetryReason = "" }
     $mutex = Get-QuestarrQueueMutex
     try {
         if (-not (Wait-QuestarrQueueMutex $Mutex)) {
-            # Someone else holds the queue; leave the file alone and report
-            # everything as remaining, the next drain retries.
-            $result.Remaining = @(Read-QuestarrPlayQueueFile -DataDir $DataDir).Count
+            # Someone else holds the queue. Reading it without the lock could
+            # quarantine a file the owner is rewriting, so touch nothing and
+            # report the state as unknown; the next drain retries.
+            $result.Unknown = $true
             return $result
         }
         $snapshot = $null
@@ -941,36 +1028,65 @@ function Invoke-QuestarrQueueDrain {
             if ($stopped) { break }
             $sessionGameId = $GameIdByExternalId[[string]$entry.externalId]
             $outcome = Send-QuestarrPlaySession -Config $Config -Entry $entry -GameId $sessionGameId
-            if ($outcome -eq "retry") { break }
+            if ($outcome -like "retry*") {
+                $result.RetryReason = $outcome.Substring([Math]::Min(6, $outcome.Length))
+                break
+            }
             $appIdPart = if ($entry.steamAppId) { "|$($entry.steamAppId)" } else { "" }
             [void]$sends.Add(@{ Key = "$($entry.title)|$($entry.startedAt)|$($entry.endedAt)$appIdPart"; Outcome = $outcome })
         }
 
         if (-not (Wait-QuestarrQueueMutex $Mutex)) {
             # Acknowledged entries stay queued and will be re-sent later; the
-            # server's start-time dedup makes that harmless.
-            $result.Remaining = @(Read-QuestarrPlayQueueFile -DataDir $DataDir).Count
+            # server's start-time dedup makes that harmless. The queue is not
+            # read without the lock.
+            $result.Unknown = $true
             return $result
         }
         try {
             $latest = @(Read-QuestarrPlayQueueFile -DataDir $DataDir)
             $sentKeys = @{}
             $droppedKeys = @{}
+            $notFoundKeys = @{}
             foreach ($s in $sends) {
                 if ($s.Outcome -eq "sent") { $sentKeys[$s.Key] = $true }
                 elseif ($s.Outcome -eq "skipped") { $droppedKeys[$s.Key] = $true }
+                elseif ($s.Outcome -eq "notfound") { $notFoundKeys[$s.Key] = $true }
             }
+            $weekAgo = [DateTime]::UtcNow.AddDays(-7)
             $keep = New-Object System.Collections.ArrayList
+            $retained = 0
+            $dropped = 0
             foreach ($entry in $latest) {
                 $appIdPart = if ($entry.steamAppId) { "|$($entry.steamAppId)" } else { "" }
                 $key = "$($entry.title)|$($entry.startedAt)|$($entry.endedAt)$appIdPart"
-                if ($sentKeys.ContainsKey($key) -or $droppedKeys.ContainsKey($key)) { continue }
+                if ($sentKeys.ContainsKey($key)) { continue }
+                if ($droppedKeys.ContainsKey($key)) { $dropped += 1; continue }
+                if ($notFoundKeys.ContainsKey($key)) {
+                    # The game is absent from Questarr right now. Drop the
+                    # session only when the import confirmed it cannot be
+                    # matched, or when it is too old to ever matter; otherwise
+                    # keep it for a later import.
+                    $confirmed = $ConfirmedMissingIds.ContainsKey([string]$entry.externalId)
+                    $old = $false
+                    try {
+                        $ended = [DateTime]::Parse(
+                            [string]$entry.endedAt,
+                            [Globalization.CultureInfo]::InvariantCulture,
+                            [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal)
+                        $old = ($ended -lt $weekAgo)
+                    }
+                    catch { }
+                    if ($confirmed -or $old) { $dropped += 1; continue }
+                    $retained += 1
+                }
                 [void]$keep.Add($entry)
             }
             Write-QuestarrPlayQueueFile -DataDir $DataDir -Items $keep.ToArray()
             $result.Sent = $sentKeys.Count
-            $result.Dropped = $droppedKeys.Count
-            $result.Remaining = $keep.Count
+            $result.Dropped = $dropped
+            $result.Retained = $retained
+            $result.Remaining = $keep.Count - $retained
         }
         finally { $mutex.ReleaseMutex() }
     }
@@ -982,7 +1098,9 @@ function Invoke-QuestarrQueueDrain {
 
 <#
     Sends one finished session. Returns "sent", "skipped" (the server will never
-    accept it) or "retry" (worth trying again later).
+    accept it), "notfound" (the game is not in Questarr right now) or
+    "retry:<status>" (worth trying again later; the HTTP status, 0 when there
+    was no response, travels with it so the reason can be logged).
 #>
 function Send-QuestarrPlaySession {
     param(
@@ -1022,13 +1140,13 @@ function Send-QuestarrPlaySession {
                 try { $text = $reader.ReadToEnd() } finally { $reader.Close() }
             }
             catch { }
-            if ($text -match '"code"\s*:\s*"GAME_NOT_FOUND"') { return "skipped" }
-            return "retry"
+            if ($text -match '"code"\s*:\s*"GAME_NOT_FOUND"') { return "notfound" }
+            return "retry:404"
         }
         if ($status -ge 400 -and $status -lt 500 -and $status -notin 401, 403, 408, 429) {
             return "skipped"
         }
-        return "retry"
+        return "retry:$status"
     }
 }
 
@@ -1036,7 +1154,8 @@ function Send-QuestarrPlaySession {
     Titles the server could not match on IGDB, cached by Playnite game id so
     later syncs do not pay the lookup again. The value is the title that was
     tried: a cached miss only stands while the Playnite title stays the same,
-    so correcting a mistyped name reaches IGDB again on the next sync.
+    so correcting a mistyped name reaches IGDB again on the next sync. The
+    whole cache also expires a week after its last write.
     An older build wrote a plain array of ids; those entries carry no title
     and keep their original skip-unconditionally behaviour.
 #>
@@ -1046,6 +1165,11 @@ function Read-QuestarrImportSkipList {
     $path = Join-Path $DataDir "import-skip.json"
     if (-not (Test-Path $path)) { return @{} }
     try {
+        # Cached misses expire a week after the file was last written, so a
+        # lookup that failed because IGDB was unreachable or not yet
+        # configured is retried instead of being remembered forever.
+        $age = [DateTime]::UtcNow - (Get-Item -LiteralPath $path).LastWriteTimeUtc
+        if ($age.TotalDays -gt 7) { return @{} }
         $raw = Get-Content -Path $path -Raw -Encoding UTF8 | ConvertFrom-Json
         if ($null -eq $raw) { return @{} }
         $map = @{}
@@ -1129,6 +1253,7 @@ function Invoke-QuestarrSyncCore {
         StatusUnmatched = 0
         SessionsSent    = 0
         SessionsDropped = 0
+        SessionsRetained = 0
         Totals          = @{}
         TotalsDeferred  = 0
         Excluded        = [int]$Work.Excluded
@@ -1140,7 +1265,12 @@ function Invoke-QuestarrSyncCore {
     # and import responses; the status section uses it to match by the exact
     # game instead of a title an edition suffix could throw off.
     $gameIds = @{}
+    # Playnite ids whose IGDB miss is confirmed (fresh or cached): the queue
+    # drain only drops a GAME_NOT_FOUND session for these.
+    $confirmedMissing = @{}
     $queueRemaining = 0
+    $queueTotal = 0
+    $queueUnknown = $false
 
     # 1. reconcile, then import what is missing.
     try {
@@ -1182,7 +1312,10 @@ function Invoke-QuestarrSyncCore {
                     # A cached miss stands only while the Playnite title is
                     # unchanged: a corrected title reaches IGDB again.
                     $cachedTitle = $skip[$id]
-                    if ($null -eq $cachedTitle -or $cachedTitle -eq $source.title) { continue }
+                    if ($null -eq $cachedTitle -or $cachedTitle -eq $source.title) {
+                        $confirmedMissing[$id] = $true
+                        continue
+                    }
                 }
                 [void]$toImport.Add($source)
             }
@@ -1211,11 +1344,21 @@ function Invoke-QuestarrSyncCore {
                     }
                 }
                 if ($notFoundIds.Count -gt 0) {
-                    foreach ($id in $notFoundIds) {
-                        $source = $byId[$id]
-                        $skip[$id] = if ($source) { [string]$source.title } else { "" }
+                    # When nothing at all matched in a sizeable batch, IGDB is
+                    # most likely unavailable or not configured yet: do not
+                    # remember that as a per-title miss.
+                    $totalMiss = ($notFoundIds.Count -eq $toImport.Count -and $toImport.Count -ge 5)
+                    if ($totalMiss) {
+                        [void]$report.Errors.Add("library import: no title matched on IGDB; not cached (is IGDB configured on the server?)")
                     }
-                    Write-QuestarrImportSkipList -DataDir $DataDir -Map $skip
+                    else {
+                        foreach ($id in $notFoundIds) {
+                            $source = $byId[$id]
+                            $skip[$id] = if ($source) { [string]$source.title } else { "" }
+                            $confirmedMissing[$id] = $true
+                        }
+                        Write-QuestarrImportSkipList -DataDir $DataDir -Map $skip
+                    }
                 }
             }
             else {
@@ -1232,14 +1375,26 @@ function Invoke-QuestarrSyncCore {
     #    GAME_NOT_FOUND response only drops a session the import genuinely
     #    could not resolve. The drain still runs before the store totals.
     try {
-        $drain = Invoke-QuestarrQueueDrain -Config $Config -DataDir $DataDir -GameIdByExternalId $gameIds
+        $drain = Invoke-QuestarrQueueDrain -Config $Config -DataDir $DataDir `
+            -GameIdByExternalId $gameIds -ConfirmedMissingIds $confirmedMissing
         $report.SessionsSent = $drain.Sent
         $report.SessionsDropped = $drain.Dropped
+        $report.SessionsRetained = $drain.Retained
         $queueRemaining = $drain.Remaining
+        $queueTotal = $drain.Remaining + $drain.Retained
+        $queueUnknown = [bool]$drain.Unknown
+        if ($queueUnknown) {
+            [void]$report.Errors.Add("play sessions: the queue was busy, left untouched until the next sync")
+        }
+        elseif ($drain.RetryReason) {
+            [void]$report.Errors.Add("play sessions: upload paused (HTTP $($drain.RetryReason)), will retry")
+        }
     }
     catch {
+        # The queue state is unknown: do not read it again here, keep going
+        # with the status section and hold the totals back.
         [void]$report.Errors.Add("play sessions: $(Get-QuestarrErrorMessage $_)")
-        $queueRemaining = @(Read-QuestarrPlayQueueFile -DataDir $DataDir).Count
+        $queueUnknown = $true
     }
 
     # 3. play status, matched by Questarr game id whenever one is known.
@@ -1278,8 +1433,12 @@ function Invoke-QuestarrSyncCore {
     #    dedupes actual sessions against each other but not against these
     #    estimates, so sending a total while its session is queued would count
     #    that play time twice once the session lands.
-    if ($queueRemaining -gt 0) {
-        $report.TotalsDeferred = $queueRemaining
+    #    The queue is counted again right before the gate, under the lock:
+    #    a session the stop hook queued while the statuses were going out
+    #    must also defer the totals.
+    $queueNow = if ($queueUnknown) { -1 } else { Get-QuestarrQueueCount -DataDir $DataDir }
+    if ($queueUnknown -or $queueNow -lt 0 -or $queueNow -gt $queueTotal -or $queueRemaining -gt 0) {
+        $report.TotalsDeferred = [Math]::Max(1, $queueRemaining + [Math]::Max(0, $queueNow - $queueTotal))
     }
     else {
         foreach ($store in @(@{ label = "GOG"; entries = $Work.GogTotals },
@@ -1345,7 +1504,7 @@ function Get-QuestarrSyncSummary {
         [void]$parts.Add("$($Report.HeldTotals) play-time totals held back (played in the last 15 min, sent next sync)")
     }
     if ($Report.TotalsDeferred -gt 0) {
-        [void]$parts.Add(("GOG/Epic play time deferred: {0} sessions still queued" -f $Report.TotalsDeferred))
+        [void]$parts.Add(("GOG/Epic play time deferred: {0} session(s) still queued or queue busy" -f $Report.TotalsDeferred))
     }
     else {
         foreach ($label in @("GOG", "Epic")) {
@@ -1361,6 +1520,9 @@ function Get-QuestarrSyncSummary {
     }
     if ($Report.SessionsDropped -gt 0) {
         [void]$parts.Add("sessions dropped (no matching game): $($Report.SessionsDropped)")
+    }
+    if ($Report.SessionsRetained -gt 0) {
+        [void]$parts.Add("sessions kept for a later import (game not in Questarr yet): $($Report.SessionsRetained)")
     }
     if ($Report.Errors.Count -gt 0) {
         [void]$parts.Add("failed: " + ($Report.Errors -join "; "))
@@ -1399,17 +1561,27 @@ function Remove-QuestarrSyncLock {
         [Parameter(Mandatory)] [string] $Token
     )
 
+    $guard = $null
+    $held = $false
     try {
+        $guard = New-Object System.Threading.Mutex($false, "Global\PlayniteQuestarrSyncLock")
+        $held = Wait-QuestarrQueueMutex $guard 5
         $lockPath = Join-Path $DataDir "sync.lock"
         if (-not (Test-Path $lockPath)) { return }
         $current = [System.IO.File]::ReadAllText($lockPath)
         # Only the owner removes the lock: a long-running first sync must not
-        # delete a lock that a later run has already replaced.
+        # delete a lock that a later run has already replaced. The compare
+        # and the delete happen under the same guard that start-up holds, so
+        # a replacement cannot land between them.
         if ($current.StartsWith($Token + "|")) {
             Remove-Item -LiteralPath $lockPath -Force
         }
     }
     catch { }
+    finally {
+        if ($held) { try { $guard.ReleaseMutex() } catch { } }
+        if ($null -ne $guard) { $guard.Dispose() }
+    }
 }
 
 <#
@@ -1447,9 +1619,54 @@ catch {
     catch { }
 }
 finally {
-    try { Remove-QuestarrSyncLock -DataDir `$DataDir -Token `$Token } catch { }
+    # Inline on purpose: this must work even when the module never imported.
+    try {
+        `$guard = New-Object System.Threading.Mutex(`$false, 'Global\PlayniteQuestarrSyncLock')
+        `$held = `$false
+        try {
+            try { `$held = `$guard.WaitOne(5000) } catch [System.Threading.AbandonedMutexException] { `$held = `$true }
+            `$lp = Join-Path `$DataDir 'sync.lock'
+            if (Test-Path `$lp) {
+                if ([System.IO.File]::ReadAllText(`$lp).StartsWith(`$Token + '|')) { Remove-Item -LiteralPath `$lp -Force }
+            }
+        }
+        finally {
+            if (`$held) { try { `$guard.ReleaseMutex() } catch { } }
+            `$guard.Dispose()
+        }
+    }
+    catch { }
 }
 "@
+}
+
+<#
+    Background workers are kept in an AppDomain slot (module-level variables
+    are not reliable when a function is invoked through Playnite's menu
+    dispatcher) so a later sync can dispose the runspaces of finished ones.
+#>
+function Register-QuestarrWorker {
+    param($Ps, $Rs, $Async)
+
+    $list = [AppDomain]::CurrentDomain.GetData("QuestarrWorkers")
+    if ($null -eq $list) {
+        $list = New-Object System.Collections.ArrayList
+        [AppDomain]::CurrentDomain.SetData("QuestarrWorkers", $list)
+    }
+    [void]$list.Add(@{ Ps = $Ps; Rs = $Rs; Async = $Async })
+}
+
+function Clear-QuestarrFinishedWorkers {
+    $list = [AppDomain]::CurrentDomain.GetData("QuestarrWorkers")
+    if ($null -eq $list) { return }
+    foreach ($w in @($list.ToArray())) {
+        if ($w.Async.IsCompleted) {
+            try { $w.Ps.EndInvoke($w.Async) | Out-Null } catch { }
+            try { $w.Ps.Dispose() } catch { }
+            try { $w.Rs.Dispose() } catch { }
+            $list.Remove($w)
+        }
+    }
 }
 
 <#
@@ -1466,18 +1683,40 @@ function Start-QuestarrBackgroundSync {
         [Parameter(Mandatory)] [string] $DataDir
     )
 
-    if (Test-QuestarrSyncLock -DataDir $DataDir) {
-        $Logger.Info("Questarr: a background sync is already running, skipping this request")
-        return
-    }
     if (-not (Test-Path $DataDir)) {
         New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
     }
+
+    # Release the runspaces of syncs that already finished.
+    try { Clear-QuestarrFinishedWorkers } catch { }
+
+    # Check-and-write of the lock under one guard, so two requests arriving
+    # together cannot both start a worker.
     $token = [Guid]::NewGuid().ToString()
-    [System.IO.File]::WriteAllText((Join-Path $DataDir "sync.lock"), "$token|$([DateTime]::UtcNow.ToString('o'))")
+    $guard = New-Object System.Threading.Mutex($false, "Global\PlayniteQuestarrSyncLock")
+    $held = $false
+    try {
+        $held = Wait-QuestarrQueueMutex $guard 5
+        if (-not $held) {
+            $Logger.Info("Questarr: could not take the sync guard, skipping this request")
+            return
+        }
+        if (Test-QuestarrSyncLock -DataDir $DataDir) {
+            $Logger.Info("Questarr: a background sync is already running, skipping this request")
+            return
+        }
+        [System.IO.File]::WriteAllText((Join-Path $DataDir "sync.lock"), "$token|$([DateTime]::UtcNow.ToString('o'))")
+    }
+    finally {
+        if ($held) { $guard.ReleaseMutex() }
+        $guard.Dispose()
+    }
 
     try {
+        # A previous run's terminal notifications must not sit beside (or
+        # block, Playnite ignores an Add with an id still present) the new one.
         $Api.Notifications.Remove('questarr-sync-done') | Out-Null
+        $Api.Notifications.Remove('questarr-sync-failed') | Out-Null
         $running = New-Object -TypeName Playnite.SDK.NotificationMessage -ArgumentList @('questarr-sync-running', 'Questarr sync running in the background...', [Playnite.SDK.NotificationType]::Info)
         $Api.Notifications.Add($running)
     }
@@ -1485,21 +1724,35 @@ function Start-QuestarrBackgroundSync {
         $Logger.Error("Questarr: could not post the running notification: " + $_.Exception.Message)
     }
 
+    $rs = $null
+    $ps = $null
     try {
         $script = Get-QuestarrBackgroundScript
+        # The worker imports the module in its own runspace; on a machine with
+        # no execution policy configured that would be refused (Playnite only
+        # relaxes the policy for its own runspace), so this one is created
+        # with the process-level policy set to Bypass.
+        $iss = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
+        try { $iss.ExecutionPolicy = [Microsoft.PowerShell.ExecutionPolicy]::Bypass } catch { }
+        $rs = [System.Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace($iss)
+        $rs.Open()
         $ps = [System.Management.Automation.PowerShell]::Create()
+        $ps.Runspace = $rs
         $null = $ps.AddScript($script)
         $null = $ps.AddArgument($Api)
         $null = $ps.AddArgument($Logger)
         $null = $ps.AddArgument($Config)
         $null = $ps.AddArgument($DataDir)
         $null = $ps.AddArgument($ModulePath)
-        $null = $ps.AddArgument($Token)
-        $null = $ps.BeginInvoke()
+        $null = $ps.AddArgument($token)
+        $async = $ps.BeginInvoke()
+        Register-QuestarrWorker -Ps $ps -Rs $rs -Async $async
     }
     catch {
         # The reservation must not outlive a worker that never started.
         $Logger.Error("Questarr: could not launch the background sync: " + $_.Exception.Message)
+        if ($null -ne $ps) { try { $ps.Dispose() } catch { } }
+        if ($null -ne $rs) { try { $rs.Dispose() } catch { } }
         Remove-QuestarrSyncLock -DataDir $DataDir -Token $token
         try { $Api.Notifications.Remove('questarr-sync-running') | Out-Null } catch { }
     }
@@ -1614,6 +1867,18 @@ function OnGameStarted {
     if ($null -eq $config -or -not $config.TrackPlayTime) { return }
 
     $script:PlayStarts[$eventArgs.Game.Id.ToString()] = [DateTime]::UtcNow
+
+    # Mark the game "in flight" until OnGameStopped replaces the marker with
+    # the real stop time: Playnite adds the session to its play-time total
+    # before the stop hook runs, so a sync reading the library in that gap
+    # must still see the game as busy.
+    try {
+        [void](Set-QuestarrRecentStop -DataDir $CurrentExtensionDataPath `
+            -Key $eventArgs.Game.Id.ToString() -Time ([DateTime]::UtcNow.AddHours(24)))
+    }
+    catch {
+        $__logger.Error("Questarr: could not mark the game in flight: $($_.Exception.Message)")
+    }
 }
 
 function OnGameStopped {
@@ -1640,17 +1905,9 @@ function OnGameStopped {
     # stamps LastActivity when a game starts, so the window must be keyed on
     # a timestamp the extension writes itself.
     try {
-        $mutex = Get-QuestarrQueueMutex
-        $hadLock = Wait-QuestarrQueueMutex $mutex
-        if ($hadLock) {
-            try {
-                $stops = Read-QuestarrRecentStopsFile -DataDir $CurrentExtensionDataPath
-                $stops[$key] = [DateTime]::UtcNow
-                Write-QuestarrRecentStopsFile -DataDir $CurrentExtensionDataPath -Map $stops
-            }
-            finally { $mutex.ReleaseMutex() }
+        if (-not (Set-QuestarrRecentStop -DataDir $CurrentExtensionDataPath -Key $key -Time ([DateTime]::UtcNow))) {
+            $__logger.Error("Questarr: could not take the queue lock to record the stop time")
         }
-        $mutex.Dispose()
     }
     catch {
         $__logger.Error("Questarr: could not record the stop time: $($_.Exception.Message)")
@@ -1685,7 +1942,13 @@ function OnGameStopped {
     }
 
     try {
-        Invoke-QuestarrQueueDrain -Config $config -DataDir $CurrentExtensionDataPath | Out-Null
+        $drain = Invoke-QuestarrQueueDrain -Config $config -DataDir $CurrentExtensionDataPath
+        if ($drain.RetryReason) {
+            $__logger.Info("Questarr: play session upload paused (HTTP $($drain.RetryReason)), $($drain.Remaining) session(s) stay queued")
+        }
+        elseif ($drain.Unknown) {
+            $__logger.Info("Questarr: the session queue was busy, left for the next attempt")
+        }
     }
     catch {
         $__logger.Error("Questarr: play session upload failed: $($_.Exception.Message)")
@@ -1703,8 +1966,18 @@ function OnApplicationStarted {
     $config = Get-QuestarrConfig
     if ($null -eq $config -or -not $config.TrackPlayTime) { return }
 
+    # No game can be running at startup: an "in flight" marker left by a crash
+    # would hold that game's play-time total back for a day.
+    try { Clear-QuestarrInFlightStops -DataDir $CurrentExtensionDataPath } catch { }
+
     try {
-        Invoke-QuestarrQueueDrain -Config $config -DataDir $CurrentExtensionDataPath | Out-Null
+        $drain = Invoke-QuestarrQueueDrain -Config $config -DataDir $CurrentExtensionDataPath
+        if ($drain.RetryReason) {
+            $__logger.Info("Questarr: play session upload paused (HTTP $($drain.RetryReason)), $($drain.Remaining) session(s) stay queued")
+        }
+        elseif ($drain.Unknown) {
+            $__logger.Info("Questarr: the session queue was busy, left for the next attempt")
+        }
     }
     catch {
         $__logger.Error("Questarr: play session upload failed: $($_.Exception.Message)")

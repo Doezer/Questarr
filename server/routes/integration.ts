@@ -181,8 +181,10 @@ integrationRouter.post(
       const byNormalizedTitle = new Map<string, Game>();
       const bySteamAppId = new Map<number, Game>();
       for (const game of library) {
+        // A title with no letters or digits normalizes to "" and would match every other such
+        // title, so it can only match through its Steam App ID.
         const key = normalizeTitle(game.title);
-        if (!byNormalizedTitle.has(key)) byNormalizedTitle.set(key, game);
+        if (key && !byNormalizedTitle.has(key)) byNormalizedTitle.set(key, game);
         if (game.steamAppId) bySteamAppId.set(game.steamAppId, game);
       }
 
@@ -196,9 +198,10 @@ integrationRouter.post(
       const promoted: string[] = [];
 
       for (const entry of incoming) {
+        const entryKey = normalizeTitle(entry.title);
         const match =
           (entry.steamAppId ? bySteamAppId.get(entry.steamAppId) : undefined) ??
-          byNormalizedTitle.get(normalizeTitle(entry.title));
+          (entryKey ? byNormalizedTitle.get(entryKey) : undefined);
 
         if (!match) {
           unmatched.push({ externalId: entry.externalId, title: entry.title });

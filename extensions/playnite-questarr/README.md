@@ -37,8 +37,11 @@ game from the couch without opening a browser.
   run, so a new sync may start alongside a run that somehow takes longer.
 - **Titles IGDB cannot match** — a sync only adds games Questarr can match on
   IGDB; anything else comes back unmatched. Those titles are cached in
-  `import-skip.json` next to `config.json`, so later syncs never pay the IGDB
-  lookup cost for them again. Delete that file to force a retry.
+  `import-skip.json` next to `config.json`, so later syncs skip the IGDB lookup
+  for the same title (a changed title is looked up again). The cache expires a
+  week after it was last written, and nothing is cached when no title of a
+  sizeable batch matched at all (IGDB is probably not configured yet). Delete
+  the file to force a retry.
 
 Playnite offers script extensions no live progress bar (its progress dialog
 route does not invoke script delegates on current builds), so the extension's
@@ -144,7 +147,9 @@ total Playnite holds for those stores, whether or not session tracking is on.
   and is retried when the next game closes, when Playnite starts, and at the
   front of every sync. A session
   Questarr rejects (unknown game, invalid times, a clock more than five minutes
-  ahead) is dropped. A retry is never counted twice: Questarr
+  ahead) is dropped; a session for a game Questarr does not know yet is kept
+  until a later import has had the chance to add it (it is dropped once the
+  import confirmed the game cannot be matched, or after a week). A retry is never counted twice: Questarr
   ignores a session that starts at the same instant as a stored Playnite session of that game.
   Manual and timer sessions are not compared, so do not also record the same play by hand.
 - It needs the **Playnite extension** access, like the library sync.
@@ -181,7 +186,10 @@ Playnite's own GOG and Epic plugins read the libraries; the extension never talk
   timer running is skipped. A game played within the last 15 minutes is held
   back for the next sync: Playnite updates its total before the finished
   session is even queued, and sending the estimate in that window would count
-  the same play time twice once the session lands.
+  the same play time twice once the session lands. A game is also held from the
+  moment it launches until its stop time is recorded, and totals are deferred
+  for the whole sync while any session is still queued or the queue is busy
+  (run the sync again once the queue has emptied).
 - The play time sent is whatever total Playnite holds for each game; a game with none recorded there is left out. The games are recorded with source `epic` (GOG ones with `gog`).
 - It needs Questarr 1.7 and the **Playnite extension** access.
 

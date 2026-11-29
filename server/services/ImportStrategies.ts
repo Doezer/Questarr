@@ -448,10 +448,11 @@ async function transferDirectoryPerFile(
   destination: string,
   mode: TransferMode,
   excludePaths: Set<string>,
-  guardRoot?: string
+  guardRoot?: string,
+  mergeIntoExisting?: boolean
 ): Promise<TransferMode> {
-  const cleanupOnFailure = !!guardRoot;
-  if (cleanupOnFailure) {
+  const cleanupOnFailure = !!guardRoot || !!mergeIntoExisting;
+  if (guardRoot) {
     // The update/ or dlc/ folder of an add-on merge must be a real folder: a link there would
     // lead the files outside the library.
     const existing = await fs.lstat(destination).catch(() => undefined);
@@ -546,7 +547,8 @@ async function transferFile(
       destination,
       mode,
       excludePaths ?? new Set(),
-      addonRoot
+      addonRoot,
+      mergeIntoExisting
     );
   }
 
@@ -1018,7 +1020,11 @@ export class PCImportStrategy implements ImportStrategy {
     // The whole-tree move/copy below replaces an existing destination, deleting what was in it:
     // with overwriting off, merge file by file instead (a same-named file is refused).
     let mergeIntoExisting = false;
-    if (review.mergeIntoExisting && (await fs.pathExists(review.proposedPath))) {
+    if (
+      review.mergeIntoExisting &&
+      path.resolve(review.originalPath) !== path.resolve(review.proposedPath) &&
+      (await fs.pathExists(review.proposedPath))
+    ) {
       if (!(await fs.stat(review.originalPath)).isDirectory()) {
         throw new Error(
           `Destination already exists, refusing to overwrite: ${review.proposedPath}`

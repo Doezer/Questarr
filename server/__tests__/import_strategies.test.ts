@@ -155,6 +155,58 @@ describe("ImportStrategies", () => {
       expect(await fs.readFile(path.join(destination, "game.exe"), "utf8")).toBe("old");
     });
 
+    it("mergeIntoExisting: a source that already sits at the destination is a no-op", async () => {
+      const root = tempDir();
+      const file = path.join(root, "library", "PC", "Game", "game.iso");
+      await fs.outputFile(file, "iso");
+
+      await expect(
+        new PCImportStrategy().executeImport(
+          {
+            needsReview: false,
+            originalPath: file,
+            proposedPath: file,
+            strategy: "pc",
+            mergeIntoExisting: true,
+          },
+          "move"
+        )
+      ).resolves.toMatchObject({ destDir: file });
+      expect(await fs.readFile(file, "utf8")).toBe("iso");
+    });
+
+    it("mergeIntoExisting: a copy that fails partway leaves no copied file behind to block a retry", async () => {
+      const root = tempDir();
+      const source = path.join(root, "downloads", "Update-B");
+      const destination = path.join(root, "library", "PC", "Game");
+      await fs.outputFile(path.join(source, "a.bin"), "a");
+      await fs.outputFile(path.join(source, "b.bin"), "b");
+      await fs.outputFile(path.join(destination, "keep.bin"), "keep");
+
+      const realCopy = fs.copy.bind(fs);
+      let calls = 0;
+      vi.spyOn(fs, "copy").mockImplementation(((...args: unknown[]) => {
+        calls += 1;
+        if (calls === 2) return Promise.reject(new Error("ENOSPC"));
+        return (realCopy as (...a: unknown[]) => Promise<void>)(...args);
+      }) as typeof fs.copy);
+
+      await expect(
+        new PCImportStrategy().executeImport(
+          {
+            needsReview: false,
+            originalPath: source,
+            proposedPath: destination,
+            strategy: "pc",
+            mergeIntoExisting: true,
+          },
+          "copy"
+        )
+      ).rejects.toThrow("ENOSPC");
+
+      expect(await fs.readdir(destination)).toEqual(["keep.bin"]);
+    });
+
     it("without mergeIntoExisting (overwrite on) the destination is still replaced", async () => {
       const root = tempDir();
       const source = path.join(root, "downloads", "Game");

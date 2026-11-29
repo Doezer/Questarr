@@ -462,6 +462,15 @@ async function transferDirectoryPerFile(
       throw new Error(`Refusing to merge into a link or a file: ${destination}`);
     }
   }
+  if (mergeIntoExisting) {
+    // An existing destination nested inside its own source would have its files walked and
+    // moved onto themselves one level deeper; refuse before touching anything.
+    const resolvedSource = path.resolve(source);
+    const resolvedDestination = path.resolve(destination);
+    if (resolvedDestination.startsWith(resolvedSource + path.sep)) {
+      throw new Error(`Destination is inside the source, refusing to merge: ${destination}`);
+    }
+  }
   const relFiles = await walkRelative(source);
   const plannedTransfers = relFiles
     .map((rel) => ({

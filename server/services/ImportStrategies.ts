@@ -44,9 +44,11 @@ export interface ImportReview {
   wrapperFolder?: string | undefined;
   // Set when the release goes to `update/` or `dlc/` inside this game folder.
   addonGameFolder?: string | undefined;
-  // Set by a confirmed import while "Overwrite Existing Files" is off: a destination that already
-  // exists is merged into file by file (or refused), never replaced as a whole.
-  mergeIntoExisting?: boolean | undefined;
+  // Set by a confirmed import while "Overwrite Existing Files" is off and the destination already
+  // exists: "merge" adds a directory's files to it file by file (a same-named file is refused),
+  // "refuse" is a single file that would replace it. Decided by the caller, which has checked the
+  // paths against the library and downloader roots.
+  existingDestination?: "merge" | "refuse" | undefined;
 }
 
 export interface FileCategoryEntry {
@@ -1019,19 +1021,10 @@ export class PCImportStrategy implements ImportStrategy {
     }
     // The whole-tree move/copy below replaces an existing destination, deleting what was in it:
     // with overwriting off, merge file by file instead (a same-named file is refused).
-    let mergeIntoExisting = false;
-    if (
-      review.mergeIntoExisting &&
-      path.resolve(review.originalPath) !== path.resolve(review.proposedPath) &&
-      (await fs.pathExists(review.proposedPath))
-    ) {
-      if (!(await fs.stat(review.originalPath)).isDirectory()) {
-        throw new Error(
-          `Destination already exists, refusing to overwrite: ${review.proposedPath}`
-        );
-      }
-      mergeIntoExisting = true;
+    if (review.existingDestination === "refuse") {
+      throw new Error(`Destination already exists, refusing to overwrite: ${review.proposedPath}`);
     }
+    const mergeIntoExisting = review.existingDestination === "merge";
     const modeUsed = await transferFile(
       review.originalPath,
       review.proposedPath,

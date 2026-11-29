@@ -484,15 +484,21 @@ async function transferDirectoryPerFile(
   // volumes are excluded here because they were already extracted straight into
   // destination, and transferSingleFile's unconditional overwrite would otherwise
   // silently replace an extracted file with an unrelated loose one of the same name.
+  // Validate every entry before removing anything, so a refused merge leaves the
+  // destination untouched.
+  const staleLinks: string[] = [];
   for (const { srcFile, destFile } of plannedTransfers) {
     if (await fs.pathExists(destFile)) {
       if (!(await isAlreadyPlacedFrom(srcFile, destFile))) {
         throw new Error(`Destination already exists, refusing to overwrite: ${destFile}`);
       }
-      // A link to the source from an interrupted run: drop it so a copy or move retry
-      // doesn't see source and destination as the same file.
-      await fs.remove(destFile);
+      staleLinks.push(destFile);
     }
+  }
+  // A link to the source from an interrupted run: drop it so a copy or move retry
+  // doesn't see source and destination as the same file.
+  for (const destFile of staleLinks) {
+    await fs.remove(destFile);
   }
 
   let usedCopyFallback = false;

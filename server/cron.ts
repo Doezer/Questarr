@@ -1377,6 +1377,21 @@ async function runDownloadStatusCheck() {
             // misses now instead of leaving the entry resident until the row hits
             // a terminal state.
             downloadTagMissCount.delete(download.id);
+            if (outcome === "conflict") {
+              const message =
+                "This download is already tracked with a different game or IGDB content target. Review this import before continuing.";
+              await storage.updateGameDownloadStatus(
+                download.id,
+                "manual_review_required",
+                message
+              );
+              notifyUser("downloadUpdate", download.gameId);
+              igdbLogger.warn(
+                { downloadId: download.id, tag: originalTag, resolvedHash },
+                "Correlation tag target conflicts with an existing tracked download; sent to manual review"
+              );
+              continue;
+            }
             if (outcome === "merged") {
               // The tag row was dropped because a real-hash row already tracks
               // this torrent (claim race). The stale object is gone, so stop

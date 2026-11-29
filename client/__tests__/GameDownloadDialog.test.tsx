@@ -343,6 +343,35 @@ describe("GameDownloadDialog", () => {
     });
   });
 
+  it("does not duplicate unclassified releases in a Main content search", async () => {
+    globalThis.fetch = createFetchMock({
+      search: makeSearchResult([
+        makeTorrentItem({ title: "Example Game Frozen Lands", guid: "frozen-lands-main" }),
+      ]),
+    });
+    const slotGame = { ...mockGame, title: "Frozen Lands" };
+    queryClient = createTestQueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          <GameDownloadDialog
+            game={slotGame}
+            open={true}
+            onOpenChange={mockOnOpenChange}
+            contentCategory="main"
+            contentId={123}
+            contentOnly={true}
+          />
+          <Toaster />
+        </TooltipProvider>
+      </QueryClientProvider>
+    );
+
+    expect(
+      await screen.findAllByRole("button", { name: "Download Example Game Frozen Lands" })
+    ).toHaveLength(1);
+  });
+
   it.each([false, true])(
     "links release titles to their indexer source when mobile is %s",
     async (isMobile) => {

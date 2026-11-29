@@ -1497,12 +1497,22 @@ export class ImportManager {
       if (!stats || (typeof stats.isFile === "function" && !stats.isFile())) continue;
 
       const selected = placedFileCategories?.[index];
-      const category = selected
+      // A file-level IGDB target is the most specific association. Otherwise, a
+      // download launched from a Content slot owns the payload category; inferred
+      // planner categories must not turn (for example) an update into Main. Only
+      // fall back to planner/path classification when there is no IGDB target.
+      const selectedContentId = selected?.igdbContentId;
+      const selectedCategory = selected
         ? selected.category === "packs"
           ? "extra"
           : selected.category
-        : (downloadContentFileCategory ?? importedFileCategory(resolvedPath));
-      const contentIdToLink = selected?.igdbContentId ?? downloadContentId;
+        : undefined;
+      const category =
+        (selectedContentId != null ? selectedCategory : undefined) ??
+        downloadContentFileCategory ??
+        selectedCategory ??
+        importedFileCategory(resolvedPath);
+      const contentIdToLink = selectedContentId ?? downloadContentId;
       const selectedContent =
         contentIdToLink != null
           ? contentItems.find((item) => item.id === contentIdToLink)
@@ -2205,8 +2215,11 @@ export class ImportManager {
         path.basename(entry.name) === archiveName
     );
     const selected = matches.length === 1 ? matches[0] : undefined;
-    return selected?.igdbContentId != null
-      ? { category: selected.category, igdbContentId: selected.igdbContentId }
+    return selected
+      ? {
+          category: selected.category,
+          ...(selected.igdbContentId != null ? { igdbContentId: selected.igdbContentId } : {}),
+        }
       : undefined;
   }
 

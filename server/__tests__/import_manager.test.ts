@@ -157,7 +157,7 @@ describe("ImportManager", () => {
     }
   });
 
-  it("links an imported file to the exact IGDB content entry used to search its download", async () => {
+  it("keeps an IGDB update target over an inferred Main category during import", async () => {
     const importedPath = path.resolve("update", "unrelated-release-name.nsp");
     storage.getGameDownload.mockResolvedValue({
       id: "dl-content",
@@ -201,7 +201,9 @@ describe("ImportManager", () => {
     ).recordImportedFiles.bind(manager);
 
     try {
-      await recordImportedFiles("dl-content", game, [importedPath], "Unrelated release name");
+      await recordImportedFiles("dl-content", game, [importedPath], "Unrelated release name", [
+        { name: path.basename(importedPath), category: "main" },
+      ]);
 
       expect(contentStorage.addGameFile).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -217,6 +219,49 @@ describe("ImportManager", () => {
       Reflect.deleteProperty(storage, "updateGameFileContentId");
       fsMock.stat.mockReset().mockResolvedValue({ isDirectory: () => false });
     }
+  });
+
+  it("preserves an unlinked archive category when extraction metadata is resolved", () => {
+    const manager = new ImportManager(
+      storage as never,
+      pathService as never,
+      platformService as never,
+      archiveService as never
+    );
+    const extractionContentMetadata = (
+      manager as unknown as {
+        extractionContentMetadata: (plan: unknown, resolution: unknown) => unknown;
+      }
+    ).extractionContentMetadata.bind(manager);
+
+    expect(
+      extractionContentMetadata(
+        {
+          originalPath: "/downloads",
+          fileCategories: [{ name: "game-update.zip", category: "update" }],
+        },
+        {
+          archivePath: "/downloads/game-update.zip",
+          isDirectorySource: false,
+        }
+      )
+    ).toEqual({ category: "update" });
+
+    expect(
+      extractionContentMetadata(
+        {
+          originalPath: "/downloads",
+          fileCategories: [
+            { name: "game-update.zip", category: "update" },
+            { name: "game-update.zip", category: "dlc" },
+          ],
+        },
+        {
+          archivePath: "/downloads/game-update.zip",
+          isDirectorySource: false,
+        }
+      )
+    ).toBeUndefined();
   });
 
   it("reports an import as in flight until it finishes and ignores a second start", async () => {

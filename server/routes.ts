@@ -2367,6 +2367,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     category: z.enum(["main", "update", "dlc", "extra", "packs"]),
     gameType: z.number().optional(),
     igdbCategory: z.number().int().optional(),
+    isAdultContent: z.boolean().optional(),
+    isAgeRestricted: z.boolean().optional(),
     igdbUrl: z.string().optional(),
   });
 

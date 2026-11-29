@@ -523,6 +523,9 @@ export default function GameDownloadDialog({
     if (!searchResults?.items) return { main: [], update: [], dlc: [], extra: [], packs: [] };
     const categorized = groupDownloadsByCategory(searchResults.items);
     if (!contentOnly || !contentCategory) return categorized;
+    // Main already contains unclassified releases. Reclassifying that group into
+    // itself would append those same releases a second time.
+    if (contentCategory === "main") return categorized;
 
     // A Content-tab search is already scoped to a specific IGDB slot label. Keep
     // otherwise-unclassified releases visible in that slot instead of hiding them

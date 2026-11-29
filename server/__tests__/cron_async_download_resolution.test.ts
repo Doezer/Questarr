@@ -308,6 +308,30 @@ describe("Cron — async qBittorrent correlation tag resolution", () => {
     expect(mockNotifyUser).not.toHaveBeenCalled();
   });
 
+  it("sends a targeted tag row to manual review when its real hash conflicts", async () => {
+    mockTagScenario({
+      gdId: "gd-async-conflict",
+      tag: "questarr-add-conflict",
+      title: "Targeted Update",
+      resolvedHash: "realhash-conflict",
+      remoteId: "realhash-conflict",
+      remoteStatus: "completed",
+      remoteProgress: 100,
+    });
+    mockUpdateGameDownloadHash.mockResolvedValue("conflict");
+
+    await checkDownloadStatus();
+
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      "gd-async-conflict",
+      "manual_review_required",
+      expect.stringContaining("different game or IGDB content target")
+    );
+    expect(mockNotifyUser).toHaveBeenCalledWith("downloadUpdate", "game-1");
+    expect(mockUpdateGameStatus).not.toHaveBeenCalled();
+    expect(mockProcessImport).not.toHaveBeenCalled();
+  });
+
   it("marks tag FAILED after threshold and resets game to wanted with no active sibling", async () => {
     // No sibling still downloading — game should reset to wanted.
     mockTagScenario({

@@ -278,11 +278,13 @@ type ImportTaskUpdate = Pick<
 /**
  * Result of resolving a temporary questarr-add-* correlation tag to a real hash.
  * - "updated": the tag row now carries the real hash.
- * - "merged": the tag row was deleted because a real-hash row already tracked
- *   the same torrent; callers must stop processing the deleted record.
+ * - "merged": the tag row was deleted because a compatible real-hash row already
+ *   tracked the same torrent; callers must stop processing the deleted record.
+ * - "conflict": the rows carry incompatible IGDB/game targets; the tag row stays
+ *   intact so cron can send it to manual review instead of losing that target.
  * - "noop": nothing changed (record missing or already has a real hash).
  */
-export type UpdateGameDownloadHashOutcome = "updated" | "merged" | "noop";
+export type UpdateGameDownloadHashOutcome = "updated" | "merged" | "conflict" | "noop";
 
 /** Minimum gap between two "last used" writes for one API key. */
 export const API_KEY_TOUCH_INTERVAL_MS = 60_000;
@@ -2054,16 +2056,29 @@ export class MemStorage implements IStorage {
     // Claim race: the torrent may already be tracked under its real hash
     // (e.g. claimed via /api/downloads/claim before cron resolved the tag).
     // The unique index on (downloaderId, downloadHash) forbids converging both
-    // rows, so drop the stale tag row and keep the real-hash row. The lookup is
-    // case-insensitive because rows written before normalization can hold the
-    // uppercase form of the same hex hash; comparing raw text would miss them
-    // and leave the torrent tracked twice.
+    // rows. If the tag row has an explicit IGDB target, only merge it into a
+    // compatible row; otherwise leave it intact for manual review. The lookup
+    // is case-insensitive because legacy rows can hold uppercase hashes.
     for (const [otherId, other] of this.gameDownloads) {
       if (
         otherId !== id &&
         other.downloaderId === gd.downloaderId &&
         other.downloadHash.toLowerCase() === normalizedHash.toLowerCase()
       ) {
+        if (
+          gd.igdbContentId != null &&
+          (other.gameId !== gd.gameId ||
+            (other.igdbContentId != null && other.igdbContentId !== gd.igdbContentId))
+        ) {
+          return "conflict";
+        }
+        if (gd.igdbContentId != null && other.igdbContentId == null) {
+          this.gameDownloads.set(otherId, {
+            ...other,
+            category: gd.category,
+            igdbContentId: gd.igdbContentId,
+          });
+        }
         this.gameDownloads.delete(id);
         return "merged";
       }
@@ -4815,6 +4830,9 @@ export class DatabaseStorage implements IStorage {
       .select({
         downloaderId: gameDownloads.downloaderId,
         downloadHash: gameDownloads.downloadHash,
+        gameId: gameDownloads.gameId,
+        category: gameDownloads.category,
+        igdbContentId: gameDownloads.igdbContentId,
       })
       .from(gameDownloads)
       .where(eq(gameDownloads.id, id));
@@ -4825,10 +4843,67 @@ export class DatabaseStorage implements IStorage {
     // Claim race: the torrent may already be tracked under its real hash
     // (e.g. claimed via /api/downloads/claim before cron resolved the tag).
     // The unique index on (downloaderId, downloadHash) forbids converging both
-    // rows, so drop the stale tag row and keep the real-hash row. The lookup is
-    // case-insensitive because rows written before normalization can hold the
-    // uppercase form of the same hex hash; comparing raw text would miss them
-    // and leave the torrent tracked twice.
+    // rows. If the tag row has an explicit IGDB target, only merge it into a
+    // compatible row; otherwise leave it intact for manual review. The lookup
+    // is case-insensitive because legacy rows can hold uppercase hashes.
+    const reconcileCollision = async (
+      existingId: string
+    ): Promise<UpdateGameDownloadHashOutcome | undefined> => {
+      const [existingDownload] = await db
+        .select({
+          gameId: gameDownloads.gameId,
+          category: gameDownloads.category,
+          igdbContentId: gameDownloads.igdbContentId,
+        })
+        .from(gameDownloads)
+        .where(eq(gameDownloads.id, existingId));
+      if (!existingDownload) return undefined;
+
+      if (
+        current.igdbContentId != null &&
+        (existingDownload.gameId !== current.gameId ||
+          (existingDownload.igdbContentId != null &&
+            existingDownload.igdbContentId !== current.igdbContentId))
+      ) {
+        return "conflict";
+      }
+
+      if (current.igdbContentId != null && existingDownload.igdbContentId == null) {
+        const [updated] = await db
+          .update(gameDownloads)
+          .set({ category: current.category, igdbContentId: current.igdbContentId })
+          .where(
+            and(
+              eq(gameDownloads.id, existingId),
+              eq(gameDownloads.gameId, current.gameId),
+              isNull(gameDownloads.igdbContentId)
+            )
+          )
+          .returning({ id: gameDownloads.id });
+
+        // Another writer may have attached a target after the read. Re-check
+        // instead of overwriting a different content association.
+        if (!updated) {
+          const [latest] = await db
+            .select({ gameId: gameDownloads.gameId, igdbContentId: gameDownloads.igdbContentId })
+            .from(gameDownloads)
+            .where(eq(gameDownloads.id, existingId));
+          if (
+            !latest ||
+            latest.gameId !== current.gameId ||
+            (latest.igdbContentId != null && latest.igdbContentId !== current.igdbContentId)
+          ) {
+            return "conflict";
+          }
+        }
+      }
+
+      // Copy before deleting: if the delete fails, a retry sees the same target
+      // on the surviving row and can safely finish the merge.
+      await db.delete(gameDownloads).where(eq(gameDownloads.id, id));
+      return "merged";
+    };
+
     const existing = await db
       .select({ id: gameDownloads.id })
       .from(gameDownloads)
@@ -4838,9 +4913,10 @@ export class DatabaseStorage implements IStorage {
           eq(sql`lower(${gameDownloads.downloadHash})`, normalizedHash.toLowerCase())
         )
       );
-    if (existing.some((row) => row.id !== id)) {
-      await db.delete(gameDownloads).where(eq(gameDownloads.id, id));
-      return "merged";
+    const duplicate = existing.find((row) => row.id !== id);
+    if (duplicate) {
+      const outcome = await reconcileCollision(duplicate.id);
+      if (outcome) return outcome;
     }
     try {
       await db
@@ -4875,9 +4951,10 @@ export class DatabaseStorage implements IStorage {
             eq(sql`lower(${gameDownloads.downloadHash})`, normalizedHash.toLowerCase())
           )
         );
-      if (retry.some((row) => row.id !== id)) {
-        await db.delete(gameDownloads).where(eq(gameDownloads.id, id));
-        return "merged";
+      const retryDuplicate = retry.find((row) => row.id !== id);
+      if (retryDuplicate) {
+        const outcome = await reconcileCollision(retryDuplicate.id);
+        if (outcome) return outcome;
       }
       throw error;
     }

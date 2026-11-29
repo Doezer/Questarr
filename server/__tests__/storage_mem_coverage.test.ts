@@ -994,6 +994,7 @@ describe("MemStorage - download hash normalization", () => {
       downloadTitle: "Casing Game",
       downloadType: "torrent",
       status: "downloading",
+      category: "update",
     } as never); // NOSONAR
     expect(real.downloadHash).toBe("abcdef0123456789abcdef0123456789abcdef01");
 
@@ -1005,6 +1006,8 @@ describe("MemStorage - download hash normalization", () => {
       downloadTitle: "Casing Game",
       downloadType: "torrent",
       status: "downloading",
+      category: "update",
+      igdbContentId: 4242,
     } as never); // NOSONAR
 
     await expect(
@@ -1014,6 +1017,44 @@ describe("MemStorage - download hash normalization", () => {
     const rows = await storage.getDownloadsByGameId(game.id);
     expect(rows).toHaveLength(1);
     expect(rows[0].downloadHash).toBe("abcdef0123456789abcdef0123456789abcdef01");
+    expect(rows[0].category).toBe("update");
+    expect(rows[0].igdbContentId).toBe(4242);
+  });
+
+  it("does not merge a targeted correlation tag into a different game's download", async () => {
+    const game = await storage.addGame(makeGame({ userId: "u1" }));
+    const otherGame = await storage.addGame(makeGame({ title: "Other Game", userId: "u1" }));
+    const real = await storage.addGameDownload({
+      gameId: otherGame.id,
+      downloaderId: "d1",
+      downloadHash: "realhash-other-game",
+      downloadTitle: "Other Game",
+      downloadType: "torrent",
+      status: "downloading",
+    } as never); // NOSONAR
+    const tag = await storage.addGameDownload({
+      gameId: game.id,
+      downloaderId: "d1",
+      downloadHash: "questarr-add-other-game",
+      downloadTitle: "Game Update",
+      downloadType: "torrent",
+      status: "downloading",
+      category: "update",
+      igdbContentId: 4242,
+    } as never); // NOSONAR
+
+    await expect(storage.updateGameDownloadHash(tag.id, "realhash-other-game")).resolves.toBe(
+      "conflict"
+    );
+    expect(await storage.getGameDownload(tag.id)).toMatchObject({
+      gameId: game.id,
+      igdbContentId: 4242,
+      downloadHash: "questarr-add-other-game",
+    });
+    expect(await storage.getGameDownload(real.id)).toMatchObject({
+      gameId: otherGame.id,
+      igdbContentId: null,
+    });
   });
 
   it("leaves a case-sensitive usenet id untouched", async () => {

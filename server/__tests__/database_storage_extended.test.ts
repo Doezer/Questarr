@@ -761,6 +761,8 @@ describe("DatabaseStorage Extended Coverage", () => {
       hash: string;
       title?: string;
       downloadType?: "torrent" | "usenet";
+      category?: string;
+      igdbContentId?: number;
     }) {
       return await storage.addGameDownload({
         gameId: opts.gameId,
@@ -770,6 +772,8 @@ describe("DatabaseStorage Extended Coverage", () => {
         status: "downloading",
         downloadType: opts.downloadType ?? "torrent",
         fileSize: null,
+        category: opts.category,
+        igdbContentId: opts.igdbContentId,
       } as InsertGameDownload);
     }
 
@@ -846,6 +850,8 @@ describe("DatabaseStorage Extended Coverage", () => {
         status: "downloading",
         downloadType: "torrent",
         fileSize: null,
+        category: "update",
+        igdbContentId: 4242,
       } as InsertGameDownload);
 
       // The torrent appeared under its real hash before cron resolved the tag,
@@ -872,9 +878,80 @@ describe("DatabaseStorage Extended Coverage", () => {
       expect(await storage.getGameDownload(tagDownload!.id)).toBeUndefined();
       const surviving = await storage.getGameDownload(realDownload!.id);
       expect(surviving?.downloadHash).toBe("realhash-collide-xyz");
+      expect(surviving?.category).toBe("update");
+      expect(surviving?.igdbContentId).toBe(4242);
       const keys = await storage.getTrackedDownloadKeys();
       expect(keys.has(`${downloader.id}:realhash-collide-xyz`)).toBe(true);
       expect(keys.has(`${downloader.id}:questarr-add-collide-xyz`)).toBe(false);
+    });
+
+    it("keeps a targeted tag row for manual review when the real hash belongs to another game", async () => {
+      const { userId, game, downloader } = await setup();
+      const otherGame = await storage.addGame({
+        title: "Different Game",
+        igdbId: 7001,
+        status: "wanted",
+        hidden: false,
+        userId,
+      } as InsertGame);
+      const tagDownload = await addRow({
+        gameId: game.id,
+        downloaderId: downloader.id,
+        hash: "questarr-add-conflicting-game",
+        category: "update",
+        igdbContentId: 4242,
+      });
+      const realDownload = await addRow({
+        gameId: otherGame.id,
+        downloaderId: downloader.id,
+        hash: "realhash-conflicting-game",
+      });
+
+      await expect(
+        storage.updateGameDownloadHash(tagDownload!.id, "realhash-conflicting-game")
+      ).resolves.toBe("conflict");
+
+      const retainedTarget = await storage.getGameDownload(tagDownload!.id);
+      expect(retainedTarget).toMatchObject({
+        gameId: game.id,
+        downloadHash: "questarr-add-conflicting-game",
+        category: "update",
+        igdbContentId: 4242,
+      });
+      expect(await storage.getGameDownload(realDownload!.id)).toMatchObject({
+        gameId: otherGame.id,
+        igdbContentId: null,
+      });
+    });
+
+    it("keeps a targeted tag row for manual review when the real hash has another IGDB target", async () => {
+      const { game, downloader } = await setup();
+      const tagDownload = await addRow({
+        gameId: game.id,
+        downloaderId: downloader.id,
+        hash: "questarr-add-conflicting-content",
+        category: "update",
+        igdbContentId: 4242,
+      });
+      const realDownload = await addRow({
+        gameId: game.id,
+        downloaderId: downloader.id,
+        hash: "realhash-conflicting-content",
+        category: "update",
+        igdbContentId: 4343,
+      });
+
+      await expect(
+        storage.updateGameDownloadHash(tagDownload!.id, "realhash-conflicting-content")
+      ).resolves.toBe("conflict");
+      expect(await storage.getGameDownload(tagDownload!.id)).toMatchObject({
+        igdbContentId: 4242,
+        downloadHash: "questarr-add-conflicting-content",
+      });
+      expect(await storage.getGameDownload(realDownload!.id)).toMatchObject({
+        igdbContentId: 4343,
+        downloadHash: "realhash-conflicting-content",
+      });
     });
 
     it("merges the tag row into a real-hash row stored with different casing", async () => {

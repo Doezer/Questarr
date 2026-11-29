@@ -144,6 +144,8 @@ describe("title-utils", () => {
 
     it("keeps glued-name matching on whole release words", () => {
       expect(releaseMatchesGame("HalfLife.2-GROUP", "Half-Life")).toBe(false);
+      expect(releaseMatchesGame("HalfLife.2.0-GROUP", "Half-Life")).toBe(true);
+      expect(releaseMatchesGame("HalfLife.II-GROUP", "Half-Life")).toBe(false);
       expect(releaseMatchesGame("Left4Dead.2-GROUP", "Left 4 Dead")).toBe(false);
       expect(releaseMatchesGame("Storage.Hunter-GROUP", "Rage")).toBe(false);
       expect(releaseMatchesGame("Assassins.Identity-GROUP", "Inside")).toBe(false);

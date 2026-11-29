@@ -332,7 +332,14 @@ export function releaseMatchesGame(releaseName: string, gameTitle: string): bool
       let run = "";
       for (let end = start; end < releaseWords.length && run.length < glued.length; end++) {
         run += releaseWords[end];
-        if (run === glued) return !isSequelMarker(releaseWords[end + 1]);
+        if (run === glued) {
+          const next = releaseWords[end + 1];
+          const afterNext = releaseWords[end + 2];
+          // "HalfLife.2.0" is version 2.0 of the base game, as in isSequelOf
+          const isVersion =
+            /^\d+$/.test(next ?? "") && afterNext !== undefined && /^\d{1,3}$/.test(afterNext);
+          return isVersion || !isSequelMarker(next);
+        }
       }
     }
     return false;

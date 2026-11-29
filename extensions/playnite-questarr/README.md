@@ -189,9 +189,10 @@ Playnite's own GOG and Epic plugins read the libraries; the extension never talk
   back for the next sync: Playnite updates its total before the finished
   session is even queued, and sending the estimate in that window would count
   the same play time twice once the session lands. A game is also held from the
-  moment it launches until its stop time is recorded, and totals are deferred
-  for the whole sync while any session is still queued or the queue is busy
-  (run the sync again once the queue has emptied).
+  moment it launches until its stop time is recorded. A game whose session is
+  still queued has its total held back (another game's total is not), and
+  every total is deferred while the queue cannot be read (run the sync again
+  once the queue has emptied).
 - The play time sent is whatever total Playnite holds for each game; a game with none recorded there is left out. The games are recorded with source `epic` (GOG ones with `gog`).
 - It needs Questarr 1.7 and the **Playnite extension** access.
 

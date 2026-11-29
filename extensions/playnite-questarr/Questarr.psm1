@@ -929,6 +929,34 @@ function Get-QuestarrQueueCount {
 }
 
 <#
+    The Playnite game ids that still have a session in the queue, read under
+    the queue mutex. $null when the queue cannot be read; an entry that has no
+    id (written by an older version) adds the key "" so the caller can hold
+    everything back.
+#>
+function Get-QuestarrQueuedExternalIds {
+    param([Parameter(Mandatory)] [string] $DataDir)
+
+    $mutex = Get-QuestarrQueueMutex
+    $acquired = $false
+    try {
+        $acquired = Wait-QuestarrQueueMutex $mutex
+        if (-not $acquired) { return $null }
+        $ids = @{}
+        foreach ($entry in @(Read-QuestarrPlayQueueFile -DataDir $DataDir)) {
+            $id = [string]$entry.externalId
+            $ids[$id] = $true
+        }
+        return $ids
+    }
+    catch { return $null }
+    finally {
+        if ($acquired) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
+    }
+}
+
+<#
     Records one per-game timestamp in the recent-stops map under the queue
     mutex. OnGameStarted writes a time 24 hours ahead ("in flight": the
     totals hold-back treats the game as busy until its stop time replaces
@@ -1283,7 +1311,6 @@ function Invoke-QuestarrSyncCore {
     # unavailable, so a queued session is only ever dropped by age.
     $confirmedMissing = @{}
     $queueRemaining = 0
-    $queueTotal = 0
     $queueUnknown = $false
 
     # 1. reconcile, then import what is missing.
@@ -1391,7 +1418,6 @@ function Invoke-QuestarrSyncCore {
         $report.SessionsDropped = $drain.Dropped
         $report.SessionsRetained = $drain.Retained
         $queueRemaining = $drain.Remaining
-        $queueTotal = $drain.Remaining + $drain.Retained
         $queueUnknown = [bool]$drain.Unknown
         if ($queueUnknown) {
             [void]$report.Errors.Add("play sessions: the queue was busy, left untouched until the next sync")
@@ -1449,16 +1475,24 @@ function Invoke-QuestarrSyncCore {
     #    The queue is counted again right before the gate, under the lock:
     #    a session the stop hook queued while the statuses were going out
     #    must also defer the totals.
-    $queueNow = if ($queueUnknown) { -1 } else { Get-QuestarrQueueCount -DataDir $DataDir }
-    # Only a successful read that finds the queue empty lets the totals go:
-    # an unchanged count is no proof that a retained session is safe.
-    if ($queueUnknown -or $queueNow -ne 0 -or $queueRemaining -gt 0) {
-        $report.TotalsDeferred = [Math]::Max(1, [Math]::Max($queueRemaining, $queueNow))
+    # Held back per game: a queued session can only be counted twice against
+    # the total of its own game, so one retained session for an unrelated
+    # title must not block every other total. An unreadable queue (or an
+    # entry with no game id) holds everything back.
+    $queuedIds = if ($queueUnknown) { $null } else { Get-QuestarrQueuedExternalIds -DataDir $DataDir }
+    if ($queueUnknown -or $null -eq $queuedIds -or $queuedIds.ContainsKey("")) {
+        $report.TotalsDeferred = [Math]::Max(1, $queueRemaining)
     }
     else {
         foreach ($store in @(@{ label = "GOG"; entries = $Work.GogTotals },
                               @{ label = "Epic"; entries = $Work.EpicTotals })) {
             try {
+                $sendable = New-Object System.Collections.ArrayList
+                foreach ($entry in @($store.entries)) {
+                    if ($queuedIds.ContainsKey([string]$entry.externalId)) { $report.TotalsDeferred += 1 }
+                    else { [void]$sendable.Add($entry) }
+                }
+                $store.entries = $sendable
                 if ($store.entries.Count -gt 0) {
                     $report.Totals[$store.label] = @{
                         Imported  = 0
@@ -1522,7 +1556,7 @@ function Get-QuestarrSyncSummary {
         [void]$parts.Add("$($Report.HeldTotals) play-time totals held back (played in the last 15 min, sent next sync)")
     }
     if ($Report.TotalsDeferred -gt 0) {
-        [void]$parts.Add(("GOG/Epic play time deferred: {0} session(s) still queued or queue busy" -f $Report.TotalsDeferred))
+        [void]$parts.Add(("GOG/Epic play time deferred for {0} game(s) with a session still queued (or the queue is busy)" -f $Report.TotalsDeferred))
     }
     else {
         foreach ($label in @("GOG", "Epic")) {

@@ -662,6 +662,25 @@ export class SABnzbdClient implements DownloaderClient {
         }
       }
 
+      // With job folders not named incomplete/complete the check above cannot relate `path` to
+      // `storage`. When a job holds a single file SABnzbd points `storage` at that file, inside
+      // a folder named like the job: the folder is the import source, not the file.
+      const storageSegments = normalizedStorage.split(/[\\/]/);
+      const jobName = stripTrailingPathSeparators(item.path ?? "")
+        .split(/[\\/]/)
+        .pop();
+      const parentName = storageSegments.at(-2);
+      const storageName = storageSegments.at(-1);
+      if (
+        storageSegments.length > 2 &&
+        parentName &&
+        storageName &&
+        [jobName, item.name].some((name) => name?.toLowerCase() === parentName.toLowerCase()) &&
+        ![jobName, item.name].some((name) => name?.toLowerCase() === storageName.toLowerCase())
+      ) {
+        return stripTrailingPathSeparators(normalizedStorage.slice(0, -storageName.length));
+      }
+
       return normalizedStorage;
     }
     // Fallback for older SABnzbd versions that don't expose `storage`.

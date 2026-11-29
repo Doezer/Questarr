@@ -1180,8 +1180,16 @@ function Send-QuestarrPlaySession {
             return "retry:404"
         }
         if ($status -eq 400 -and (Get-QuestarrErrorBody $_) -match 'cannot end in the future') {
-            # A clock a few minutes ahead of the server's: it passes by itself.
-            return "retry:400"
+            # A clock a few minutes ahead of the server's passes by itself; a
+            # stamp far ahead (a bad clock when it was recorded) does not, and
+            # would block every session queued behind it.
+            $end = [DateTime]::MinValue
+            if ([DateTime]::TryParse([string]$Entry.endedAt, [Globalization.CultureInfo]::InvariantCulture,
+                    [Globalization.DateTimeStyles]::AdjustToUniversal, [ref]$end) -and
+                $end -le [DateTime]::UtcNow.AddHours(1)) {
+                return "retry:400"
+            }
+            return "skipped"
         }
         if ($status -ge 400 -and $status -lt 500 -and $status -notin 401, 403, 408, 429) {
             return "skipped"

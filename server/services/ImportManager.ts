@@ -226,11 +226,19 @@ export class ImportManager {
 
   private resolvePlatformFolderName(
     downloadTitle: string,
-    game: { platforms?: unknown },
+    game: { platforms?: unknown; targetPlatformId?: number | null },
     allowed: number[]
   ): string {
     const key = this.getReleasePlatformKey(downloadTitle);
     if (key && PLATFORM_FOLDER_NAMES[key]) return PLATFORM_FOLDER_NAMES[key];
+
+    // The platform the user chose for the game comes before the first platform IGDB lists, the
+    // same order as shouldSkipPCPlatform: otherwise a PC release lands in the folder of the first
+    // listed console.
+    if (game.targetPlatformId != null) {
+      const targetKey = IGDB_ID_TO_PLATFORM_KEY[game.targetPlatformId];
+      if (targetKey && PLATFORM_FOLDER_NAMES[targetKey]) return PLATFORM_FOLDER_NAMES[targetKey];
+    }
 
     const igdbId = this.getPrimaryPlatformId(game, allowed) ?? this.getPrimaryPlatformId(game);
     if (igdbId !== undefined) {

@@ -151,6 +151,7 @@ describe("title-utils", () => {
       expect(releaseMatchesGame("Assassins.Identity-GROUP", "Inside")).toBe(false);
       expect(releaseMatchesGame("Baldur s Gate 3-GOG", "Baldurs Gate")).toBe(false);
       expect(releaseMatchesGame("Baldur s Gate-GOG", "Baldurs Gate")).toBe(true);
+      expect(releaseMatchesGame("Baldur s Gate 2.0-GOG", "Baldurs Gate")).toBe(true);
       expect(releaseMatchesGame("OriAndTheBlindForest-GROUP", "Ori and the Blind Forest")).toBe(
         true
       );

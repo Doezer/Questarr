@@ -72,6 +72,7 @@ feedback is the two notifications plus the detail in `extensions.log`.
    the **Playnite extension** access). Copy it
    immediately — Questarr stores only a hash and cannot show it again.
 2. In Playnite, open **Extensions → Questarr → Connect to Questarr…**
+   (not while a sync is running: wait for its notification first)
 3. Enter the server address (`https://questarr.example.com`, or whatever your
    reverse proxy serves) and paste the key. A plain `http://` address is also
    accepted — for a local address (a loopback, `192.168.x.x`/`10.x.x.x` IP, or
@@ -148,8 +149,9 @@ total Playnite holds for those stores, whether or not session tracking is on.
   front of every sync. A session
   Questarr rejects (unknown game, invalid times, a clock more than five minutes
   ahead) is dropped; a session for a game Questarr does not know yet is kept
-  until a later import has had the chance to add it (it is dropped once the
-  import confirmed the game cannot be matched, or after a week). A retry is never counted twice: Questarr
+  until a later import has had the chance to add it (it is dropped after a
+  week; an unmatched import is not taken as proof, since IGDB may simply have
+  been unavailable or not configured). A retry is never counted twice: Questarr
   ignores a session that starts at the same instant as a stored Playnite session of that game.
   Manual and timer sessions are not compared, so do not also record the same play by hand.
 - It needs the **Playnite extension** access, like the library sync.

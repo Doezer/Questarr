@@ -429,6 +429,14 @@ function Test-QuestarrIsPrivateHost {
 function Invoke-QuestarrConnect {
     param($scriptMainMenuItemActionArgs)
 
+    # A running sync keeps the connection it started with and shares the
+    # session queue: switching servers under it could hand a queued session
+    # to the wrong account.
+    if ($CurrentExtensionDataPath -and (Test-QuestarrSyncLock -DataDir $CurrentExtensionDataPath)) {
+        $PlayniteApi.Dialogs.ShowMessage("A Questarr sync is still running. Wait for it to finish, then connect again.", "Questarr") | Out-Null
+        return
+    }
+
     $existing = Get-QuestarrConfig
     $defaultUrl = if ($existing) { $existing.ServerUrl } else { "http://localhost:5000" }
 
@@ -624,13 +632,12 @@ function New-QuestarrSyncWork {
     foreach ($game in $Api.Database.Games) {
         if ([string]::IsNullOrWhiteSpace($game.Name)) { continue }
 
-        # Two kinds of title are not worth sending anywhere: one longer than
-        # the server's 500-character limit (a single such entry would make it
-        # reject the whole batch), and one with no letter or digit at all,
-        # which the server's normalizer flattens to an empty key that matches
-        # any other such title.
+        # A title longer than the server's 500-character limit is not worth
+        # sending (a single such entry would make it reject the whole batch).
+        # A title with no letter or digit at all is judged further down: it
+        # can only match through a Steam App ID.
         $title = $game.Name.Trim()
-        if ($title.Length -gt 500 -or $title -notmatch "[\p{L}\p{Nd}]") {
+        if ($title.Length -gt 500) {
             $excluded += 1
             continue
         }
@@ -1235,7 +1242,12 @@ function Write-QuestarrImportSkipList {
     failure never erases earlier results.
 #>
 function Invoke-QuestarrSyncCore {
-    param([Parameter(Mandatory)] $Work)
+    param(
+        [Parameter(Mandatory)] $Work,
+        # The run's lock token: when given, a run whose lock expired and was
+        # replaced stops sending (older values must not overwrite newer ones).
+        [string] $LockToken = ""
+    )
 
     $Config = $Work.Config
     $DataDir = $Work.DataDir
@@ -1267,6 +1279,8 @@ function Invoke-QuestarrSyncCore {
     $gameIds = @{}
     # Playnite ids whose IGDB miss is confirmed (fresh or cached): the queue
     # drain only drops a GAME_NOT_FOUND session for these.
+    # Nothing fills this on purpose: an IGDB miss may just mean the lookup was
+    # unavailable, so a queued session is only ever dropped by age.
     $confirmedMissing = @{}
     $queueRemaining = 0
     $queueTotal = 0
@@ -1313,7 +1327,7 @@ function Invoke-QuestarrSyncCore {
                     # unchanged: a corrected title reaches IGDB again.
                     $cachedTitle = $skip[$id]
                     if ($null -eq $cachedTitle -or $cachedTitle -eq $source.title) {
-                        $confirmedMissing[$id] = $true
+                        $report.NotMatched += 1
                         continue
                     }
                 }
@@ -1355,14 +1369,10 @@ function Invoke-QuestarrSyncCore {
                         foreach ($id in $notFoundIds) {
                             $source = $byId[$id]
                             $skip[$id] = if ($source) { [string]$source.title } else { "" }
-                            $confirmedMissing[$id] = $true
                         }
                         Write-QuestarrImportSkipList -DataDir $DataDir -Map $skip
                     }
                 }
-            }
-            else {
-                $report.NotMatched = $missingIds.Count
             }
         }
     }
@@ -1414,6 +1424,9 @@ function Invoke-QuestarrSyncCore {
                     }
                     else { $_ }
                 })
+                if ($LockToken -and -not (Test-QuestarrSyncOwned -DataDir $DataDir -Token $LockToken)) {
+                    throw "this sync no longer holds the sync lock (a newer run replaced it)"
+                }
                 $response = Invoke-QuestarrApi -Config $Config -Path "/play-status" -Method "Post" -Body @{
                     games         = $batch
                     promoteWanted = $false
@@ -1437,8 +1450,10 @@ function Invoke-QuestarrSyncCore {
     #    a session the stop hook queued while the statuses were going out
     #    must also defer the totals.
     $queueNow = if ($queueUnknown) { -1 } else { Get-QuestarrQueueCount -DataDir $DataDir }
-    if ($queueUnknown -or $queueNow -lt 0 -or $queueNow -gt $queueTotal -or $queueRemaining -gt 0) {
-        $report.TotalsDeferred = [Math]::Max(1, $queueRemaining + [Math]::Max(0, $queueNow - $queueTotal))
+    # Only a successful read that finds the queue empty lets the totals go:
+    # an unchanged count is no proof that a retained session is safe.
+    if ($queueUnknown -or $queueNow -ne 0 -or $queueRemaining -gt 0) {
+        $report.TotalsDeferred = [Math]::Max(1, [Math]::Max($queueRemaining, $queueNow))
     }
     else {
         foreach ($store in @(@{ label = "GOG"; entries = $Work.GogTotals },
@@ -1464,6 +1479,9 @@ function Invoke-QuestarrSyncCore {
                             }
                             else { $_ }
                         })
+                        if ($LockToken -and -not (Test-QuestarrSyncOwned -DataDir $DataDir -Token $LockToken)) {
+                            throw "this sync no longer holds the sync lock (a newer run replaced it)"
+                        }
                         $response = Invoke-QuestarrApi -Config $Config -Path "/play-time-totals" -Method "Post" -Body @{
                             games = $batch
                         } -TimeoutSec 300
@@ -1538,6 +1556,20 @@ function Get-QuestarrSyncSummary {
     carries a per-run token, so a slow first run never deletes a second run's
     lock when it finally finishes.
 #>
+function Test-QuestarrSyncOwned {
+    param(
+        [Parameter(Mandatory)] [string] $DataDir,
+        [Parameter(Mandatory)] [string] $Token
+    )
+
+    try {
+        $lock = Join-Path $DataDir "sync.lock"
+        if (-not (Test-Path $lock)) { return $false }
+        return [System.IO.File]::ReadAllText($lock).StartsWith($Token + "|")
+    }
+    catch { return $false }
+}
+
 function Test-QuestarrSyncLock {
     param([Parameter(Mandatory)] [string] $DataDir)
 
@@ -1566,6 +1598,9 @@ function Remove-QuestarrSyncLock {
     try {
         $guard = New-Object System.Threading.Mutex($false, "Global\PlayniteQuestarrSyncLock")
         $held = Wait-QuestarrQueueMutex $guard 5
+        # A timed-out wait grants no ownership: leave the lock (it expires on
+        # its own) rather than risk deleting a replacement.
+        if (-not $held) { return }
         $lockPath = Join-Path $DataDir "sync.lock"
         if (-not (Test-Path $lockPath)) { return }
         $current = [System.IO.File]::ReadAllText($lockPath)
@@ -1597,7 +1632,7 @@ param(`$Api, `$Logger, `$Config, `$DataDir, `$ModulePath, `$Token)
 try {
     Import-Module -Name `$ModulePath -DisableNameChecking
     `$work = New-QuestarrSyncWork -Api `$Api -Config `$Config -DataDir `$DataDir
-    `$report = Invoke-QuestarrSyncCore -Work `$work
+    `$report = Invoke-QuestarrSyncCore -Work `$work -LockToken `$Token
     `$summary = Get-QuestarrSyncSummary -Report `$report
     `$Logger.Info("Questarr: background sync done: " + `$summary)
     try {
@@ -1626,7 +1661,7 @@ finally {
         try {
             try { `$held = `$guard.WaitOne(5000) } catch [System.Threading.AbandonedMutexException] { `$held = `$true }
             `$lp = Join-Path `$DataDir 'sync.lock'
-            if (Test-Path `$lp) {
+            if (`$held -and (Test-Path `$lp)) {
                 if ([System.IO.File]::ReadAllText(`$lp).StartsWith(`$Token + '|')) { Remove-Item -LiteralPath `$lp -Force }
             }
         }
@@ -1754,7 +1789,12 @@ function Start-QuestarrBackgroundSync {
         if ($null -ne $ps) { try { $ps.Dispose() } catch { } }
         if ($null -ne $rs) { try { $rs.Dispose() } catch { } }
         Remove-QuestarrSyncLock -DataDir $DataDir -Token $token
-        try { $Api.Notifications.Remove('questarr-sync-running') | Out-Null } catch { }
+        try {
+            $Api.Notifications.Remove('questarr-sync-running') | Out-Null
+            $fail = New-Object -TypeName Playnite.SDK.NotificationMessage -ArgumentList @('questarr-sync-failed', 'Questarr sync could not start; see extensions.log for the reason', [Playnite.SDK.NotificationType]::Error)
+            $Api.Notifications.Add($fail)
+        }
+        catch { }
     }
 }
 

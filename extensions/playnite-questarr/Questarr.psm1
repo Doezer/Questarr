@@ -432,7 +432,8 @@ function Invoke-QuestarrConnect {
     # A running sync keeps the connection it started with and shares the
     # session queue: switching servers under it could hand a queued session
     # to the wrong account.
-    if ($CurrentExtensionDataPath -and (Test-QuestarrSyncLock -DataDir $CurrentExtensionDataPath)) {
+    if (Test-QuestarrWorkerRunning -or
+        ($CurrentExtensionDataPath -and (Test-QuestarrSyncLock -DataDir $CurrentExtensionDataPath))) {
         $PlayniteApi.Dialogs.ShowMessage("A Questarr sync is still running. Wait for it to finish, then connect again.", "Questarr") | Out-Null
         return
     }
@@ -1555,17 +1556,16 @@ function Get-QuestarrSyncSummary {
     if ($Report.HeldTotals -gt 0) {
         [void]$parts.Add("$($Report.HeldTotals) play-time totals held back (played in the last 15 min, sent next sync)")
     }
+    # Totals that went out are reported even when other games' totals were held back.
+    foreach ($label in @("GOG", "Epic")) {
+        if ($Report.Totals.ContainsKey($label)) {
+            $t = $Report.Totals[$label]
+            $hours = [Math]::Round($t.Minutes / 60, 1)
+            [void]$parts.Add(("{0} play time: {1} imported ({2} h)" -f $label, $t.Imported, $hours))
+        }
+    }
     if ($Report.TotalsDeferred -gt 0) {
         [void]$parts.Add(("GOG/Epic play time deferred for {0} game(s) with a session still queued (or the queue is busy)" -f $Report.TotalsDeferred))
-    }
-    else {
-        foreach ($label in @("GOG", "Epic")) {
-            if ($Report.Totals.ContainsKey($label)) {
-                $t = $Report.Totals[$label]
-                $hours = [Math]::Round($t.Minutes / 60, 1)
-                [void]$parts.Add(("{0} play time: {1} imported ({2} h)" -f $label, $t.Imported, $hours))
-            }
-        }
     }
     if ($Report.SessionsSent -gt 0) {
         [void]$parts.Add("sessions sent: $($Report.SessionsSent)")
@@ -1723,6 +1723,18 @@ function Register-QuestarrWorker {
         [AppDomain]::CurrentDomain.SetData("QuestarrWorkers", $list)
     }
     [void]$list.Add(@{ Ps = $Ps; Rs = $Rs; Async = $Async })
+}
+
+# True while a background worker started by this Playnite session is still
+# running, however old its lock file has become (the lock expiry is only crash
+# recovery and must not release a live worker's connection guard).
+function Test-QuestarrWorkerRunning {
+    $list = [AppDomain]::CurrentDomain.GetData("QuestarrWorkers")
+    if ($null -eq $list) { return $false }
+    foreach ($w in @($list.ToArray())) {
+        if (-not $w.Async.IsCompleted) { return $true }
+    }
+    return $false
 }
 
 function Clear-QuestarrFinishedWorkers {

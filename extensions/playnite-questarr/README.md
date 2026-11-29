@@ -147,7 +147,7 @@ total Playnite holds for those stores, whether or not session tracking is on.
   next to `config.json` (at most 200 entries, the oldest is dropped beyond that)
   and is retried when the next game closes, when Playnite starts, and at the
   front of every sync. A session
-  Questarr rejects (unknown game, invalid times, a clock more than five minutes
+  Questarr rejects (invalid times, a clock more than five minutes
   ahead) is dropped; a session for a game Questarr does not know yet is kept
   until a later import has had the chance to add it (it is dropped after a
   week; an unmatched import is not taken as proof, since IGDB may simply have
@@ -191,8 +191,9 @@ Playnite's own GOG and Epic plugins read the libraries; the extension never talk
   the same play time twice once the session lands. A game is also held from the
   moment it launches until its stop time is recorded. A game whose session is
   still queued has its total held back (another game's total is not), and
-  every total is deferred while the queue cannot be read (run the sync again
-  once the queue has emptied).
+  every total is deferred while the queue cannot be read (restore access to
+  the queue file, then run the sync again). A readable queue holding another
+  game's session does not stop the totals that are eligible.
 - The play time sent is whatever total Playnite holds for each game; a game with none recorded there is left out. The games are recorded with source `epic` (GOG ones with `gog`).
 - It needs Questarr 1.7 and the **Playnite extension** access.
 

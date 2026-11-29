@@ -777,7 +777,13 @@ function Write-QuestarrPlayQueueFile {
     $path = Join-Path $DataDir "play-sessions-queue.json"
     $list = @($Items)
     if ($list.Count -gt 200) {
-        $list = @($list | Select-Object -Last 200)
+        # Evict the OLDEST sessions (by when they ended), not whatever sits
+        # first: the drain reorders the queue to put unresolved sessions last.
+        $kept = @(0..($list.Count - 1) |
+            Sort-Object -Property @{ Expression = { [string]$list[$_].endedAt } }, @{ Expression = { $_ } } |
+            Select-Object -Last 200 |
+            Sort-Object)
+        $list = @($kept | ForEach-Object { $list[$_] })
     }
     if (-not (Test-Path $DataDir)) {
         New-Item -ItemType Directory -Path $DataDir -Force | Out-Null

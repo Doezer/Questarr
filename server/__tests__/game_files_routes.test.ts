@@ -127,7 +127,11 @@ describe("Game file routes", () => {
       const response = await request(app).get(`/api/games/${gameId}/library-path-status`);
 
       expect(response.status).toBe(200);
-      expect(response.body).toEqual({ state: "missing", libraryPath: gameDir });
+      expect(response.body).toEqual({
+        state: "missing",
+        libraryPath: gameDir,
+        pathType: "directory",
+      });
     });
 
     it("creates the saved folder only after the explicit create action", async () => {
@@ -147,6 +151,63 @@ describe("Game file routes", () => {
       expect(response.status).toBe(200);
       expect(response.body).toMatchObject({ action: "created", libraryPath: gameDir });
       expect((await fs.stat(gameDir)).isDirectory()).toBe(true);
+    });
+
+    it("does not recreate a missing file-based game path as its parent folder", async () => {
+      const { libraryRoot } = scanFixturePaths(tempRoot);
+      const missingFilePath = path.join(libraryRoot, "PC", "Test Game.nsp");
+      await fs.mkdir(libraryRoot, { recursive: true });
+      vi.mocked(storage.getGame).mockResolvedValue(
+        makeGame({ libraryPath: missingFilePath }) as unknown as Awaited<
+          ReturnType<typeof storage.getGame>
+        >
+      );
+      vi.mocked(storage.getGameFiles).mockResolvedValue([
+        { id: "file-1", gameId, filePath: missingFilePath },
+      ] as GameFile[]);
+      vi.mocked(storage.getImportConfig).mockResolvedValue({
+        libraryRoot,
+      } as unknown as ImportConfig);
+
+      const statusResponse = await request(app).get(`/api/games/${gameId}/library-path-status`);
+      expect(statusResponse.body).toMatchObject({ state: "missing", pathType: "file" });
+
+      const response = await request(app)
+        .post(`/api/games/${gameId}/library-path-repair`)
+        .send({ action: "create" });
+
+      expect(response.status).toBe(409);
+      expect(response.body.error).toMatch(/missing game file cannot be recreated/i);
+      await expect(fs.stat(path.dirname(missingFilePath))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      expect(storage.updateLibraryPathsBatch).not.toHaveBeenCalled();
+    });
+
+    it("rejects a directory where a file-based game's tracked file should be", async () => {
+      const { libraryRoot } = scanFixturePaths(tempRoot);
+      const missingFilePath = path.join(libraryRoot, "PC", "Test Game.nsp");
+      const selectedFolder = path.join(libraryRoot, "PC", "Renamed Game");
+      await fs.mkdir(path.join(selectedFolder, "Test Game.nsp"), { recursive: true });
+      vi.mocked(storage.getGame).mockResolvedValue(
+        makeGame({ libraryPath: missingFilePath }) as unknown as Awaited<
+          ReturnType<typeof storage.getGame>
+        >
+      );
+      vi.mocked(storage.getGameFiles).mockResolvedValue([
+        { id: "file-1", gameId, filePath: missingFilePath },
+      ] as GameFile[]);
+      vi.mocked(storage.getImportConfig).mockResolvedValue({
+        libraryRoot,
+      } as unknown as ImportConfig);
+
+      const response = await request(app)
+        .post(`/api/games/${gameId}/library-path-repair`)
+        .send({ action: "relocate", path: selectedFolder });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error).toMatch(/does not contain the tracked game file/i);
+      expect(storage.updateLibraryPathsBatch).not.toHaveBeenCalled();
     });
 
     it("relocates the game and rewrites tracked file paths relative to the selected folder", async () => {
@@ -182,6 +243,37 @@ describe("Game file routes", () => {
           newPath: path.join(renamedGameDir, "game.nsp"),
         },
       ]);
+    });
+
+    it("rejects a relocation through a symlink alias to another game's folder", async () => {
+      const { libraryRoot } = scanFixturePaths(tempRoot);
+      const missingGameDir = path.join(libraryRoot, "PC", "Missing Game");
+      const existingGameDir = path.join(libraryRoot, "PC", "Existing Game");
+      const aliasParent = path.join(libraryRoot, "Aliases");
+      const aliasGameDir = path.join(aliasParent, "Existing Game");
+      await fs.mkdir(existingGameDir, { recursive: true });
+      await fs.mkdir(aliasParent, { recursive: true });
+      await fs.symlink(existingGameDir, aliasGameDir, "junction");
+      vi.mocked(storage.getGame).mockResolvedValue(
+        makeGame({ libraryPath: missingGameDir }) as unknown as Awaited<
+          ReturnType<typeof storage.getGame>
+        >
+      );
+      vi.mocked(storage.getImportConfig).mockResolvedValue({
+        libraryRoot,
+      } as unknown as ImportConfig);
+      vi.mocked(storage.getUserGames).mockResolvedValue([
+        makeGame({ libraryPath: missingGameDir }),
+        makeGame({ id: otherGameId, title: "Existing Game", libraryPath: existingGameDir }),
+      ] as Game[]);
+
+      const response = await request(app)
+        .post(`/api/games/${gameId}/library-path-repair`)
+        .send({ action: "relocate", path: aliasGameDir });
+
+      expect(response.status).toBe(409);
+      expect(response.body.error).toMatch(/another game already uses that folder/i);
+      expect(storage.updateLibraryPathsBatch).not.toHaveBeenCalled();
     });
   });
 

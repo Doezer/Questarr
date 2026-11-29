@@ -3279,12 +3279,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
         if (!game) return;
         if (!game.libraryPath) return res.json({ state: "unset", libraryPath: null });
 
+        const storedPath = path.resolve(game.libraryPath);
+        const trackedFiles = await storage.getGameFiles(game.id);
+        const storedPathIsFile = trackedFiles.some(
+          (file) => path.resolve(file.filePath) === storedPath
+        );
+
         try {
-          await fs.promises.stat(game.libraryPath);
-          return res.json({ state: "available", libraryPath: game.libraryPath });
+          const stats = await fs.promises.stat(game.libraryPath);
+          return res.json({
+            state: "available",
+            libraryPath: game.libraryPath,
+            pathType: stats.isFile() ? "file" : "directory",
+          });
         } catch (error) {
           if (!isExpectedFsError(error)) throw error;
-          return res.json({ state: "missing", libraryPath: game.libraryPath });
+          return res.json({
+            state: "missing",
+            libraryPath: game.libraryPath,
+            pathType: storedPathIsFile ? "file" : "directory",
+          });
         }
       } catch (error) {
         routesLogger.error({ error }, "error checking game library path");
@@ -3340,12 +3354,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const storedPathIsFile = trackedFiles.some(
           (file) => path.resolve(file.filePath) === storedPath
         );
-        const targetPath =
-          body.action === "create"
-            ? storedPathIsFile
-              ? path.dirname(storedPath)
-              : storedPath
-            : path.resolve(body.path!);
+        if (body.action === "create" && storedPathIsFile) {
+          return res.status(409).json({
+            error:
+              "A missing game file cannot be recreated as a folder. Relocate the game to the folder containing that file.",
+          });
+        }
+        const targetPath = body.action === "create" ? storedPath : path.resolve(body.path!);
 
         if (await isSensitivePath(targetPath)) {
           return res.status(400).json({ error: "Access to this path is not allowed" });
@@ -3365,16 +3380,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
         if (body.action === "create") {
           await fsExtra.mkdir(targetPath, { recursive: true });
-          if (storedPathIsFile) {
-            await storage.updateLibraryPathsBatch([
-              {
-                kind: "game",
-                id: game.id,
-                oldPath: game.libraryPath,
-                newPath: targetPath,
-              },
-            ]);
-          }
           return res.json({ state: "available", libraryPath: targetPath, action: "created" });
         }
 
@@ -3382,24 +3387,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
           ? path.join(targetPath, path.basename(storedPath))
           : targetPath;
         const targetStats = await fs.promises.stat(newGamePath).catch(() => null);
-        if (!targetStats?.isDirectory()) {
-          if (!storedPathIsFile || !targetStats?.isFile()) {
-            return res.status(400).json({
-              error: storedPathIsFile
-                ? "The selected folder does not contain the tracked game file"
-                : "Relocation target must be an existing folder",
-            });
-          }
+        const targetHasExpectedType = storedPathIsFile
+          ? targetStats?.isFile()
+          : targetStats?.isDirectory();
+        if (!targetHasExpectedType) {
+          return res.status(400).json({
+            error: storedPathIsFile
+              ? "The selected folder does not contain the tracked game file"
+              : "Relocation target must be an existing folder",
+          });
         }
         const userGames = await storage.getUserGames(req.user!.id, true);
-        const collidingGame = userGames.find(
-          (candidate) =>
-            candidate.id !== game.id &&
-            candidate.libraryPath &&
-            path.resolve(candidate.libraryPath) === newGamePath
-        );
-        if (collidingGame) {
-          return res.status(409).json({ error: "Another game already uses that folder" });
+        const canonicalNewGamePath = await fs.promises.realpath(newGamePath);
+        for (const candidate of userGames) {
+          if (candidate.id === game.id || !candidate.libraryPath) continue;
+          try {
+            const canonicalCandidatePath = await fs.promises.realpath(candidate.libraryPath);
+            if (canonicalCandidatePath === canonicalNewGamePath) {
+              return res.status(409).json({ error: "Another game already uses that folder" });
+            }
+          } catch (error) {
+            if (isExpectedFsError(error)) continue;
+            throw error;
+          }
         }
 
         const changes = [

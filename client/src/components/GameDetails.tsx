@@ -1161,6 +1161,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const { data: libraryPathStatus } = useQuery<{
     state: "unset" | "available" | "missing";
     libraryPath: string | null;
+    pathType?: "file" | "directory";
   }>({
     queryKey: [`/api/games/${game.id}/library-path-status`],
     queryFn: async () => {
@@ -2549,9 +2550,9 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                       <AlertTitle>Game folder not found</AlertTitle>
                       <AlertDescription className="space-y-3">
                         <p>
-                          Questarr&apos;s saved folder no longer exists. Choose its renamed folder
-                          or recreate the saved folder. Recreating it does not restore files that
-                          were previously stored there.
+                          {libraryPathStatus.pathType === "file"
+                            ? "Questarr's saved file no longer exists. Choose the folder containing that file to reconnect it; creating a folder will not restore the missing file."
+                            : "Questarr's saved folder no longer exists. Choose its renamed folder or recreate the saved folder. Recreating it does not restore files that were previously stored there."}
                         </p>
                         <p className="break-all font-mono text-xs">
                           {libraryPathStatus.libraryPath}
@@ -2566,17 +2567,19 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                           >
                             Choose existing folder
                           </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={repairLibraryPathMutation.isPending}
-                            onClick={() => repairLibraryPathMutation.mutate({ action: "create" })}
-                          >
-                            {repairLibraryPathMutation.isPending
-                              ? "Creating…"
-                              : "Create saved folder"}
-                          </Button>
+                          {libraryPathStatus.pathType !== "file" && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={repairLibraryPathMutation.isPending}
+                              onClick={() => repairLibraryPathMutation.mutate({ action: "create" })}
+                            >
+                              {repairLibraryPathMutation.isPending
+                                ? "Creating…"
+                                : "Create saved folder"}
+                            </Button>
+                          )}
                         </div>
                       </AlertDescription>
                     </Alert>

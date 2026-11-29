@@ -162,6 +162,25 @@ const syncSchema = z.object({
   markInstalledAsOwned: z.boolean().optional().default(false),
 });
 
+// Index the library once; a sync can carry thousands of titles and a linear scan per entry would
+// make this quadratic. A title with no letters or digits normalizes to "" and would match every
+// other such title, so it can only match through its Steam App ID.
+function buildLibraryMatcher(library: Game[]) {
+  const byNormalizedTitle = new Map<string, Game>();
+  const bySteamAppId = new Map<number, Game>();
+  for (const game of library) {
+    const key = normalizeTitle(game.title);
+    if (key && !byNormalizedTitle.has(key)) byNormalizedTitle.set(key, game);
+    if (game.steamAppId) bySteamAppId.set(game.steamAppId, game);
+  }
+  return (entry: { title: string; steamAppId?: number | undefined }): Game | undefined => {
+    const byApp = entry.steamAppId ? bySteamAppId.get(entry.steamAppId) : undefined;
+    if (byApp) return byApp;
+    const key = normalizeTitle(entry.title);
+    return key ? byNormalizedTitle.get(key) : undefined;
+  };
+}
+
 integrationRouter.post(
   "/library/sync",
   requireScope("library:write"),
@@ -176,17 +195,7 @@ integrationRouter.post(
 
       const library = await storage.getUserGames(userId, true);
 
-      // Index the library once; a sync can carry thousands of titles and a linear
-      // scan per entry would make this quadratic.
-      const byNormalizedTitle = new Map<string, Game>();
-      const bySteamAppId = new Map<number, Game>();
-      for (const game of library) {
-        // A title with no letters or digits normalizes to "" and would match every other such
-        // title, so it can only match through its Steam App ID.
-        const key = normalizeTitle(game.title);
-        if (key && !byNormalizedTitle.has(key)) byNormalizedTitle.set(key, game);
-        if (game.steamAppId) bySteamAppId.set(game.steamAppId, game);
-      }
+      const findMatch = buildLibraryMatcher(library);
 
       const matched: Array<{
         externalId?: string | undefined;
@@ -198,10 +207,7 @@ integrationRouter.post(
       const promoted: string[] = [];
 
       for (const entry of incoming) {
-        const entryKey = normalizeTitle(entry.title);
-        const match =
-          (entry.steamAppId ? bySteamAppId.get(entry.steamAppId) : undefined) ??
-          (entryKey ? byNormalizedTitle.get(entryKey) : undefined);
+        const match = findMatch(entry);
 
         if (!match) {
           unmatched.push({ externalId: entry.externalId, title: entry.title });

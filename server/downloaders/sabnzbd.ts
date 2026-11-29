@@ -692,6 +692,23 @@ export class SABnzbdClient implements DownloaderClient {
     return completedPath;
   }
 
+  // History delete removes only `path`, and only for status Failed. That path is
+  // the incomplete folder. `storage` starts as the same folder and becomes the
+  // completed directory once unpack moves the files. A script can then fail, so
+  // status is Failed while the unpacked files stay in `storage`.
+  private failedOutputRemains(item: SABnzbdHistory["slots"][number]): boolean {
+    const storage = SABnzbdClient.normalizeHistoryPath(item.storage);
+    if (!storage) return false;
+    const incomplete = SABnzbdClient.normalizeHistoryPath(item.path);
+    if (!incomplete) return true;
+    return storage !== incomplete && !storage.startsWith(`${incomplete}/`);
+  }
+
+  private static normalizeHistoryPath(value: string | undefined): string {
+    if (!value) return "";
+    return stripTrailingPathSeparators(value).replaceAll("\\", "/");
+  }
+
   async getDownloadDetails(id: string): Promise<DownloadDetails | null> {
     const status = await this.getDownloadStatus(id);
     if (!status) return null;
@@ -805,7 +822,9 @@ export class SABnzbdClient implements DownloaderClient {
       }
 
       const item = await this.fetchHistorySlot(id);
-      if (item?.status === "Failed") {
+      // Failed is not enough. del_files only deletes the incomplete folder, so a
+      // job that unpacked and then failed its script still has completed output.
+      if (item?.status === "Failed" && !this.failedOutputRemains(item)) {
         const historyResponse = await this.fetchWithFallback(
           this.getApiUrl("history", { name: "delete", value: id, del_files: "1" })
         );

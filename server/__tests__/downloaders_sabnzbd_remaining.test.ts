@@ -996,13 +996,17 @@ describe("sabnzbd remaining regression coverage", () => {
     ).resolves.toBeNull();
   });
 
-  const historySlot = (id: string, status: string) => ({
+  const historySlot = (
+    id: string,
+    status: string,
+    paths: { path?: string; storage?: string } = {}
+  ) => ({
     nzo_id: id,
     name: "Game",
     status,
     fail_message: "",
-    path: "/incomplete/Game",
-    storage: "/complete/Game",
+    path: paths.path ?? "/incomplete/Game",
+    storage: paths.storage ?? "/complete/Game",
     size: "1 GB",
     bytes: 1,
     category: "games",
@@ -1042,6 +1046,29 @@ describe("sabnzbd remaining regression coverage", () => {
     ).toBe(false);
   });
 
+  it("reports that a failed job's completed output remains", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_script_failed";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Failed")]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: SABnzbdClient.COMPLETED_FILES_REMAIN,
+    });
+
+    const requestedUrls = fetchWithFallbackSpy.mock.calls.map(([url]) => new URL(url as string));
+    expect(
+      requestedUrls.some(
+        (url) =>
+          url.searchParams.get("name") === "delete" && url.searchParams.get("mode") === "history"
+      )
+    ).toBe(false);
+  });
+
   it("deletes incomplete files for a failed history job when deleteFiles is set", async () => {
     const client = new SABnzbdClient(createDownloader());
     const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
@@ -1049,7 +1076,11 @@ describe("sabnzbd remaining regression coverage", () => {
 
     fetchWithFallbackSpy
       .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
-      .mockResolvedValueOnce(historyResponse([historySlot(id, "Failed")]))
+      .mockResolvedValueOnce(
+        historyResponse([
+          historySlot(id, "Failed", { path: "/incomplete/Game", storage: "/incomplete/Game/" }),
+        ])
+      )
       .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response);
 
     await expect(client.removeDownload(id, true)).resolves.toEqual({
@@ -1062,6 +1093,29 @@ describe("sabnzbd remaining regression coverage", () => {
     expect(requestedUrls[2].searchParams.get("name")).toBe("delete");
     expect(requestedUrls[2].searchParams.get("value")).toBe(id);
     expect(requestedUrls[2].searchParams.get("del_files")).toBe("1");
+  });
+
+  it("deletes a failed job whose storage file is inside the incomplete folder", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_inside";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(
+        historyResponse([
+          historySlot(id, "Failed", {
+            path: "D:\\incomplete\\Game",
+            storage: "D:\\incomplete\\Game\\setup.exe",
+          }),
+        ])
+      )
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response);
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: true,
+      message: "NZB removed",
+    });
   });
 
   it("removes a finished job from history without deleting files when deleteFiles is false", async () => {

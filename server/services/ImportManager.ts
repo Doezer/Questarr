@@ -1774,6 +1774,9 @@ export class ImportManager {
       // categories applied afterward instead, via transferWithUnpack's post-extraction
       // reorganizeBySortExtras pass, since there's nothing to categorize here yet.
       fileCategories: undefined,
+      // "Overwrite Existing Files" off: a confirmed import into a folder that already exists
+      // merges into it and never replaces it.
+      mergeIntoExisting: !config.overwriteExisting,
       originalPath: resolvedOriginalPath,
       proposedPath,
       // Derived here, never taken from the client: it ends up as the game's library entry

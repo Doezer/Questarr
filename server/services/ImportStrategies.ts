@@ -44,6 +44,9 @@ export interface ImportReview {
   wrapperFolder?: string | undefined;
   // Set when the release goes to `update/` or `dlc/` inside this game folder.
   addonGameFolder?: string | undefined;
+  // Set by a confirmed import while "Overwrite Existing Files" is off: a destination that already
+  // exists is merged into file by file (or refused), never replaced as a whole.
+  mergeIntoExisting?: boolean | undefined;
 }
 
 export interface FileCategoryEntry {
@@ -525,7 +528,8 @@ async function transferFile(
   destination: string,
   mode: TransferMode,
   excludePaths?: Set<string>,
-  addonRoot?: string
+  addonRoot?: string,
+  mergeIntoExisting?: boolean
 ): Promise<TransferMode> {
   if (path.resolve(source) === path.resolve(destination)) {
     return mode;
@@ -534,7 +538,7 @@ async function transferFile(
   const stats = await fs.stat(source);
   const hasExcludes = !!excludePaths && excludePaths.size > 0;
 
-  if (stats.isDirectory() && (hasExcludes || !!addonRoot)) {
+  if (stats.isDirectory() && (hasExcludes || !!addonRoot || mergeIntoExisting)) {
     // An update or DLC joining an `update/` or `dlc/` folder is merged file by file and never
     // overwritten: the whole-tree paths below replace the destination.
     return transferDirectoryPerFile(
@@ -1011,12 +1015,24 @@ export class PCImportStrategy implements ImportStrategy {
         throw new Error(`Refusing to import into a symlinked game folder: ${review.wrapperFolder}`);
       }
     }
+    // The whole-tree move/copy below replaces an existing destination, deleting what was in it:
+    // with overwriting off, merge file by file instead (a same-named file is refused).
+    let mergeIntoExisting = false;
+    if (review.mergeIntoExisting && (await fs.pathExists(review.proposedPath))) {
+      if (!(await fs.stat(review.originalPath)).isDirectory()) {
+        throw new Error(
+          `Destination already exists, refusing to overwrite: ${review.proposedPath}`
+        );
+      }
+      mergeIntoExisting = true;
+    }
     const modeUsed = await transferFile(
       review.originalPath,
       review.proposedPath,
       transferMode,
       excludePaths,
-      review.addonGameFolder
+      review.addonGameFolder,
+      mergeIntoExisting
     );
     const filesPlaced = await gatherFiles(review.proposedPath, { skipExtractStaging: true });
     return {

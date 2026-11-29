@@ -106,6 +106,71 @@ describe("ImportStrategies", () => {
   // ---------------------------------------------------------------------------
 
   describe("PCImportStrategy.executeImport()", () => {
+    it.each(["move", "copy"] as const)(
+      "mergeIntoExisting (%s): keeps the files already in the destination folder",
+      async (mode) => {
+        const root = tempDir();
+        const source = path.join(root, "downloads", "Update-B");
+        const destination = path.join(root, "library", "PC", "Game");
+        await fs.outputFile(path.join(source, "b1.bin"), "b1");
+        await fs.outputFile(path.join(source, "sub", "b2.bin"), "b2");
+        await fs.outputFile(path.join(destination, "update-a", "a.bin"), "a");
+
+        await new PCImportStrategy().executeImport(
+          {
+            needsReview: false,
+            originalPath: source,
+            proposedPath: destination,
+            strategy: "pc",
+            mergeIntoExisting: true,
+          },
+          mode
+        );
+
+        expect(await fs.readFile(path.join(destination, "update-a", "a.bin"), "utf8")).toBe("a");
+        expect(await fs.readFile(path.join(destination, "b1.bin"), "utf8")).toBe("b1");
+        expect(await fs.readFile(path.join(destination, "sub", "b2.bin"), "utf8")).toBe("b2");
+      }
+    );
+
+    it("mergeIntoExisting: refuses to replace a same-named file", async () => {
+      const root = tempDir();
+      const source = path.join(root, "downloads", "Update-B");
+      const destination = path.join(root, "library", "PC", "Game");
+      await fs.outputFile(path.join(source, "game.exe"), "new");
+      await fs.outputFile(path.join(destination, "game.exe"), "old");
+
+      await expect(
+        new PCImportStrategy().executeImport(
+          {
+            needsReview: false,
+            originalPath: source,
+            proposedPath: destination,
+            strategy: "pc",
+            mergeIntoExisting: true,
+          },
+          "copy"
+        )
+      ).rejects.toThrow(/refusing to overwrite/);
+      expect(await fs.readFile(path.join(destination, "game.exe"), "utf8")).toBe("old");
+    });
+
+    it("without mergeIntoExisting (overwrite on) the destination is still replaced", async () => {
+      const root = tempDir();
+      const source = path.join(root, "downloads", "Game");
+      const destination = path.join(root, "library", "PC", "Game");
+      await fs.outputFile(path.join(source, "new.bin"), "new");
+      await fs.outputFile(path.join(destination, "old.bin"), "old");
+
+      await new PCImportStrategy().executeImport(
+        { needsReview: false, originalPath: source, proposedPath: destination, strategy: "pc" },
+        "move"
+      );
+
+      expect(await fs.pathExists(path.join(destination, "old.bin"))).toBe(false);
+      expect(await fs.pathExists(path.join(destination, "new.bin"))).toBe(true);
+    });
+
     it("source is a single FILE: filesPlaced contains exactly that file path", async () => {
       const root = tempDir();
       const source = path.join(root, "downloads", "single-game.exe");

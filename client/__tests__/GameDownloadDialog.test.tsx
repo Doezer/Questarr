@@ -317,6 +317,7 @@ describe("GameDownloadDialog", () => {
             open={true}
             onOpenChange={mockOnOpenChange}
             contentCategory="dlc"
+            contentId={4242}
             contentOnly={true}
           />
           <Toaster />
@@ -337,6 +338,7 @@ describe("GameDownloadDialog", () => {
       expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({
         title: "Example Game Frozen Lands",
         releaseCategory: "dlc",
+        igdbContentId: 4242,
       });
     });
   });

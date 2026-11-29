@@ -34,8 +34,24 @@ vi.mock("../src/components/StatusBadge", () => ({
 }));
 
 vi.mock("../src/components/GameDownloadDialog", () => ({
-  default: ({ open }: { open: boolean }) =>
-    open ? <div data-testid="game-download-dialog">Download Dialog</div> : null,
+  default: ({
+    open,
+    contentCategory,
+    contentId,
+  }: {
+    open: boolean;
+    contentCategory?: string;
+    contentId?: number;
+  }) =>
+    open ? (
+      <div
+        data-testid="game-download-dialog"
+        data-content-category={contentCategory}
+        data-content-id={contentId}
+      >
+        Download Dialog
+      </div>
+    ) : null,
 }));
 
 vi.mock("@/components/ui/select", () => {
@@ -135,6 +151,7 @@ vi.mock("lucide-react", () => ({
   Link: (props: Record<string, unknown>) => <div data-testid="icon-link" {...props} />,
   File: (props: Record<string, unknown>) => <div data-testid="icon-file" {...props} />,
   Layers: (props: Record<string, unknown>) => <div data-testid="icon-layers" {...props} />,
+  CornerLeftUp: (props: Record<string, unknown>) => <div {...props} />,
   ChevronLeft: (props: Record<string, unknown>) => (
     <div data-testid="icon-chevron-left" {...props} />
   ),
@@ -251,6 +268,59 @@ describe("GameDetails", () => {
     expect(screen.getByTestId("text-rating-1")).toHaveTextContent("8.5/10");
     expect(screen.getByTestId("text-release-date-1")).toHaveTextContent("2023");
     expect(screen.getByTestId("img-cover-1")).toBeInTheDocument();
+  });
+
+  it("offers Search and Import for the main game and links add-on searches to their IGDB entry", async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(
+      makeFetchMock({
+        "/api/games/1/content": {
+          slots: [
+            {
+              category: "main",
+              label: "Main Game",
+              present: true,
+              files: [],
+            },
+            {
+              category: "extra",
+              label: "Expanded Edition",
+              igdbId: 654,
+              igdbCategory: 10,
+              present: false,
+              files: [],
+            },
+          ],
+        },
+      })
+    );
+
+    renderComponent();
+
+    const mainHeading = await screen.findByRole("heading", { name: "Main Game" });
+    const mainCard = mainHeading.closest(".overflow-hidden");
+    expect(mainCard).not.toBeNull();
+    expect(within(mainCard!).getByRole("button", { name: /Search/ })).toBeInTheDocument();
+    expect(within(mainCard!).getByRole("button", { name: /Import/ })).toBeInTheDocument();
+    fireEvent.click(within(mainCard!).getByRole("button", { name: /Search/ }));
+    expect(await screen.findByTestId("game-download-dialog")).toHaveAttribute(
+      "data-content-category",
+      "main"
+    );
+    expect(screen.getByTestId("game-download-dialog")).not.toHaveAttribute("data-content-id");
+
+    const expandedHeading = screen.getByRole("heading", { name: "Expanded Edition" });
+    const expandedCard = expandedHeading.closest(".overflow-hidden");
+    expect(expandedCard).not.toBeNull();
+    expect(within(expandedCard!).getByRole("button", { name: /Search/ })).toBeInTheDocument();
+    expect(within(expandedCard!).getByRole("button", { name: /Import/ })).toBeInTheDocument();
+    fireEvent.click(within(expandedCard!).getByRole("button", { name: /Search/ }));
+    await waitFor(() => {
+      expect(screen.getByTestId("game-download-dialog")).toHaveAttribute(
+        "data-content-category",
+        "extra"
+      );
+      expect(screen.getByTestId("game-download-dialog")).toHaveAttribute("data-content-id", "654");
+    });
   });
 
   describe("Crack Status", () => {

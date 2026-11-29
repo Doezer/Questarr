@@ -144,6 +144,8 @@ interface GameDownloadDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Restricts a Content-tab search to one release category. */
   contentCategory?: DownloadCategory;
+  /** Exact IGDB content entry that initiated this search, if any. */
+  contentId?: number;
   /** Content-tab searches download one release directly instead of offering a base-game bundle. */
   contentOnly?: boolean;
 }
@@ -262,6 +264,7 @@ export default function GameDownloadDialog({
   open,
   onOpenChange,
   contentCategory,
+  contentId,
   contentOnly = false,
 }: GameDownloadDialogProps) {
   const { toast } = useToast();
@@ -769,6 +772,7 @@ export default function GameDownloadDialog({
                   download.aiReleaseType,
                   download.aiReleaseTypeConfidence
                 ),
+          ...(contentOnly && contentId != null ? { igdbContentId: contentId } : {}),
         });
         results.push(await response.json());
       }
@@ -836,6 +840,8 @@ export default function GameDownloadDialog({
         title: download.title,
         gameId,
         downloadType: isUsenetItem(download) ? "usenet" : "torrent",
+        ...(contentOnly && contentCategory ? { releaseCategory: contentCategory } : {}),
+        ...(contentOnly && contentId != null ? { igdbContentId: contentId } : {}),
       });
       return response.json();
     },

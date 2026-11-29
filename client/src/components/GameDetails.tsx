@@ -686,6 +686,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const hasRealDebrid = enabledDownloaders?.some((d) => d.type === "realdebrid") ?? false;
   const [downloadSearchGame, setDownloadSearchGame] = useState<Game | null>(null);
   const [downloadContentCategory, setDownloadContentCategory] = useState<DownloadCategory>();
+  const [downloadContentId, setDownloadContentId] = useState<number>();
   const [manualImportOpen, setManualImportOpen] = useState(false);
   const [manualImportCategory, setManualImportCategory] = useState<DownloadCategory>();
   const [manualImportContentId, setManualImportContentId] = useState<number>();
@@ -1162,6 +1163,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     state: "unset" | "available" | "missing";
     libraryPath: string | null;
     pathType?: "file" | "directory";
+    browsePath?: string | null;
   }>({
     queryKey: [`/api/games/${game.id}/library-path-status`],
     queryFn: async () => {
@@ -1546,6 +1548,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                     onClick={() => {
                       setDownloadSearchGame(null);
                       setDownloadContentCategory(undefined);
+                      setDownloadContentId(undefined);
                       setDownloadOpen(true);
                     }}
                     data-testid="button-download-game"
@@ -2192,6 +2195,11 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                         slot.igdbCategory != null
                           ? IGDB_CATEGORY_COLORS[slot.igdbCategory]
                           : undefined;
+                      const isMainGameSlot = slot.category === "main";
+                      const hasContentActions =
+                        isMainGameSlot ||
+                        (slot.igdbId != null &&
+                          ["dlc", "update", "packs", "extra"].includes(slot.category));
                       return (
                         <Card key={slotKey} className="overflow-hidden">
                           <CardContent className="p-3 sm:p-4">
@@ -2246,53 +2254,45 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </Button>
                               )}
-                              {slot.igdbId != null &&
-                                (slot.category === "dlc" ||
-                                  slot.category === "update" ||
-                                  slot.category === "packs") && (
-                                  <div className="flex shrink-0 gap-1.5">
-                                    <Button
-                                      type="button"
-                                      variant="outline"
-                                      size="sm"
-                                      className="gap-1.5"
-                                      onClick={() => {
-                                        setDownloadSearchGame({ ...game, title: slot.label });
-                                        setDownloadContentCategory(
-                                          slot.category === "packs"
-                                            ? "packs"
-                                            : slot.category === "update"
-                                              ? "update"
-                                              : "dlc"
-                                        );
-                                        setDownloadOpen(true);
-                                      }}
-                                    >
-                                      <Search className="h-3.5 w-3.5" />
-                                      Search
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      variant="outline"
-                                      size="sm"
-                                      className="gap-1.5"
-                                      onClick={() => {
-                                        setManualImportCategory(
-                                          slot.category === "packs"
-                                            ? "packs"
-                                            : slot.category === "update"
-                                              ? "update"
-                                              : "dlc"
-                                        );
-                                        setManualImportContentId(slot.igdbId ?? undefined);
-                                        setManualImportOpen(true);
-                                      }}
-                                    >
-                                      <Upload className="h-3.5 w-3.5" />
-                                      Import
-                                    </Button>
-                                  </div>
-                                )}
+                              {hasContentActions && (
+                                <div className="flex shrink-0 gap-1.5">
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="gap-1.5"
+                                    onClick={() => {
+                                      setDownloadSearchGame(
+                                        isMainGameSlot ? game : { ...game, title: slot.label }
+                                      );
+                                      setDownloadContentCategory(slot.category as DownloadCategory);
+                                      setDownloadContentId(
+                                        isMainGameSlot ? undefined : (slot.igdbId ?? undefined)
+                                      );
+                                      setDownloadOpen(true);
+                                    }}
+                                  >
+                                    <Search className="h-3.5 w-3.5" />
+                                    Search
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="gap-1.5"
+                                    onClick={() => {
+                                      setManualImportCategory(slot.category as DownloadCategory);
+                                      setManualImportContentId(
+                                        isMainGameSlot ? undefined : (slot.igdbId ?? undefined)
+                                      );
+                                      setManualImportOpen(true);
+                                    }}
+                                  >
+                                    <Upload className="h-3.5 w-3.5" />
+                                    Import
+                                  </Button>
+                                </div>
+                              )}
                             </div>
                             {slot.summary && <ContentSummary summary={slot.summary} />}
                             {(slot.releaseDate != null ||
@@ -2932,9 +2932,11 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
               if (!open) {
                 setDownloadSearchGame(null);
                 setDownloadContentCategory(undefined);
+                setDownloadContentId(undefined);
               }
             }}
             {...(downloadContentCategory ? { contentCategory: downloadContentCategory } : {})}
+            {...(downloadContentId != null ? { contentId: downloadContentId } : {})}
             contentOnly={downloadSearchGame !== null}
           />
         </Suspense>
@@ -2970,7 +2972,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
         onSelect={(selectedPath) =>
           repairLibraryPathMutation.mutate({ action: "relocate", path: selectedPath })
         }
-        initialPath="/"
+        initialPath={libraryPathStatus?.browsePath ?? "/"}
         root="/"
         title="Choose the game folder"
       />

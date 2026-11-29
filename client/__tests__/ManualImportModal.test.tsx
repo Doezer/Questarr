@@ -16,12 +16,19 @@ vi.mock("../src/components/FileBrowser", () => ({
   FileBrowser: ({
     open,
     onMultiSelect,
+    initialPath,
   }: {
     open: boolean;
     onMultiSelect?: (paths: string[]) => void;
+    initialPath?: string;
   }) =>
     open ? (
-      <button type="button" onClick={() => onMultiSelect?.(["/source/one.zip"])}>
+      <button
+        type="button"
+        data-testid="file-browser"
+        data-initial-path={initialPath}
+        onClick={() => onMultiSelect?.(["/source/one.zip"])}
+      >
         Select test files
       </button>
     ) : null,
@@ -141,5 +148,40 @@ describe("Manual Import game picker", () => {
     expect(
       screen.queryByRole("button", { name: "Clear game assignment for one.zip" })
     ).not.toBeInTheDocument();
+  });
+
+  it("opens the game file browser in the game's library folder", async () => {
+    globalThis.fetch = vi.fn(async (url: RequestInfo | URL) => {
+      const target = getRequestUrl(url);
+      if (target.includes("/api/games/game-1/library-path-status")) {
+        return createJsonResponse({
+          state: "available",
+          libraryPath: "/library/Games/Test Game",
+          pathType: "directory",
+          browsePath: "/library/Games/Test Game",
+        });
+      }
+      if (target.includes("/api/imports/config")) {
+        return createJsonResponse({ libraryRoot: "/library" });
+      }
+      return createJsonResponse({});
+    });
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <ManualImportModal
+          open
+          onOpenChange={vi.fn()}
+          game={{ id: "game-1", title: "Test Game" } as never}
+        />
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("file-browser")).toHaveAttribute(
+        "data-initial-path",
+        "/library/Games/Test Game"
+      );
+    });
   });
 });

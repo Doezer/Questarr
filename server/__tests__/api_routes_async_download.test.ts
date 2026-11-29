@@ -115,12 +115,13 @@ describe("POST /api/downloads — async qBittorrent tracking", () => {
     });
   }
 
-  function mockGameRow(gameId: string, title: string) {
+  function mockGameRow(gameId: string, title: string, expansions?: Array<Record<string, unknown>>) {
     vi.mocked(storage.getGame).mockResolvedValue({
       id: gameId,
       title,
       userId: "user-1",
       status: "wanted",
+      expansions,
     } as never);
   }
 
@@ -147,6 +148,7 @@ describe("POST /api/downloads — async qBittorrent tracking", () => {
     title: string;
     gameId: string;
     releaseCategory?: string;
+    igdbContentId?: number;
   }) {
     const res = await request(app).post("/api/downloads").send(payload);
     expect(res.status).toBe(200);
@@ -296,6 +298,72 @@ describe("POST /api/downloads — async qBittorrent tracking", () => {
     expect(storage.addGameDownload).toHaveBeenCalledWith(
       expect.objectContaining({ category: "dlc" })
     );
+  });
+
+  it("persists the exact IGDB content entry selected before downloading", async () => {
+    const gameId = "123e4567-e89b-12d3-a456-426614174005";
+    mockSuccessCase({
+      fallback: {
+        success: true,
+        id: "contenthash123",
+        downloaderId: "d-1",
+        downloaderName: "qBittorrent",
+        attemptedDownloaders: ["qBittorrent"],
+      },
+      gdId: "gd-content",
+      gameId,
+      hash: "contenthash123",
+      title: "A release with a different title",
+    });
+    mockGameRow(gameId, "Test Game", [
+      {
+        id: 4242,
+        name: "Test Game Update 1.2",
+        category: "update",
+        gameType: 14,
+      },
+    ]);
+
+    await postDownload({
+      url: "https://example.com/update.torrent",
+      title: "A release with a different title",
+      gameId,
+      releaseCategory: "update",
+      igdbContentId: 4242,
+    });
+
+    expect(storage.addGameDownload).toHaveBeenCalledWith(
+      expect.objectContaining({
+        gameId,
+        category: "update",
+        igdbContentId: 4242,
+      })
+    );
+  });
+
+  it("rejects a download when its IGDB entry and selected content category differ", async () => {
+    const gameId = "123e4567-e89b-12d3-a456-426614174006";
+    mockEnabledQb();
+    mockGameRow(gameId, "Test Game", [
+      {
+        id: 4242,
+        name: "Test Game Expansion",
+        category: "dlc",
+        gameType: 1,
+      },
+    ]);
+
+    const response = await request(app).post("/api/downloads").send({
+      url: "https://example.com/expansion.torrent",
+      title: "Test Game Expansion",
+      gameId,
+      releaseCategory: "update",
+      igdbContentId: 4242,
+    });
+
+    expect(response.status).toBe(400);
+    expect(DownloaderManager.addDownloadWithFallback).not.toHaveBeenCalled();
+    expect(storage.addGameDownload).not.toHaveBeenCalled();
   });
 
   it("rejects an unknown release category", async () => {

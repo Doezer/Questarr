@@ -2083,6 +2083,7 @@ export class MemStorage implements IStorage {
       errorMessage: insertGameDownload.errorMessage ?? null,
       fileSize: insertGameDownload.fileSize ?? null,
       category: insertGameDownload.category ?? null,
+      igdbContentId: insertGameDownload.igdbContentId ?? null,
       addedAt: new Date(),
       completedAt: null,
     };
@@ -4724,6 +4725,7 @@ export class DatabaseStorage implements IStorage {
         errorMessage: gameDownloads.errorMessage,
         fileSize: gameDownloads.fileSize,
         category: gameDownloads.category,
+        igdbContentId: gameDownloads.igdbContentId,
         addedAt: gameDownloads.addedAt,
         completedAt: gameDownloads.completedAt,
         downloaderName: downloaders.name,

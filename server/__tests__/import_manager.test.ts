@@ -157,6 +157,68 @@ describe("ImportManager", () => {
     }
   });
 
+  it("links an imported file to the exact IGDB content entry used to search its download", async () => {
+    const importedPath = path.resolve("update", "unrelated-release-name.nsp");
+    storage.getGameDownload.mockResolvedValue({
+      id: "dl-content",
+      gameId: "g1",
+      igdbContentId: 4242,
+    });
+    const contentStorage = Object.assign(storage, {
+      getGameFiles: vi.fn().mockResolvedValue([]),
+      addGameFile: vi.fn(async (file: Record<string, unknown>) => ({ id: "gf-new", ...file })),
+      updateGameFileContentId: vi.fn(),
+    });
+    fsMock.stat.mockResolvedValue({ isFile: () => true, size: 4 });
+    const getGameEditions = vi
+      .spyOn(igdbClient, "getGameEditions")
+      .mockResolvedValue({ base: null, editions: [] });
+    const game = makeGame({
+      id: "g1",
+      title: "My Game",
+      igdbId: 42,
+      expansions: [
+        {
+          id: 4242,
+          name: "My Game Update v1",
+          category: "update",
+          gameType: 14,
+          coverUrl: "",
+          releaseDate: "",
+        },
+      ],
+    });
+    const manager = new ImportManager(
+      contentStorage as never,
+      pathService as never,
+      platformService as never,
+      archiveService as never
+    );
+    const recordImportedFiles = (
+      manager as unknown as {
+        recordImportedFiles: (...args: unknown[]) => Promise<void>;
+      }
+    ).recordImportedFiles.bind(manager);
+
+    try {
+      await recordImportedFiles("dl-content", game, [importedPath], "Unrelated release name");
+
+      expect(contentStorage.addGameFile).toHaveBeenCalledWith(
+        expect.objectContaining({
+          filePath: importedPath,
+          category: "update",
+          igdbContentId: 4242,
+        })
+      );
+    } finally {
+      getGameEditions.mockRestore();
+      Reflect.deleteProperty(storage, "getGameFiles");
+      Reflect.deleteProperty(storage, "addGameFile");
+      Reflect.deleteProperty(storage, "updateGameFileContentId");
+      fsMock.stat.mockReset().mockResolvedValue({ isDirectory: () => false });
+    }
+  });
+
   it("reports an import as in flight until it finishes and ignores a second start", async () => {
     let releaseDownload!: (value: unknown) => void;
     storage.getGameDownload.mockReturnValueOnce(

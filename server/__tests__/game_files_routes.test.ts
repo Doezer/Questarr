@@ -131,6 +131,7 @@ describe("Game file routes", () => {
         state: "missing",
         libraryPath: gameDir,
         pathType: "directory",
+        browsePath: path.dirname(gameDir),
       });
     });
 

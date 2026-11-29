@@ -399,6 +399,9 @@ export const gameDownloads = sqliteTable(
     // The category the user picked when claiming the download (main, update, dlc...); null when
     // it was only ever inferred from the title.
     category: text("category"),
+    // Set when the download was launched from a specific IGDB Content entry. The import
+    // workflow uses this exact target instead of guessing from the release title.
+    igdbContentId: integer("igdb_content_id"),
     addedAt: integer("added_at", { mode: "timestamp_ms" }).default(
       sql`(strftime('%s', 'now') * 1000)`
     ),

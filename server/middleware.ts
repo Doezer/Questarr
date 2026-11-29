@@ -569,6 +569,7 @@ export const sanitizeDownloaderDownloadData = [
     .optional()
     .isIn(["main", "update", "dlc", "extra", "packs"])
     .withMessage("Invalid release category"),
+  body("igdbContentId").optional().isInt({ min: 1 }).withMessage("Invalid IGDB content ID").toInt(),
   body("downloadType")
     .optional()
     .trim()

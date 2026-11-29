@@ -3277,7 +3277,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const gameId = (req.params as { gameId: string }).gameId;
         const game = await resolveOwnedGame(gameId, req.user!.id, res);
         if (!game) return;
-        if (!game.libraryPath) return res.json({ state: "unset", libraryPath: null });
+        if (!game.libraryPath) {
+          return res.json({ state: "unset", libraryPath: null, pathType: null, browsePath: null });
+        }
 
         const storedPath = path.resolve(game.libraryPath);
         const trackedFiles = await storage.getGameFiles(game.id);
@@ -3287,17 +3289,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
         try {
           const stats = await fs.promises.stat(game.libraryPath);
+          const pathType = stats.isFile() ? "file" : "directory";
           return res.json({
             state: "available",
             libraryPath: game.libraryPath,
-            pathType: stats.isFile() ? "file" : "directory",
+            pathType,
+            browsePath: pathType === "file" ? path.dirname(game.libraryPath) : game.libraryPath,
           });
         } catch (error) {
           if (!isExpectedFsError(error)) throw error;
+          const pathType = storedPathIsFile ? "file" : "directory";
           return res.json({
             state: "missing",
             libraryPath: game.libraryPath,
-            pathType: storedPathIsFile ? "file" : "directory",
+            pathType,
+            browsePath: path.dirname(game.libraryPath),
           });
         }
       } catch (error) {
@@ -3741,6 +3747,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
       routesLogger.warn({ error, igdbId: game.igdbId }, "Failed to fetch IGDB game content");
     }
     return { items: Array.from(byId.values()), videos };
+  };
+
+  const validateDownloadContentTarget = async (
+    game: Game,
+    userId: string,
+    releaseCategory: string | undefined,
+    igdbContentId: number | undefined
+  ): Promise<string | null> => {
+    if (igdbContentId == null) return null;
+    if (releaseCategory == null) {
+      return "Release category is required when linking a download to IGDB content";
+    }
+
+    const { items } = await getContentItemsForGame(game, userId);
+    const selectedContent = items.find((item) => item.id === igdbContentId);
+    if (!selectedContent) return "IGDB content entry does not belong to this game's content";
+    if (selectedContent.category !== releaseCategory) {
+      return "Release category does not match IGDB content";
+    }
+    return null;
   };
 
   app.get(
@@ -5252,10 +5278,39 @@ export async function registerRoutes(app: Express): Promise<Server> {
     async (req: Request, res: Response) => {
       try {
         const { id } = req.params as { id: string };
-        const { url, title, category, downloadPath, priority, downloadType, password } = req.body;
+        const {
+          url,
+          title,
+          category,
+          downloadPath,
+          priority,
+          downloadType,
+          password,
+          gameId,
+          releaseCategory,
+          igdbContentId,
+        } = req.body;
 
         if (!url || !title) {
           return res.status(400).json({ error: "URL and title are required" });
+        }
+
+        const trackedGame =
+          gameId && releaseCategory != null
+            ? await resolveOwnedGame(gameId, req.user!.id, res)
+            : undefined;
+        if (gameId && releaseCategory != null && !trackedGame) return;
+        if (igdbContentId != null) {
+          if (!trackedGame) {
+            return res.status(400).json({ error: "IGDB content requires a linked game download" });
+          }
+          const contentError = await validateDownloadContentTarget(
+            trackedGame,
+            req.user!.id,
+            releaseCategory,
+            igdbContentId
+          );
+          if (contentError) return res.status(400).json({ error: contentError });
         }
 
         const downloader = await storage.getDownloader(id);
@@ -5276,6 +5331,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
           downloadType,
           password,
         });
+
+        if (trackedGame && result.success) {
+          const rawDownloadHash = result.id ?? result.correlationTag;
+          const downloadHash = rawDownloadHash
+            ? normalizeDownloadHash(rawDownloadHash)
+            : rawDownloadHash;
+          if (downloadHash) {
+            try {
+              await storage.addGameDownload({
+                gameId: trackedGame.id,
+                downloaderId: id,
+                downloadHash,
+                downloadTitle: title,
+                status: "downloading",
+                downloadType: downloadType || "torrent",
+                category: releaseCategory,
+                igdbContentId: igdbContentId ?? null,
+              });
+              await storage.updateGameStatus(
+                trackedGame.id,
+                { status: "downloading" },
+                { preserveCurated: true }
+              );
+              await storage.updateGameSearchResultsAvailable(trackedGame.id, false);
+            } catch (error) {
+              routesLogger.error(
+                { error, gameId: trackedGame.id },
+                "Failed to link direct download to game"
+              );
+            }
+          }
+        }
 
         return res.json(result);
       } catch (error) {
@@ -6004,6 +6091,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           downloadType,
           password,
           releaseCategory,
+          igdbContentId,
         } = req.body;
 
         if (!url || !title) {
@@ -6013,7 +6101,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // gameId comes from the request body, so verify ownership before
         // touching the downloader: otherwise a user who knows another user's
         // game UUID could link a download to that game and flip its status.
-        if (gameId && !(await resolveOwnedGame(gameId, req.user!.id, res))) return;
+        const ownedGame = gameId ? await resolveOwnedGame(gameId, req.user!.id, res) : undefined;
+        if (gameId && !ownedGame) return;
+        if (igdbContentId != null) {
+          if (!ownedGame) {
+            return res.status(400).json({ error: "IGDB content requires a linked game download" });
+          }
+          const contentError = await validateDownloadContentTarget(
+            ownedGame,
+            req.user!.id,
+            releaseCategory,
+            igdbContentId
+          );
+          if (contentError) return res.status(400).json({ error: contentError });
+        }
 
         const enabledDownloaders = await storage.getEnabledDownloaders();
         if (enabledDownloaders.length === 0) {
@@ -6064,6 +6165,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               status: "downloading",
               downloadType: downloadType || "torrent",
               category: releaseCategory ?? null,
+              igdbContentId: igdbContentId ?? null,
             });
 
             // An update/DLC grabbed for a game the user is playing (or has

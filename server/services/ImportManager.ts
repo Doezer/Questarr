@@ -1475,10 +1475,20 @@ export class ImportManager {
   ): Promise<void> {
     if (filesPlaced.length === 0) return;
 
-    const suggestion = await this.suggestImportContent(game, downloadTitle);
-    const explicitContentItems = placedFileCategories?.some((entry) => entry.igdbContentId != null)
-      ? await this.getImportContentItems(game)
-      : [];
+    const download = await this.storage.getGameDownload(downloadId);
+    const downloadContentId = download?.gameId === game.id ? download.igdbContentId : null;
+    const suggestion =
+      downloadContentId == null ? await this.suggestImportContent(game, downloadTitle) : null;
+    const needsContentItems =
+      downloadContentId != null ||
+      placedFileCategories?.some((entry) => entry.igdbContentId != null);
+    const contentItems = needsContentItems ? await this.getImportContentItems(game) : [];
+    const downloadContent =
+      downloadContentId != null
+        ? contentItems.find((item) => item.id === downloadContentId)
+        : undefined;
+    const downloadContentFileCategory =
+      downloadContent?.category === "packs" ? "extra" : downloadContent?.category;
     const existing = await this.storage.getGameFiles(game.id);
     const existingByPath = new Map(existing.map((file) => [path.resolve(file.filePath), file]));
     for (const [index, filePath] of filesPlaced.entries()) {
@@ -1491,22 +1501,25 @@ export class ImportManager {
         ? selected.category === "packs"
           ? "extra"
           : selected.category
-        : importedFileCategory(resolvedPath);
-      const suggestionMatchesSelected =
-        suggestion != null && contentSuggestionMatchesFile(suggestion.category, category);
+        : (downloadContentFileCategory ?? importedFileCategory(resolvedPath));
+      const contentIdToLink = selected?.igdbContentId ?? downloadContentId;
       const selectedContent =
-        selected?.igdbContentId != null
-          ? explicitContentItems.find((item) => item.id === selected.igdbContentId)
+        contentIdToLink != null
+          ? contentItems.find((item) => item.id === contentIdToLink)
           : undefined;
       const explicitContentMatches =
         selectedContent != null && contentSuggestionMatchesFile(selectedContent.category, category);
+      const suggestionMatchesSelected =
+        contentIdToLink == null &&
+        suggestion != null &&
+        contentSuggestionMatchesFile(suggestion.category, category);
       const existingFile = existingByPath.get(resolvedPath);
       if (existingFile) {
         const contentId =
           explicitContentMatches &&
           selectedContent != null &&
           contentSuggestionMatchesFile(selectedContent.category, existingFile.category)
-            ? selected?.igdbContentId
+            ? contentIdToLink
             : undefined;
         // Never overwrite a user association read from storage. A title-based
         // suggestion applies only to a row created by this transfer, not older
@@ -1526,7 +1539,7 @@ export class ImportManager {
         filePath: resolvedPath,
         fileSize: typeof stats.size === "number" ? stats.size : null,
         ...(explicitContentMatches
-          ? { igdbContentId: selected?.igdbContentId }
+          ? { igdbContentId: contentIdToLink }
           : suggestion && suggestionMatchesSelected
             ? { igdbContentId: suggestion.id }
             : {}),

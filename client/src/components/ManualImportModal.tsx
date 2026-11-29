@@ -102,10 +102,30 @@ export default function ManualImportModal({
     enabled: open && !game,
     staleTime: 24 * 60 * 60 * 1000,
   });
-  const { data: importConfig } = useQuery<ImportConfig>({
+  const { data: importConfig, isFetched: importConfigFetched } = useQuery<ImportConfig>({
     queryKey: ["/api/imports/config"],
     enabled: open,
   });
+  const { data: gamePathStatus, isFetched: gamePathStatusFetched } = useQuery<{
+    state: "unset" | "available" | "missing";
+    libraryPath: string | null;
+    pathType: "file" | "directory" | null;
+    browsePath: string | null;
+  }>({
+    queryKey: [`/api/games/${game?.id}/library-path-status`],
+    queryFn: async () => {
+      const response = await apiRequest("GET", `/api/games/${game!.id}/library-path-status`);
+      return response.json();
+    },
+    enabled: open && !!game,
+  });
+
+  const gameBrowserInitialPath =
+    game && gamePathStatus?.browsePath
+      ? gamePathStatus.browsePath
+      : game
+        ? (importConfig?.libraryRoot ?? "/")
+        : "/";
 
   const libraryShortcuts = useMemo(() => {
     if (!importConfig?.libraryRoot) return undefined;
@@ -114,9 +134,13 @@ export default function ManualImportModal({
 
   useEffect(() => {
     if (!open) return;
+    if (game && (!gamePathStatusFetched || !importConfigFetched)) {
+      setFileBrowserOpen(false);
+      return;
+    }
     setFileBrowserOpen(true);
     sourceSelectedRef.current = false;
-  }, [open]);
+  }, [open, game, gamePathStatusFetched, importConfigFetched]);
 
   useEffect(() => {
     if (open && importConfig?.transferMode && transferMode === "") {
@@ -574,6 +598,7 @@ export default function ManualImportModal({
             }
           }}
           root="/"
+          initialPath={gameBrowserInitialPath}
           {...(libraryShortcuts ? { shortcuts: libraryShortcuts } : {})}
           {...(game
             ? { mode: "file" as const, title: "Select file", onSelect: handleFileSelect }

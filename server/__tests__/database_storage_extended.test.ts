@@ -524,6 +524,24 @@ describe("DatabaseStorage Extended Coverage", () => {
       return { userId, game, downloader };
     }
 
+    it("persists the IGDB content target alongside a game download", async () => {
+      const { game, downloader } = await setup();
+
+      const download = await storage.addGameDownload({
+        gameId: game.id,
+        downloaderId: downloader.id,
+        downloadHash: "content-target-hash",
+        downloadTitle: "Release name does not need to match IGDB",
+        status: "downloading",
+        downloadType: "torrent",
+        category: "update",
+        igdbContentId: 4242,
+      } as InsertGameDownload);
+
+      expect((await storage.getGameDownload(download!.id))?.igdbContentId).toBe(4242);
+      expect((await storage.getDownloadsByGameId(game.id))[0]?.igdbContentId).toBe(4242);
+    });
+
     it("getUnlinkedImportReviews returns only game_link_required downloads", async () => {
       const { game, downloader } = await setup();
 

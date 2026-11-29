@@ -277,6 +277,7 @@ export const gameDownloads = pgTable(
     errorMessage: text("error_message"),
     fileSize: bigint("file_size", { mode: "number" }),
     category: text("category"),
+    igdbContentId: integer("igdb_content_id"),
     addedAt: timestampMs("added_at").default(sql`(EXTRACT(EPOCH FROM now()) * 1000)::bigint`),
     completedAt: timestampMs("completed_at"),
   },

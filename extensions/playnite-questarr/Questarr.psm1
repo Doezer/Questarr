@@ -432,7 +432,7 @@ function Invoke-QuestarrConnect {
     # A running sync keeps the connection it started with and shares the
     # session queue: switching servers under it could hand a queued session
     # to the wrong account.
-    if (Test-QuestarrWorkerRunning -or
+    if ((Test-QuestarrWorkerRunning) -or
         ($CurrentExtensionDataPath -and (Test-QuestarrSyncLock -DataDir $CurrentExtensionDataPath))) {
         $PlayniteApi.Dialogs.ShowMessage("A Questarr sync is still running. Wait for it to finish, then connect again.", "Questarr") | Out-Null
         return

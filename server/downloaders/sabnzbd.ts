@@ -768,14 +768,28 @@ export class SABnzbdClient implements DownloaderClient {
 
   async removeDownload(
     id: string,
-    _deleteFiles?: boolean
+    deleteFiles = false
   ): Promise<{ success: boolean; message: string }> {
-    try {
-      const url = this.getApiUrl("queue", { name: "delete", value: id });
-      const response = await this.fetchWithFallback(url);
-      const data = await response.json();
+    // SABnzbd's bool_conv() is int(), so only "1" deletes files. Omitting the
+    // flag keeps the documented default of leaving completed files in place.
+    const params: Record<string, string> = { name: "delete", value: id };
+    if (deleteFiles) {
+      params.del_files = "1";
+    }
 
-      if (data.status === true) {
+    try {
+      const queueResponse = await this.fetchWithFallback(this.getApiUrl("queue", params));
+      const queueData = await queueResponse.json();
+      if (queueData.status === true) {
+        return { success: true, message: "NZB removed" };
+      }
+
+      // A completed import has already left the queue. mode=queue then returns
+      // status false, and the job has to be deleted from history (Sonarr/Radarr
+      // do the same). History is not tried when the queue call itself throws.
+      const historyResponse = await this.fetchWithFallback(this.getApiUrl("history", params));
+      const historyData = await historyResponse.json();
+      if (historyData.status === true) {
         return { success: true, message: "NZB removed" };
       }
 

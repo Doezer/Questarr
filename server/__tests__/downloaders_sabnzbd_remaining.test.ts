@@ -995,4 +995,67 @@ describe("sabnzbd remaining regression coverage", () => {
       privateClient.getFromHistory("confirmed-missing", { throwOnError: true })
     ).resolves.toBeNull();
   });
+
+  it("deletes a finished job from history when the queue no longer has it", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const status = (ok: boolean) => ({ ok: true, json: async () => ({ status: ok }) }) as Response;
+
+    fetchWithFallbackSpy.mockResolvedValueOnce(status(false)).mockResolvedValueOnce(status(true));
+
+    await expect(client.removeDownload("SABnzbd_nzo_done", true)).resolves.toEqual({
+      success: true,
+      message: "NZB removed",
+    });
+
+    const requestedUrls = fetchWithFallbackSpy.mock.calls.map(([url]) => new URL(url as string));
+    expect(requestedUrls).toHaveLength(2);
+    expect(requestedUrls[0].searchParams.get("mode")).toBe("queue");
+    expect(requestedUrls[0].searchParams.get("name")).toBe("delete");
+    expect(requestedUrls[0].searchParams.get("value")).toBe("SABnzbd_nzo_done");
+    expect(requestedUrls[0].searchParams.get("del_files")).toBe("1");
+    expect(requestedUrls[1].searchParams.get("mode")).toBe("history");
+    expect(requestedUrls[1].searchParams.get("name")).toBe("delete");
+    expect(requestedUrls[1].searchParams.get("value")).toBe("SABnzbd_nzo_done");
+    expect(requestedUrls[1].searchParams.get("del_files")).toBe("1");
+  });
+
+  it("leaves del_files off and skips history when the queue delete succeeds", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    fetchWithFallbackSpy.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ status: true }),
+    } as Response);
+
+    await expect(client.removeDownload("SABnzbd_nzo_queue")).resolves.toEqual({
+      success: true,
+      message: "NZB removed",
+    });
+
+    expect(fetchWithFallbackSpy).toHaveBeenCalledTimes(1);
+    const url = new URL(fetchWithFallbackSpy.mock.calls[0][0] as string);
+    expect(url.searchParams.get("mode")).toBe("queue");
+    expect(url.searchParams.get("del_files")).toBeNull();
+  });
+
+  it("reports failure when neither the queue nor the history delete succeeds", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const failed = { ok: true, json: async () => ({ status: false }) } as Response;
+    fetchWithFallbackSpy.mockResolvedValueOnce(failed).mockResolvedValueOnce(failed);
+
+    await expect(client.removeDownload("missing", true)).resolves.toEqual({
+      success: false,
+      message: "Failed to remove NZB",
+    });
+
+    expect(fetchWithFallbackSpy).toHaveBeenCalledTimes(2);
+    expect(new URL(fetchWithFallbackSpy.mock.calls[1][0] as string).searchParams.get("mode")).toBe(
+      "history"
+    );
+    expect(
+      new URL(fetchWithFallbackSpy.mock.calls[1][0] as string).searchParams.get("del_files")
+    ).toBe("1");
+  });
 });

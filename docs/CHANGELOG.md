@@ -74,6 +74,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **Import into the right platform folder**: an import no longer ignores the game's target platform when choosing the platform folder, so a game goes into the folder of the platform it was added for (#1457).
+- **SABnzbd single-file jobs**: a SABnzbd job that is a single file is now imported from the correct source path instead of a wrong one (#1456).
 - **Release matching on titles with accents and short words**: the fallback that matches a release to a game now compares whole words, ignores accents and apostrophe forms, and matches glued release names on whole release words with a guard against sequels, so a short title no longer matches a longer one by accident (#1449, supersedes #1349, thanks to @egamer24).
 - **Wrong update ticked in the bundle dialog**: updates ticked in the download dialog are now tracked by release instead of list position, so fresh search results arriving while the dialog is open can no longer shift a tick onto a different (even blacklisted) update (Questarr-mgmt#70, #1433).
 - **Version detection in release names**: the version extraction used by automatic upgrades recognises more repackers and no longer trusts names that cannot be read reliably, so such releases are left alone instead of being taken as an upgrade (Questarr-mgmt#97, #1409).

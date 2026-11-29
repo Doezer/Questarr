@@ -524,6 +524,19 @@ export class SABnzbdClient implements DownloaderClient {
   // folder is still there. SABnzbd 5.1.3 has no API that removes it.
   static readonly COMPLETED_FILES_REMAIN =
     "SABnzbd left the completed files on disk. History delete only removes incomplete files from failed jobs.";
+  static readonly FAILED_OUTPUT_REMAINS =
+    "SABnzbd marked the job failed after writing its output to the completed folder. History delete only removes the incomplete folder, so the output would stay on disk.";
+
+  // Post-processing statuses that SABnzbd 5.1.3 cannot delete: PostProcessor.delete()
+  // only purges jobs that are still waiting (Queued) and ignores these, row included.
+  private static readonly POSTPROCESSING_STATUSES = new Set([
+    "QuickCheck",
+    "Verifying",
+    "Repairing",
+    "Extracting",
+    "Moving",
+    "Running",
+  ]);
 
   // SABnzbd moves finished jobs out of its "active" history into a separate
   // "archive" bucket once the configured history retention (job count/age) is
@@ -822,9 +835,25 @@ export class SABnzbdClient implements DownloaderClient {
       }
 
       const item = await this.fetchHistorySlot(id);
-      // Failed is not enough. del_files only deletes the incomplete folder, so a
-      // job that unpacked and then failed its script still has completed output.
-      if (item?.status === "Failed" && !this.failedOutputRemains(item)) {
+      if (!item) {
+        return { success: false, message: "Failed to remove NZB" };
+      }
+
+      // What SABnzbd 5.1.3 does with history delete + del_files=1, by status:
+      // - Queued/Downloading: the job is still waiting for post-processing, and
+      //   PostProcessor.delete() purges all of its data.
+      // - Failed: only the incomplete folder is removed. A job that unpacked and
+      //   then failed its script keeps its output in `storage`.
+      // - Completed: nothing is removed.
+      // - QuickCheck, Verifying, Extracting, Running, ...: nothing happens, not
+      //   even the row.
+      // Wherever files would stay, leave the row so the job stays visible.
+      const removable =
+        item.status === "Queued" ||
+        item.status === "Downloading" ||
+        (item.status === "Failed" && !this.failedOutputRemains(item));
+
+      if (removable) {
         const historyResponse = await this.fetchWithFallback(
           this.getApiUrl("history", { name: "delete", value: id, del_files: "1" })
         );
@@ -835,15 +864,21 @@ export class SABnzbdClient implements DownloaderClient {
         return { success: false, message: "Failed to remove NZB" };
       }
 
-      if (!item) {
-        return { success: false, message: "Failed to remove NZB" };
+      if (item.status === "Failed") {
+        return { success: false, message: SABnzbdClient.FAILED_OUTPUT_REMAINS };
       }
-
-      // Leave the history row. Dropping it would hide the job while the
-      // completed files are still in SABnzbd's complete folder.
+      if (item.status === "Completed") {
+        return { success: false, message: SABnzbdClient.COMPLETED_FILES_REMAIN };
+      }
+      if (SABnzbdClient.POSTPROCESSING_STATUSES.has(item.status)) {
+        return {
+          success: false,
+          message: `SABnzbd is still post-processing this job (${item.status}). It was not removed.`,
+        };
+      }
       return {
         success: false,
-        message: SABnzbdClient.COMPLETED_FILES_REMAIN,
+        message: `SABnzbd did not remove this job (status: ${item.status}).`,
       };
     } catch (error) {
       return {

@@ -1057,7 +1057,7 @@ describe("sabnzbd remaining regression coverage", () => {
 
     await expect(client.removeDownload(id, true)).resolves.toEqual({
       success: false,
-      message: SABnzbdClient.COMPLETED_FILES_REMAIN,
+      message: SABnzbdClient.FAILED_OUTPUT_REMAINS,
     });
 
     const requestedUrls = fetchWithFallbackSpy.mock.calls.map(([url]) => new URL(url as string));
@@ -1116,6 +1116,86 @@ describe("sabnzbd remaining regression coverage", () => {
       success: true,
       message: "NZB removed",
     });
+  });
+
+  it.each([
+    ["no storage", { storage: "" }],
+    [
+      "a Windows incomplete folder",
+      { path: "C:\\sab\\incomplete\\Game", storage: "C:\\sab\\incomplete\\Game\\Game.iso" },
+    ],
+  ])("deletes a failed job with %s", async (_label, paths) => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_failed";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Failed", paths)]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response);
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: true,
+      message: "NZB removed",
+    });
+    expect(
+      new URL(fetchWithFallbackSpy.mock.calls[2][0] as string).searchParams.get("del_files")
+    ).toBe("1");
+  });
+
+  it("deletes a job still waiting for post-processing with its files", async () => {
+    // PostProcessor.delete() purges a Queued job's data with del_files=1.
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_pp_waiting";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Queued", { storage: "" })]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response);
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: true,
+      message: "NZB removed",
+    });
+    const del = new URL(fetchWithFallbackSpy.mock.calls[2][0] as string).searchParams;
+    expect(del.get("mode")).toBe("history");
+    expect(del.get("del_files")).toBe("1");
+  });
+
+  it.each(["Verifying", "Repairing", "Extracting", "Moving", "Running", "QuickCheck"])(
+    "reports a job that is %s as still post-processing and does not delete it",
+    async (status) => {
+      const client = new SABnzbdClient(createDownloader());
+      const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+      const id = "SABnzbd_nzo_pp_busy";
+
+      fetchWithFallbackSpy
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+        .mockResolvedValueOnce(historyResponse([historySlot(id, status)]));
+
+      await expect(client.removeDownload(id, true)).resolves.toEqual({
+        success: false,
+        message: `SABnzbd is still post-processing this job (${status}). It was not removed.`,
+      });
+      expect(fetchWithFallbackSpy).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it("reports the real status of any other job it cannot remove", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_odd";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Deleted")]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: "SABnzbd did not remove this job (status: Deleted).",
+    });
+    expect(fetchWithFallbackSpy).toHaveBeenCalledTimes(2);
   });
 
   it("removes a finished job from history without deleting files when deleteFiles is false", async () => {

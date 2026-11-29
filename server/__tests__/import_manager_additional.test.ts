@@ -757,6 +757,28 @@ describe("ImportManager - shouldSkipPCPlatform", () => {
     }
   );
 
+  it.each([
+    // the case of the report: the first listed platform with a folder name is PS4
+    {
+      target: 6,
+      platforms: ["Google Stadia", "PlayStation 4", "PC (Microsoft Windows)"],
+      folder: "PC",
+    },
+    { target: 48, platforms: ["PC (Microsoft Windows)", "PlayStation 4"], folder: "PS4" },
+    { target: null, platforms: ["PlayStation 4", "PC (Microsoft Windows)"], folder: "PS4" },
+    { target: 999999, platforms: ["PlayStation 4"], folder: "PS4" },
+  ])(
+    "puts a game with target platform $target in the $folder folder",
+    async ({ target, platforms, folder }) => {
+      await expect(
+        makeManager(makeStorage()).resolveLibraryPlatformFolder(
+          { platforms, targetPlatformId: target },
+          []
+        )
+      ).resolves.toBe(folder);
+    }
+  );
+
   it("marks completed when game platform is excluded by importPlatformIds filter", async () => {
     const storage = makeStorage();
     storage.getGameDownload.mockResolvedValue({

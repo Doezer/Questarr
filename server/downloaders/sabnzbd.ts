@@ -848,44 +848,66 @@ export class SABnzbdClient implements DownloaderClient {
       // - QuickCheck, Verifying, Extracting, Running, ...: nothing happens, not
       //   even the row.
       // Wherever files would stay, leave the row so the job stays visible.
-      const removable =
-        item.status === "Queued" ||
-        item.status === "Downloading" ||
-        (item.status === "Failed" && !this.failedOutputRemains(item));
+      const waiting = item.status === "Queued" || item.status === "Downloading";
+      const removable = waiting || (item.status === "Failed" && !this.failedOutputRemains(item));
+      if (!removable) {
+        return this.notRemoved(item);
+      }
 
-      if (removable) {
-        const historyResponse = await this.fetchWithFallback(
-          this.getApiUrl("history", { name: "delete", value: id, del_files: "1" })
-        );
-        const historyData = await historyResponse.json();
-        if (historyData.status === true) {
-          return { success: true, message: "NZB removed" };
-        }
+      const historyResponse = await this.fetchWithFallback(
+        this.getApiUrl("history", { name: "delete", value: id, del_files: "1" })
+      );
+      const historyData = await historyResponse.json();
+      if (historyData.status !== true) {
         return { success: false, message: "Failed to remove NZB" };
       }
+      if (!waiting) {
+        return { success: true, message: "NZB removed" };
+      }
 
-      if (item.status === "Failed") {
-        return { success: false, message: SABnzbdClient.FAILED_OUTPUT_REMAINS };
-      }
-      if (item.status === "Completed") {
-        return { success: false, message: SABnzbdClient.COMPLETED_FILES_REMAIN };
-      }
-      if (SABnzbdClient.POSTPROCESSING_STATUSES.has(item.status)) {
+      // A waiting job can start post-processing between the lookup above and the
+      // delete, and SABnzbd answers status true while leaving it alone. Jobs in
+      // post-processing have no database row yet, so a purged job is gone from
+      // history. If it is still listed, report what it is doing now.
+      let after: SABnzbdHistory["slots"][number] | null;
+      try {
+        after = await this.fetchHistorySlot(id, { throwOnError: true });
+      } catch {
         return {
           success: false,
-          message: `SABnzbd is still post-processing this job (${item.status}). It was not removed.`,
+          message: "SABnzbd accepted the delete, but the job's state could not be confirmed.",
         };
       }
-      return {
-        success: false,
-        message: `SABnzbd did not remove this job (status: ${item.status}).`,
-      };
+      return after ? this.notRemoved(after) : { success: true, message: "NZB removed" };
     } catch (error) {
       return {
         success: false,
         message: getErrorMessage(error),
       };
     }
+  }
+
+  // Why a job that is still in SABnzbd's history was not removed with its files.
+  private notRemoved(item: SABnzbdHistory["slots"][number]): {
+    success: boolean;
+    message: string;
+  } {
+    if (item.status === "Failed" && this.failedOutputRemains(item)) {
+      return { success: false, message: SABnzbdClient.FAILED_OUTPUT_REMAINS };
+    }
+    if (item.status === "Completed") {
+      return { success: false, message: SABnzbdClient.COMPLETED_FILES_REMAIN };
+    }
+    if (SABnzbdClient.POSTPROCESSING_STATUSES.has(item.status)) {
+      return {
+        success: false,
+        message: `SABnzbd is still post-processing this job (${item.status}). It was not removed.`,
+      };
+    }
+    return {
+      success: false,
+      message: `SABnzbd did not remove this job (status: ${item.status}).`,
+    };
   }
 
   async getFreeSpace(): Promise<number> {

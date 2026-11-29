@@ -1152,7 +1152,12 @@ describe("sabnzbd remaining regression coverage", () => {
     fetchWithFallbackSpy
       .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
       .mockResolvedValueOnce(historyResponse([historySlot(id, "Queued", { storage: "" })]))
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response);
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response)
+      // A purged job has no database row yet, so it is gone from history.
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce(historyResponse([]));
 
     await expect(client.removeDownload(id, true)).resolves.toEqual({
       success: true,
@@ -1161,6 +1166,41 @@ describe("sabnzbd remaining regression coverage", () => {
     const del = new URL(fetchWithFallbackSpy.mock.calls[2][0] as string).searchParams;
     expect(del.get("mode")).toBe("history");
     expect(del.get("del_files")).toBe("1");
+  });
+
+  it("does not report a queued job as removed when it started post-processing first", async () => {
+    // SABnzbd answers status true but PostProcessor.delete() leaves an active job alone.
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_pp_raced";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Queued", { storage: "" })]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Extracting", { storage: "" })]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: "SABnzbd is still post-processing this job (Extracting). It was not removed.",
+    });
+  });
+
+  it("does not report a queued job as removed when the check after the delete cannot reach SABnzbd", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_pp_unknown";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Queued", { storage: "" })]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response)
+      .mockRejectedValue(new Error("connection refused"));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: "SABnzbd accepted the delete, but the job's state could not be confirmed.",
+    });
   });
 
   it.each(["Verifying", "Repairing", "Extracting", "Moving", "Running", "QuickCheck"])(

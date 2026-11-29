@@ -1179,6 +1179,10 @@ function Send-QuestarrPlaySession {
             if ($text -match '"code"\s*:\s*"GAME_NOT_FOUND"') { return "notfound" }
             return "retry:404"
         }
+        if ($status -eq 400 -and (Get-QuestarrErrorBody $_) -match 'cannot end in the future') {
+            # A clock a few minutes ahead of the server's: it passes by itself.
+            return "retry:400"
+        }
         if ($status -ge 400 -and $status -lt 500 -and $status -notin 401, 403, 408, 429) {
             return "skipped"
         }
@@ -1971,7 +1975,7 @@ function OnGameStopped {
     param($eventArgs)
 
     $config = Get-QuestarrConfig
-    if ($null -eq $config -or -not $config.TrackPlayTime) { return }
+    if ($null -eq $config) { return }
 
     $game = $eventArgs.Game
     $key = $game.Id.ToString()
@@ -1998,6 +2002,10 @@ function OnGameStopped {
     catch {
         $__logger.Error("Questarr: could not record the stop time: $($_.Exception.Message)")
     }
+
+    # Tracking may have been switched off while the game ran: the launch-time
+    # marker is replaced above, but no session is queued.
+    if (-not $config.TrackPlayTime) { return }
 
     if ($null -ne $startedAt -and -not [string]::IsNullOrWhiteSpace($game.Name)) {
         # Quickly closed launches are noise, and the server caps a session at 24 hours.

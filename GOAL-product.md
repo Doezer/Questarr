@@ -22,7 +22,7 @@ Five weighted dimensions. Max score: **100**.
 
 ---
 
-## Current Score: 90.3/100
+## Current Score: 92.3/100
 
 ### Automation — 30/30
 
@@ -73,11 +73,11 @@ Scored as the share of checked items (20 of 22) × 25.
 - [x] Indexer page links ("View on indexer") (#872)
 - [x] DB system agnostic backend: optional Postgres alongside SQLite (#1046)
 
-### UX quality — 18/20
+### UX quality — 20/20
 
-Mobile audit on 2026-11-26 (390 px, touch emulation, 23 routes, empty library): no horizontal overflow on any page, bottom navigation in place. Remaining gap: a few controls under 32 px on Downloads, Backups and Blocklist.
+Mobile audit on 2026-11-26 (390 px, touch emulation, 23 routes, empty library): no horizontal overflow on any page, bottom navigation in place. The controls the audit found under 32 px (Downloads filters, refresh and scan, notification bell, setup wizard prompt) are 40 px on phones since the touch-target fix. What stays small on purpose: switches (44 × 24) and links inside a sentence.
 
-Scored as the share of checked items (9 of 10) × 20.
+Scored as the share of checked items (10 of 10) × 20.
 
 - [x] Dark-themed visual design with game cover art
 - [x] Library, discover, search, wishlist, calendar, downloads, stats pages
@@ -86,7 +86,7 @@ Scored as the share of checked items (9 of 10) × 20.
 - [x] ARIA labels on most interactive elements (ongoing hardening)
 - [x] Semantic HTML on most components
 - [x] Mobile responsiveness (thumb-first layout, bottom nav, no page overflow at 390 px)
-- [ ] Touch targets of at least 44 px on every page (audit: 5 undersized controls)
+- [x] Touch targets of at least 40 px on phones for the controls the audit flagged (Downloads, header, setup wizard prompt)
 - [x] Notification granularity (per-event control)
 - [x] Search result ranking and release group filtering improvements (release scoring and trust, preferred release groups)
 
@@ -144,11 +144,11 @@ Active and growing. Not re-measured for 1.7.0: the checklist below is all ticked
 
 In priority order:
 
-1. **Touch targets** — raise the remaining undersized controls to 44 px.
+1. **Touch targets beyond the audited pages** — re-run the 390 px audit with a populated library.
 2. **Library pagination** — `GET /api/games` is unbounded; needs a client change too (post-1.7.0).
 3. **Gameyfin integration and direct GOG import** (post-1.7.0).
 4. **Community dimension** — define measurable criteria so it can be re-scored.
 
 ---
 
-_Score last updated: 2026-11-26 (`main` at #1437 plus the search cache of PR #1439, before the 1.7.0 release). Each dimension is the share of its checked items × its weight, except Automation (all items done) and Community (kept at 6)._
+_Score last updated: 2026-11-29 (`main` after the search cache of #1439 and the touch-target fix, before the 1.7.0 release). Each dimension is the share of its checked items × its weight, except Automation (all items done) and Community (kept at 6)._

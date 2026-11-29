@@ -130,6 +130,9 @@ const STATUS_COLORS: Record<DownloadStatusType, string> = {
   unpacking: "text-purple-400",
 };
 
+/** Phone: filter tabs reach the 40 px touch size the rest of the page uses (desktop keeps the compact tabs). */
+const TOUCH_TAB = "max-md:min-h-10 max-md:min-w-10";
+
 export default function Downloads() {
   const { toast } = useToast();
   const hasShownErrorsRef = useRef<Set<string>>(new Set());
@@ -482,6 +485,7 @@ export default function Downloads() {
         <Button
           variant="outline"
           size="sm"
+          className="max-md:h-10 max-md:min-w-10"
           onClick={() => refetch()}
           data-testid="button-refresh"
           aria-label="Refresh downloads"
@@ -505,7 +509,7 @@ export default function Downloads() {
                   <button
                     key={s}
                     onClick={() => setStatusFilter(s)}
-                    className={`flex items-center gap-1 hover:underline transition-colors ${STATUS_COLORS[s]}`}
+                    className={`flex items-center gap-1 hover:underline transition-colors max-md:min-h-10 ${STATUS_COLORS[s]}`}
                     aria-label={`Filter by ${s}`}
                   >
                     <span className="font-semibold">{dl.counts[s]}</span>
@@ -534,7 +538,7 @@ export default function Downloads() {
             <button
               type="button"
               onClick={() => setSearchQuery("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center justify-center text-muted-foreground hover:text-foreground max-md:h-10 max-md:w-10"
               aria-label="Clear search"
             >
               <X className="h-3.5 w-3.5" />
@@ -550,13 +554,13 @@ export default function Downloads() {
             onValueChange={(value) => setStatusFilter(value as DownloadStatusType | "all")}
             aria-label="Filter downloads by status"
           >
-            <TabsList data-testid="filter-tabs">
-              <TabsTrigger value="all" data-testid="filter-all">
+            <TabsList data-testid="filter-tabs" className="max-md:h-12">
+              <TabsTrigger value="all" className={TOUCH_TAB} data-testid="filter-all">
                 All
               </TabsTrigger>
               <TabsTrigger
                 value="downloading"
-                className="flex items-center gap-1"
+                className={`flex items-center gap-1 ${TOUCH_TAB}`}
                 data-testid="filter-downloading"
               >
                 <Download className="h-3 w-3" />
@@ -565,7 +569,7 @@ export default function Downloads() {
               </TabsTrigger>
               <TabsTrigger
                 value="seeding"
-                className="flex items-center gap-1"
+                className={`flex items-center gap-1 ${TOUCH_TAB}`}
                 data-testid="filter-seeding"
               >
                 <ArrowUp className="h-3 w-3" />
@@ -574,7 +578,7 @@ export default function Downloads() {
               </TabsTrigger>
               <TabsTrigger
                 value="completed"
-                className="flex items-center gap-1"
+                className={`flex items-center gap-1 ${TOUCH_TAB}`}
                 data-testid="filter-completed"
               >
                 <CheckCircle2 className="h-3 w-3" />
@@ -583,7 +587,7 @@ export default function Downloads() {
               </TabsTrigger>
               <TabsTrigger
                 value="paused"
-                className="flex items-center gap-1"
+                className={`flex items-center gap-1 ${TOUCH_TAB}`}
                 data-testid="filter-paused"
               >
                 <Pause className="h-3 w-3" />
@@ -591,7 +595,7 @@ export default function Downloads() {
               </TabsTrigger>
               <TabsTrigger
                 value="error"
-                className="flex items-center gap-1"
+                className={`flex items-center gap-1 ${TOUCH_TAB}`}
                 data-testid="filter-error"
               >
                 <AlertCircle className="h-3 w-3" />
@@ -611,13 +615,15 @@ export default function Downloads() {
               onValueChange={(value) => setTypeFilter(value as DownloadType | "all")}
               aria-label="Filter downloads by protocol"
             >
-              <TabsList>
-                <TabsTrigger value="all">All</TabsTrigger>
-                <TabsTrigger value="torrent">
+              <TabsList className="max-md:h-12">
+                <TabsTrigger value="all" className={TOUCH_TAB}>
+                  All
+                </TabsTrigger>
+                <TabsTrigger value="torrent" className={TOUCH_TAB}>
                   <span className="md:hidden">Tor</span>
                   <span className="hidden md:inline">Torrents</span>
                 </TabsTrigger>
-                <TabsTrigger value="usenet">
+                <TabsTrigger value="usenet" className={TOUCH_TAB}>
                   <span className="md:hidden">NZB</span>
                   <span className="hidden md:inline">Usenet</span>
                 </TabsTrigger>
@@ -644,7 +650,7 @@ export default function Downloads() {
             variant="outline"
             size="sm"
             onClick={() => setBatchModalOpen(true)}
-            className="ml-auto flex items-center gap-2"
+            className="ml-auto flex items-center gap-2 max-md:h-10"
             aria-label="Scan unlinked downloads"
           >
             <ScanLine className="h-4 w-4" />

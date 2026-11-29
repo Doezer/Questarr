@@ -1767,19 +1767,6 @@ export class ImportManager {
 
     const transferMode = overridePlan.transferMode ?? config.transferMode;
 
-    // "Overwrite Existing Files" off: a confirmed import into a folder that already exists merges
-    // into it and never replaces it (fs.move/copy with overwrite would delete what is there).
-    let existingDestination: ImportReview["existingDestination"];
-    if (
-      !config.overwriteExisting &&
-      resolvedTarget !== path.resolve(resolvedOriginalPath) &&
-      (await fs.pathExists(resolvedTarget))
-    ) {
-      existingDestination = (await fs.stat(resolvedOriginalPath)).isDirectory()
-        ? "merge"
-        : "refuse";
-    }
-
     const planToExecute: ImportReview = {
       ...overridePlan,
       // Recomputed just below when sorting is enabled and no extraction is happening —
@@ -1787,7 +1774,6 @@ export class ImportManager {
       // categories applied afterward instead, via transferWithUnpack's post-extraction
       // reorganizeBySortExtras pass, since there's nothing to categorize here yet.
       fileCategories: undefined,
-      existingDestination,
       originalPath: resolvedOriginalPath,
       proposedPath,
       // Derived here, never taken from the client: it ends up as the game's library entry
@@ -1872,6 +1858,19 @@ export class ImportManager {
         download,
         current,
         async () => {
+          // "Overwrite Existing Files" off: a confirmed import into a folder that already exists
+          // merges into it and never replaces it (fs.move/copy with overwrite would delete what is
+          // there). Decided here, once the game lock is held and an upgrade has set the old
+          // version aside.
+          if (
+            !config.overwriteExisting &&
+            resolvedTarget !== path.resolve(resolvedOriginalPath) &&
+            (await fs.pathExists(resolvedTarget))
+          ) {
+            planToExecute.existingDestination = (await fs.stat(resolvedOriginalPath)).isDirectory()
+              ? "merge"
+              : "refuse";
+          }
           const transferred = await this.transferWithUnpack(
             planToExecute,
             transferMode,

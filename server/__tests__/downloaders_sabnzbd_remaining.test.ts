@@ -849,6 +849,57 @@ describe("sabnzbd remaining regression coverage", () => {
     });
   });
 
+  it("uses the job folder for a single-file job when the SABnzbd folders are not named incomplete/complete", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const privateClient = client as unknown as {
+      fetchWithFallback(url: string, options?: RequestInit): Promise<Response>;
+    };
+    const fetchWithFallbackSpy = vi.spyOn(privateClient, "fetchWithFallback");
+    const slot = (id: string, storage: string) => ({
+      nzo_id: id,
+      name: "Some.Game-GROUP",
+      status: "Completed",
+      fail_message: "",
+      path: "/downloads/intermediate/Some.Game-GROUP",
+      storage,
+      size: "1 GB",
+      bytes: 1024,
+      category: "games",
+    });
+    const queued = (id: string) =>
+      queueResponse([
+        {
+          nzo_id: id,
+          filename: "Some.Game-GROUP",
+          status: "Completed",
+          percentage: "100",
+          mb: "10",
+          mbleft: "0",
+          timeleft: "0:00:00",
+          cat: "games",
+          avg_age: "2",
+        },
+      ]);
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce(queued("single"))
+      .mockResolvedValueOnce(
+        historyResponse([slot("single", "/downloads/completed/Some.Game-GROUP/Some.Game.v1.0.iso")])
+      )
+      .mockResolvedValueOnce(queued("folder"))
+      .mockResolvedValueOnce(
+        historyResponse([slot("folder", "/downloads/completed/Some.Game-GROUP")])
+      );
+
+    await expect(client.getDownloadDetails("single")).resolves.toMatchObject({
+      downloadDir: "/downloads/completed/Some.Game-GROUP",
+    });
+    // A job folder as `storage` is kept as it is
+    await expect(client.getDownloadDetails("folder")).resolves.toMatchObject({
+      downloadDir: "/downloads/completed/Some.Game-GROUP",
+    });
+  });
+
   it("resolves the completed directory for Windows backslash-delimited history paths", async () => {
     const client = new SABnzbdClient(createDownloader());
     const privateClient = client as unknown as {

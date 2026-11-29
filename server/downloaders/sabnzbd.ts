@@ -675,12 +675,8 @@ export class SABnzbdClient implements DownloaderClient {
         storageSegments.length > 2 &&
         parentName &&
         storageName &&
-        [jobName, item.name].some(
-          (name) => name && name.toLowerCase() === parentName.toLowerCase()
-        ) &&
-        ![jobName, item.name].some(
-          (name) => name && name.toLowerCase() === storageName.toLowerCase()
-        )
+        [jobName, item.name].some((name) => name?.toLowerCase() === parentName.toLowerCase()) &&
+        ![jobName, item.name].some((name) => name?.toLowerCase() === storageName.toLowerCase())
       ) {
         return stripTrailingPathSeparators(normalizedStorage.slice(0, -storageName.length));
       }

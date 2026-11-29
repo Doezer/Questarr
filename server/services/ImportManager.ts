@@ -1867,9 +1867,7 @@ export class ImportManager {
             resolvedTarget !== path.resolve(resolvedOriginalPath) &&
             (await fs.pathExists(resolvedTarget))
           ) {
-            planToExecute.existingDestination = (await fs.stat(resolvedOriginalPath)).isDirectory()
-              ? "merge"
-              : "refuse";
+            planToExecute.destinationExists = true;
           }
           const transferred = await this.transferWithUnpack(
             planToExecute,

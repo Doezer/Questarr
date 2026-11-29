@@ -107,7 +107,7 @@ describe("ImportStrategies", () => {
 
   describe("PCImportStrategy.executeImport()", () => {
     it.each(["move", "copy"] as const)(
-      "existingDestination merge (%s): keeps the files already in the destination folder",
+      "destinationExists (%s): keeps the files already in the destination folder",
       async (mode) => {
         const root = tempDir();
         const source = path.join(root, "downloads", "Update-B");
@@ -122,7 +122,7 @@ describe("ImportStrategies", () => {
             originalPath: source,
             proposedPath: destination,
             strategy: "pc",
-            existingDestination: "merge",
+            destinationExists: true,
           },
           mode
         );
@@ -133,7 +133,7 @@ describe("ImportStrategies", () => {
       }
     );
 
-    it("existingDestination merge: refuses to replace a same-named file", async () => {
+    it("destinationExists: refuses to replace a same-named file", async () => {
       const root = tempDir();
       const source = path.join(root, "downloads", "Update-B");
       const destination = path.join(root, "library", "PC", "Game");
@@ -147,7 +147,7 @@ describe("ImportStrategies", () => {
             originalPath: source,
             proposedPath: destination,
             strategy: "pc",
-            existingDestination: "merge",
+            destinationExists: true,
           },
           "copy"
         )
@@ -155,7 +155,7 @@ describe("ImportStrategies", () => {
       expect(await fs.readFile(path.join(destination, "game.exe"), "utf8")).toBe("old");
     });
 
-    it("existingDestination refuse: a single file does not replace the destination", async () => {
+    it("destinationExists: a single file does not replace the destination", async () => {
       const root = tempDir();
       const source = path.join(root, "downloads", "game.iso");
       const destination = path.join(root, "library", "PC", "game.iso");
@@ -169,7 +169,7 @@ describe("ImportStrategies", () => {
             originalPath: source,
             proposedPath: destination,
             strategy: "pc",
-            existingDestination: "refuse",
+            destinationExists: true,
           },
           "move"
         )
@@ -178,7 +178,7 @@ describe("ImportStrategies", () => {
       expect(await fs.pathExists(source)).toBe(true);
     });
 
-    it("existingDestination merge: a source that already sits at the destination is a no-op", async () => {
+    it("destinationExists: a source that already sits at the destination is a no-op", async () => {
       const root = tempDir();
       const file = path.join(root, "library", "PC", "Game", "game.iso");
       await fs.outputFile(file, "iso");
@@ -190,7 +190,7 @@ describe("ImportStrategies", () => {
             originalPath: file,
             proposedPath: file,
             strategy: "pc",
-            existingDestination: "merge",
+            destinationExists: true,
           },
           "move"
         )
@@ -198,7 +198,7 @@ describe("ImportStrategies", () => {
       expect(await fs.readFile(file, "utf8")).toBe("iso");
     });
 
-    it("existingDestination merge: a copy that fails partway leaves no copied file behind to block a retry", async () => {
+    it("destinationExists: a copy that fails partway leaves no copied file behind to block a retry", async () => {
       const root = tempDir();
       const source = path.join(root, "downloads", "Update-B");
       const destination = path.join(root, "library", "PC", "Game");
@@ -221,7 +221,7 @@ describe("ImportStrategies", () => {
             originalPath: source,
             proposedPath: destination,
             strategy: "pc",
-            existingDestination: "merge",
+            destinationExists: true,
           },
           "copy"
         )
@@ -230,7 +230,7 @@ describe("ImportStrategies", () => {
       expect(await fs.readdir(destination)).toEqual(["keep.bin"]);
     });
 
-    it("without existingDestination (overwrite on) the destination is still replaced", async () => {
+    it("without destinationExists (overwrite on) the destination is still replaced", async () => {
       const root = tempDir();
       const source = path.join(root, "downloads", "Game");
       const destination = path.join(root, "library", "PC", "Game");

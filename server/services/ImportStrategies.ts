@@ -45,10 +45,10 @@ export interface ImportReview {
   // Set when the release goes to `update/` or `dlc/` inside this game folder.
   addonGameFolder?: string | undefined;
   // Set by a confirmed import while "Overwrite Existing Files" is off and the destination already
-  // exists: "merge" adds a directory's files to it file by file (a same-named file is refused),
-  // "refuse" is a single file that would replace it. Decided by the caller, which has checked the
-  // paths against the library and downloader roots.
-  existingDestination?: "merge" | "refuse" | undefined;
+  // exists: a directory source is merged into it file by file (a same-named file is refused) and a
+  // single file is refused, instead of replacing the destination. Decided by the caller, which has
+  // checked the paths against the library and downloader roots.
+  destinationExists?: boolean | undefined;
 }
 
 export interface FileCategoryEntry {
@@ -541,6 +541,11 @@ async function transferFile(
   const stats = await fs.stat(source);
   const hasExcludes = !!excludePaths && excludePaths.size > 0;
 
+  if (mergeIntoExisting && !stats.isDirectory()) {
+    // A single file would replace what is already at the destination.
+    throw new Error(`Destination already exists, refusing to overwrite: ${destination}`);
+  }
+
   if (stats.isDirectory() && (hasExcludes || !!addonRoot || mergeIntoExisting)) {
     // An update or DLC joining an `update/` or `dlc/` folder is merged file by file and never
     // overwritten: the whole-tree paths below replace the destination.
@@ -1021,10 +1026,7 @@ export class PCImportStrategy implements ImportStrategy {
     }
     // The whole-tree move/copy below replaces an existing destination, deleting what was in it:
     // with overwriting off, merge file by file instead (a same-named file is refused).
-    if (review.existingDestination === "refuse") {
-      throw new Error(`Destination already exists, refusing to overwrite: ${review.proposedPath}`);
-    }
-    const mergeIntoExisting = review.existingDestination === "merge";
+    const mergeIntoExisting = review.destinationExists === true;
     const modeUsed = await transferFile(
       review.originalPath,
       review.proposedPath,

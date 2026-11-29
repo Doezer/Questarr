@@ -509,7 +509,7 @@ export default function Downloads() {
                   <button
                     key={s}
                     onClick={() => setStatusFilter(s)}
-                    className={`flex items-center gap-1 hover:underline transition-colors ${STATUS_COLORS[s]}`}
+                    className={`flex items-center gap-1 hover:underline transition-colors max-md:min-h-10 ${STATUS_COLORS[s]}`}
                     aria-label={`Filter by ${s}`}
                   >
                     <span className="font-semibold">{dl.counts[s]}</span>
@@ -538,7 +538,7 @@ export default function Downloads() {
             <button
               type="button"
               onClick={() => setSearchQuery("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center justify-center text-muted-foreground hover:text-foreground max-md:h-10 max-md:w-10"
               aria-label="Clear search"
             >
               <X className="h-3.5 w-3.5" />

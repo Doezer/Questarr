@@ -520,6 +520,11 @@ export class SABnzbdClient implements DownloaderClient {
   // page large enough to contain it.
   private static readonly HISTORY_FALLBACK_LIMIT = "1000";
 
+  // Shown to ImportManager when deleteFiles was requested and the completed
+  // folder is still there. SABnzbd 5.1.3 has no API that removes it.
+  static readonly COMPLETED_FILES_REMAIN =
+    "SABnzbd left the completed files on disk. History delete only removes incomplete files from failed jobs.";
+
   // SABnzbd moves finished jobs out of its "active" history into a separate
   // "archive" bucket once the configured history retention (job count/age) is
   // exceeded -- see auto_history_purge() in SABnzbd's database layer. The
@@ -770,30 +775,57 @@ export class SABnzbdClient implements DownloaderClient {
     id: string,
     deleteFiles = false
   ): Promise<{ success: boolean; message: string }> {
-    // SABnzbd's bool_conv() is int(), so only "1" deletes files. Omitting the
-    // flag keeps the documented default of leaving completed files in place.
-    const params: Record<string, string> = { name: "delete", value: id };
+    // Queue delete with del_files=1 sets delete_all_data, so a job still in the
+    // queue really loses its files. History delete does not: SABnzbd 5.1.3 only
+    // removes get_incomplete_path(), and that query matches status = FAILED.
+    // A completed job's folder stays on disk, and report() still returns
+    // status true. Success here has to mean the files are gone, because
+    // ImportManager skips the auto-delete warning on success.
+    const queueParams: Record<string, string> = { name: "delete", value: id };
     if (deleteFiles) {
-      params.del_files = "1";
+      queueParams.del_files = "1";
     }
 
     try {
-      const queueResponse = await this.fetchWithFallback(this.getApiUrl("queue", params));
+      const queueResponse = await this.fetchWithFallback(this.getApiUrl("queue", queueParams));
       const queueData = await queueResponse.json();
       if (queueData.status === true) {
         return { success: true, message: "NZB removed" };
       }
 
-      // A completed import has already left the queue. mode=queue then returns
-      // status false, and the job has to be deleted from history (Sonarr/Radarr
-      // do the same). History is not tried when the queue call itself throws.
-      const historyResponse = await this.fetchWithFallback(this.getApiUrl("history", params));
-      const historyData = await historyResponse.json();
-      if (historyData.status === true) {
-        return { success: true, message: "NZB removed" };
+      if (!deleteFiles) {
+        const historyResponse = await this.fetchWithFallback(
+          this.getApiUrl("history", { name: "delete", value: id })
+        );
+        const historyData = await historyResponse.json();
+        if (historyData.status === true) {
+          return { success: true, message: "NZB removed" };
+        }
+        return { success: false, message: "Failed to remove NZB" };
       }
 
-      return { success: false, message: "Failed to remove NZB" };
+      const item = await this.fetchHistorySlot(id);
+      if (item?.status === "Failed") {
+        const historyResponse = await this.fetchWithFallback(
+          this.getApiUrl("history", { name: "delete", value: id, del_files: "1" })
+        );
+        const historyData = await historyResponse.json();
+        if (historyData.status === true) {
+          return { success: true, message: "NZB removed" };
+        }
+        return { success: false, message: "Failed to remove NZB" };
+      }
+
+      if (!item) {
+        return { success: false, message: "Failed to remove NZB" };
+      }
+
+      // Leave the history row. Dropping it would hide the job while the
+      // completed files are still in SABnzbd's complete folder.
+      return {
+        success: false,
+        message: SABnzbdClient.COMPLETED_FILES_REMAIN,
+      };
     } catch (error) {
       return {
         success: false,

@@ -1200,10 +1200,15 @@ function Send-QuestarrPlaySession {
             $end = [DateTime]::MinValue
             $serverNow = [DateTime]::MinValue
             $dateHeader = if ($null -ne $response) { [string]$response.Headers["Date"] } else { "" }
-            if ($dateHeader -and
-                [DateTime]::TryParse($dateHeader, [Globalization.CultureInfo]::InvariantCulture,
-                    [Globalization.DateTimeStyles]::AdjustToUniversal, [ref]$serverNow) -and
-                [DateTime]::TryParse([string]$Entry.endedAt, [Globalization.CultureInfo]::InvariantCulture,
+            # No usable header (every HTTP server sends one, but a proxy may
+            # strip it): fall back to the local clock rather than drop a session
+            # that a few minutes of skew would have let through.
+            if (-not ($dateHeader -and
+                    [DateTime]::TryParse($dateHeader, [Globalization.CultureInfo]::InvariantCulture,
+                        [Globalization.DateTimeStyles]::AdjustToUniversal, [ref]$serverNow))) {
+                $serverNow = [DateTime]::UtcNow
+            }
+            if ([DateTime]::TryParse([string]$Entry.endedAt, [Globalization.CultureInfo]::InvariantCulture,
                     [Globalization.DateTimeStyles]::AdjustToUniversal, [ref]$end) -and
                 $end -le $serverNow.AddHours(1)) {
                 return "retry:400"

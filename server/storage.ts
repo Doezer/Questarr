@@ -172,6 +172,7 @@ import { containsCI, distinctJoin, affectedRows } from "./sql-compat.js";
 import {
   transactionalOps,
   type ExpectedPlaySession,
+  type LibraryPathChange,
   type PlaySessionReplacement,
 } from "./db/transactional-ops.js";
 import { categorizeDownload } from "../shared/download-categorizer.js";
@@ -277,11 +278,13 @@ type ImportTaskUpdate = Pick<
 /**
  * Result of resolving a temporary questarr-add-* correlation tag to a real hash.
  * - "updated": the tag row now carries the real hash.
- * - "merged": the tag row was deleted because a real-hash row already tracked
- *   the same torrent; callers must stop processing the deleted record.
+ * - "merged": the tag row was deleted because a compatible real-hash row already
+ *   tracked the same torrent; callers must stop processing the deleted record.
+ * - "conflict": the rows carry incompatible IGDB/game targets; the tag row stays
+ *   intact so cron can send it to manual review instead of losing that target.
  * - "noop": nothing changed (record missing or already has a real hash).
  */
-export type UpdateGameDownloadHashOutcome = "updated" | "merged" | "noop";
+export type UpdateGameDownloadHashOutcome = "updated" | "merged" | "conflict" | "noop";
 
 /** Minimum gap between two "last used" writes for one API key. */
 export const API_KEY_TOUCH_INTERVAL_MS = 60_000;
@@ -369,6 +372,8 @@ export interface IStorage {
     availability: { updates: boolean; packs: boolean }
   ): Promise<void>;
   updateGame(id: string, updates: Partial<Game>): Promise<Game | undefined>;
+  /** Sets libraryPath only when it is currently empty, preserving the first import target. */
+  setGameLibraryPathIfUnset(id: string, libraryPath: string): Promise<Game | undefined>;
   updateGamesBatch(updates: { id: string; data: Partial<Game> }[]): Promise<void>;
   removeGame(id: string): Promise<boolean>;
   assignOrphanGamesToUser(userId: string): Promise<number>;
@@ -667,10 +672,21 @@ export interface IStorage {
   getGameFiles(gameId: string): Promise<GameFile[]>;
   getGameFile(id: string): Promise<GameFile | undefined>;
   getGameFilesByDownload(downloadId: string): Promise<GameFile[]>;
+  getGameFilesByGameIds(gameIds: string[]): Promise<Map<string, GameFile[]>>;
   addGameFile(file: InsertGameFile): Promise<GameFile>;
   addGameFilesBatch(files: InsertGameFile[]): Promise<GameFile[]>;
+  /** Rewrites a tracked file path after a library-folder migration. */
+  updateGameFilePath(id: string, filePath: string): Promise<GameFile | undefined>;
+  /** Applies game and game-file library paths atomically with optimistic old-path checks. */
+  updateLibraryPathsBatch(changes: LibraryPathChange[]): Promise<void>;
   /** Sets a user-chosen category and marks it so later scans keep it. */
-  updateGameFileCategory(id: string, category: GameFileCategory): Promise<GameFile | undefined>;
+  updateGameFileCategory(
+    id: string,
+    category: GameFileCategory,
+    categoryOverridden?: boolean
+  ): Promise<GameFile | undefined>;
+  /** Associates a file with one specific IGDB content item, or clears that association. */
+  updateGameFileContentId(id: string, igdbContentId: number | null): Promise<GameFile | undefined>;
   removeGameFile(id: string): Promise<boolean>;
   removeGameFilesByGameId(gameId: string): Promise<number>;
 
@@ -1694,6 +1710,15 @@ export class MemStorage implements IStorage {
     return updatedGame;
   }
 
+  async setGameLibraryPathIfUnset(id: string, libraryPath: string): Promise<Game | undefined> {
+    const game = this.games.get(id);
+    if (!game || game.libraryPath) return undefined;
+
+    const updatedGame: Game = { ...game, libraryPath };
+    this.games.set(id, updatedGame);
+    return updatedGame;
+  }
+
   async updateGamesBatch(updates: { id: string; data: Partial<Game> }[]): Promise<void> {
     for (const update of updates) {
       await this.updateGame(update.id, update.data);
@@ -2031,16 +2056,29 @@ export class MemStorage implements IStorage {
     // Claim race: the torrent may already be tracked under its real hash
     // (e.g. claimed via /api/downloads/claim before cron resolved the tag).
     // The unique index on (downloaderId, downloadHash) forbids converging both
-    // rows, so drop the stale tag row and keep the real-hash row. The lookup is
-    // case-insensitive because rows written before normalization can hold the
-    // uppercase form of the same hex hash; comparing raw text would miss them
-    // and leave the torrent tracked twice.
+    // rows. If the tag row has an explicit IGDB target, only merge it into a
+    // compatible row; otherwise leave it intact for manual review. The lookup
+    // is case-insensitive because legacy rows can hold uppercase hashes.
     for (const [otherId, other] of this.gameDownloads) {
       if (
         otherId !== id &&
         other.downloaderId === gd.downloaderId &&
         other.downloadHash.toLowerCase() === normalizedHash.toLowerCase()
       ) {
+        if (
+          gd.igdbContentId != null &&
+          (other.gameId !== gd.gameId ||
+            (other.igdbContentId != null && other.igdbContentId !== gd.igdbContentId))
+        ) {
+          return "conflict";
+        }
+        if (gd.igdbContentId != null && other.igdbContentId == null) {
+          this.gameDownloads.set(otherId, {
+            ...other,
+            category: gd.category,
+            igdbContentId: gd.igdbContentId,
+          });
+        }
         this.gameDownloads.delete(id);
         return "merged";
       }
@@ -2060,6 +2098,7 @@ export class MemStorage implements IStorage {
       errorMessage: insertGameDownload.errorMessage ?? null,
       fileSize: insertGameDownload.fileSize ?? null,
       category: insertGameDownload.category ?? null,
+      igdbContentId: insertGameDownload.igdbContentId ?? null,
       addedAt: new Date(),
       completedAt: null,
     };
@@ -2751,6 +2790,18 @@ export class MemStorage implements IStorage {
     return Array.from(this.gameFiles.values()).filter((f) => f.downloadId === downloadId);
   }
 
+  async getGameFilesByGameIds(gameIds: string[]): Promise<Map<string, GameFile[]>> {
+    const wanted = new Set(gameIds);
+    const filesByGameId = new Map<string, GameFile[]>();
+    for (const file of this.gameFiles.values()) {
+      if (!wanted.has(file.gameId)) continue;
+      const files = filesByGameId.get(file.gameId) ?? [];
+      files.push(file);
+      filesByGameId.set(file.gameId, files);
+    }
+    return filesByGameId;
+  }
+
   async addGameFile(file: InsertGameFile): Promise<GameFile> {
     if (!this.games.has(file.gameId)) throw new Error(`Game ${file.gameId} not found`);
     if (file.downloadId && !this.gameDownloads.has(file.downloadId)) {
@@ -2762,6 +2813,7 @@ export class MemStorage implements IStorage {
       id,
       downloadId: file.downloadId ?? null,
       category: file.category as GameFile["category"],
+      igdbContentId: file.igdbContentId ?? null,
       fileSize: file.fileSize ?? null,
       categoryOverridden: false,
       createdAt: new Date(),
@@ -2778,13 +2830,54 @@ export class MemStorage implements IStorage {
     return result;
   }
 
+  async updateLibraryPathsBatch(changes: LibraryPathChange[]): Promise<void> {
+    for (const change of changes) {
+      const current =
+        change.kind === "game"
+          ? this.games.get(change.id)?.libraryPath
+          : this.gameFiles.get(change.id)?.filePath;
+      if (current !== change.oldPath) {
+        throw new Error(`Library path changed concurrently for ${change.kind} ${change.id}`);
+      }
+    }
+    for (const change of changes) {
+      if (change.kind === "game") {
+        const game = this.games.get(change.id);
+        if (game) this.games.set(change.id, { ...game, libraryPath: change.newPath });
+      } else {
+        const file = this.gameFiles.get(change.id);
+        if (file) this.gameFiles.set(change.id, { ...file, filePath: change.newPath });
+      }
+    }
+  }
+
+  async updateGameFilePath(id: string, filePath: string): Promise<GameFile | undefined> {
+    const existing = this.gameFiles.get(id);
+    if (!existing) return undefined;
+    const updated: GameFile = { ...existing, filePath };
+    this.gameFiles.set(id, updated);
+    return updated;
+  }
+
   async updateGameFileCategory(
     id: string,
-    category: GameFileCategory
+    category: GameFileCategory,
+    categoryOverridden = true
   ): Promise<GameFile | undefined> {
     const existing = this.gameFiles.get(id);
     if (!existing) return undefined;
-    const updated: GameFile = { ...existing, category, categoryOverridden: true };
+    const updated: GameFile = { ...existing, category, categoryOverridden };
+    this.gameFiles.set(id, updated);
+    return updated;
+  }
+
+  async updateGameFileContentId(
+    id: string,
+    igdbContentId: number | null
+  ): Promise<GameFile | undefined> {
+    const existing = this.gameFiles.get(id);
+    if (!existing) return undefined;
+    const updated: GameFile = { ...existing, igdbContentId };
     this.gameFiles.set(id, updated);
     return updated;
   }
@@ -4348,6 +4441,16 @@ export class DatabaseStorage implements IStorage {
     return updatedGame || undefined;
   }
 
+  async setGameLibraryPathIfUnset(id: string, libraryPath: string): Promise<Game | undefined> {
+    const [updatedGame] = await db
+      .update(games)
+      .set({ libraryPath })
+      .where(and(eq(games.id, id), or(isNull(games.libraryPath), eq(games.libraryPath, ""))))
+      .returning();
+
+    return updatedGame || undefined;
+  }
+
   async updateGamesBatch(updates: { id: string; data: Partial<Game> }[]): Promise<void> {
     return transactionalOps.updateGamesBatch(updates);
   }
@@ -4637,6 +4740,7 @@ export class DatabaseStorage implements IStorage {
         errorMessage: gameDownloads.errorMessage,
         fileSize: gameDownloads.fileSize,
         category: gameDownloads.category,
+        igdbContentId: gameDownloads.igdbContentId,
         addedAt: gameDownloads.addedAt,
         completedAt: gameDownloads.completedAt,
         downloaderName: downloaders.name,
@@ -4726,6 +4830,9 @@ export class DatabaseStorage implements IStorage {
       .select({
         downloaderId: gameDownloads.downloaderId,
         downloadHash: gameDownloads.downloadHash,
+        gameId: gameDownloads.gameId,
+        category: gameDownloads.category,
+        igdbContentId: gameDownloads.igdbContentId,
       })
       .from(gameDownloads)
       .where(eq(gameDownloads.id, id));
@@ -4736,10 +4843,67 @@ export class DatabaseStorage implements IStorage {
     // Claim race: the torrent may already be tracked under its real hash
     // (e.g. claimed via /api/downloads/claim before cron resolved the tag).
     // The unique index on (downloaderId, downloadHash) forbids converging both
-    // rows, so drop the stale tag row and keep the real-hash row. The lookup is
-    // case-insensitive because rows written before normalization can hold the
-    // uppercase form of the same hex hash; comparing raw text would miss them
-    // and leave the torrent tracked twice.
+    // rows. If the tag row has an explicit IGDB target, only merge it into a
+    // compatible row; otherwise leave it intact for manual review. The lookup
+    // is case-insensitive because legacy rows can hold uppercase hashes.
+    const reconcileCollision = async (
+      existingId: string
+    ): Promise<UpdateGameDownloadHashOutcome | undefined> => {
+      const [existingDownload] = await db
+        .select({
+          gameId: gameDownloads.gameId,
+          category: gameDownloads.category,
+          igdbContentId: gameDownloads.igdbContentId,
+        })
+        .from(gameDownloads)
+        .where(eq(gameDownloads.id, existingId));
+      if (!existingDownload) return undefined;
+
+      if (
+        current.igdbContentId != null &&
+        (existingDownload.gameId !== current.gameId ||
+          (existingDownload.igdbContentId != null &&
+            existingDownload.igdbContentId !== current.igdbContentId))
+      ) {
+        return "conflict";
+      }
+
+      if (current.igdbContentId != null && existingDownload.igdbContentId == null) {
+        const [updated] = await db
+          .update(gameDownloads)
+          .set({ category: current.category, igdbContentId: current.igdbContentId })
+          .where(
+            and(
+              eq(gameDownloads.id, existingId),
+              eq(gameDownloads.gameId, current.gameId),
+              isNull(gameDownloads.igdbContentId)
+            )
+          )
+          .returning({ id: gameDownloads.id });
+
+        // Another writer may have attached a target after the read. Re-check
+        // instead of overwriting a different content association.
+        if (!updated) {
+          const [latest] = await db
+            .select({ gameId: gameDownloads.gameId, igdbContentId: gameDownloads.igdbContentId })
+            .from(gameDownloads)
+            .where(eq(gameDownloads.id, existingId));
+          if (
+            !latest ||
+            latest.gameId !== current.gameId ||
+            (latest.igdbContentId != null && latest.igdbContentId !== current.igdbContentId)
+          ) {
+            return "conflict";
+          }
+        }
+      }
+
+      // Copy before deleting: if the delete fails, a retry sees the same target
+      // on the surviving row and can safely finish the merge.
+      await db.delete(gameDownloads).where(eq(gameDownloads.id, id));
+      return "merged";
+    };
+
     const existing = await db
       .select({ id: gameDownloads.id })
       .from(gameDownloads)
@@ -4749,9 +4913,10 @@ export class DatabaseStorage implements IStorage {
           eq(sql`lower(${gameDownloads.downloadHash})`, normalizedHash.toLowerCase())
         )
       );
-    if (existing.some((row) => row.id !== id)) {
-      await db.delete(gameDownloads).where(eq(gameDownloads.id, id));
-      return "merged";
+    const duplicate = existing.find((row) => row.id !== id);
+    if (duplicate) {
+      const outcome = await reconcileCollision(duplicate.id);
+      if (outcome) return outcome;
     }
     try {
       await db
@@ -4786,9 +4951,10 @@ export class DatabaseStorage implements IStorage {
             eq(sql`lower(${gameDownloads.downloadHash})`, normalizedHash.toLowerCase())
           )
         );
-      if (retry.some((row) => row.id !== id)) {
-        await db.delete(gameDownloads).where(eq(gameDownloads.id, id));
-        return "merged";
+      const retryDuplicate = retry.find((row) => row.id !== id);
+      if (retryDuplicate) {
+        const outcome = await reconcileCollision(retryDuplicate.id);
+        if (outcome) return outcome;
       }
       throw error;
     }
@@ -5492,6 +5658,18 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(gameFiles).where(eq(gameFiles.downloadId, downloadId));
   }
 
+  async getGameFilesByGameIds(gameIds: string[]): Promise<Map<string, GameFile[]>> {
+    if (gameIds.length === 0) return new Map();
+    const rows = await db.select().from(gameFiles).where(inArray(gameFiles.gameId, gameIds));
+    const filesByGameId = new Map<string, GameFile[]>();
+    for (const file of rows) {
+      const files = filesByGameId.get(file.gameId) ?? [];
+      files.push(file);
+      filesByGameId.set(file.gameId, files);
+    }
+    return filesByGameId;
+  }
+
   async addGameFile(file: InsertGameFile): Promise<GameFile> {
     const id = randomUUID();
     const rows = await db
@@ -5511,13 +5689,39 @@ export class DatabaseStorage implements IStorage {
     return db.insert(gameFiles).values(values).returning();
   }
 
+  async updateLibraryPathsBatch(changes: LibraryPathChange[]): Promise<void> {
+    return transactionalOps.updateLibraryPathsBatch(changes);
+  }
+
+  async updateGameFilePath(id: string, filePath: string): Promise<GameFile | undefined> {
+    const [updated] = await db
+      .update(gameFiles)
+      .set({ filePath })
+      .where(eq(gameFiles.id, id))
+      .returning();
+    return updated;
+  }
+
   async updateGameFileCategory(
     id: string,
-    category: GameFileCategory
+    category: GameFileCategory,
+    categoryOverridden = true
   ): Promise<GameFile | undefined> {
     const [updated] = await db
       .update(gameFiles)
-      .set({ category, categoryOverridden: true })
+      .set({ category, categoryOverridden })
+      .where(eq(gameFiles.id, id))
+      .returning();
+    return updated;
+  }
+
+  async updateGameFileContentId(
+    id: string,
+    igdbContentId: number | null
+  ): Promise<GameFile | undefined> {
+    const [updated] = await db
+      .update(gameFiles)
+      .set({ igdbContentId })
       .where(eq(gameFiles.id, id))
       .returning();
     return updated;

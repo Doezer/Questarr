@@ -80,6 +80,7 @@ import {
   downloadRulesSchema,
 } from "@shared/schema";
 import {
+  categorizeDownload,
   getCategoryLabel,
   groupDownloadsByCategory,
   type DownloadCategory,
@@ -141,6 +142,12 @@ interface GameDownloadDialogProps {
   game: Game | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Restricts a Content-tab search to one release category. */
+  contentCategory?: DownloadCategory;
+  /** Exact IGDB content entry that initiated this search, if any. */
+  contentId?: number;
+  /** Content-tab searches download one release directly instead of offering a base-game bundle. */
+  contentOnly?: boolean;
 }
 
 type ReleaseMetadata = ReturnType<typeof parseReleaseMetadata>;
@@ -252,7 +259,14 @@ function ReleaseMetadataBadges({
 }
 
 /** Renders release search, filtering, and download controls for a game. */
-export default function GameDownloadDialog({ game, open, onOpenChange }: GameDownloadDialogProps) {
+export default function GameDownloadDialog({
+  game,
+  open,
+  onOpenChange,
+  contentCategory,
+  contentId,
+  contentOnly = false,
+}: GameDownloadDialogProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -424,19 +438,21 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
   useEffect(() => {
     if (open && game) {
       setSearchQuery(game.title);
+      if (contentCategory) setVisibleCategories(new Set([contentCategory]));
     } else if (!open) {
       setDefaults();
     }
-  }, [open, game, setDefaults]);
+  }, [open, game, contentCategory, setDefaults]);
 
   // Apply settings-derived defaults only once per dialog session so later refetches
   // do not overwrite manual adjustments the user makes in the UI.
   useEffect(() => {
     if (open && game && userSettings && !defaultsAppliedRef.current) {
       applyDownloadRules();
+      if (contentCategory) setVisibleCategories(new Set([contentCategory]));
       defaultsAppliedRef.current = true;
     }
-  }, [open, game, userSettings, applyDownloadRules]);
+  }, [open, game, userSettings, applyDownloadRules, contentCategory]);
 
   const buildSearchQueryKey = (gameId: string | undefined) =>
     gameId
@@ -505,8 +521,33 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
   // Categorize downloads
   const categorizedDownloads = useMemo(() => {
     if (!searchResults?.items) return { main: [], update: [], dlc: [], extra: [], packs: [] };
-    return groupDownloadsByCategory(searchResults.items);
-  }, [searchResults?.items]);
+    const categorized = groupDownloadsByCategory(searchResults.items);
+    if (!contentOnly || !contentCategory) return categorized;
+    // Main already contains unclassified releases. Reclassifying that group into
+    // itself would append those same releases a second time.
+    if (contentCategory === "main") return categorized;
+
+    // A Content-tab search is already scoped to a specific IGDB slot label. Keep
+    // otherwise-unclassified releases visible in that slot instead of hiding them
+    // because their release title lacks a category marker. Confident main-game
+    // classifications remain excluded.
+    const unclassified = searchResults.items.filter((item) => {
+      const result = categorizeDownload(
+        item.title,
+        item.aiReleaseType,
+        item.aiReleaseTypeConfidence
+      );
+      return result.category === "main" && result.confidence === 0.5;
+    });
+    if (unclassified.length === 0) return categorized;
+
+    const unclassifiedItems = new Set(unclassified);
+    return {
+      ...categorized,
+      main: categorized.main.filter((item) => !unclassifiedItems.has(item)),
+      [contentCategory]: [...categorized[contentCategory], ...unclassified],
+    };
+  }, [searchResults?.items, contentOnly, contentCategory]);
 
   // Distinct indexer names actually present in the current results, regardless of
   // whether they're still in the user's enabled-indexers list. Used to decide when
@@ -726,11 +767,15 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
           title: download.title,
           gameId,
           downloadType: isUsenetItem(download) ? "usenet" : "torrent",
-          releaseCategory: inferReleaseCategory(
-            download.title,
-            download.aiReleaseType,
-            download.aiReleaseTypeConfidence
-          ),
+          releaseCategory:
+            contentOnly && contentCategory
+              ? contentCategory
+              : inferReleaseCategory(
+                  download.title,
+                  download.aiReleaseType,
+                  download.aiReleaseTypeConfidence
+                ),
+          ...(contentOnly && contentId != null ? { igdbContentId: contentId } : {}),
         });
         results.push(await response.json());
       }
@@ -798,6 +843,8 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
         title: download.title,
         gameId,
         downloadType: isUsenetItem(download) ? "usenet" : "torrent",
+        ...(contentOnly && contentCategory ? { releaseCategory: contentCategory } : {}),
+        ...(contentOnly && contentId != null ? { igdbContentId: contentId } : {}),
       });
       return response.json();
     },
@@ -903,6 +950,11 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
   ).length;
 
   const handleDownload = (download: DownloadItem) => {
+    if (contentOnly) {
+      setDownloadingGuid(download.guid || download.link);
+      downloadMutation.mutate([download]);
+      return;
+    }
     if (filteredCategorizedDownloads.update.length > 0 || suggestedExtrasFor(download).length > 0) {
       const downloadCategory = groupDownloadsByCategory([download]);
       if (downloadCategory.main.length > 0) {

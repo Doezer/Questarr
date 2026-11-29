@@ -74,6 +74,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **Release matching on titles with accents and short words**: the fallback that matches a release to a game now compares whole words, ignores accents and apostrophe forms, and matches glued release names on whole release words with a guard against sequels, so a short title no longer matches a longer one by accident (#1449, supersedes #1349, thanks to @egamer24).
 - **Wrong update ticked in the bundle dialog**: updates ticked in the download dialog are now tracked by release instead of list position, so fresh search results arriving while the dialog is open can no longer shift a tick onto a different (even blacklisted) update (Questarr-mgmt#70, #1433).
 - **Version detection in release names**: the version extraction used by automatic upgrades recognises more repackers and no longer trusts names that cannot be read reliably, so such releases are left alone instead of being taken as an upgrade (Questarr-mgmt#97, #1409).
 - **Torznab results with an NZB link**: a Torznab result whose link is an `.nzb` file is treated as a usenet download and sent to your usenet client, instead of failing as a torrent (#1233, #1401).

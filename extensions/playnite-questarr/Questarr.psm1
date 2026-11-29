@@ -1091,6 +1091,9 @@ function Invoke-QuestarrQueueDrain {
             }
             $weekAgo = [DateTime]::UtcNow.AddDays(-7)
             $keep = New-Object System.Collections.ArrayList
+            # Unresolved sessions go behind the rest of the queue so they cannot
+            # use up the drain's time budget ahead of sessions not yet tried.
+            $deferred = New-Object System.Collections.ArrayList
             $retained = 0
             $dropped = 0
             foreach ($entry in $latest) {
@@ -1115,9 +1118,12 @@ function Invoke-QuestarrQueueDrain {
                     catch { }
                     if ($confirmed -or $old) { $dropped += 1; continue }
                     $retained += 1
+                    [void]$deferred.Add($entry)
+                    continue
                 }
                 [void]$keep.Add($entry)
             }
+            foreach ($entry in $deferred) { [void]$keep.Add($entry) }
             Write-QuestarrPlayQueueFile -DataDir $DataDir -Items $keep.ToArray()
             $result.Sent = $sentKeys.Count
             $result.Dropped = $dropped
@@ -1183,10 +1189,17 @@ function Send-QuestarrPlaySession {
             # A clock a few minutes ahead of the server's passes by itself; a
             # stamp far ahead (a bad clock when it was recorded) does not, and
             # would block every session queued behind it.
+            # Judged against the SERVER's clock (the Date header of its answer):
+            # a client clock that is itself far ahead cannot vouch for itself.
             $end = [DateTime]::MinValue
-            if ([DateTime]::TryParse([string]$Entry.endedAt, [Globalization.CultureInfo]::InvariantCulture,
+            $serverNow = [DateTime]::MinValue
+            $dateHeader = if ($null -ne $response) { [string]$response.Headers["Date"] } else { "" }
+            if ($dateHeader -and
+                [DateTime]::TryParse($dateHeader, [Globalization.CultureInfo]::InvariantCulture,
+                    [Globalization.DateTimeStyles]::AdjustToUniversal, [ref]$serverNow) -and
+                [DateTime]::TryParse([string]$Entry.endedAt, [Globalization.CultureInfo]::InvariantCulture,
                     [Globalization.DateTimeStyles]::AdjustToUniversal, [ref]$end) -and
-                $end -le [DateTime]::UtcNow.AddHours(1)) {
+                $end -le $serverNow.AddHours(1)) {
                 return "retry:400"
             }
             return "skipped"

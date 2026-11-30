@@ -136,23 +136,31 @@ export async function detectVersionFromInstallFolder(folder: string): Promise<st
   }
   const byLower = (pred: (lower: string) => boolean) =>
     names.filter((n) => pred(n.toLowerCase())).sort((a, b) => a.localeCompare(b));
+  const firstParsed = async (
+    matching: string[],
+    parse: (content: string) => string | null
+  ): Promise<string | null> => {
+    for (const name of matching) {
+      const content = await readSmallText(path.join(folder, name));
+      const version = content ? parse(content) : null;
+      if (version) return version;
+    }
+    return null;
+  };
 
-  for (const name of byLower((n) => VERSION_FILE_NAMES.has(n))) {
-    const content = await readSmallText(path.join(folder, name));
-    const version = content ? parseVersionTxt(content) : null;
-    if (version) return version;
-  }
-  for (const name of byLower((n) => /^goggame-\d+\.info$/.test(n))) {
-    const content = await readSmallText(path.join(folder, name));
-    const version = content ? parseGogInfo(content) : null;
-    if (version) return version;
-  }
-  const steam = await steamBuildForFolder(folder);
-  if (steam) return steam;
-  for (const name of byLower((n) => n.endsWith(".nfo"))) {
-    const content = await readSmallText(path.join(folder, name));
-    const version = content ? parseNfoVersion(content) : null;
-    if (version) return version;
-  }
-  return null;
+  return (
+    (await firstParsed(
+      byLower((n) => VERSION_FILE_NAMES.has(n)),
+      parseVersionTxt
+    )) ??
+    (await firstParsed(
+      byLower((n) => /^goggame-\d+\.info$/.test(n)),
+      parseGogInfo
+    )) ??
+    (await steamBuildForFolder(folder)) ??
+    (await firstParsed(
+      byLower((n) => n.endsWith(".nfo")),
+      parseNfoVersion
+    ))
+  );
 }

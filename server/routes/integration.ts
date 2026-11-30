@@ -463,6 +463,87 @@ const playStatusSchema = z.object({
   promoteWanted: z.boolean().optional().default(false),
 });
 
+type PlayStatusResult = {
+  externalId?: string | undefined;
+  title: string;
+  gameId?: string;
+  status?: string;
+  result: "updated" | "unchanged" | "skipped" | "unmatched";
+  reason?: string;
+};
+type PlayStatusOutcome = Omit<PlayStatusResult, "externalId" | "title">;
+type PlayStatusEntry = z.infer<typeof playStatusSchema>["games"][number];
+type PlayStatusIndex = {
+  byId: Map<string, Game>;
+  byNormalizedTitle: Map<string, Game>;
+  bySteamAppId: Map<number, Game>;
+};
+
+function buildPlayStatusIndex(library: Game[]): PlayStatusIndex {
+  const index: PlayStatusIndex = {
+    byId: new Map(),
+    byNormalizedTitle: new Map(),
+    bySteamAppId: new Map(),
+  };
+  for (const game of library) {
+    indexPlayStatusGame(index, game, false);
+  }
+  return index;
+}
+
+function indexPlayStatusGame(index: PlayStatusIndex, game: Game, overwriteTitle: boolean) {
+  index.byId.set(game.id, game);
+  const key = normalizeTitle(game.title);
+  // A title with no letters or digits normalizes to "" and would match every other one.
+  if (key && (overwriteTitle || !index.byNormalizedTitle.has(key))) {
+    index.byNormalizedTitle.set(key, game);
+  }
+  if (game.steamAppId) index.bySteamAppId.set(game.steamAppId, game);
+}
+
+function findPlayStatusMatch(index: PlayStatusIndex, entry: PlayStatusEntry): Game | undefined {
+  const key = normalizeTitle(entry.title);
+  return (
+    (entry.gameId ? index.byId.get(entry.gameId) : undefined) ??
+    (entry.steamAppId ? index.bySteamAppId.get(entry.steamAppId) : undefined) ??
+    (key ? index.byNormalizedTitle.get(key) : undefined)
+  );
+}
+
+async function syncPlayStatusEntry(
+  entry: PlayStatusEntry,
+  index: PlayStatusIndex,
+  userId: string,
+  promoteWanted: boolean
+): Promise<PlayStatusOutcome> {
+  const target = mapPlayniteStatus(entry.status);
+  if (!target) return { result: "skipped", reason: "unknown_status" };
+  const match = findPlayStatusMatch(index, entry);
+  if (!match) return { result: "unmatched" };
+
+  const decision = decidePlayStatus(match, target, { promoteWanted });
+  if (decision.action === "skip") {
+    return { gameId: match.id, status: match.status, result: "skipped", reason: decision.reason };
+  }
+  if (decision.action === "unchanged") {
+    return { gameId: match.id, status: match.status, result: "unchanged" };
+  }
+
+  const updated = await storage.updateGameStatus(
+    match.id,
+    { status: target },
+    { syncSource: toSyncSource(entry.platform), allowWanted: promoteWanted }
+  );
+  if (!updated) {
+    // The user set a status by hand between the read above and this write.
+    return { gameId: match.id, status: match.status, result: "skipped", reason: "manual_status" };
+  }
+  // Keep the index current so a duplicate entry in the same payload sees the new state.
+  indexPlayStatusGame(index, updated, true);
+  notifyUser("gameUpdated", match.id, userId);
+  return { gameId: match.id, status: updated.status, result: "updated" };
+}
+
 integrationRouter.post(
   "/play-status",
   requireScope("library:write"),
@@ -478,87 +559,14 @@ integrationRouter.post(
       const userId = req.user!.id;
 
       const library = await storage.getUserGames(userId, true);
-      const byId = new Map<string, Game>();
-      const byNormalizedTitle = new Map<string, Game>();
-      const bySteamAppId = new Map<number, Game>();
-      for (const game of library) {
-        byId.set(game.id, game);
-        const key = normalizeTitle(game.title);
-        // A title with no letters or digits normalizes to "" and would match every other one.
-        if (key && !byNormalizedTitle.has(key)) byNormalizedTitle.set(key, game);
-        if (game.steamAppId) bySteamAppId.set(game.steamAppId, game);
-      }
-
-      type Result = {
-        externalId?: string | undefined;
-        title: string;
-        gameId?: string;
-        status?: string;
-        result: "updated" | "unchanged" | "skipped" | "unmatched";
-        reason?: string;
-      };
-      const results: Result[] = [];
+      const index = buildPlayStatusIndex(library);
+      const results: PlayStatusResult[] = [];
       const counts = { updated: 0, unchanged: 0, skipped: 0, unmatched: 0 };
 
       for (const entry of incoming) {
-        const base = { externalId: entry.externalId, title: entry.title };
-        const push = (r: Omit<Result, "externalId" | "title">) => {
-          counts[r.result] += 1;
-          results.push({ ...base, ...r });
-        };
-
-        const target = mapPlayniteStatus(entry.status);
-        if (!target) {
-          push({ result: "skipped", reason: "unknown_status" });
-          continue;
-        }
-        const key = normalizeTitle(entry.title);
-        const match =
-          (entry.gameId ? byId.get(entry.gameId) : undefined) ??
-          (entry.steamAppId ? bySteamAppId.get(entry.steamAppId) : undefined) ??
-          (key ? byNormalizedTitle.get(key) : undefined);
-        if (!match) {
-          push({ result: "unmatched" });
-          continue;
-        }
-
-        const decision = decidePlayStatus(match, target, { promoteWanted });
-        if (decision.action === "skip") {
-          push({
-            gameId: match.id,
-            status: match.status,
-            result: "skipped",
-            reason: decision.reason,
-          });
-          continue;
-        }
-        if (decision.action === "unchanged") {
-          push({ gameId: match.id, status: match.status, result: "unchanged" });
-          continue;
-        }
-
-        const updated = await storage.updateGameStatus(
-          match.id,
-          { status: target },
-          { syncSource: toSyncSource(entry.platform), allowWanted: promoteWanted }
-        );
-        if (!updated) {
-          // The user set a status by hand between the read above and this write.
-          push({
-            gameId: match.id,
-            status: match.status,
-            result: "skipped",
-            reason: "manual_status",
-          });
-          continue;
-        }
-        // Keep the index current so a duplicate entry in the same payload sees the new state.
-        byId.set(updated.id, updated);
-        if (updated.steamAppId) bySteamAppId.set(updated.steamAppId, updated);
-        const titleKey = normalizeTitle(updated.title);
-        if (titleKey) byNormalizedTitle.set(titleKey, updated);
-        push({ gameId: match.id, status: updated.status, result: "updated" });
-        notifyUser("gameUpdated", match.id, userId);
+        const outcome = await syncPlayStatusEntry(entry, index, userId, promoteWanted);
+        counts[outcome.result] += 1;
+        results.push({ externalId: entry.externalId, title: entry.title, ...outcome });
       }
 
       logger.info(
@@ -598,6 +606,71 @@ const playTimeTotalsSchema = z.object({
     .max(MAX_SYNC_GAMES),
 });
 
+type PlayTimeEntry = z.infer<typeof playTimeTotalsSchema>["games"][number];
+type PlayTimeResult = {
+  externalId?: string | undefined;
+  title: string;
+  gameId?: string;
+  result: "imported" | "unchanged" | "skipped" | "unmatched";
+  minutes?: number;
+  reason?: string;
+};
+
+/**
+ * Id, Steam App ID, then normalized title. As a last resort, the one game whose title
+ * differs only by an edition suffix: library import stores IGDB's title, so a GOG
+ * "... - Enhanced Edition" would otherwise never find the game it just created.
+ */
+function buildPlayTimeResolver(library: Game[]) {
+  const byId = new Map<string, Game>();
+  const bySteamAppId = new Map<number, Game>();
+  const byTitle = new Map<string, Game>();
+  // Normalized once per library game: the edition fallback below compares against all of them.
+  const normalizedLibrary: Array<{ game: Game; key: string }> = [];
+  for (const g of library) {
+    byId.set(g.id, g);
+    if (g.steamAppId) bySteamAppId.set(g.steamAppId, g);
+    const key = normalizeTitle(g.title);
+    if (!key) continue;
+    normalizedLibrary.push({ game: g, key });
+    if (!byTitle.has(key)) byTitle.set(key, g);
+  }
+  return (entry: {
+    gameId?: string | undefined;
+    steamAppId?: number | undefined;
+    title: string;
+  }): Game | undefined => {
+    const key = normalizeTitle(entry.title);
+    const exact =
+      (entry.gameId ? byId.get(entry.gameId) : undefined) ??
+      (entry.steamAppId ? bySteamAppId.get(entry.steamAppId) : undefined) ??
+      (key ? byTitle.get(key) : undefined);
+    if (exact || !key) return exact;
+    const near = normalizedLibrary.filter((x) => normalizedTitlesAgree(key, x.key));
+    return near.length === 1 ? near[0]?.game : undefined;
+  };
+}
+
+/** Records the part of the game's total play time Questarr does not hold yet; returns minutes. */
+function importPlayTimeTotal(userId: string, gameId: string, entry: PlayTimeEntry) {
+  return withPlaySessionLock(`${userId}:${gameId}`, async () => {
+    const total = Math.floor(entry.playtimeSeconds / 60);
+    const missing = total - recordedMinutes(await storage.getGamePlaySessions(gameId, userId));
+    if (missing < MIN_PLAYTIME_IMPORT_MINUTES) return 0;
+    const now = Date.now();
+    const last = entry.lastPlayedAt?.getTime();
+    const end = last !== undefined && last <= now && last > 0 ? new Date(last) : new Date(now);
+    await storage.addGamePlaySession({
+      gameId,
+      userId,
+      startedAt: new Date(end.getTime() - missing * 60_000),
+      endedAt: end,
+      source: "playnite_import",
+    });
+    return missing;
+  });
+}
+
 integrationRouter.post(
   "/play-time-totals",
   requireScope("library:write"),
@@ -616,52 +689,14 @@ integrationRouter.post(
       // One read and one index for the whole batch, like /play-status: a batch can hold thousands
       // of title-only entries.
       const library = await storage.getUserGames(userId, true);
-      const byId = new Map<string, Game>();
-      const bySteamAppId = new Map<number, Game>();
-      const byTitle = new Map<string, Game>();
-      // Normalized once per library game: the edition fallback below compares against all of them.
-      const normalizedLibrary: Array<{ game: Game; key: string }> = [];
-      for (const g of library) {
-        byId.set(g.id, g);
-        if (g.steamAppId) bySteamAppId.set(g.steamAppId, g);
-        const key = normalizeTitle(g.title);
-        if (!key) continue;
-        normalizedLibrary.push({ game: g, key });
-        if (!byTitle.has(key)) byTitle.set(key, g);
-      }
-      /**
-       * Id, Steam App ID, then normalized title. As a last resort, the one game whose title
-       * differs only by an edition suffix: library import stores IGDB's title, so a GOG
-       * "... - Enhanced Edition" would otherwise never find the game it just created.
-       */
-      const resolveGame = (entry: {
-        gameId?: string | undefined;
-        steamAppId?: number | undefined;
-        title: string;
-      }) => {
-        const key = normalizeTitle(entry.title);
-        const exact =
-          (entry.gameId ? byId.get(entry.gameId) : undefined) ??
-          (entry.steamAppId ? bySteamAppId.get(entry.steamAppId) : undefined) ??
-          (key ? byTitle.get(key) : undefined);
-        if (exact || !key) return exact;
-        const near = normalizedLibrary.filter((x) => normalizedTitlesAgree(key, x.key));
-        return near.length === 1 ? near[0]?.game : undefined;
-      };
+      const resolveGame = buildPlayTimeResolver(library);
 
       let imported = 0;
       let unchanged = 0;
       let skipped = 0;
       let unmatched = 0;
       let minutesAdded = 0;
-      const results: Array<{
-        externalId?: string | undefined;
-        title: string;
-        gameId?: string;
-        result: "imported" | "unchanged" | "skipped" | "unmatched";
-        minutes?: number;
-        reason?: string;
-      }> = [];
+      const results: PlayTimeResult[] = [];
 
       for (const entry of incoming) {
         const base = { externalId: entry.externalId, title: entry.title };
@@ -678,29 +713,11 @@ integrationRouter.post(
           continue;
         }
 
-        const outcome = await withPlaySessionLock(`${userId}:${game.id}`, async () => {
-          const total = Math.floor(entry.playtimeSeconds / 60);
-          const missing =
-            total - recordedMinutes(await storage.getGamePlaySessions(game.id, userId));
-          if (missing < MIN_PLAYTIME_IMPORT_MINUTES) return 0;
-          const now = Date.now();
-          const last = entry.lastPlayedAt?.getTime();
-          const end =
-            last !== undefined && last <= now && last > 0 ? new Date(last) : new Date(now);
-          await storage.addGamePlaySession({
-            gameId: game.id,
-            userId,
-            startedAt: new Date(end.getTime() - missing * 60_000),
-            endedAt: end,
-            source: "playnite_import",
-          });
-          return missing;
-        });
-
-        if (outcome > 0) {
+        const minutes = await importPlayTimeTotal(userId, game.id, entry);
+        if (minutes > 0) {
           imported += 1;
-          minutesAdded += outcome;
-          results.push({ ...base, gameId: game.id, result: "imported", minutes: outcome });
+          minutesAdded += minutes;
+          results.push({ ...base, gameId: game.id, result: "imported", minutes });
         } else {
           unchanged += 1;
           results.push({ ...base, gameId: game.id, result: "unchanged" });
@@ -765,6 +782,54 @@ const importSchema = z.object({
     .max(MAX_IMPORT_GAMES),
 });
 
+type LibraryImportEntry = z.infer<typeof importSchema>["games"][number];
+type LibraryImportResult = {
+  externalId?: string | undefined;
+  title: string;
+  result: "added" | "existing" | "not_found";
+  gameId?: string;
+};
+type KnownLibrary = { byTitle: Set<string>; bySteam: Set<number> };
+
+function buildKnownLibrary(library: Game[]): KnownLibrary {
+  const known: KnownLibrary = { byTitle: new Set(), bySteam: new Set() };
+  for (const g of library) {
+    const key = normalizeTitle(g.title);
+    if (key) known.byTitle.add(key);
+    if (g.steamAppId) known.bySteam.add(g.steamAppId);
+  }
+  return known;
+}
+
+async function importLibraryEntry(
+  entry: LibraryImportEntry,
+  known: KnownLibrary,
+  userId: string
+): Promise<Omit<LibraryImportResult, "externalId" | "title">> {
+  const key = normalizeTitle(entry.title);
+  if (
+    (entry.steamAppId && known.bySteam.has(entry.steamAppId)) ||
+    (key && known.byTitle.has(key))
+  ) {
+    return { result: "existing" };
+  }
+
+  const syncSource = toSyncSource(entry.platform);
+  const result = await quickAddGameByTitle(userId, entry.title, {
+    status: "owned",
+    source: syncSource === "playnite" ? "api" : syncSource,
+    acceptMatch: (matched) => libraryTitlesAgree(entry.title, matched),
+  });
+  if (result.outcome === "not_found") return { result: "not_found" };
+
+  const gameKey = normalizeTitle(result.game.title);
+  if (gameKey) known.byTitle.add(gameKey);
+  if (key) known.byTitle.add(key);
+  if (result.outcome === "duplicate") return { result: "existing", gameId: result.game.id };
+  notifyUser("gameUpdated", result.game.id, userId);
+  return { result: "added", gameId: result.game.id };
+}
+
 integrationRouter.post(
   "/library/import",
   requireScope("library:write"),
@@ -780,53 +845,16 @@ integrationRouter.post(
       const userId = req.user!.id;
 
       const library = await storage.getUserGames(userId, true);
-      const byTitle = new Set<string>();
-      const bySteam = new Set<number>();
-      for (const g of library) {
-        const key = normalizeTitle(g.title);
-        if (key) byTitle.add(key);
-        if (g.steamAppId) bySteam.add(g.steamAppId);
-      }
-
+      const known = buildKnownLibrary(library);
       const counts = { added: 0, existing: 0, notFound: 0 };
-      const results: Array<{
-        externalId?: string | undefined;
-        title: string;
-        result: "added" | "existing" | "not_found";
-        gameId?: string;
-      }> = [];
+      const results: LibraryImportResult[] = [];
 
       for (const entry of incoming) {
-        const base = { externalId: entry.externalId, title: entry.title };
-        const key = normalizeTitle(entry.title);
-        if ((entry.steamAppId && bySteam.has(entry.steamAppId)) || (key && byTitle.has(key))) {
-          counts.existing += 1;
-          results.push({ ...base, result: "existing" });
-          continue;
-        }
-
-        const result = await quickAddGameByTitle(userId, entry.title, {
-          status: "owned",
-          source:
-            toSyncSource(entry.platform) === "playnite" ? "api" : toSyncSource(entry.platform),
-          acceptMatch: (matched) => libraryTitlesAgree(entry.title, matched),
-        });
-        if (result.outcome === "not_found") {
-          counts.notFound += 1;
-          results.push({ ...base, result: "not_found" });
-          continue;
-        }
-        const gameKey = normalizeTitle(result.game.title);
-        if (gameKey) byTitle.add(gameKey);
-        if (key) byTitle.add(key);
-        if (result.outcome === "duplicate") {
-          counts.existing += 1;
-          results.push({ ...base, result: "existing", gameId: result.game.id });
-          continue;
-        }
-        counts.added += 1;
-        results.push({ ...base, result: "added", gameId: result.game.id });
-        notifyUser("gameUpdated", result.game.id, userId);
+        const outcome = await importLibraryEntry(entry, known, userId);
+        if (outcome.result === "added") counts.added += 1;
+        else if (outcome.result === "existing") counts.existing += 1;
+        else counts.notFound += 1;
+        results.push({ externalId: entry.externalId, title: entry.title, ...outcome });
       }
 
       logger.info(

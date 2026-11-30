@@ -1,6 +1,10 @@
 // Helpers for scripts/release-screenshots.mjs: pull the screenshots out of pull request bodies.
 
-const MD_IMAGE = /!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g;
+// Inline image; the destination may hold one level of balanced parentheses: ![a](x(1).png)
+const MD_IMAGE = /!\[([^\]]*)\]\(\s*<?((?:[^()\s>]|\([^()\s]*\))+)>?(?:\s+"[^"]*")?\s*\)/g;
+// Reference image ![alt][label] (or ![alt][]) and its definition "[label]: url"
+const MD_REF_IMAGE = /!\[([^\]]*)\]\[([^\]]*)\]/g;
+const MD_REF_DEF = /^ {0,3}\[([^\]]+)\]:[ \t]*<?(\S+?)>?(?:[ \t]+.*)?$/gm;
 const HTML_IMAGE = /<img\b[^>]*>/gi;
 const BADGE_HOST = /^https:\/\/(?:img\.shields\.io|badgen\.net|codecov\.io|api\.codacy\.com)\//i;
 const BLOB_URL =
@@ -21,6 +25,12 @@ export const extractImages = (body) => {
   };
   const text = body ?? "";
   for (const m of text.matchAll(MD_IMAGE)) add(m[1], m[2]);
+  const refs = new Map();
+  for (const m of text.matchAll(MD_REF_DEF)) refs.set(m[1].trim().toLowerCase(), m[2]);
+  for (const m of text.matchAll(MD_REF_IMAGE)) {
+    const url = refs.get((m[2] || m[1]).trim().toLowerCase());
+    if (url) add(m[1], url);
+  }
   for (const [tag] of text.matchAll(HTML_IMAGE)) {
     const src = tag.match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1];
     if (src) add(tag.match(/\balt\s*=\s*["']([^"']*)["']/i)?.[1] ?? "", src);
@@ -28,6 +38,13 @@ export const extractImages = (body) => {
   const seen = new Set();
   return found.filter(({ url }) => !seen.has(url) && seen.add(url));
 };
+
+// Characters that would end or break a Markdown link destination.
+const escapeUrl = (url) =>
+  url.replace(
+    /[()<>\s]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`
+  );
 
 const escapeAlt = (s) => s.replace(/[[\]\r\n]+/g, " ").trim();
 
@@ -45,7 +62,7 @@ export const renderGallery = (prs) => {
   for (const pr of withImages) {
     out.push(`### ${pr.title} (#${pr.number})`, "");
     for (const img of pr.images)
-      out.push(`![${escapeAlt(img.alt) || `#${pr.number}`}](${img.url})`, "");
+      out.push(`![${escapeAlt(img.alt) || `#${pr.number}`}](${escapeUrl(img.url)})`, "");
   }
   if (without.length) {
     out.push(

@@ -15,12 +15,31 @@ if (!prevTag || !newTag) {
 const run = (cmd, args) =>
   execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
 
-const subjects = run("git", ["log", "--first-parent", "--format=%s", `${prevTag}..${newTag}`]);
+// First-parent history: merge and squash commits name their PR in the subject; a rebase merge
+// does not, so those commits are resolved to their PR through the API.
+const log = run("git", ["log", "--first-parent", "--format=%H%x1f%s", `${prevTag}..${newTag}`]);
 const numbers = new Set();
-for (const subject of subjects ? subjects.split("\n") : []) {
+let failed = false;
+for (const line of log ? log.split("\n") : []) {
+  const [sha, subject] = line.split("\x1f");
   const n =
     subject.match(/^Merge pull request #(\d+)/)?.[1] ?? subject.match(/\(#(\d+)\)\s*$/)?.[1];
-  if (n) numbers.add(Number(n));
+  if (n) {
+    numbers.add(Number(n));
+    continue;
+  }
+  try {
+    const found = run("gh", [
+      "api",
+      `repos/${repo}/commits/${sha}/pulls`,
+      "--jq",
+      ".[] | select(.merged_at != null) | .number",
+    ]);
+    for (const number of found ? found.split("\n") : []) numbers.add(Number(number));
+  } catch {
+    console.error(`Could not find the pull request of commit ${sha.slice(0, 7)}`);
+    failed = true;
+  }
 }
 
 const prs = [];
@@ -31,8 +50,11 @@ for (const number of [...numbers].sort((a, b) => a - b)) {
     );
     prs.push({ number, title: info.title, images: extractImages(info.body) });
   } catch {
-    console.error(`Skipping #${number}: could not read the pull request`);
+    console.error(`Could not read pull request #${number}`);
+    failed = true;
   }
 }
 
+// A partial gallery would look complete, so a failure is reported to the workflow instead.
+if (failed) process.exit(1);
 process.stdout.write(renderGallery(prs));

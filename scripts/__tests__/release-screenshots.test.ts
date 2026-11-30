@@ -39,3 +39,27 @@ describe("release screenshots", () => {
     expect(renderGallery([{ number: 2, title: "Fix B", images: [] }])).toBe("");
   });
 });
+
+describe("release screenshots edge cases", () => {
+  it("keeps balanced parentheses and resolves reference images", () => {
+    const body = [
+      "![a](https://example.com/screen(1).png)",
+      "![b][ref]",
+      "![c][]",
+      "[ref]: https://example.com/b.png",
+      '[c]: <https://example.com/c.png> "title"',
+    ].join("\n");
+    expect(extractImages(body).map((i: { url: string }) => i.url)).toEqual([
+      "https://example.com/screen(1).png",
+      "https://example.com/b.png",
+      "https://example.com/c.png",
+    ]);
+  });
+
+  it("escapes characters that would end a link destination", () => {
+    const md = renderGallery([
+      { number: 1, title: "T", images: [{ alt: "x", url: "https://example.com/a).png" }] },
+    ]);
+    expect(md).toContain("![x](https://example.com/a%29.png)");
+  });
+});

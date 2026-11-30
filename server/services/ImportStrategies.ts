@@ -443,9 +443,13 @@ async function isAlreadyPlacedFrom(source: string, destination: string): Promise
 
 // An existing destination nested inside its own source would have its files walked and
 // moved onto themselves one level deeper; refuse before touching anything.
-function assertDestinationOutsideSource(source: string, destination: string): void {
-  const resolvedSource = path.resolve(source);
-  const resolvedDestination = path.resolve(destination);
+async function assertDestinationOutsideSource(source: string, destination: string): Promise<void> {
+  // Compare canonical paths: a symlinked library folder can hide that the destination
+  // physically lives inside the source.
+  const canonical = async (target: string): Promise<string> =>
+    fs.realpath(target).catch(() => path.resolve(target));
+  const resolvedSource = await canonical(source);
+  const resolvedDestination = await canonical(destination);
   if (resolvedDestination.startsWith(resolvedSource + path.sep)) {
     throw new Error(`Destination is inside the source, refusing to merge: ${destination}`);
   }
@@ -473,7 +477,7 @@ async function transferDirectoryPerFile(
     }
   }
   if (mergeIntoExisting) {
-    assertDestinationOutsideSource(source, destination);
+    await assertDestinationOutsideSource(source, destination);
   }
   const relFiles = await walkRelative(source);
   const plannedTransfers = relFiles
@@ -926,7 +930,7 @@ export class PCImportStrategy implements ImportStrategy {
 
     if (review.fileCategories && review.fileCategories.length > 0) {
       if (review.destinationExists) {
-        assertDestinationOutsideSource(review.originalPath, review.proposedPath);
+        await assertDestinationOutsideSource(review.originalPath, review.proposedPath);
       }
       const filesPlaced: string[] = [];
       const conflictsResolved: string[] = [];

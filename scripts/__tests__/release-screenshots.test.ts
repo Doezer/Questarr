@@ -41,6 +41,20 @@ describe("release screenshots", () => {
 });
 
 describe("release screenshots edge cases", () => {
+  it("ignores images inside fenced code blocks", () => {
+    const body = [
+      "![real](https://example.com/a.png)",
+      "```md",
+      "![example](https://example.com/example.png)",
+      "```",
+      "~~~~",
+      "![tilde](https://example.com/t.png)",
+      "~~~~",
+      "![after](https://example.com/b.png)",
+    ].join("\n");
+    expect(extractImages(body).map((i: { alt: string }) => i.alt)).toEqual(["real", "after"]);
+  });
+
   it("keeps balanced parentheses in inline destinations", () => {
     expect(
       extractImages("![a](https://example.com/screen(1).png)").map((i: { url: string }) => i.url)

@@ -21,7 +21,11 @@ export const extractImages = (body) => {
     if (!/^https:\/\//i.test(url) || BADGE_HOST.test(url)) return;
     found.push({ alt: alt.trim(), url: normalizeImageUrl(url) });
   };
-  const text = body ?? "";
+  // Fenced code blocks are shown as text by GitHub, so images inside them are not screenshots.
+  const text = (body ?? "").replace(
+    /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm,
+    ""
+  );
   for (const m of text.matchAll(MD_IMAGE)) add(m[1], m[2]);
   for (const [tag] of text.matchAll(HTML_IMAGE)) {
     const src = tag.match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1];

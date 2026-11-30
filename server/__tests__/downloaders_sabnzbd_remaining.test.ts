@@ -1224,6 +1224,46 @@ describe("sabnzbd remaining regression coverage", () => {
     });
   });
 
+  it("does not report a queued job as removed when the full active scan fails after an empty filtered lookup", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_pp_filter_only";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Queued", { storage: "" })]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response)
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce(historyResponse([]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: "SABnzbd accepted the delete, but the job's state could not be confirmed.",
+    });
+  });
+
+  it("does not report a queued job as removed when the full active scan has no slots list", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_pp_filter_malformed";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Queued", { storage: "" })]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response)
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ history: {} }) } as Response)
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce(historyResponse([]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: "SABnzbd accepted the delete, but the job's state could not be confirmed.",
+    });
+  });
+
   it("does not report a queued job as removed when active history has no slots list", async () => {
     const client = new SABnzbdClient(createDownloader());
     const fetchWithFallbackSpy = spyOnFetchWithFallback(client);

@@ -551,9 +551,9 @@ export class SABnzbdClient implements DownloaderClient {
   // instance) using a large explicit `limit` so the job isn't missed just for
   // being older than the default page.
   //
-  // With `confirmAbsent`, a `null` result means both buckets returned a valid
-  // slots list without the job. Otherwise it throws, so a failed or malformed
-  // lookup is never read as the job being gone.
+  // With `confirmAbsent`, a `null` result means the full scan of both buckets
+  // returned a valid slots list without the job. Otherwise it throws, so a
+  // failed or malformed lookup is never read as the job being gone.
   private async fetchHistorySlot(
     id: string,
     options?: { throwOnError?: boolean; confirmAbsent?: boolean }
@@ -592,7 +592,8 @@ export class SABnzbdClient implements DownloaderClient {
             break;
           }
 
-          bucketChecked = true;
+          // The filter can miss a job, so only the full scan confirms absence.
+          if (!useFilter) bucketChecked = true;
           const item = history.slots.find((slot) => slot.nzo_id === id);
           downloadersLogger.debug(
             { id, useFilter, archive, slotCount: history.slots.length, found: !!item },

@@ -117,6 +117,8 @@ export class ImportManager {
   private readonly importsInFlight = new Set<string>();
   // Tail of each game's chain of imports; see acquireGameLock.
   private readonly gameImportQueues = new Map<string, Promise<void>>();
+  // Same idea keyed by destination folder: two games can plan the same folder.
+  private readonly destinationImportQueues = new Map<string, Promise<void>>();
 
   // Optional and defaulted (rather than required) so existing call sites — and
   // the many unit tests that construct an ImportManager directly — don't all
@@ -749,17 +751,29 @@ export class ImportManager {
 
   /** Waits for the game's running import, if any; the returned function lets the next one in. */
   async acquireGameLock(gameId: string): Promise<() => void> {
-    const previous = this.gameImportQueues.get(gameId) ?? Promise.resolve();
+    return this.acquireKeyedLock(this.gameImportQueues, gameId);
+  }
+
+  /** Same as acquireGameLock for a destination folder, so two games never race into one folder. */
+  async acquireDestinationLock(destination: string): Promise<() => void> {
+    return this.acquireKeyedLock(this.destinationImportQueues, destination);
+  }
+
+  private async acquireKeyedLock(
+    queues: Map<string, Promise<void>>,
+    key: string
+  ): Promise<() => void> {
+    const previous = queues.get(key) ?? Promise.resolve();
     let open!: () => void;
     const held = new Promise<void>((resolve) => {
       open = resolve;
     });
     const tail = previous.then(() => held);
-    this.gameImportQueues.set(gameId, tail);
+    queues.set(key, tail);
     await previous;
     return () => {
       open();
-      if (this.gameImportQueues.get(gameId) === tail) this.gameImportQueues.delete(gameId);
+      if (queues.get(key) === tail) queues.delete(key);
     };
   }
 
@@ -1858,30 +1872,40 @@ export class ImportManager {
         download,
         current,
         async () => {
-          // "Overwrite Existing Files" off: a confirmed import into a folder that already exists
-          // merges into it and never replaces it (fs.move/copy with overwrite would delete what is
-          // there). Decided here, once the game lock is held and an upgrade has set the old
-          // version aside.
-          if (
-            !config.overwriteExisting &&
-            resolvedTarget !== path.resolve(resolvedOriginalPath) &&
-            (await fs.pathExists(resolvedTarget))
-          ) {
-            planToExecute.destinationExists = true;
+          // Held across the existence check and the transfer: another game's import into the
+          // same folder then sees what this one placed instead of replacing it.
+          const releaseDestination = await this.acquireDestinationLock(resolvedTarget);
+          try {
+            // "Overwrite Existing Files" off: a confirmed import into a folder that already exists
+            // merges into it and never replaces it (fs.move/copy with overwrite would delete what is
+            // there). Decided here, once the game lock is held and an upgrade has set the old
+            // version aside.
+            if (
+              !config.overwriteExisting &&
+              resolvedTarget !== path.resolve(resolvedOriginalPath) &&
+              (await fs.pathExists(resolvedTarget))
+            ) {
+              planToExecute.destinationExists = true;
+            }
+            const transferred = await this.transferWithUnpack(
+              planToExecute,
+              transferMode,
+              archiveResolution,
+              current,
+              overridePlan.password,
+              config.sortExtras && !planToExecute.addonGameFolder,
+              progress
+            );
+            // An update or DLC in a subfolder does not move the game's own entry.
+            return planToExecute.addonGameFolder
+              ? {
+                  ...transferred,
+                  libraryEntry: current.libraryPath ?? planToExecute.addonGameFolder,
+                }
+              : transferred;
+          } finally {
+            releaseDestination();
           }
-          const transferred = await this.transferWithUnpack(
-            planToExecute,
-            transferMode,
-            archiveResolution,
-            current,
-            overridePlan.password,
-            config.sortExtras && !planToExecute.addonGameFolder,
-            progress
-          );
-          // An update or DLC in a subfolder does not move the game's own entry.
-          return planToExecute.addonGameFolder
-            ? { ...transferred, libraryEntry: current.libraryPath ?? planToExecute.addonGameFolder }
-            : transferred;
         }
       );
       await this.reportLeftoverArchives(current, result.destDir, {

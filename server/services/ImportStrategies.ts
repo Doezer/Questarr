@@ -441,6 +441,16 @@ async function isAlreadyPlacedFrom(source: string, destination: string): Promise
   }
 }
 
+// An existing destination nested inside its own source would have its files walked and
+// moved onto themselves one level deeper; refuse before touching anything.
+function assertDestinationOutsideSource(source: string, destination: string): void {
+  const resolvedSource = path.resolve(source);
+  const resolvedDestination = path.resolve(destination);
+  if (resolvedDestination.startsWith(resolvedSource + path.sep)) {
+    throw new Error(`Destination is inside the source, refusing to merge: ${destination}`);
+  }
+}
+
 // Hardlinks can't target a directory as one call, and excluding specific
 // files (e.g. a raw archive whose contents were already extracted straight
 // to the destination) requires acting per-file rather than on the
@@ -463,13 +473,7 @@ async function transferDirectoryPerFile(
     }
   }
   if (mergeIntoExisting) {
-    // An existing destination nested inside its own source would have its files walked and
-    // moved onto themselves one level deeper; refuse before touching anything.
-    const resolvedSource = path.resolve(source);
-    const resolvedDestination = path.resolve(destination);
-    if (resolvedDestination.startsWith(resolvedSource + path.sep)) {
-      throw new Error(`Destination is inside the source, refusing to merge: ${destination}`);
-    }
+    assertDestinationOutsideSource(source, destination);
   }
   const relFiles = await walkRelative(source);
   const plannedTransfers = relFiles
@@ -921,6 +925,9 @@ export class PCImportStrategy implements ImportStrategy {
     );
 
     if (review.fileCategories && review.fileCategories.length > 0) {
+      if (review.destinationExists) {
+        assertDestinationOutsideSource(review.originalPath, review.proposedPath);
+      }
       const filesPlaced: string[] = [];
       const conflictsResolved: string[] = [];
       // Keep modeUsed as the originally-requested batch mode: a per-file fallback

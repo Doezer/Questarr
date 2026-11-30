@@ -221,6 +221,30 @@ describe("ImportStrategies", () => {
       expect(await fs.pathExists(path.join(source, "a.bin"))).toBe(true);
     });
 
+    it("destinationExists: refuses a nested destination on the categorized (Sort Extras) path too", async () => {
+      const root = tempDir();
+      const source = path.join(root, "downloads", "Release");
+      const destination = path.join(source, "library", "PC", "Game");
+      await fs.outputFile(path.join(source, "a.bin"), "a");
+      await fs.outputFile(path.join(destination, "keep.bin"), "keep");
+
+      await expect(
+        new PCImportStrategy().executeImport(
+          {
+            needsReview: false,
+            originalPath: source,
+            proposedPath: destination,
+            strategy: "pc",
+            destinationExists: true,
+            fileCategories: [{ name: "a.bin", category: "main" }],
+          },
+          "move"
+        )
+      ).rejects.toThrow(/inside the source/);
+      expect(await fs.readFile(path.join(destination, "keep.bin"), "utf8")).toBe("keep");
+      expect(await fs.pathExists(path.join(source, "a.bin"))).toBe(true);
+    });
+
     it("destinationExists: a copy that fails partway leaves no copied file behind to block a retry", async () => {
       const root = tempDir();
       const source = path.join(root, "downloads", "Update-B");

@@ -38,6 +38,7 @@ import {
   downloadRulesSchema,
   DEFAULT_NOTIFICATION_PREFERENCES,
   isUserCuratedGameStatus,
+  type Downloader,
   type DownloadStatus,
   type Game,
   type GameDownload,
@@ -1290,6 +1291,104 @@ async function recoverFailedUsenetDownloads() {
   }
 }
 
+/**
+ * Resolves the real hash of a download that was tracked under its correlation tag
+ * (`questarr-add-…`), the way async qBittorrent adds are. Returns true once the row carries
+ * its real hash and this tick can go on with it; false when the tick should skip the row
+ * (tag lookup failed, torrent not visible yet, row merged into another, or the tag never
+ * registered and the row was marked failed).
+ */
+async function resolveAsyncTagDownload(
+  download: GameDownload,
+  downloader: Downloader
+): Promise<boolean> {
+  const originalTag = download.downloadHash;
+  let resolvedHash: string | null;
+  try {
+    resolvedHash = await DownloaderManager.findDownloadByTag(downloader, originalTag);
+  } catch (error) {
+    // Auth/transport/API failure — the torrent's visibility is unknown.
+    // Skip this cycle without incrementing the miss counter, otherwise
+    // a client outage would falsely mark the download failed.
+    igdbLogger.warn(
+      { error, downloadId: download.id, tag: originalTag },
+      "Correlation tag lookup failed — skipping this cycle"
+    );
+    return false;
+  }
+  if (resolvedHash) {
+    const outcome = await storage.updateGameDownloadHash(download.id, resolvedHash);
+    // The tag is done with this row either way, so drop any accumulated
+    // misses now instead of leaving the entry resident until the row hits
+    // a terminal state.
+    downloadTagMissCount.delete(download.id);
+    if (outcome === "merged") {
+      // The tag row was dropped because a real-hash row already tracks
+      // this torrent (claim race). The stale object is gone, so stop
+      // here rather than updating ownership or importing a dead id.
+      igdbLogger.info(
+        { downloadId: download.id, tag: originalTag, resolvedHash },
+        "Correlation tag row merged into existing real-hash row — skipping"
+      );
+      return false;
+    }
+    // Normalize to match what storage just persisted, so the in-memory
+    // row doesn't diverge from the DB for the rest of this tick.
+    download.downloadHash = normalizeDownloadHash(resolvedHash);
+    igdbLogger.info(
+      { downloadId: download.id, tag: originalTag, resolvedHash },
+      "Resolved async qBittorrent hash for tracked download"
+    );
+    return true;
+  }
+  // Torrent hasn't appeared yet. Bound the retry so an add
+  // that the client silently dropped can't stay "downloading"
+  // forever.
+  const tagMisses = (downloadTagMissCount.get(download.id) ?? 0) + 1;
+  downloadTagMissCount.set(download.id, tagMisses);
+  if (tagMisses >= ASYNC_TAG_RESOLVE_THRESHOLD) {
+    downloadTagMissCount.delete(download.id);
+    await storage.updateGameDownloadStatus(
+      download.id,
+      "failed",
+      "The download client never registered this download."
+    );
+    notifyUser("downloadUpdate", download.gameId);
+    const unregisteredGame = await storage.getGame(download.gameId);
+    emitDownloadFailed(
+      download,
+      unregisteredGame,
+      "The download client never registered this download."
+    );
+    // Mirror the normal error path: reset the game to "wanted"
+    // only when no sibling download for the same game is still
+    // actively downloading.
+    await replayAfterMainFailure(storage, download);
+    const failedGame = await storage.getGame(download.gameId);
+    if (await shouldResetGameAfterFailure(download, failedGame)) {
+      await applyFailureStatus(storage, download, failedGame);
+      igdbLogger.debug(
+        { gameId: download.gameId, oldStatus: failedGame?.status, newStatus: "wanted" },
+        "Reset game status after async tag resolution failure"
+      );
+    }
+    igdbLogger.warn(
+      {
+        downloadId: download.id,
+        tag: originalTag,
+        threshold: ASYNC_TAG_RESOLVE_THRESHOLD,
+      },
+      "Async qBittorrent tag resolution exceeded threshold — marking as failed"
+    );
+    return false;
+  }
+  igdbLogger.debug(
+    { downloadId: download.id, tag: originalTag, tagMisses },
+    "Async qBittorrent download not yet visible — skipping"
+  );
+  return false;
+}
+
 async function runDownloadStatusCheck() {
   const downloadingDownloads = await storage.getDownloadingGameDownloads();
 
@@ -1356,92 +1455,11 @@ async function runDownloadStatusCheck() {
         // For async qBittorrent adds, the tracking record may have been created
         // with the correlation tag as a temporary downloadHash (the real hash
         // wasn't known upfront). Resolve it now so we can match the torrent.
-        if (download.downloadHash.startsWith("questarr-add-")) {
-          const originalTag = download.downloadHash;
-          let resolvedHash: string | null;
-          try {
-            resolvedHash = await DownloaderManager.findDownloadByTag(downloader, originalTag);
-          } catch (error) {
-            // Auth/transport/API failure — the torrent's visibility is unknown.
-            // Skip this cycle without incrementing the miss counter, otherwise
-            // a client outage would falsely mark the download failed.
-            igdbLogger.warn(
-              { error, downloadId: download.id, tag: originalTag },
-              "Correlation tag lookup failed — skipping this cycle"
-            );
-            continue;
-          }
-          if (resolvedHash) {
-            const outcome = await storage.updateGameDownloadHash(download.id, resolvedHash);
-            // The tag is done with this row either way, so drop any accumulated
-            // misses now instead of leaving the entry resident until the row hits
-            // a terminal state.
-            downloadTagMissCount.delete(download.id);
-            if (outcome === "merged") {
-              // The tag row was dropped because a real-hash row already tracks
-              // this torrent (claim race). The stale object is gone, so stop
-              // here rather than updating ownership or importing a dead id.
-              igdbLogger.info(
-                { downloadId: download.id, tag: originalTag, resolvedHash },
-                "Correlation tag row merged into existing real-hash row — skipping"
-              );
-              continue;
-            }
-            // Normalize to match what storage just persisted, so the in-memory
-            // row doesn't diverge from the DB for the rest of this tick.
-            download.downloadHash = normalizeDownloadHash(resolvedHash);
-            igdbLogger.info(
-              { downloadId: download.id, tag: originalTag, resolvedHash },
-              "Resolved async qBittorrent hash for tracked download"
-            );
-          } else {
-            // Torrent hasn't appeared yet. Bound the retry so an add
-            // that the client silently dropped can't stay "downloading"
-            // forever.
-            const tagMisses = (downloadTagMissCount.get(download.id) ?? 0) + 1;
-            downloadTagMissCount.set(download.id, tagMisses);
-            if (tagMisses >= ASYNC_TAG_RESOLVE_THRESHOLD) {
-              downloadTagMissCount.delete(download.id);
-              await storage.updateGameDownloadStatus(
-                download.id,
-                "failed",
-                "The download client never registered this download."
-              );
-              notifyUser("downloadUpdate", download.gameId);
-              const unregisteredGame = await storage.getGame(download.gameId);
-              emitDownloadFailed(
-                download,
-                unregisteredGame,
-                "The download client never registered this download."
-              );
-              // Mirror the normal error path: reset the game to "wanted"
-              // only when no sibling download for the same game is still
-              // actively downloading.
-              await replayAfterMainFailure(storage, download);
-              const failedGame = await storage.getGame(download.gameId);
-              if (await shouldResetGameAfterFailure(download, failedGame)) {
-                await applyFailureStatus(storage, download, failedGame);
-                igdbLogger.debug(
-                  { gameId: download.gameId, oldStatus: failedGame?.status, newStatus: "wanted" },
-                  "Reset game status after async tag resolution failure"
-                );
-              }
-              igdbLogger.warn(
-                {
-                  downloadId: download.id,
-                  tag: originalTag,
-                  threshold: ASYNC_TAG_RESOLVE_THRESHOLD,
-                },
-                "Async qBittorrent tag resolution exceeded threshold — marking as failed"
-              );
-              continue;
-            }
-            igdbLogger.debug(
-              { downloadId: download.id, tag: originalTag, tagMisses },
-              "Async qBittorrent download not yet visible — skipping"
-            );
-            continue;
-          }
+        if (
+          download.downloadHash.startsWith("questarr-add-") &&
+          !(await resolveAsyncTagDownload(download, downloader))
+        ) {
+          continue;
         }
 
         // Skip rows whose import is already in flight — an earlier tick's

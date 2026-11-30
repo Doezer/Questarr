@@ -447,7 +447,7 @@ async function assertDestinationOutsideSource(source: string, destination: strin
   // Compare canonical paths: a symlinked library folder can hide that the destination
   // physically lives inside the source.
   const canonical = (target: string): Promise<string> =>
-    resolvedEntryPath(target).catch(() => path.resolve(target));
+    fs.realpath(target).catch(() => path.resolve(target));
   const resolvedSource = await canonical(source);
   const resolvedDestination = await canonical(destination);
   if (resolvedDestination.startsWith(resolvedSource + path.sep)) {

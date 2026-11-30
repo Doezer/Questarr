@@ -271,6 +271,32 @@ describe("ImportStrategies", () => {
       expect(await fs.pathExists(path.join(source, "a.bin"))).toBe(true);
     });
 
+    it("destinationExists: refuses a destination folder that is itself a symlink into the source", async () => {
+      const root = tempDir();
+      const source = path.join(root, "downloads", "Release");
+      const realDestination = path.join(source, "sub");
+      await fs.outputFile(path.join(source, "a.bin"), "a");
+      await fs.outputFile(path.join(realDestination, "keep.bin"), "keep");
+      const destination = path.join(root, "library", "PC", "Game");
+      await fs.ensureDir(path.dirname(destination));
+      await fs.symlink(realDestination, destination);
+
+      await expect(
+        new PCImportStrategy().executeImport(
+          {
+            needsReview: false,
+            originalPath: source,
+            proposedPath: destination,
+            strategy: "pc",
+            destinationExists: true,
+          },
+          "move"
+        )
+      ).rejects.toThrow(/inside the source/);
+      expect(await fs.readFile(path.join(realDestination, "keep.bin"), "utf8")).toBe("keep");
+      expect(await fs.pathExists(path.join(source, "a.bin"))).toBe(true);
+    });
+
     it("destinationExists: a copy that fails partway leaves no copied file behind to block a retry", async () => {
       const root = tempDir();
       const source = path.join(root, "downloads", "Update-B");

@@ -4,7 +4,7 @@
 const MD_IMAGE = /!\[([^\]]*)\]\(\s*<?((?:[^()\s>]|\([^()\s]*\))+)>?(?:\s+"[^"]*")?\s*\)/g;
 // Reference image ![alt][label] (or ![alt][]) and its definition "[label]: url"
 const MD_REF_IMAGE = /!\[([^\]]*)\]\[([^\]]*)\]/g;
-const MD_REF_DEF = /^ {0,3}\[([^\]]+)\]:[ \t]*<?(\S+?)>?(?:[ \t]+.*)?$/gm;
+const MD_REF_DEF = /^ {0,3}\[([^\]]+)\]:[ \t]*(?:\r?\n[ \t]*)?<?(\S+?)>?(?:[ \t]+.*)?$/gm;
 const HTML_IMAGE = /<img\b[^>]*>/gi;
 const BADGE_HOST = /^https:\/\/(?:img\.shields\.io|badgen\.net|codecov\.io|api\.codacy\.com)\//i;
 const BLOB_URL =
@@ -26,9 +26,14 @@ export const extractImages = (body) => {
   const text = body ?? "";
   for (const m of text.matchAll(MD_IMAGE)) add(m[1], m[2]);
   const refs = new Map();
-  for (const m of text.matchAll(MD_REF_DEF)) refs.set(m[1].trim().toLowerCase(), m[2]);
+  // CommonMark: labels match case-insensitively with collapsed whitespace, and the first definition wins.
+  const labelKey = (label) => label.trim().replace(/\s+/g, " ").toLowerCase();
+  for (const m of text.matchAll(MD_REF_DEF)) {
+    const key = labelKey(m[1]);
+    if (!refs.has(key)) refs.set(key, m[2]);
+  }
   for (const m of text.matchAll(MD_REF_IMAGE)) {
-    const url = refs.get((m[2] || m[1]).trim().toLowerCase());
+    const url = refs.get(labelKey(m[2] || m[1]));
     if (url) add(m[1], url);
   }
   for (const [tag] of text.matchAll(HTML_IMAGE)) {

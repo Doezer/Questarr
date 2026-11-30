@@ -63,3 +63,20 @@ describe("release screenshots edge cases", () => {
     expect(md).toContain("![x](https://example.com/a%29.png)");
   });
 });
+
+describe("reference definitions", () => {
+  it("normalises labels, keeps the first definition and accepts a destination on the next line", () => {
+    const body = [
+      "![a][screen one]",
+      "![b][next]",
+      "[screen   one]: https://example.com/first.png",
+      "[Screen One]: https://example.com/second.png",
+      "[next]:",
+      "   https://example.com/next.png",
+    ].join("\n");
+    expect(extractImages(body).map((i: { url: string }) => i.url)).toEqual([
+      "https://example.com/first.png",
+      "https://example.com/next.png",
+    ]);
+  });
+});

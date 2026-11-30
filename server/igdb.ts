@@ -1717,6 +1717,7 @@ class IGDBClient {
       // For Discovery games, don't set a status since they're not in collection yet
       status: null,
       isReleased,
+      // Derive year in UTC to match normalized release date
       releaseYear: releaseDate ? releaseDate.getUTCFullYear() : null,
       earlyAccess: igdbGame.status === 4,
       category: mapIGDBGameType(igdbGame.game_type),

@@ -237,6 +237,11 @@ for what each setting does.
 
 ## IGDB
 
+Formatted IGDB game responses normalize release timestamps to UTC calendar dates
+(`YYYY-MM-DD`) and derive `releaseYear` using UTC. The frontend preserves these
+calendar dates when formatting release dates for display, preventing date and
+year shifts caused by local timezone offsets.
+
 | Method | Path                           | Auth Required                                                     | Request Body                                             | Response                                                                                |
 | ------ | ------------------------------ | ----------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | GET    | `/api/igdb/search`             | JWT + `igdbRateLimiter`, `sanitizeSearchQuery`, `validateRequest` | Query: `q` (1–200, required), `limit?` (1–100)           | Formatted IGDB game array                                                               |

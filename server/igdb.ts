@@ -1565,8 +1565,11 @@ class IGDBClient {
   ): Promise<IGDBGame[]> {
     if (!(await this.ensureConfigured())) return [];
 
-    // Sanitize the platform name to prevent query injection
-    const cleanPlatform = sanitizeIgdbInput(platform);
+    // Preserve platform name punctuation while preventing query injection
+    // and user-supplied wildcards
+    const cleanPlatform = exactIgdbStringValue(
+      platform.replaceAll("*", "").replaceAll("\u007f", "")
+    );
     if (!cleanPlatform) return [];
 
     // Validate pagination parameters

@@ -61,7 +61,7 @@ deployment workflow, and publication remain maintainer actions.
 
 ## Screenshots in stable releases
 
-When a `vX.Y.Z` tag is pushed, `release.yml` runs `scripts/release-screenshots.mjs` between the previous stable tag (weekly `-dev.` tags are skipped) and the new one. It reads the body of every pull request merged in between and appends a **Screenshots** gallery to the draft release notes: one block per pull request that has images (links of the form `github.com/…/blob/<sha>/…` are rewritten to commit-pinned `raw.githubusercontent.com` URLs, which survive the removal of the PNGs from the branch; other links, such as GitHub attachments, are kept as they are), then a collapsed list of the pull requests without any.
+When a `vX.Y.Z` tag is pushed, `release.yml` runs `scripts/release-screenshots.mjs` between the previous stable tag (weekly `-dev.` tags are skipped) and the new one. It reads the body of every pull request merged in between and appends a **Screenshots** gallery to the draft release notes: one block per pull request that has inline Markdown or HTML images, reference-style images being ignored (links of the form `github.com/…/blob/<sha>/…` are rewritten to commit-pinned `raw.githubusercontent.com` URLs, which survive the removal of the PNGs from the branch; other links, such as GitHub attachments, are kept as they are), then a collapsed list of the pull requests without any.
 
 The gallery is deliberately exhaustive. Delete what should not ship from the draft before publishing it. Pull requests are found from the commit subjects (`(#N)` suffix or merge commit) and, for rebase merges, through the API. If the script fails or cannot resolve a pull request, the release is still created without the gallery (a warning is logged).
 

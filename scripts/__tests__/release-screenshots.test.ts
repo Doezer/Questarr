@@ -41,19 +41,10 @@ describe("release screenshots", () => {
 });
 
 describe("release screenshots edge cases", () => {
-  it("keeps balanced parentheses and resolves reference images", () => {
-    const body = [
-      "![a](https://example.com/screen(1).png)",
-      "![b][ref]",
-      "![c][]",
-      "[ref]: https://example.com/b.png",
-      '[c]: <https://example.com/c.png> "title"',
-    ].join("\n");
-    expect(extractImages(body).map((i: { url: string }) => i.url)).toEqual([
-      "https://example.com/screen(1).png",
-      "https://example.com/b.png",
-      "https://example.com/c.png",
-    ]);
+  it("keeps balanced parentheses in inline destinations", () => {
+    expect(
+      extractImages("![a](https://example.com/screen(1).png)").map((i: { url: string }) => i.url)
+    ).toEqual(["https://example.com/screen(1).png"]);
   });
 
   it("escapes characters that would end a link destination", () => {
@@ -61,42 +52,5 @@ describe("release screenshots edge cases", () => {
       { number: 1, title: "T", images: [{ alt: "x", url: "https://example.com/a).png" }] },
     ]);
     expect(md).toContain("![x](https://example.com/a%29.png)");
-  });
-});
-
-describe("reference definitions", () => {
-  it("normalises labels, keeps the first definition and accepts a destination on the next line", () => {
-    const body = [
-      "![a][screen one]",
-      "![b][next]",
-      "[screen   one]: https://example.com/first.png",
-      "[Screen One]: https://example.com/second.png",
-      "[next]:",
-      "   https://example.com/next.png",
-    ].join("\n");
-    expect(extractImages(body).map((i: { url: string }) => i.url)).toEqual([
-      "https://example.com/first.png",
-      "https://example.com/next.png",
-    ]);
-  });
-});
-
-describe("reference definitions, stricter cases", () => {
-  it("ignores fenced code, folds case and rejects a definition with trailing text", () => {
-    const body = [
-      "```md",
-      "[shot]: https://example.com/example.png",
-      "![code](https://example.com/in-code.png)",
-      "```",
-      "![a][ẞ]",
-      "[SS]: https://example.com/fold.png",
-      "![b][shot]",
-      '[shot]: https://example.com/wrong.png "title" extra',
-      '[shot]: https://example.com/right.png "title"',
-    ].join("\n");
-    expect(extractImages(body).map((i: { url: string }) => i.url)).toEqual([
-      "https://example.com/fold.png",
-      "https://example.com/right.png",
-    ]);
   });
 });

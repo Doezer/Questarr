@@ -1874,7 +1874,10 @@ export class ImportManager {
         async () => {
           // Held across the existence check and the transfer: another game's import into the
           // same folder then sees what this one placed instead of replacing it.
-          const releaseDestination = await this.acquireDestinationLock(resolvedTarget);
+          // Keyed on the folder the transfer writes (after the add-on rewrite of proposedPath),
+          // resolved through symlinks, so two aliases of one folder share a lock.
+          const writeTarget = await canonicalDestination(planToExecute.proposedPath);
+          const releaseDestination = await this.acquireDestinationLock(writeTarget);
           try {
             // "Overwrite Existing Files" off: a confirmed import into a folder that already exists
             // merges into it and never replaces it (fs.move/copy with overwrite would delete what is
@@ -1882,8 +1885,8 @@ export class ImportManager {
             // version aside.
             if (
               !config.overwriteExisting &&
-              resolvedTarget !== path.resolve(resolvedOriginalPath) &&
-              (await fs.pathExists(resolvedTarget))
+              writeTarget !== (await canonicalDestination(resolvedOriginalPath)) &&
+              (await fs.pathExists(writeTarget))
             ) {
               planToExecute.destinationExists = true;
             }
@@ -1928,6 +1931,23 @@ export class ImportManager {
       throw err;
     } finally {
       release();
+    }
+  }
+}
+
+/** The destination with its deepest existing ancestor resolved through symlinks. */
+async function canonicalDestination(target: string): Promise<string> {
+  const resolved = path.resolve(target);
+  const missing: string[] = [];
+  let current = resolved;
+  for (;;) {
+    try {
+      return path.join(await fs.realpath(current), ...missing);
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return resolved;
+      missing.unshift(path.basename(current));
+      current = parent;
     }
   }
 }

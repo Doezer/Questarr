@@ -592,9 +592,9 @@ export class SABnzbdClient implements DownloaderClient {
             break;
           }
 
+          const item = history.slots.find((slot) => slot.nzo_id === id);
           // The filter can miss a job, so only the full scan confirms absence.
           if (!useFilter) bucketChecked = true;
-          const item = history.slots.find((slot) => slot.nzo_id === id);
           downloadersLogger.debug(
             { id, useFilter, archive, slotCount: history.slots.length, found: !!item },
             "SABnzbd: history result"

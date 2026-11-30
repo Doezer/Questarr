@@ -1567,7 +1567,9 @@ class IGDBClient {
 
     // Preserve platform name punctuation while preventing query injection
     // and user-supplied wildcards
-    const cleanPlatform = exactIgdbStringValue(platform.replace(/\*/g, ""));
+    const cleanPlatform = exactIgdbStringValue(
+      platform.replaceAll("*", "").replaceAll("\u007f", "")
+    );
     if (!cleanPlatform) return [];
 
     // Validate pagination parameters

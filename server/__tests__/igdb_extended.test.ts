@@ -258,6 +258,7 @@ describe("IGDBClient - extended coverage", { timeout: 20000 }, () => {
     ["P;C", "PC"],
     ["P*C", "PC"],
     ["P\nC", "PC"],
+    ["P\u007fC", "PC"],
   ])("getGamesByPlatform safely handles platform name %j", async (input, expected) => {
     fetchMock
       .mockResolvedValueOnce(authResponse)

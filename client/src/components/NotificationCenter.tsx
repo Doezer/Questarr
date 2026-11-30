@@ -167,7 +167,7 @@ export function NotificationCenter() {
           <Button
             variant="ghost"
             size="icon"
-            className="relative"
+            className="relative max-md:h-10 max-md:w-10"
             aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
           >
             <Bell className="h-5 w-5" />

@@ -248,6 +248,31 @@ describe("IGDBClient - extended coverage", { timeout: 20000 }, () => {
     expect(results).toEqual([]);
   });
 
+  it.each([
+    ["PC (Microsoft Windows)", "PC (Microsoft Windows)"],
+    ["Xbox Series X|S", "Xbox Series X|S"],
+    ["Nintendo Switch", "Nintendo Switch"],
+    ["PC", "PC"],
+    ['P"C', "PC"],
+    ["P\\C", "PC"],
+    ["P;C", "PC"],
+    ["P*C", "PC"],
+    ["P\nC", "PC"],
+    ["P\u007fC", "PC"],
+  ])("getGamesByPlatform safely handles platform name %j", async (input, expected) => {
+    fetchMock
+      .mockResolvedValueOnce(authResponse)
+      .mockResolvedValueOnce(gamesResponse([{ id: 6, name: "Platform Game" }]));
+
+    const { igdbClient } = await import("../igdb.js");
+    const results = await igdbClient.getGamesByPlatform(input);
+
+    expect(results).toHaveLength(1);
+
+    const query = String(fetchMock.mock.calls[1]?.[1]?.body ?? "");
+    expect(query).toContain(`platforms.name ~ *"${expected}"*`);
+  });
+
   it("getGamesByPlatform fetches results with clamped pagination", async () => {
     fetchMock
       .mockResolvedValueOnce(authResponse)

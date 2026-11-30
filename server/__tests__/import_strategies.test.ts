@@ -106,6 +106,245 @@ describe("ImportStrategies", () => {
   // ---------------------------------------------------------------------------
 
   describe("PCImportStrategy.executeImport()", () => {
+    it.each(["move", "copy"] as const)(
+      "destinationExists (%s): keeps the files already in the destination folder",
+      async (mode) => {
+        const root = tempDir();
+        const source = path.join(root, "downloads", "Update-B");
+        const destination = path.join(root, "library", "PC", "Game");
+        await fs.outputFile(path.join(source, "b1.bin"), "b1");
+        await fs.outputFile(path.join(source, "sub", "b2.bin"), "b2");
+        await fs.outputFile(path.join(destination, "update-a", "a.bin"), "a");
+
+        await new PCImportStrategy().executeImport(
+          {
+            needsReview: false,
+            originalPath: source,
+            proposedPath: destination,
+            strategy: "pc",
+            destinationExists: true,
+          },
+          mode
+        );
+
+        expect(await fs.readFile(path.join(destination, "update-a", "a.bin"), "utf8")).toBe("a");
+        expect(await fs.readFile(path.join(destination, "b1.bin"), "utf8")).toBe("b1");
+        expect(await fs.readFile(path.join(destination, "sub", "b2.bin"), "utf8")).toBe("b2");
+      }
+    );
+
+    it("destinationExists: refuses to replace a same-named file", async () => {
+      const root = tempDir();
+      const source = path.join(root, "downloads", "Update-B");
+      const destination = path.join(root, "library", "PC", "Game");
+      await fs.outputFile(path.join(source, "game.exe"), "new");
+      await fs.outputFile(path.join(destination, "game.exe"), "old");
+
+      await expect(
+        new PCImportStrategy().executeImport(
+          {
+            needsReview: false,
+            originalPath: source,
+            proposedPath: destination,
+            strategy: "pc",
+            destinationExists: true,
+          },
+          "copy"
+        )
+      ).rejects.toThrow(/refusing to overwrite/);
+      expect(await fs.readFile(path.join(destination, "game.exe"), "utf8")).toBe("old");
+    });
+
+    it("destinationExists: a single file does not replace the destination", async () => {
+      const root = tempDir();
+      const source = path.join(root, "downloads", "game.iso");
+      const destination = path.join(root, "library", "PC", "game.iso");
+      await fs.outputFile(source, "new");
+      await fs.outputFile(destination, "old");
+
+      await expect(
+        new PCImportStrategy().executeImport(
+          {
+            needsReview: false,
+            originalPath: source,
+            proposedPath: destination,
+            strategy: "pc",
+            destinationExists: true,
+          },
+          "move"
+        )
+      ).rejects.toThrow(/refusing to overwrite/);
+      expect(await fs.readFile(destination, "utf8")).toBe("old");
+      expect(await fs.pathExists(source)).toBe(true);
+    });
+
+    it("destinationExists: a source that already sits at the destination is a no-op", async () => {
+      const root = tempDir();
+      const file = path.join(root, "library", "PC", "Game", "game.iso");
+      await fs.outputFile(file, "iso");
+
+      await expect(
+        new PCImportStrategy().executeImport(
+          {
+            needsReview: false,
+            originalPath: file,
+            proposedPath: file,
+            strategy: "pc",
+            destinationExists: true,
+          },
+          "move"
+        )
+      ).resolves.toMatchObject({ destDir: file });
+      expect(await fs.readFile(file, "utf8")).toBe("iso");
+    });
+
+    it("destinationExists: refuses a destination nested inside the source", async () => {
+      const root = tempDir();
+      const source = path.join(root, "downloads", "Release");
+      const destination = path.join(source, "library", "PC", "Game");
+      await fs.outputFile(path.join(source, "a.bin"), "a");
+      await fs.outputFile(path.join(destination, "keep.bin"), "keep");
+
+      await expect(
+        new PCImportStrategy().executeImport(
+          {
+            needsReview: false,
+            originalPath: source,
+            proposedPath: destination,
+            strategy: "pc",
+            destinationExists: true,
+          },
+          "move"
+        )
+      ).rejects.toThrow(/inside the source/);
+      expect(await fs.readFile(path.join(destination, "keep.bin"), "utf8")).toBe("keep");
+      expect(await fs.pathExists(path.join(source, "a.bin"))).toBe(true);
+    });
+
+    it("destinationExists: refuses a nested destination on the categorized (Sort Extras) path too", async () => {
+      const root = tempDir();
+      const source = path.join(root, "downloads", "Release");
+      const destination = path.join(source, "library", "PC", "Game");
+      await fs.outputFile(path.join(source, "a.bin"), "a");
+      await fs.outputFile(path.join(destination, "keep.bin"), "keep");
+
+      await expect(
+        new PCImportStrategy().executeImport(
+          {
+            needsReview: false,
+            originalPath: source,
+            proposedPath: destination,
+            strategy: "pc",
+            destinationExists: true,
+            fileCategories: [{ name: "a.bin", category: "main" }],
+          },
+          "move"
+        )
+      ).rejects.toThrow(/inside the source/);
+      expect(await fs.readFile(path.join(destination, "keep.bin"), "utf8")).toBe("keep");
+      expect(await fs.pathExists(path.join(source, "a.bin"))).toBe(true);
+    });
+
+    it("destinationExists: refuses a destination that reaches into the source through a symlink", async () => {
+      const root = tempDir();
+      const source = path.join(root, "downloads", "Release");
+      const realDestination = path.join(source, "library", "PC", "Game");
+      await fs.outputFile(path.join(source, "a.bin"), "a");
+      await fs.outputFile(path.join(realDestination, "keep.bin"), "keep");
+      const linkedLibrary = path.join(root, "linked-library");
+      await fs.symlink(path.join(source, "library"), linkedLibrary);
+      const destination = path.join(linkedLibrary, "PC", "Game");
+
+      await expect(
+        new PCImportStrategy().executeImport(
+          {
+            needsReview: false,
+            originalPath: source,
+            proposedPath: destination,
+            strategy: "pc",
+            destinationExists: true,
+          },
+          "move"
+        )
+      ).rejects.toThrow(/inside the source/);
+      expect(await fs.readFile(path.join(realDestination, "keep.bin"), "utf8")).toBe("keep");
+      expect(await fs.pathExists(path.join(source, "a.bin"))).toBe(true);
+    });
+
+    it("destinationExists: refuses a destination folder that is itself a symlink into the source", async () => {
+      const root = tempDir();
+      const source = path.join(root, "downloads", "Release");
+      const realDestination = path.join(source, "sub");
+      await fs.outputFile(path.join(source, "a.bin"), "a");
+      await fs.outputFile(path.join(realDestination, "keep.bin"), "keep");
+      const destination = path.join(root, "library", "PC", "Game");
+      await fs.ensureDir(path.dirname(destination));
+      await fs.symlink(realDestination, destination);
+
+      await expect(
+        new PCImportStrategy().executeImport(
+          {
+            needsReview: false,
+            originalPath: source,
+            proposedPath: destination,
+            strategy: "pc",
+            destinationExists: true,
+          },
+          "move"
+        )
+      ).rejects.toThrow(/inside the source/);
+      expect(await fs.readFile(path.join(realDestination, "keep.bin"), "utf8")).toBe("keep");
+      expect(await fs.pathExists(path.join(source, "a.bin"))).toBe(true);
+    });
+
+    it("destinationExists: a copy that fails partway leaves no copied file behind to block a retry", async () => {
+      const root = tempDir();
+      const source = path.join(root, "downloads", "Update-B");
+      const destination = path.join(root, "library", "PC", "Game");
+      await fs.outputFile(path.join(source, "a.bin"), "a");
+      await fs.outputFile(path.join(source, "b.bin"), "b");
+      await fs.outputFile(path.join(destination, "keep.bin"), "keep");
+
+      const realCopy = fs.copy.bind(fs);
+      let calls = 0;
+      vi.spyOn(fs, "copy").mockImplementation(((...args: unknown[]) => {
+        calls += 1;
+        if (calls === 2) return Promise.reject(new Error("ENOSPC"));
+        return (realCopy as (...a: unknown[]) => Promise<void>)(...args);
+      }) as typeof fs.copy);
+
+      await expect(
+        new PCImportStrategy().executeImport(
+          {
+            needsReview: false,
+            originalPath: source,
+            proposedPath: destination,
+            strategy: "pc",
+            destinationExists: true,
+          },
+          "copy"
+        )
+      ).rejects.toThrow("ENOSPC");
+
+      expect(await fs.readdir(destination)).toEqual(["keep.bin"]);
+    });
+
+    it("without destinationExists (overwrite on) the destination is still replaced", async () => {
+      const root = tempDir();
+      const source = path.join(root, "downloads", "Game");
+      const destination = path.join(root, "library", "PC", "Game");
+      await fs.outputFile(path.join(source, "new.bin"), "new");
+      await fs.outputFile(path.join(destination, "old.bin"), "old");
+
+      await new PCImportStrategy().executeImport(
+        { needsReview: false, originalPath: source, proposedPath: destination, strategy: "pc" },
+        "move"
+      );
+
+      expect(await fs.pathExists(path.join(destination, "old.bin"))).toBe(false);
+      expect(await fs.pathExists(path.join(destination, "new.bin"))).toBe(true);
+    });
+
     it("source is a single FILE: filesPlaced contains exactly that file path", async () => {
       const root = tempDir();
       const source = path.join(root, "downloads", "single-game.exe");

@@ -151,6 +151,42 @@ export function applyScreenshots(): string | undefined {
   }
 }
 
+function assertSqliteIntegrity(file: string): void {
+  const probe = new Database(file, { readonly: true });
+  try {
+    const result = probe.pragma("integrity_check", { simple: true });
+    if (result !== "ok") throw new Error(`integrity_check reported: ${String(result)}`);
+  } finally {
+    probe.close();
+  }
+}
+
+/**
+ * The old process may have exited with writes still in the -wal file: fold them into the main
+ * file so the kept copy is complete.
+ */
+function checkpointOldDatabase(dbPath: string): void {
+  try {
+    const old = new Database(dbPath);
+    try {
+      old.pragma("wal_checkpoint(TRUNCATE)");
+    } finally {
+      old.close();
+    }
+  } catch (err) {
+    logger.warn({ err }, "Could not checkpoint the old database before the restore");
+  }
+}
+
+function restorePreviousDatabase(dbPath: string): void {
+  try {
+    for (const suffix of ["", "-wal", "-shm"]) fs.rmSync(dbPath + suffix, { force: true });
+    fs.renameSync(`${dbPath}.pre-restore`, dbPath);
+  } catch (rollbackErr) {
+    logger.error({ err: rollbackErr }, "Could not put the previous database back");
+  }
+}
+
 /**
  * Swap the staged SQLite file in. Returns true when a restore was applied. The
  * previous database stays next to the new one as `<name>.pre-restore`.
@@ -172,28 +208,11 @@ export function applyPendingSqliteRestore(): boolean {
   const dbPath = resolveSqliteDbPath();
   let movedOriginal = false;
   try {
-    const probe = new Database(staged, { readonly: true });
-    try {
-      const result = probe.pragma("integrity_check", { simple: true });
-      if (result !== "ok") throw new Error(`integrity_check reported: ${String(result)}`);
-    } finally {
-      probe.close();
-    }
+    assertSqliteIntegrity(staged);
 
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     if (fs.existsSync(dbPath)) {
-      // The old process may have exited with writes still in the -wal file: fold them
-      // into the main file so the kept copy is complete.
-      try {
-        const old = new Database(dbPath);
-        try {
-          old.pragma("wal_checkpoint(TRUNCATE)");
-        } finally {
-          old.close();
-        }
-      } catch (err) {
-        logger.warn({ err }, "Could not checkpoint the old database before the restore");
-      }
+      checkpointOldDatabase(dbPath);
       fs.renameSync(dbPath, `${dbPath}.pre-restore`);
       movedOriginal = true;
     }
@@ -216,14 +235,7 @@ export function applyPendingSqliteRestore(): boolean {
     });
     // Put the old file back if the swap got as far as moving it away, even when the new
     // file was already copied in (a later step, such as the config, failed).
-    if (movedOriginal) {
-      try {
-        for (const suffix of ["", "-wal", "-shm"]) fs.rmSync(dbPath + suffix, { force: true });
-        fs.renameSync(`${dbPath}.pre-restore`, dbPath);
-      } catch (rollbackErr) {
-        logger.error({ err: rollbackErr }, "Could not put the previous database back");
-      }
-    }
+    if (movedOriginal) restorePreviousDatabase(dbPath);
     return false;
   } finally {
     // Whatever happened, do not retry on every start.

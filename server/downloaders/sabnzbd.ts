@@ -583,7 +583,7 @@ export class SABnzbdClient implements DownloaderClient {
           sawCleanResponse = true;
           const history: SABnzbdHistory = data.history;
 
-          if (!history?.slots) {
+          if (!Array.isArray(history?.slots)) {
             downloadersLogger.debug(
               { id, useFilter, archive },
               "SABnzbd: history response missing slots"

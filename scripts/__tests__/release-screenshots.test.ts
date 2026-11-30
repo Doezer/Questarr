@@ -41,6 +41,16 @@ describe("release screenshots", () => {
 });
 
 describe("release screenshots edge cases", () => {
+  it("handles fence edge cases", () => {
+    const alts = (b: string) => extractImages(b).map((i: { alt: string }) => i.alt);
+    expect(
+      alts(
+        "```md\n```~\n![example](https://example.com/e.png)\n```\n![real](https://example.com/r.png)"
+      )
+    ).toEqual(["real"]);
+    expect(alts("```code``` inline\n![real](https://example.com/r.png)")).toEqual(["real"]);
+  });
+
   it("ignores images inside fenced code blocks", () => {
     const body = [
       "![real](https://example.com/a.png)",

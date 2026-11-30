@@ -2,6 +2,10 @@
 
 // Inline image; the destination may hold one level of balanced parentheses: ![a](x(1).png)
 const MD_IMAGE = /!\[([^\]]*)\]\(\s*<?((?:[^()\s>]|\([^()\s]*\))+)>?(?:\s+"[^"]*")?\s*\)/g;
+// Fenced code block: the closing fence repeats the opening character (at least as long, then only
+// spaces or tabs); a backtick fence cannot have a backtick in its info string.
+const FENCED_BLOCK =
+  /^ {0,3}(?:(`{3,})(?![^\n]*`)[^\n]*\n[\s\S]*?(?:^ {0,3}\1`*[ \t]*$|(?![\s\S]))|(~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\2~*[ \t]*$|(?![\s\S])))/gm;
 const HTML_IMAGE = /<img\b[^>]*>/gi;
 const BADGE_HOST = /^https:\/\/(?:img\.shields\.io|badgen\.net|codecov\.io|api\.codacy\.com)\//i;
 const BLOB_URL =
@@ -22,10 +26,7 @@ export const extractImages = (body) => {
     found.push({ alt: alt.trim(), url: normalizeImageUrl(url) });
   };
   // Fenced code blocks are shown as text by GitHub, so images inside them are not screenshots.
-  const text = (body ?? "").replace(
-    /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm,
-    ""
-  );
+  const text = (body ?? "").replace(FENCED_BLOCK, "");
   for (const m of text.matchAll(MD_IMAGE)) add(m[1], m[2]);
   for (const [tag] of text.matchAll(HTML_IMAGE)) {
     const src = tag.match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1];

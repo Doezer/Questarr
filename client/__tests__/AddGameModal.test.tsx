@@ -178,6 +178,33 @@ describe("AddGameModal", () => {
     );
   });
 
+  it.each(["2024-01-01", "2024-06-01"])(
+    "preserves the UTC release date for %s",
+    async (releaseDate) => {
+      setupFetch({
+        searchResults: [makeSearchResult("Release Date Test", releaseDate)],
+      });
+
+      renderModal({ initialQuery: "Release Date Test" });
+      fireEvent.click(screen.getByTestId("open-btn"));
+
+      const expectedDate = new Date(releaseDate).toLocaleDateString(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      });
+
+      await waitFor(
+        () => {
+          expect(screen.getByText("Release Date Test")).toBeInTheDocument();
+          expect(screen.getByText(expectedDate)).toBeInTheDocument();
+        },
+        { timeout: 4000 }
+      );
+    }
+  );
+
   it("requests undated IGDB results when the toggle is enabled", async () => {
     setupFetch({ searchResults: [makeSearchResult("Elden Ring", "2022-02-25")] });
     renderModal({ initialQuery: "Elden Ring" });

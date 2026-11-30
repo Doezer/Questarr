@@ -49,12 +49,13 @@ export default function SetupWizardPrompt() {
             ? "Finish setting up Questarr with a few questions."
             : "Questarr has new settings. Answer a few questions and only see the ones that matter to you."}
       </p>
-      <Button size="sm" onClick={() => navigate(routePaths.setupWizard)}>
+      <Button size="sm" className="max-md:h-10" onClick={() => navigate(routePaths.setupWizard)}>
         Open wizard
       </Button>
       <Button
         size="icon"
         variant="ghost"
+        className="max-md:h-10 max-md:w-10"
         aria-label="Dismiss setup wizard prompt"
         onClick={() => dismiss.mutate()}
         disabled={dismiss.isPending}

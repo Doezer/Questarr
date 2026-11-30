@@ -550,9 +550,13 @@ export class SABnzbdClient implements DownloaderClient {
   // filtering isn't supported, or simply doesn't match on this SABnzbd
   // instance) using a large explicit `limit` so the job isn't missed just for
   // being older than the default page.
+  //
+  // With `confirmAbsent`, a `null` result means both buckets returned a valid
+  // slots list without the job. Otherwise it throws, so a failed or malformed
+  // lookup is never read as the job being gone.
   private async fetchHistorySlot(
     id: string,
-    options?: { throwOnError?: boolean }
+    options?: { throwOnError?: boolean; confirmAbsent?: boolean }
   ): Promise<SABnzbdHistory["slots"][number] | null> {
     // Tracks whether ANY attempt actually reached SABnzbd and got a response
     // (even an empty/non-matching one). If every single attempt threw --
@@ -562,8 +566,10 @@ export class SABnzbdClient implements DownloaderClient {
     // get the last error instead of a false "not found".
     let sawCleanResponse = false;
     let lastError: unknown;
+    let uncheckedBucket = false;
 
     for (const archive of [false, true]) {
+      let bucketChecked = false;
       for (const useFilter of [true, false]) {
         try {
           const params: Record<string, string> = {
@@ -586,6 +592,7 @@ export class SABnzbdClient implements DownloaderClient {
             break;
           }
 
+          bucketChecked = true;
           const item = history.slots.find((slot) => slot.nzo_id === id);
           downloadersLogger.debug(
             { id, useFilter, archive, slotCount: history.slots.length, found: !!item },
@@ -607,8 +614,12 @@ export class SABnzbdClient implements DownloaderClient {
           break;
         }
       }
+      if (!bucketChecked) uncheckedBucket = true;
     }
 
+    if (options?.confirmAbsent && uncheckedBucket) {
+      throw lastError ?? new Error("SABnzbd history could not be checked");
+    }
     if (!sawCleanResponse && options?.throwOnError && lastError) {
       throw lastError;
     }
@@ -871,7 +882,7 @@ export class SABnzbdClient implements DownloaderClient {
       // history. If it is still listed, report what it is doing now.
       let after: SABnzbdHistory["slots"][number] | null;
       try {
-        after = await this.fetchHistorySlot(id, { throwOnError: true });
+        after = await this.fetchHistorySlot(id, { confirmAbsent: true });
       } catch {
         return {
           success: false,

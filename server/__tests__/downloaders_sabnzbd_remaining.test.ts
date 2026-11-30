@@ -1203,6 +1203,47 @@ describe("sabnzbd remaining regression coverage", () => {
     });
   });
 
+  it("does not report a queued job as removed when only the archive lookups answered", async () => {
+    // A job that started post-processing can only be in active history.
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_pp_active_down";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Queued", { storage: "" })]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response)
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce(historyResponse([]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: "SABnzbd accepted the delete, but the job's state could not be confirmed.",
+    });
+  });
+
+  it("does not report a queued job as removed when active history has no slots list", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_pp_malformed";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Queued", { storage: "" })]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ history: {} }) } as Response)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ history: {} }) } as Response)
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce(historyResponse([]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: "SABnzbd accepted the delete, but the job's state could not be confirmed.",
+    });
+  });
+
   it.each(["Verifying", "Repairing", "Extracting", "Moving", "Running", "QuickCheck"])(
     "reports a job that is %s as still post-processing and does not delete it",
     async (status) => {

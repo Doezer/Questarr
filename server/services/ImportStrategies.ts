@@ -446,7 +446,7 @@ async function isAlreadyPlacedFrom(source: string, destination: string): Promise
 async function assertDestinationOutsideSource(source: string, destination: string): Promise<void> {
   // Compare canonical paths: a symlinked library folder can hide that the destination
   // physically lives inside the source.
-  const canonical = async (target: string): Promise<string> =>
+  const canonical = (target: string): Promise<string> =>
     fs.realpath(target).catch(() => path.resolve(target));
   const resolvedSource = await canonical(source);
   const resolvedDestination = await canonical(destination);

@@ -75,6 +75,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **Import into an existing game folder**: a confirmed import now merges into the game's existing folder instead of deleting it first, so files already there are kept (#1455, closes #1453).
+- **IGDB platform discovery with punctuation**: platform names containing punctuation no longer break platform discovery, and the input is sanitized before it reaches IGDB (#1454, thanks to @mrbolton93).
 - **Import into the right platform folder**: an import no longer ignores the game's target platform when choosing the platform folder, so a game goes into the folder of the platform it was added for (#1457).
 - **SABnzbd single-file jobs**: a SABnzbd job that is a single file is now imported from the correct source path instead of a wrong one (#1456).
 - **Release matching on titles with accents and short words**: the fallback that matches a release to a game now compares whole words, ignores accents and apostrophe forms, and matches glued release names on whole release words with a guard against sequels, so a short title no longer matches a longer one by accident (#1449, supersedes #1349, thanks to @egamer24).
@@ -102,7 +104,7 @@ Inventory from `scripts/cve-report.mjs` / `scripts/cwe-report.mjs` against OSV.d
 
 #### Production dependencies
 
-- **node-forge** 1.4.1 → 1.4.3 — fixes 4 advisories:
+- **node-forge** 1.4.1 → 1.4.4 — fixes 4 advisories:
   - **CVE-2026-125333** (MODERATE, CWE-1333) — ReDoS in `forge.http` response header and cookie trimming
   - **CVE-2026-125334** (MODERATE, CWE-476) — TLS client crash on a handshake record received without a session
   - **CVE-2026-125332** (MODERATE, CWE-20 and CWE-248) — TLS client crash on an unsupported ServerHello compression method
@@ -116,7 +118,7 @@ Inventory from `scripts/cve-report.mjs` / `scripts/cwe-report.mjs` against OSV.d
 
 ### Dependencies
 
-- Dependency updates: #1297, #1298, #1299, #1313, #1319, #1321, #1328, #1329, #1330, #1327, #1332, #1333, #1334.
+- Dependency updates: #1297, #1298, #1299, #1313, #1319, #1321, #1328, #1329, #1330, #1327, #1332, #1333, #1334, #1465, #1467, #1468.
 
 ## [1.6.0] - 2026-10-31
 

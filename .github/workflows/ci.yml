@@ -152,6 +152,17 @@ jobs:
           npm test -- --coverage \
             --reporter=default --reporter=junit --outputFile.junit=test-report.junit.xml
 
+      - name: Release date timezone regression tests
+        env:
+          TZ: America/Detroit
+        run: |
+          npm run test:run -- \
+            server/__tests__/igdb_extended.test.ts \
+            client/__tests__/AddGameModal.test.tsx \
+            client/__tests__/GameDetails.test.tsx \
+            client/__tests__/CalendarPage.test.tsx \
+            client/__tests__/calendar-utils.test.ts
+
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:

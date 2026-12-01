@@ -1018,7 +1018,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
 
   const hasExpansions = !!game.expansions && game.expansions.length > 0;
   const backdrop = screenshots[0] ?? null;
-  const releaseYear = game.releaseDate ? new Date(game.releaseDate).getFullYear() : null;
+  const releaseYear = game.releaseDate ? new Date(game.releaseDate).getUTCFullYear() : null;
   const hasScores = !!game.rating || !!game.aggregatedRating;
   const hasTimeToBeat = [
     game.timeToBeatHastily,
@@ -1175,6 +1175,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                           year: "numeric",
                           month: "short",
                           day: "numeric",
+                          timeZone: "UTC",
                         })}
                       </span>
                     </span>
@@ -1399,7 +1400,9 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                     <>
                       <dt className="text-muted-foreground">Release date</dt>
                       <dd data-testid={`text-full-release-date-${game.id}`}>
-                        {new Date(game.releaseDate).toLocaleDateString()}
+                        {new Date(game.releaseDate).toLocaleDateString(undefined, {
+                          timeZone: "UTC",
+                        })}
                       </dd>
                     </>
                   )}
@@ -1845,7 +1848,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                             <div className="flex items-center justify-between gap-2">
                               {expansion.releaseDate ? (
                                 <span className="text-xs text-muted-foreground">
-                                  {new Date(expansion.releaseDate).getFullYear()}
+                                  {new Date(expansion.releaseDate).getUTCFullYear()}
                                 </span>
                               ) : (
                                 <span />

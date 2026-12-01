@@ -165,6 +165,21 @@ describe("CalendarPage", () => {
     expect(screen.getByText("Early May Game").closest("button")).toHaveClass("opacity-50");
     expect(screen.getByText("June Game").closest("button")).not.toHaveClass("opacity-50");
     expect(screen.getByText("Datetime Game").closest("button")).toHaveClass("opacity-50");
+    expect(aprilCard).toHaveTextContent(
+      new Date("2026-04-10").toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      })
+    );
+
+    expect(juneCard).toHaveTextContent(
+      new Date("2026-06-02").toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      })
+    );
   });
 
   it("switches to week view and opens the download dialog from a visible game", async () => {
@@ -210,6 +225,16 @@ describe("CalendarPage", () => {
     await waitFor(() => {
       expect(dayCell?.className).toContain("border-primary/60");
       expect(dayCell?.className).toContain("bg-primary/5");
+      expect(
+        screen.getByText(
+          new Date("2026-05-29").toLocaleDateString(undefined, {
+            weekday: "long",
+            month: "long",
+            day: "numeric",
+            timeZone: "UTC",
+          })
+        )
+      ).toBeInTheDocument();
     });
 
     fireEvent.click(dayButton!);

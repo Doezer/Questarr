@@ -456,10 +456,11 @@ export default function AddGameModal({ children, initialQuery }: AddGameModalPro
                           <span className="flex items-center gap-1">
                             <Calendar className="w-3 h-3" />
                             {game.releaseDate.endsWith("-12-31")
-                              ? new Date(game.releaseDate).getFullYear()
+                              ? new Date(game.releaseDate).getUTCFullYear()
                               : new Date(game.releaseDate).toLocaleDateString(undefined, {
                                   year: "numeric",
                                   month: "short",
+                                  timeZone: "UTC",
                                 })}
                           </span>
                         )}
@@ -583,11 +584,12 @@ export default function AddGameModal({ children, initialQuery }: AddGameModalPro
                               <div className="flex items-center gap-1 text-sm text-muted-foreground">
                                 <Calendar className="w-3 h-3" />
                                 {game.releaseDate.endsWith("-12-31")
-                                  ? new Date(game.releaseDate).getFullYear()
+                                  ? new Date(game.releaseDate).getUTCFullYear()
                                   : new Date(game.releaseDate).toLocaleDateString(undefined, {
                                       year: "numeric",
                                       month: "short",
                                       day: "numeric",
+                                      timeZone: "UTC",
                                     })}
                               </div>
                             )}

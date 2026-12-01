@@ -1055,6 +1055,37 @@ function registerIgdbParamListRoute(
  * @returns The configured HTTP server
  */
 /** Mount authenticated API routers and initialize the services they share before listening. */
+async function testVirusTotalProvider(res: Response) {
+  const vt = await readVirusTotalSettings(storage);
+  if (!vt.apiKey) {
+    return res.status(400).json({ error: "No VirusTotal API key configured" });
+  }
+  // Looks up a fixed, publicly known hash rather than an account-info
+  // endpoint keyed by the API key itself — that would put the secret in
+  // the URL path, where it can end up in proxy or access logs.
+  const verdict = await checkVirusTotalHash(EICAR_TEST_FILE_SHA256, vt.apiKey);
+  if (verdict.status === "error") {
+    return res.status(502).json({ error: verdict.error });
+  }
+  return res.json({ success: true });
+}
+
+async function testClamAvProvider(res: Response) {
+  const clamav = await readClamAvSettings(storage);
+  if (!clamav.host) {
+    return res.status(400).json({ error: "No ClamAV host configured" });
+  }
+  try {
+    const { address } = await resolveSafeAddress(normalizeHostname(clamav.host), true);
+    const result = await testClamAvConnectivity(address, clamav.port);
+    if (result.success) return res.json({ success: true });
+    return res.status(502).json({ error: result.error ?? "ClamAV test failed" });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return res.status(502).json({ error: message });
+  }
+}
+
 export async function registerRoutes(app: Express): Promise<Server> {
   // Express 5 parses `req.query` simply by default and re-parses it on every access, so
   // express-validator sanitizers (toInt/toBoolean) would write to a throwaway object. Keep the
@@ -5763,36 +5794,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { provider } = req.body as { provider?: string };
 
-      if (provider === "virustotal") {
-        const vt = await readVirusTotalSettings(storage);
-        if (!vt.apiKey) {
-          return res.status(400).json({ error: "No VirusTotal API key configured" });
-        }
-        // Looks up a fixed, publicly known hash rather than an account-info
-        // endpoint keyed by the API key itself — that would put the secret in
-        // the URL path, where it can end up in proxy or access logs.
-        const verdict = await checkVirusTotalHash(EICAR_TEST_FILE_SHA256, vt.apiKey);
-        if (verdict.status === "error") {
-          return res.status(502).json({ error: verdict.error });
-        }
-        return res.json({ success: true });
-      }
-
-      if (provider === "clamav") {
-        const clamav = await readClamAvSettings(storage);
-        if (!clamav.host) {
-          return res.status(400).json({ error: "No ClamAV host configured" });
-        }
-        try {
-          const { address } = await resolveSafeAddress(normalizeHostname(clamav.host), true);
-          const result = await testClamAvConnectivity(address, clamav.port);
-          if (result.success) return res.json({ success: true });
-          return res.status(502).json({ error: result.error ?? "ClamAV test failed" });
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          return res.status(502).json({ error: message });
-        }
-      }
+      if (provider === "virustotal") return await testVirusTotalProvider(res);
+      if (provider === "clamav") return await testClamAvProvider(res);
 
       return res.status(400).json({ error: "Unknown provider" });
     } catch (error) {

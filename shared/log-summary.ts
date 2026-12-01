@@ -55,6 +55,19 @@ function describeLoggedError(field: unknown): string {
   return [label, text].filter(Boolean).join(": ");
 }
 
+/** Parses one NDJSON line, returning it only when it is an object at warn level or above. */
+function parseErrorEntry(line: string): Record<string, unknown> | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const entry = parsed as Record<string, unknown>;
+  return typeof entry.level === "number" && entry.level >= 40 ? entry : null;
+}
+
 /**
  * Groups warn/error/fatal NDJSON lines by module and message so a long log
  * collapses into "21x HTTP 401 ..." rather than 21 near-identical lines.
@@ -62,15 +75,8 @@ function describeLoggedError(field: unknown): string {
 export function summarizeErrors(lines: string[], limit: number = MAX_ERROR_GROUPS): ErrorGroup[] {
   const groups = new Map<string, ErrorGroup>();
   for (const line of lines) {
-    let entry: Record<string, unknown>;
-    try {
-      const parsed: unknown = JSON.parse(line);
-      if (!parsed || typeof parsed !== "object") continue;
-      entry = parsed as Record<string, unknown>;
-    } catch {
-      continue;
-    }
-    if (typeof entry.level !== "number" || entry.level < 40) continue;
+    const entry = parseErrorEntry(line);
+    if (!entry) continue;
 
     const module = typeof entry.module === "string" ? entry.module : "unknown";
     const errorMessage = describeLoggedError(entry.error ?? entry.err);

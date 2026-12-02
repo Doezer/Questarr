@@ -1,6 +1,6 @@
 name: Slash Command Dispatch
 on:
-  issue_comment:
+  issue_comment: # zizmor: ignore[dangerous-triggers] -- only runs for /deploy, requires admin permission, validates every argument and checks out no code
     types: [created]
 
 permissions:

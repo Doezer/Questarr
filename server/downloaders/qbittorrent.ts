@@ -66,6 +66,11 @@ function findTaggedTorrent<T extends { hash?: string; tags?: unknown }>(
   return { match: torrents.find(carriesTag), filterIgnored: !torrents.every(carriesTag) };
 }
 
+/** True when makeRequest failed because the endpoint does not exist (HTTP 404). */
+function isHttpNotFound(error: unknown): boolean {
+  return error instanceof Error && /^HTTP 404\b/.test(error.message);
+}
+
 /**
  * qBittorrent client implementation using Web API v2.
  *
@@ -78,6 +83,11 @@ function findTaggedTorrent<T extends { hash?: string; tags?: unknown }>(
 export class QBittorrentClient implements DownloaderClient {
   private downloader: Downloader;
   private cookie: string | null = null;
+  /**
+   * qBittorrent Web API >= 2.11 (v5.x) renamed torrents/pause|resume → stop|start.
+   * Cached after the first successful control call so we don't keep probing.
+   */
+  private pauseResumeApi: "stop-start" | "pause-resume" | null = null;
 
   // Maximum ETA value to consider valid (100 days in seconds)
   // qBittorrent returns very large values when ETA is essentially infinite
@@ -1086,27 +1096,51 @@ export class QBittorrentClient implements DownloaderClient {
   async pauseDownload(id: string): Promise<{ success: boolean; message: string }> {
     return runDownloaderAction("pause", async () => {
       await this.authenticate();
-
-      const formData = new URLSearchParams();
-      formData.append("hashes", id);
-
-      await this.makeRequest("POST", "/api/v2/torrents/pause", formData.toString(), {
-        "Content-Type": "application/x-www-form-urlencoded",
-      });
+      await this.postTorrentPauseResume(id, "pause");
     });
   }
 
   async resumeDownload(id: string): Promise<{ success: boolean; message: string }> {
     return runDownloaderAction("resume", async () => {
       await this.authenticate();
-
-      const formData = new URLSearchParams();
-      formData.append("hashes", id);
-
-      await this.makeRequest("POST", "/api/v2/torrents/resume", formData.toString(), {
-        "Content-Type": "application/x-www-form-urlencoded",
-      });
+      await this.postTorrentPauseResume(id, "resume");
     });
+  }
+
+  /**
+   * Pause/resume a torrent using the Web API that this qBittorrent supports.
+   *
+   * Web API >= 2.11 (qBittorrent 5.x) removed `/torrents/pause` and `/torrents/resume`
+   * in favor of `/torrents/stop` and `/torrents/start`. Prefer the new endpoints and
+   * fall back to the legacy ones on HTTP 404 so older clients keep working.
+   */
+  private async postTorrentPauseResume(id: string, action: "pause" | "resume"): Promise<void> {
+    const formData = new URLSearchParams();
+    formData.append("hashes", id);
+    const headers = { "Content-Type": "application/x-www-form-urlencoded" };
+
+    const modernPath = action === "pause" ? "/api/v2/torrents/stop" : "/api/v2/torrents/start";
+    const legacyPath = action === "pause" ? "/api/v2/torrents/pause" : "/api/v2/torrents/resume";
+
+    if (this.pauseResumeApi === "pause-resume") {
+      await this.makeRequest("POST", legacyPath, formData.toString(), headers);
+      return;
+    }
+    if (this.pauseResumeApi === "stop-start") {
+      await this.makeRequest("POST", modernPath, formData.toString(), headers);
+      return;
+    }
+
+    try {
+      await this.makeRequest("POST", modernPath, formData.toString(), headers);
+      this.pauseResumeApi = "stop-start";
+    } catch (error) {
+      if (!isHttpNotFound(error)) {
+        throw error;
+      }
+      await this.makeRequest("POST", legacyPath, formData.toString(), headers);
+      this.pauseResumeApi = "pause-resume";
+    }
   }
 
   async removeDownload(

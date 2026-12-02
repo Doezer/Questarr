@@ -115,6 +115,12 @@ Inventory from `scripts/cve-report.mjs` / `scripts/cwe-report.mjs` against OSV.d
   - **CVE-2026-141469** (MODERATE, CWE-400 and CWE-1333) — quadratic-time denial of service in the `XMLValidator` attribute scanner with default options
   - **CVE-2026-126066** (LOW, CWE-407) — quadratic CPU consumption scanning unterminated stop-node tags
 - **minimatch** 10.2.5 → 11.0.9 — fixes **CVE-2026-118764** / GHSA-g3hv-75wg-m249 (MODERATE, CWE-405): denial of service via globparts amplification; pinned with an `overrides` entry because the only production consumer is `archiver` → `readdir-glob` (not listed by `scripts/cve-report.mjs`, added by hand from OSV.dev)
+- **engine.io** 6.6.11 → 6.6.13 — fixes **CVE-2026-137200** (HIGH, CWE-248): Socket.IO denial of service through an unhandled upgrade error in Engine.IO
+- **ws** 8.21.0 → 8.23.1 (npm `overrides` pin, because `engine.io-client` and `socket.io-adapter` still allow the vulnerable 8.21 range) — fixes **CVE-2026-140009** (GHSA-37g9-w4hg-h9qr, HIGH, CWE-770): memory exhaustion denial of service through unbounded automatic pong responses (#1475)
+
+#### Development dependencies (not shipped in the production image)
+
+- **cross-spawn** 7.0.6 → 7.1.2 — fixes **CVE-2026-137199** (CRITICAL, CWE-78): command injection on Windows when spawning batch files
 
 #### First-party fixes
 
@@ -122,7 +128,7 @@ Inventory from `scripts/cve-report.mjs` / `scripts/cwe-report.mjs` against OSV.d
 
 ### Dependencies
 
-- Dependency updates: #1297, #1298, #1299, #1313, #1319, #1321, #1328, #1329, #1330, #1327, #1332, #1333, #1334, #1465, #1467, #1468, #1472.
+- Dependency updates: #1297, #1298, #1299, #1313, #1319, #1321, #1328, #1329, #1330, #1327, #1332, #1333, #1334, #1465, #1467, #1468, #1472, #1475.
 
 ## [1.6.0] - 2026-10-31
 

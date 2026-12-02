@@ -422,6 +422,24 @@ describe("IGDBClient - extended coverage", { timeout: 20000 }, () => {
     expect(formatted.releaseYear).toBe(2021);
   });
 
+  it.each([
+    ["2021-01-01", 2021],
+    ["2021-06-01", 2021],
+    ["2021-12-31", 2021],
+    ["2022-01-01", 2022],
+  ])("formatGameData preserves the UTC release year for %s", async (date, year) => {
+    const { igdbClient } = await import("../igdb.js");
+
+    const formatted = igdbClient.formatGameData({
+      id: 1,
+      name: "Release Date Test",
+      first_release_date: Date.parse(date) / 1000,
+    });
+
+    expect(formatted.releaseDate).toBe(date);
+    expect(formatted.releaseYear).toBe(year);
+  });
+
   it("formatGameData handles a minimal game with no optional fields", async () => {
     const { igdbClient } = await import("../igdb.js");
     const formatted = igdbClient.formatGameData({

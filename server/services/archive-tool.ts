@@ -7,6 +7,38 @@ const KILL_GRACE_MS = 1000;
 export class ArchiveListingLimitError extends Error {}
 export class ArchiveToolPasswordError extends Error {}
 
+interface ToolFailureInput {
+  label: string;
+  args: string[];
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  stderrTail: string;
+  stdoutTail: string;
+  hasRecordHandler: boolean;
+}
+
+function buildToolFailure(input: ToolFailureInput): Error {
+  const { label, args, code, signal, stderrTail, stdoutTail } = input;
+  let detail = (stderrTail || stdoutTail).trim();
+  const classificationDetail = (input.hasRecordHandler ? stderrTail : detail).trim();
+  // Redaction can erase diagnostic phrases when the password is "pass" or "a".
+  // Preserve classification without attaching unredacted output to the error.
+  const ErrorType =
+    /wrong password|password protected|password is incorrect|password required|enter password/i.test(
+      classificationDetail
+    )
+      ? ArchiveToolPasswordError
+      : Error;
+  for (const arg of args) {
+    if (arg.startsWith("-p") && arg.length > 2 && arg !== "-p-") {
+      detail = detail.replaceAll(arg.slice(2), "[redacted]");
+    }
+  }
+  return new ErrorType(
+    `${label} failed: ${signal ? `signal ${signal}` : `exit code ${code}`}${detail ? `: ${detail}` : ""}`
+  );
+}
+
 export function runArchiveTool(
   binary: string,
   args: string[],
@@ -100,25 +132,16 @@ export function runArchiveTool(
         return;
       }
       if (code !== 0) {
-        let detail = (stderrTail || stdoutTail).trim();
-        const classificationDetail = (options.onRecord ? stderrTail : detail).trim();
-        // Redaction can erase diagnostic phrases when the password is "pass" or "a".
-        // Preserve classification without attaching unredacted output to the error.
-        const ErrorType =
-          /wrong password|password protected|password is incorrect|password required|enter password/i.test(
-            classificationDetail
-          )
-            ? ArchiveToolPasswordError
-            : Error;
-        for (const arg of args) {
-          if (arg.startsWith("-p") && arg.length > 2 && arg !== "-p-") {
-            detail = detail.replaceAll(arg.slice(2), "[redacted]");
-          }
-        }
         reject(
-          new ErrorType(
-            `${label} failed: ${signal ? `signal ${signal}` : `exit code ${code}`}${detail ? `: ${detail}` : ""}`
-          )
+          buildToolFailure({
+            label,
+            args,
+            code,
+            signal,
+            stderrTail,
+            stdoutTail,
+            hasRecordHandler: Boolean(options.onRecord),
+          })
         );
         return;
       }

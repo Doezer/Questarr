@@ -284,6 +284,36 @@ function serializeMerge<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+interface MergeMove {
+  from: string;
+  to: string;
+  replaces: boolean;
+}
+
+function assertMergeable(
+  isDirectory: boolean,
+  existing: { isSymbolicLink(): boolean; isDirectory(): boolean } | undefined,
+  targetPath: string
+): void {
+  if (!existing) return;
+  if (isDirectory) {
+    if (existing.isSymbolicLink()) {
+      throw new Error(
+        `Cannot extract into ${targetPath}: it is a symbolic link — replace it with a real directory and retry`
+      );
+    }
+    if (!existing.isDirectory()) {
+      throw new Error(
+        `Cannot extract directory over existing file ${targetPath} — move or delete it and retry`
+      );
+    }
+  } else if (existing.isDirectory()) {
+    throw new Error(
+      `Cannot extract file over existing directory ${targetPath} — move or delete it and retry`
+    );
+  }
+}
+
 export class ArchiveService {
   // -y: assume yes on any prompt; -p<password> supplies a password when one is given,
   // otherwise -p- refuses to prompt for one (fail instead of hanging on an encrypted
@@ -412,44 +442,8 @@ export class ArchiveService {
     backupDir: string
   ): Promise<string[]> {
     const dirsToCreate: string[] = [];
-    const filesToMove: Array<{ from: string; to: string; replaces: boolean }> = [];
-
-    const plan = async (srcDir: string, targetDir: string): Promise<void> => {
-      const entries = await fs.readdir(srcDir, { withFileTypes: true });
-      for (const entry of entries) {
-        const srcPath = path.join(srcDir, entry.name);
-        const targetPath = path.join(targetDir, entry.name);
-        if (srcDir === stagingDir && entry.name.startsWith(EXTRACT_STAGING_PREFIX)) {
-          throw new Error(
-            `Archive contains "${entry.name}", a name reserved for Questarr's extraction staging directory`
-          );
-        }
-        const existing = await fs.lstat(targetPath).catch(() => undefined);
-        if (entry.isDirectory()) {
-          if (existing?.isSymbolicLink()) {
-            throw new Error(
-              `Cannot extract into ${targetPath}: it is a symbolic link — replace it with a real directory and retry`
-            );
-          }
-          if (existing && !existing.isDirectory()) {
-            throw new Error(
-              `Cannot extract directory over existing file ${targetPath} — move or delete it and retry`
-            );
-          }
-          if (!existing) dirsToCreate.push(targetPath);
-          await plan(srcPath, targetPath);
-        } else {
-          if (existing?.isDirectory()) {
-            throw new Error(
-              `Cannot extract file over existing directory ${targetPath} — move or delete it and retry`
-            );
-          }
-          // A symlink at a file's path is replaced by the rename itself, never followed.
-          filesToMove.push({ from: srcPath, to: targetPath, replaces: !!existing });
-        }
-      }
-    };
-    await plan(stagingDir, destDir);
+    const filesToMove: MergeMove[] = [];
+    await this.planMerge(stagingDir, stagingDir, destDir, dirsToCreate, filesToMove);
 
     // A replaced file is backed up by hard link (a copy when the filesystem has none),
     // then the new version is renamed over it in one atomic step: the installed file is
@@ -461,55 +455,94 @@ export class ArchiveService {
     try {
       for (const dir of dirsToCreate) await fs.ensureDir(dir);
       if (filesToMove.some(({ replaces }) => replaces)) await fs.ensureDir(backupDir);
-      for (const [index, { from, to, replaces }] of filesToMove.entries()) {
-        if (replaces) {
-          const backup = path.join(backupDir, String(index));
-          await this.backupFile(to, backup);
-          try {
-            await fs.rename(from, to);
-          } catch (err) {
-            // The original is untouched when the rename fails; drop its now-useless backup.
-            await fs.remove(backup).catch(() => undefined);
-            throw err;
-          }
-          done.push({ to, backup });
-        } else {
-          await fs.move(from, to);
-          done.push({ to, backup: undefined });
-        }
+      for (const [index, move] of filesToMove.entries()) {
+        done.push(await this.applyMove(move, path.join(backupDir, String(index))));
       }
     } catch (err) {
-      let unrestored = 0;
-      const leftovers: string[] = [];
-      const restore = async (to: string, backup: string | undefined): Promise<void> => {
-        await (backup ? fs.rename(backup, to) : fs.remove(to)).catch((rollbackErr: unknown) => {
-          if (backup) unrestored++;
-          else leftovers.push(to);
-          logger.error(
-            { err: rollbackErr, path: to, backup },
-            "Could not roll back extracted file"
-          );
-        });
-      };
-      for (const { to, backup } of done.reverse()) await restore(to, backup);
-      for (const dir of [...dirsToCreate].reverse()) {
-        await fs.rmdir(dir).catch(() => undefined);
-      }
-      if (unrestored > 0 || leftovers.length > 0) {
-        const detail = err instanceof Error ? err.message : String(err);
-        const problems = [
-          unrestored > 0 &&
-            `${unrestored} original file(s) that could not be restored are kept in ${backupDir}`,
-          leftovers.length > 0 &&
-            `extracted file(s) that could not be removed: ${leftovers.join(", ")}`,
-        ].filter(Boolean);
-        throw new Error(`${detail} (rollback incomplete: ${problems.join("; ")})`, {
-          cause: err,
-        });
-      }
-      throw err;
+      await this.rollbackMerge(err, done, dirsToCreate, backupDir);
     }
     return filesToMove.map(({ to }) => to);
+  }
+
+  private async planMerge(
+    stagingRoot: string,
+    srcDir: string,
+    targetDir: string,
+    dirsToCreate: string[],
+    filesToMove: MergeMove[]
+  ): Promise<void> {
+    const entries = await fs.readdir(srcDir, { withFileTypes: true });
+    for (const entry of entries) {
+      const srcPath = path.join(srcDir, entry.name);
+      const targetPath = path.join(targetDir, entry.name);
+      if (srcDir === stagingRoot && entry.name.startsWith(EXTRACT_STAGING_PREFIX)) {
+        throw new Error(
+          `Archive contains "${entry.name}", a name reserved for Questarr's extraction staging directory`
+        );
+      }
+      const existing = await fs.lstat(targetPath).catch(() => undefined);
+      assertMergeable(entry.isDirectory(), existing, targetPath);
+      if (entry.isDirectory()) {
+        if (!existing) dirsToCreate.push(targetPath);
+        await this.planMerge(stagingRoot, srcPath, targetPath, dirsToCreate, filesToMove);
+      } else {
+        // A symlink at a file's path is replaced by the rename itself, never followed.
+        filesToMove.push({ from: srcPath, to: targetPath, replaces: !!existing });
+      }
+    }
+  }
+
+  private async applyMove(
+    { from, to, replaces }: MergeMove,
+    backup: string
+  ): Promise<{ to: string; backup: string | undefined }> {
+    if (!replaces) {
+      await fs.move(from, to);
+      return { to, backup: undefined };
+    }
+    await this.backupFile(to, backup);
+    try {
+      await fs.rename(from, to);
+    } catch (err) {
+      // The original is untouched when the rename fails; drop its now-useless backup.
+      await fs.remove(backup).catch(() => undefined);
+      throw err;
+    }
+    return { to, backup };
+  }
+
+  private async rollbackMerge(
+    err: unknown,
+    done: Array<{ to: string; backup: string | undefined }>,
+    dirsToCreate: string[],
+    backupDir: string
+  ): Promise<never> {
+    let unrestored = 0;
+    const leftovers: string[] = [];
+    const restore = async (to: string, backup: string | undefined): Promise<void> => {
+      await (backup ? fs.rename(backup, to) : fs.remove(to)).catch((rollbackErr: unknown) => {
+        if (backup) unrestored++;
+        else leftovers.push(to);
+        logger.error({ err: rollbackErr, path: to, backup }, "Could not roll back extracted file");
+      });
+    };
+    for (const { to, backup } of done.reverse()) await restore(to, backup);
+    for (const dir of [...dirsToCreate].reverse()) {
+      await fs.rmdir(dir).catch(() => undefined);
+    }
+    if (unrestored > 0 || leftovers.length > 0) {
+      const detail = err instanceof Error ? err.message : String(err);
+      const problems = [
+        unrestored > 0 &&
+          `${unrestored} original file(s) that could not be restored are kept in ${backupDir}`,
+        leftovers.length > 0 &&
+          `extracted file(s) that could not be removed: ${leftovers.join(", ")}`,
+      ].filter(Boolean);
+      throw new Error(`${detail} (rollback incomplete: ${problems.join("; ")})`, {
+        cause: err,
+      });
+    }
+    throw err;
   }
 
   private async extractWithUnrar(

@@ -1018,6 +1018,45 @@ async function attachExistingGameLocked(
   return claimed;
 }
 
+/** Wants a shelved add-on again unless this request already queued it. Returns true on failure. */
+async function reviveKnownAddon(
+  userId: string,
+  existing: Game,
+  igdbId: number,
+  queued: number[]
+): Promise<boolean> {
+  if (queued.includes(igdbId)) return false;
+  try {
+    if (await reviveShelvedAddon(userId, existing, igdbId)) queued.push(igdbId);
+    return false;
+  } catch (error) {
+    logger.warn({ error, igdbId }, "SeerrNG add-on could not be wanted again");
+    return true;
+  }
+}
+
+/** Adds an add-on the library does not know yet. Returns true on failure. */
+async function addNewAddon(
+  userId: string,
+  addon: IGDBContentRef,
+  operatingSystem: keyof typeof TARGET_PLATFORMS,
+  queued: number[]
+): Promise<boolean> {
+  try {
+    const result = await quickAddGameByTitle(userId, addon.name, {
+      status: "wanted",
+      source: "api",
+      targetPlatform: TARGET_PLATFORMS[operatingSystem],
+      igdbId: addon.id,
+    });
+    if (result.outcome === "added") queued.push(addon.id);
+    return result.outcome === "not_found";
+  } catch (error) {
+    logger.warn({ error, igdbId: addon.id }, "SeerrNG add-on could not be queued");
+    return true;
+  }
+}
+
 /**
  * Adds the selected add-ons the library does not know yet as wanted games and remembers which ones
  * this request created, so cancelling it never shelves a game someone else wanted. Returns how
@@ -1036,30 +1075,10 @@ async function queueAddons(
   let failed = 0;
   for (const addon of addons) {
     const existing = library.get(addon.id);
-    if (existing) {
-      if (!queued.includes(addon.id)) {
-        try {
-          if (await reviveShelvedAddon(userId, existing, addon.id)) queued.push(addon.id);
-        } catch (error) {
-          failed++;
-          logger.warn({ error, igdbId: addon.id }, "SeerrNG add-on could not be wanted again");
-        }
-      }
-      continue;
-    }
-    try {
-      const result = await quickAddGameByTitle(userId, addon.name, {
-        status: "wanted",
-        source: "api",
-        targetPlatform: TARGET_PLATFORMS[operatingSystem],
-        igdbId: addon.id,
-      });
-      if (result.outcome === "added") queued.push(addon.id);
-      else if (result.outcome === "not_found") failed++;
-    } catch (error) {
-      failed++;
-      logger.warn({ error, igdbId: addon.id }, "SeerrNG add-on could not be queued");
-    }
+    const didFail = existing
+      ? await reviveKnownAddon(userId, existing, addon.id, queued)
+      : await addNewAddon(userId, addon, operatingSystem, queued);
+    if (didFail) failed++;
   }
   if (queued.length > queuedAddonIds(ledger).length) {
     await storage.updateIntegrationRequest(userId, ledger.externalRequestId, {

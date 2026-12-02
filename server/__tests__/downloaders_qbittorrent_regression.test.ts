@@ -355,29 +355,33 @@ describe("qbittorrent regression coverage", () => {
       ): Promise<Response>;
     };
 
-    const modern = new QBittorrentClient(createDownloader());
-    const modernPrivate = modern as unknown as PrivateClient;
-    vi.spyOn(modernPrivate, "authenticate").mockResolvedValue(undefined);
-    const modernSpy = vi
-      .spyOn(modernPrivate, "makeRequest")
-      .mockResolvedValue({ ok: true } as Response);
+    // A fresh client per call, exactly like DownloaderManager.createClient().
+    const newClient = (id: string) => {
+      const client = new QBittorrentClient(createDownloader({ id }));
+      const priv = client as unknown as PrivateClient;
+      vi.spyOn(priv, "authenticate").mockResolvedValue(undefined);
+      return { client, spy: vi.spyOn(priv, "makeRequest") };
+    };
 
-    await expect(modern.pauseDownload("hash-1")).resolves.toEqual({
+    const modern = newClient("dl-modern");
+    modern.spy.mockResolvedValue({ ok: true } as Response);
+
+    await expect(modern.client.pauseDownload("hash-1")).resolves.toEqual({
       success: true,
       message: "Download paused successfully",
     });
-    expect(modernSpy).toHaveBeenLastCalledWith(
+    expect(modern.spy).toHaveBeenLastCalledWith(
       "POST",
       "/api/v2/torrents/stop",
       expect.any(String),
       expect.any(Object)
     );
 
-    await expect(modern.resumeDownload("hash-1")).resolves.toEqual({
+    await expect(modern.client.resumeDownload("hash-1")).resolves.toEqual({
       success: true,
       message: "Download resumed successfully",
     });
-    expect(modernSpy).toHaveBeenLastCalledWith(
+    expect(modern.spy).toHaveBeenLastCalledWith(
       "POST",
       "/api/v2/torrents/start",
       expect.any(String),
@@ -385,32 +389,34 @@ describe("qbittorrent regression coverage", () => {
     );
 
     // Older servers answer 404 on the new path: the legacy endpoint is used and remembered.
-    const legacy = new QBittorrentClient(createDownloader());
-    const legacyPrivate = legacy as unknown as PrivateClient;
-    vi.spyOn(legacyPrivate, "authenticate").mockResolvedValue(undefined);
-    const legacySpy = vi
-      .spyOn(legacyPrivate, "makeRequest")
+    const legacy = newClient("dl-legacy");
+    legacy.spy
       .mockRejectedValueOnce(new Error("HTTP 404: Not Found - Endpoint does not exist"))
       .mockResolvedValue({ ok: true } as Response);
 
-    await expect(legacy.pauseDownload("hash-2")).resolves.toEqual({
+    await expect(legacy.client.pauseDownload("hash-2")).resolves.toEqual({
       success: true,
       message: "Download paused successfully",
     });
-    expect(legacySpy).toHaveBeenLastCalledWith(
+    expect(legacy.spy).toHaveBeenLastCalledWith(
       "POST",
       "/api/v2/torrents/pause",
       expect.any(String),
       expect.any(Object)
     );
 
-    legacySpy.mockClear();
-    await expect(legacy.pauseDownload("hash-3")).resolves.toEqual({
+    // The detection is cached per downloader, so the next client for the same
+    // downloader (a new instance, as the manager builds one per action) does not
+    // spend another doomed request on the 5.x path.
+    const legacyAgain = newClient("dl-legacy");
+    legacyAgain.spy.mockResolvedValue({ ok: true } as Response);
+
+    await expect(legacyAgain.client.pauseDownload("hash-3")).resolves.toEqual({
       success: true,
       message: "Download paused successfully",
     });
-    expect(legacySpy).toHaveBeenCalledTimes(1);
-    expect(legacySpy).toHaveBeenLastCalledWith(
+    expect(legacyAgain.spy).toHaveBeenCalledTimes(1);
+    expect(legacyAgain.spy).toHaveBeenLastCalledWith(
       "POST",
       "/api/v2/torrents/pause",
       expect.any(String),
@@ -418,17 +424,28 @@ describe("qbittorrent regression coverage", () => {
     );
 
     // Any other failure is not a version signal and must surface unchanged.
-    const failing = new QBittorrentClient(createDownloader());
-    const failingPrivate = failing as unknown as PrivateClient;
-    vi.spyOn(failingPrivate, "authenticate").mockResolvedValue(undefined);
-    vi.spyOn(failingPrivate, "makeRequest").mockRejectedValueOnce(
-      new Error("HTTP 500: Internal Server Error")
-    );
+    const failing = newClient("dl-failing");
+    failing.spy.mockRejectedValueOnce(new Error("HTTP 500: Internal Server Error"));
 
-    await expect(failing.pauseDownload("hash-4")).resolves.toEqual({
+    await expect(failing.client.pauseDownload("hash-4")).resolves.toEqual({
       success: false,
       message: "Failed to pause download: HTTP 500: Internal Server Error",
     });
+
+    // ...including a failure whose *body* mentions 404: only the HTTP status decides.
+    const failingBody = newClient("dl-failing-body");
+    failingBody.spy
+      .mockRejectedValueOnce(
+        new Error("HTTP 500: Internal Server Error - Upstream returned HTTP 404")
+      )
+      .mockResolvedValue({ ok: true } as Response);
+
+    await expect(failingBody.client.pauseDownload("hash-5")).resolves.toEqual({
+      success: false,
+      message:
+        "Failed to pause download: HTTP 500: Internal Server Error - Upstream returned HTTP 404",
+    });
+    expect(failingBody.spy).toHaveBeenCalledTimes(1);
   });
 
   it("covers URL-add magnet branches and torrent-upload verification branches", async () => {

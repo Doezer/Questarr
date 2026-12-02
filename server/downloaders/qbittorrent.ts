@@ -66,6 +66,26 @@ function findTaggedTorrent<T extends { hash?: string; tags?: unknown }>(
   return { match: torrents.find(carriesTag), filterIgnored: !torrents.every(carriesTag) };
 }
 
+type TorrentActionGeneration = "modern" | "legacy";
+
+/**
+ * qBittorrent 5.0 (WebAPI 2.11) renamed `torrents/pause`/`torrents/resume` to
+ * `torrents/stop`/`torrents/start`, and the old paths now answer 404. Which pair a
+ * server speaks is a property of the server, not of the client: `DownloaderManager`
+ * builds a fresh `QBittorrentClient` for every action, so the detection is kept here,
+ * keyed by downloader id and base URL, and survives for the lifetime of the process.
+ */
+const torrentActionGenerationByDownloader = new Map<string, TorrentActionGeneration>();
+
+/**
+ * True only when the failure is the HTTP status itself -- `makeRequest` formats its
+ * errors as `HTTP <status>: <statusText> - <body>`, so anchoring on the prefix keeps a
+ * 500 whose *body* happens to mention "HTTP 404" from being read as a missing endpoint.
+ */
+function isMissingEndpointError(error: unknown): boolean {
+  return error instanceof Error && /^HTTP 404:/.test(error.message);
+}
+
 /**
  * qBittorrent client implementation using Web API v2.
  *
@@ -78,8 +98,6 @@ function findTaggedTorrent<T extends { hash?: string; tags?: unknown }>(
 export class QBittorrentClient implements DownloaderClient {
   private downloader: Downloader;
   private cookie: string | null = null;
-  /** Whether the server speaks the 5.x action names (`stop`/`start`) instead of `pause`/`resume`. */
-  private usesModernTorrentActions: boolean | null = null;
 
   // Maximum ETA value to consider valid (100 days in seconds)
   // qBittorrent returns very large values when ETA is essentially infinite
@@ -1090,31 +1108,46 @@ export class QBittorrentClient implements DownloaderClient {
    *
    * qBittorrent 5.0 (WebAPI 2.11) renamed `torrents/pause` and `torrents/resume` to
    * `torrents/stop` and `torrents/start`; the old paths now answer 404 "Endpoint does not
-   * exist". Questarr supports the 4.x API family too, so probe the modern path first, fall
-   * back to the legacy one on a 404, and remember the answer for this client instance.
+   * exist". Questarr supports the 4.x API family too, so try the modern path first, fall
+   * back to the legacy one only on a 404, and remember the answer per downloader (see
+   * `torrentActionGenerationByDownloader`) rather than per client instance, which the
+   * downloader manager throws away after every call.
    */
   private async setTorrentAction(kind: "pause" | "resume", id: string): Promise<void> {
     const formData = new URLSearchParams();
     formData.append("hashes", id);
     const headers = { "Content-Type": "application/x-www-form-urlencoded" };
-    const modern = kind === "pause" ? "stop" : "start";
+    const modernEndpoint = kind === "pause" ? "stop" : "start";
 
     const send = (endpoint: string) =>
       this.makeRequest("POST", `/api/v2/torrents/${endpoint}`, formData.toString(), headers);
 
-    if (this.usesModernTorrentActions === false) return void (await send(kind));
-    if (this.usesModernTorrentActions === true) return void (await send(modern));
+    const cacheKey = `${this.downloader.id}|${this.getBaseUrl()}`;
+    const attempts: Array<{ generation: TorrentActionGeneration; endpoint: string }> =
+      torrentActionGenerationByDownloader.get(cacheKey) === "legacy"
+        ? [
+            { generation: "legacy", endpoint: kind },
+            { generation: "modern", endpoint: modernEndpoint },
+          ]
+        : [
+            { generation: "modern", endpoint: modernEndpoint },
+            { generation: "legacy", endpoint: kind },
+          ];
 
-    try {
-      await send(modern);
-      this.usesModernTorrentActions = true;
-    } catch (error) {
-      // Only a missing endpoint means "older qBittorrent"; anything else is a real failure.
-      const message = error instanceof Error ? error.message : String(error);
-      if (!/HTTP 404/.test(message)) throw error;
-      await send(kind);
-      this.usesModernTorrentActions = false;
+    let lastError: unknown;
+    for (const attempt of attempts) {
+      try {
+        await send(attempt.endpoint);
+        torrentActionGenerationByDownloader.set(cacheKey, attempt.generation);
+        return;
+      } catch (error) {
+        // Only a missing endpoint means "the other generation"; anything else is a real
+        // failure. Re-probing both ways also covers a server upgraded under a running app.
+        if (!isMissingEndpointError(error)) throw error;
+        lastError = error;
+      }
     }
+    throw lastError;
   }
 
   async pauseDownload(id: string): Promise<{ success: boolean; message: string }> {

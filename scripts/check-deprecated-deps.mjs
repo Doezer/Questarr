@@ -84,6 +84,9 @@ for (const { name, versions, message } of byName.values()) {
     );
     console.log(`  Deprecation message: ${message}`);
     console.log(`  Fix: ${fix}`);
+    console.log(
+      "  Note: CI installs go through Secure Registry, which holds versions published less than 2 days ago; the bump may fail to install until that cooldown ends."
+    );
     console.log(`  Consumer chain:\n${consumerChain(name).replace(/^/gm, "    ")}`);
   } else if (latest.deprecated) {
     console.log(

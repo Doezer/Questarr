@@ -26,7 +26,9 @@ jobs:
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
-          secure-registry: true
+          # No secure-registry here: the check looks up the latest published versions with
+          # `npm view`, and the registry cooldown would hide fresh fixes and report them as
+          # still deprecated.
 
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.2.0

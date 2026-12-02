@@ -277,7 +277,8 @@ jobs:
             -v questarr-smoke-data:/app/data questarr:test
           ok=0
           for i in $(seq 1 45); do
-            if [ "$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' http://localhost:5000/api/health)" = "200" ]; then
+            code=$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' http://localhost:5000/api/health) || code=000
+            if [ "$code" = "200" ]; then
               ok=1
               break
             fi
@@ -291,7 +292,11 @@ jobs:
             docker logs questarr-smoke
             exit 1
           fi
-          status=$(curl -sf --max-time 10 http://localhost:5000/api/auth/status)
+          status=$(curl -sf --max-time 10 http://localhost:5000/api/auth/status) || {
+            echo "::error::/api/auth/status request failed"
+            docker logs questarr-smoke
+            exit 1
+          }
           echo "auth/status: $status"
           echo "$status" | grep -q '{' || { echo "::error::Unexpected /api/auth/status response"; exit 1; }
           docker exec questarr-smoke ls /app/data

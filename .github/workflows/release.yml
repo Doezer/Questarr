@@ -56,6 +56,30 @@ jobs:
             fi
           } >> changelog-section.md
 
+      - name: Append the screenshots of the merged pull requests
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Only stable vX.Y.Z tags get a gallery (release candidates match the trigger too).
+          # The previous stable tag is the nearest ancestor without a suffix, so -rc and -dev. tags
+          # (which contain a hyphen) are skipped and a tag from a merged side branch cannot win.
+          PREV_TAG=""
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            PREV_TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' "${TAG}^" 2>/dev/null || true)
+          fi
+          if [ -n "$PREV_TAG" ]; then
+            # A failure here must not block the release: the gallery is only a convenience.
+            if node scripts/release-screenshots.mjs "$PREV_TAG" "$TAG" "$REPO" > screenshots.md; then
+              if [ -s screenshots.md ]; then
+                { echo ""; cat screenshots.md; } >> changelog-section.md
+              fi
+            else
+              echo "::warning::Could not collect the screenshots of the merged pull requests"
+            fi
+          fi
+
       - name: Create draft release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:

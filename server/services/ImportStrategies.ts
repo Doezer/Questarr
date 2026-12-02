@@ -44,6 +44,11 @@ export interface ImportReview {
   wrapperFolder?: string | undefined;
   // Set when the release goes to `update/` or `dlc/` inside this game folder.
   addonGameFolder?: string | undefined;
+  // Set by a confirmed import while "Overwrite Existing Files" is off and the destination already
+  // exists: a directory source is merged into it file by file (a same-named file is refused) and a
+  // single file is refused, instead of replacing the destination. Decided by the caller, which has
+  // checked the paths against the library and downloader roots.
+  destinationExists?: boolean | undefined;
 }
 
 export interface FileCategoryEntry {
@@ -436,6 +441,20 @@ async function isAlreadyPlacedFrom(source: string, destination: string): Promise
   }
 }
 
+// An existing destination nested inside its own source would have its files walked and
+// moved onto themselves one level deeper; refuse before touching anything.
+async function assertDestinationOutsideSource(source: string, destination: string): Promise<void> {
+  // Compare canonical paths: a symlinked library folder can hide that the destination
+  // physically lives inside the source.
+  const canonical = (target: string): Promise<string> =>
+    fs.realpath(target).catch(() => path.resolve(target));
+  const resolvedSource = await canonical(source);
+  const resolvedDestination = await canonical(destination);
+  if (resolvedDestination.startsWith(resolvedSource + path.sep)) {
+    throw new Error(`Destination is inside the source, refusing to merge: ${destination}`);
+  }
+}
+
 // Hardlinks can't target a directory as one call, and excluding specific
 // files (e.g. a raw archive whose contents were already extracted straight
 // to the destination) requires acting per-file rather than on the
@@ -445,16 +464,20 @@ async function transferDirectoryPerFile(
   destination: string,
   mode: TransferMode,
   excludePaths: Set<string>,
-  guardRoot?: string
+  guardRoot?: string,
+  mergeIntoExisting?: boolean
 ): Promise<TransferMode> {
-  const cleanupOnFailure = !!guardRoot;
-  if (cleanupOnFailure) {
+  const cleanupOnFailure = !!guardRoot || !!mergeIntoExisting;
+  if (guardRoot) {
     // The update/ or dlc/ folder of an add-on merge must be a real folder: a link there would
     // lead the files outside the library.
     const existing = await fs.lstat(destination).catch(() => undefined);
     if (existing && (existing.isSymbolicLink() || !existing.isDirectory())) {
       throw new Error(`Refusing to merge into a link or a file: ${destination}`);
     }
+  }
+  if (mergeIntoExisting) {
+    await assertDestinationOutsideSource(source, destination);
   }
   const relFiles = await walkRelative(source);
   const plannedTransfers = relFiles
@@ -469,15 +492,21 @@ async function transferDirectoryPerFile(
   // volumes are excluded here because they were already extracted straight into
   // destination, and transferSingleFile's unconditional overwrite would otherwise
   // silently replace an extracted file with an unrelated loose one of the same name.
+  // Validate every entry before removing anything, so a refused merge leaves the
+  // destination untouched.
+  const staleLinks: string[] = [];
   for (const { srcFile, destFile } of plannedTransfers) {
     if (await fs.pathExists(destFile)) {
       if (!(await isAlreadyPlacedFrom(srcFile, destFile))) {
         throw new Error(`Destination already exists, refusing to overwrite: ${destFile}`);
       }
-      // A link to the source from an interrupted run: drop it so a copy or move retry
-      // doesn't see source and destination as the same file.
-      await fs.remove(destFile);
+      staleLinks.push(destFile);
     }
+  }
+  // A link to the source from an interrupted run: drop it so a copy or move retry
+  // doesn't see source and destination as the same file.
+  for (const destFile of staleLinks) {
+    await fs.remove(destFile);
   }
 
   let usedCopyFallback = false;
@@ -525,7 +554,8 @@ async function transferFile(
   destination: string,
   mode: TransferMode,
   excludePaths?: Set<string>,
-  addonRoot?: string
+  addonRoot?: string,
+  mergeIntoExisting?: boolean
 ): Promise<TransferMode> {
   if (path.resolve(source) === path.resolve(destination)) {
     return mode;
@@ -534,7 +564,12 @@ async function transferFile(
   const stats = await fs.stat(source);
   const hasExcludes = !!excludePaths && excludePaths.size > 0;
 
-  if (stats.isDirectory() && (hasExcludes || !!addonRoot)) {
+  if (mergeIntoExisting && !stats.isDirectory()) {
+    // A single file would replace what is already at the destination.
+    throw new Error(`Destination already exists, refusing to overwrite: ${destination}`);
+  }
+
+  if (stats.isDirectory() && (hasExcludes || !!addonRoot || mergeIntoExisting)) {
     // An update or DLC joining an `update/` or `dlc/` folder is merged file by file and never
     // overwritten: the whole-tree paths below replace the destination.
     return transferDirectoryPerFile(
@@ -542,7 +577,8 @@ async function transferFile(
       destination,
       mode,
       excludePaths ?? new Set(),
-      addonRoot
+      addonRoot,
+      mergeIntoExisting
     );
   }
 
@@ -893,6 +929,9 @@ export class PCImportStrategy implements ImportStrategy {
     );
 
     if (review.fileCategories && review.fileCategories.length > 0) {
+      if (review.destinationExists) {
+        await assertDestinationOutsideSource(review.originalPath, review.proposedPath);
+      }
       const filesPlaced: string[] = [];
       const conflictsResolved: string[] = [];
       // Keep modeUsed as the originally-requested batch mode: a per-file fallback
@@ -1011,12 +1050,16 @@ export class PCImportStrategy implements ImportStrategy {
         throw new Error(`Refusing to import into a symlinked game folder: ${review.wrapperFolder}`);
       }
     }
+    // The whole-tree move/copy below replaces an existing destination, deleting what was in it:
+    // with overwriting off, merge file by file instead (a same-named file is refused).
+    const mergeIntoExisting = review.destinationExists === true;
     const modeUsed = await transferFile(
       review.originalPath,
       review.proposedPath,
       transferMode,
       excludePaths,
-      review.addonGameFolder
+      review.addonGameFolder,
+      mergeIntoExisting
     );
     const filesPlaced = await gatherFiles(review.proposedPath, { skipExtractStaging: true });
     return {

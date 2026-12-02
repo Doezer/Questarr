@@ -1565,8 +1565,11 @@ class IGDBClient {
   ): Promise<IGDBGame[]> {
     if (!(await this.ensureConfigured())) return [];
 
-    // Sanitize the platform name to prevent query injection
-    const cleanPlatform = sanitizeIgdbInput(platform);
+    // Preserve platform name punctuation while preventing query injection
+    // and user-supplied wildcards
+    const cleanPlatform = exactIgdbStringValue(
+      platform.replaceAll("*", "").replaceAll("\u007f", "")
+    );
     if (!cleanPlatform) return [];
 
     // Validate pagination parameters
@@ -1717,7 +1720,8 @@ class IGDBClient {
       // For Discovery games, don't set a status since they're not in collection yet
       status: null,
       isReleased,
-      releaseYear: releaseDate ? releaseDate.getFullYear() : null,
+      // Derive year in UTC to match normalized release date
+      releaseYear: releaseDate ? releaseDate.getUTCFullYear() : null,
       earlyAccess: igdbGame.status === 4,
       category: mapIGDBGameType(igdbGame.game_type),
       gameType: igdbGame.game_type,

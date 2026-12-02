@@ -248,7 +248,14 @@ describe("GameDetails", () => {
       "This is a test summary for the game."
     );
     expect(screen.getByTestId("text-rating-1")).toHaveTextContent("8.5/10");
-    expect(screen.getByTestId("text-release-date-1")).toHaveTextContent("2023");
+    expect(screen.getByTestId("text-release-date-1")).toHaveTextContent(
+      new Date("2023-01-01").toLocaleDateString(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      })
+    );
     expect(screen.getByTestId("img-cover-1")).toBeInTheDocument();
   });
 

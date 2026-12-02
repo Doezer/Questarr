@@ -73,6 +73,36 @@ export function describeHistoryFailure(item: {
   return `NZBGet reported ${item.Status}.`;
 }
 
+/**
+ * NZBGet's history Status field is "<overall>/<detail>", where the detail suffix varies
+ * depending on which post-processing step it last reflects (e.g. "SUCCESS/ALL",
+ * "SUCCESS/GOOD", "SUCCESS/UNPACK"). Matching only "SUCCESS/ALL" caused legitimately
+ * completed downloads to be reported as failed/aborted.
+ */
+function deriveHistoryOutcome(item: NZBGetHistoryResult): {
+  status: DownloadStatus["status"];
+  repairStatus: DownloadStatus["repairStatus"];
+  unpackStatus: DownloadStatus["unpackStatus"];
+} {
+  if (!item.Status.startsWith("SUCCESS/")) {
+    return {
+      status: "error",
+      repairStatus: item.ParStatus === "FAILURE" ? "failed" : "good",
+      unpackStatus: item.UnpackStatus === "FAILURE" ? "failed" : "completed",
+    };
+  }
+  // NONE means NZBGet did not unpack at all (unpacking disabled for the category), so
+  // the job can still hold archives: report no unpack state rather than "completed".
+  let unpackStatus: DownloadStatus["unpackStatus"];
+  if (item.UnpackStatus === "SUCCESS") unpackStatus = "completed";
+  else if (item.UnpackStatus !== "NONE") unpackStatus = "failed";
+  return {
+    status: "completed",
+    repairStatus: item.ParStatus === "SUCCESS" || item.ParStatus === "NONE" ? "good" : "failed",
+    unpackStatus,
+  };
+}
+
 export class NZBGetClient implements DownloaderClient {
   private downloader: Downloader;
 
@@ -364,28 +394,7 @@ export class NZBGetClient implements DownloaderClient {
         return null;
       }
 
-      let status: DownloadStatus["status"];
-      let repairStatus: DownloadStatus["repairStatus"];
-      let unpackStatus: DownloadStatus["unpackStatus"];
-
-      // NZBGet's history Status field is "<overall>/<detail>", where the detail
-      // suffix varies depending on which post-processing step it last reflects
-      // (e.g. "SUCCESS/ALL", "SUCCESS/GOOD", "SUCCESS/UNPACK", "SUCCESS/HEALTH",
-      // "SUCCESS/COPY", "SUCCESS/MARK"). Matching only "SUCCESS/ALL" caused
-      // legitimately completed downloads to be reported as failed/aborted.
-      if (item.Status.startsWith("SUCCESS/")) {
-        status = "completed";
-        repairStatus =
-          item.ParStatus === "SUCCESS" || item.ParStatus === "NONE" ? "good" : "failed";
-        // NONE means NZBGet did not unpack at all (unpacking disabled for the category), so
-        // the job can still hold archives: report no unpack state rather than "completed".
-        if (item.UnpackStatus === "SUCCESS") unpackStatus = "completed";
-        else if (item.UnpackStatus !== "NONE") unpackStatus = "failed";
-      } else {
-        status = "error";
-        repairStatus = item.ParStatus === "FAILURE" ? "failed" : "good";
-        unpackStatus = item.UnpackStatus === "FAILURE" ? "failed" : "completed";
-      }
+      const { status, repairStatus, unpackStatus } = deriveHistoryOutcome(item);
 
       return {
         id: item.NZBID.toString(),

@@ -33,6 +33,17 @@ import { parseXmlRpcResponse, serializeXmlRpcValue } from "./xmlrpc.js";
  * - Status mapping: state (0=stopped, 1=started) + complete (0/1)
  * - Supports Basic Authentication via username/password
  */
+/** rTorrent: state 1 = started, complete 1 = finished; an error message wins over both. */
+function deriveRTorrentStatus(
+  hasError: boolean,
+  started: boolean,
+  complete: boolean
+): DownloadStatus["status"] {
+  if (hasError) return "error";
+  if (started) return complete ? "seeding" : "downloading";
+  return complete ? "completed" : "paused";
+}
+
 export class RTorrentClient implements DownloaderClient {
   private downloader: Downloader;
 
@@ -519,26 +530,11 @@ export class RTorrentClient implements DownloaderClient {
 
     // rTorrent state: 0=stopped, 1=started
     // complete: 0=incomplete, 1=complete
-    let status: DownloadStatus["status"];
-
-    // Check for error message first
-    if (message && (message as string).length > 0) {
-      status = "error";
-    } else if ((state as number) === 1) {
-      // Started
-      if ((complete as number) === 1) {
-        status = "seeding";
-      } else {
-        status = "downloading";
-      }
-    } else {
-      // Stopped/Paused
-      if ((complete as number) === 1) {
-        status = "completed";
-      } else {
-        status = "paused";
-      }
-    }
+    let status = deriveRTorrentStatus(
+      Boolean(message && (message as string).length > 0),
+      (state as number) === 1,
+      (complete as number) === 1
+    );
 
     const progress =
       (sizeBytes as number) > 0

@@ -369,6 +369,7 @@ function YearView({
                       {new Date(date).toLocaleDateString(undefined, {
                         month: "short",
                         day: "numeric",
+                        timeZone: "UTC",
                       })}
                     </div>
                     {games.map((game) => (
@@ -526,6 +527,7 @@ function MonthView({
               weekday: "long",
               month: "long",
               day: "numeric",
+              timeZone: "UTC",
             })}
           </p>
           <div className="space-y-2">
@@ -751,6 +753,7 @@ function GameBadge({
                   year: "numeric",
                   month: "long",
                   day: "numeric",
+                  timeZone: "UTC",
                 })}
             </p>
             {isDelayed && game.originalReleaseDate && (
@@ -759,6 +762,7 @@ function GameBadge({
                 {new Date(game.originalReleaseDate).toLocaleDateString(undefined, {
                   month: "short",
                   day: "numeric",
+                  timeZone: "UTC",
                 })}
               </p>
             )}
@@ -803,6 +807,7 @@ function GameBadge({
                     month: "short",
                     day: "numeric",
                     year: "numeric",
+                    timeZone: "UTC",
                   })}
               </p>
             )}
@@ -820,6 +825,7 @@ function GameBadge({
                     month: "long",
                     day: "numeric",
                     year: "numeric",
+                    timeZone: "UTC",
                   })
                 : null}
           </p>
@@ -835,6 +841,7 @@ function GameBadge({
                     month: "long",
                     day: "numeric",
                     year: "numeric",
+                    timeZone: "UTC",
                   })}
                 </p>
               )}

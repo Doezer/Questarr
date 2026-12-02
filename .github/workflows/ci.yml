@@ -267,7 +267,32 @@ jobs:
           cache-to: type=gha,mode=max
           load: true
 
-      - name: Verify Docker image
+      # Starts the image the way a user would (fresh data volume, default PUID/PGID) and
+      # checks that migrations ran and the server answers. Catches a broken entrypoint,
+      # a missing native module or migrations folder that `docker build` alone cannot see.
+      - name: Smoke test Docker image
         run: |
-          echo "Docker image built successfully"
-          docker images | grep questarr || echo "Image not found in docker images, but build completed"
+          docker volume create questarr-smoke-data
+          docker run -d --name questarr-smoke -p 5000:5000 \
+            -v questarr-smoke-data:/app/data questarr:test
+          ok=0
+          for i in $(seq 1 45); do
+            if [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:5000/api/health)" = "200" ]; then
+              ok=1
+              break
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' questarr-smoke)" != "true" ]; then
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ok" != "1" ]; then
+            echo "::error::Container did not become healthy"
+            docker logs questarr-smoke
+            exit 1
+          fi
+          status=$(curl -sf http://localhost:5000/api/auth/status)
+          echo "auth/status: $status"
+          echo "$status" | grep -q '{' || { echo "::error::Unexpected /api/auth/status response"; exit 1; }
+          docker exec questarr-smoke ls /app/data
+          docker rm -f questarr-smoke

@@ -290,7 +290,7 @@ jobs:
             echo "::error::Container did not become healthy"
             docker logs questarr-smoke
             docker run --rm --entrypoint sh -v questarr-smoke-data:/app/data questarr:test \
-              -c 'id; ls -ldn /app /app/data; su-exec questarr id; su-exec questarr test -w /app/data; echo "test -w exit=$?"; cat /proc/self/status | grep -i cap' || true
+              -c 'id; ls -ldn /app /app/data; su-exec questarr id; su-exec questarr test -w /app/data; echo "test -w exit=$?"; usermod -o -u 1000 questarr; usermod -o -g 1000 questarr 2>&1; id questarr; find /app/data \( ! -uid 1000 -o ! -gid 1000 \) -print -quit; echo "find exit=$?"; ls -ldn /app/data; su-exec questarr test -w /app/data; echo "test -w exit=$?"' || true
             exit 1
           fi
           status=$(curl -sf --max-time 10 http://localhost:5000/api/auth/status)

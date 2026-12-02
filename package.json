@@ -129,7 +129,7 @@
     "three": "^0.187.0",
     "tsx": "^4.23.15",
     "tw-animate-css": "^1.2.5",
-    "undici": "^8.13.1",
+    "undici": "^8.14.0",
     "vaul": "^1.1.2",
     "wouter": "^3.13.0",
     "yauzl": "^3.4.0",
@@ -228,7 +228,8 @@
     },
     "fast-copy": "^4.1.0",
     "postcss-selector-parser": "^7.1.6",
-    "body-parser": "^2.4.0"
+    "body-parser": "^2.4.0",
+    "ws": "^8.23.0"
   },
   "allowScripts": {
     "esbuild@0.25.12": true,

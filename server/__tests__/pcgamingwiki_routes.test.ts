@@ -143,4 +143,20 @@ describe("lookupPcgwUrl (unit)", () => {
     // Success TTL should be close to 24 hours
     expect(entry!.expires).toBeGreaterThan(before + 23 * 60 * 60 * 1000);
   });
+
+  it("does not cache an API error (permissiondenied) as a confirmed result", async () => {
+    vi.mocked(safeFetch).mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({ error: { code: "permissiondenied", info: "denied" } }),
+    } as never);
+    const before = Date.now();
+
+    const url = await lookupPcgwUrl(620);
+
+    expect(url).toBeNull();
+    const entry = pcgwCache.get(620);
+    expect(entry).toBeDefined();
+    // Far shorter than the 24-hour TTL used for confirmed results
+    expect(entry!.expires).toBeLessThan(before + 2 * 60 * 60 * 1000);
+  });
 });

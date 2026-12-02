@@ -4,11 +4,17 @@ import { safeFetch } from "./ssrf.js";
 import { routesLogger } from "./logger.js";
 
 interface CargoQueryResult {
-  cargoquery: Array<{ title: { _pageName: string } }>;
+  cargoquery?: Array<{ title: { _pageName: string } }>;
+  // MediaWiki returns errors (e.g. "permissiondenied") with HTTP 200 and no `cargoquery` key.
+  error?: { code?: string; info?: string };
 }
 
 const PCGW_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours for confirmed results
 const PCGW_FAILURE_TTL_MS = 5 * 60 * 1000; // 5 minutes for transient failures
+// PCGamingWiki answers anonymous Cargo queries with `permissiondenied` since 2026-08. That will not
+// fix itself within minutes, so back off longer than for network errors (the client falls back to
+// the wiki's own redirect URL when no direct page URL is returned).
+const PCGW_API_ERROR_TTL_MS = 60 * 60 * 1000;
 
 const pcgwCache = new Map<number, { url: string | null; expires: number }>();
 
@@ -27,7 +33,15 @@ async function lookupPcgwUrl(steamAppId: number): Promise<string | null> {
   try {
     const response = await safeFetch(apiUrl);
     const data = (await response.json()) as CargoQueryResult;
-    const pageName = data?.cargoquery?.[0]?.title?._pageName;
+    if (data?.error || !Array.isArray(data?.cargoquery)) {
+      routesLogger.warn(
+        { steamAppId, code: data?.error?.code, info: data?.error?.info },
+        "PCGamingWiki Cargo query returned an error; falling back to the redirect link"
+      );
+      pcgwCache.set(steamAppId, { url: null, expires: Date.now() + PCGW_API_ERROR_TTL_MS });
+      return null;
+    }
+    const pageName = data.cargoquery[0]?.title?._pageName;
     const url = pageName
       ? `https://www.pcgamingwiki.com/wiki/${encodeURIComponent(pageName).replace(/%20/g, "_")}`
       : null;

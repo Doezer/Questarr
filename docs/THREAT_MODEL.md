@@ -2,7 +2,7 @@
 
 **Version:** 1.0
 **Date:** 2026-07-01
-**Last reviewed:** 2026-07-01
+**Last reviewed:** 2026-12-02
 **Author:** Doezer
 **Audience:** Maintainers, contributors, security reviewers
 
@@ -17,7 +17,7 @@ knowingly accepted.
 
 **In scope:** the Express API and its route handlers, the React client, the SQLite/Drizzle
 data layer, Socket.io realtime channel, and every external service Questarr talks to
-(indexers, download clients, IGDB, Steam, HowLongToBeat, NexusMods, xREL, PCGamingWiki).
+(indexers, download clients, IGDB, Steam, HowLongToBeat, NexusMods, xREL).
 
 **Out of scope:** OS/host hardening, reverse proxy/TLS termination, and Docker deployment
 configuration — those are covered by [`docs/SECURITY.md`](SECURITY.md)'s
@@ -54,7 +54,7 @@ flowchart LR
     SSRF --> Downloaders["Download clients\n(qBittorrent/Transmission/rTorrent/\nSABnzbd/NZBGet)\nuser-configured, typically LAN"]
     SSRF --> RSS["RSS feeds\nuser-configured"]
     SSRF --> IGDB["IGDB / Twitch OAuth\nhardcoded host"]
-    SSRF --> Steam["Steam / HLTB / NexusMods /\nxREL / PCGamingWiki\nhardcoded hosts"]
+    SSRF --> Steam["Steam / HLTB / NexusMods /\nxREL\nhardcoded hosts"]
 ```
 
 Four named trust boundaries:
@@ -67,7 +67,7 @@ Four named trust boundaries:
    **the highest-risk boundary**. A user (or a compromised/malicious indexer response) can
    point the server at an arbitrary host, including internal LAN services. This is the
    primary reason `server/ssrf.ts` exists.
-4. **Server ↔ hardcoded external APIs** (IGDB, Steam, HLTB, NexusMods, xREL, PCGamingWiki) —
+4. **Server ↔ hardcoded external APIs** (IGDB, Steam, HLTB, NexusMods, xREL) —
    lower risk since hosts aren't user-supplied, but responses are still untrusted data, and
    `safeFetch`/`isSafeUrl` is applied as defense in depth regardless.
 
@@ -149,7 +149,6 @@ this matters because DNS can change between when a URL is saved and when it's ne
 | HowLongToBeat                                                       | hardcoded                      | none                                                                    | Yes (`server/hltb.ts`)                                                                     |                                                                                                                                                                         |
 | NexusMods                                                           | hardcoded                      | API key (`system_config`)                                               | Yes (`server/nexusmods.ts`)                                                                |                                                                                                                                                                         |
 | xREL                                                                | hardcoded allowlist            | none                                                                    | Yes (`server/xrel.ts`)                                                                     | only `api.xrel.to`/`xrel-api.nfos.to` permitted                                                                                                                         |
-| PCGamingWiki                                                        | hardcoded                      | none                                                                    | Yes (`server/pcgamingwiki-router.ts`)                                                      |                                                                                                                                                                         |
 
 ---
 

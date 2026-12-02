@@ -902,22 +902,20 @@ describe("GameDetails", () => {
     });
   });
 
-  describe("PCGamingWiki URL from API", () => {
-    it("uses API-provided URL when steamAppId is set and API returns a URL", async () => {
-      const pcgwUrl = "https://www.pcgamingwiki.com/wiki/TestGame";
-      (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(
-        makeFetchMock({ "/api/external/pcgamingwiki": { url: pcgwUrl } })
-      );
-
+  describe("PCGamingWiki link", () => {
+    it("links to the PCGamingWiki redirect when steamAppId is set", () => {
       renderComponent({
         ...mockGame,
         steamAppId: 12345,
       } as unknown as import("@shared/schema").Game);
 
-      await waitFor(() => {
-        const pcgwLinks = screen.getAllByRole("link", { name: /pcgamingwiki/i });
-        expect(pcgwLinks.some((el) => el.getAttribute("href") === pcgwUrl)).toBe(true);
-      });
+      const pcgwLinks = screen.getAllByRole("link", { name: /pcgamingwiki/i });
+      expect(
+        pcgwLinks.some(
+          (el) =>
+            el.getAttribute("href") === "https://www.pcgamingwiki.com/api/redirect?steamappid=12345"
+        )
+      ).toBe(true);
     });
   });
 

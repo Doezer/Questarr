@@ -81,21 +81,20 @@ Three-layer TypeScript app with a single `package.json` (not a monorepo):
 
 ### Key backend modules
 
-| File                     | Purpose                                                                                 |
-| ------------------------ | --------------------------------------------------------------------------------------- |
-| `routes.ts`              | All API endpoints (~3360 lines, organized by domain)                                    |
-| `storage.ts`             | Database access layer (Drizzle queries)                                                 |
-| `downloaders.ts`         | Multi-client download management (qBittorrent, Transmission, rTorrent, sabnzbd, nzbget) |
-| `igdb.ts`                | IGDB API client with in-memory cache                                                    |
-| `search.ts`              | Aggregated Torznab/Newznab indexer search                                               |
-| `cron.ts`                | Scheduled jobs (auto-search, download checks, xREL monitoring, game updates)            |
-| `middleware.ts`          | Rate limiters, validators, sanitizers                                                   |
-| `ssrf.ts`                | SSRF URL validation (DNS rebinding, cloud metadata filtering)                           |
-| `nexusmods.ts`           | NexusMods API client — mod search and trending mods per game                            |
-| `steam.ts`               | Steam wishlist import and Steam App ID resolution                                       |
-| `steam-routes.ts`        | Express router for Steam endpoints                                                      |
-| `pcgamingwiki-router.ts` | PCGamingWiki URL lookup via Steam App ID (CargoQuery API, 24h cache)                    |
-| `config.ts`              | System-wide configuration access layer                                                  |
+| File              | Purpose                                                                                 |
+| ----------------- | --------------------------------------------------------------------------------------- |
+| `routes.ts`       | All API endpoints (~3360 lines, organized by domain)                                    |
+| `storage.ts`      | Database access layer (Drizzle queries)                                                 |
+| `downloaders.ts`  | Multi-client download management (qBittorrent, Transmission, rTorrent, sabnzbd, nzbget) |
+| `igdb.ts`         | IGDB API client with in-memory cache                                                    |
+| `search.ts`       | Aggregated Torznab/Newznab indexer search                                               |
+| `cron.ts`         | Scheduled jobs (auto-search, download checks, xREL monitoring, game updates)            |
+| `middleware.ts`   | Rate limiters, validators, sanitizers                                                   |
+| `ssrf.ts`         | SSRF URL validation (DNS rebinding, cloud metadata filtering)                           |
+| `nexusmods.ts`    | NexusMods API client — mod search and trending mods per game                            |
+| `steam.ts`        | Steam wishlist import and Steam App ID resolution                                       |
+| `steam-routes.ts` | Express router for Steam endpoints                                                      |
+| `config.ts`       | System-wide configuration access layer                                                  |
 
 ### Data flow
 

@@ -344,6 +344,73 @@ describe("qbittorrent regression coverage", () => {
     });
   });
 
+  it("pauses/resumes via torrents/stop|start and falls back to pause|resume on HTTP 404", async () => {
+    // qBittorrent 5.x (Web API >= 2.11) removed /torrents/pause|/resume in favor of
+    // /torrents/stop|/start. Prefer the new endpoints; fall back on 404 for older clients.
+    const modernClient = new QBittorrentClient(createDownloader());
+    const modernPrivate = modernClient as unknown as {
+      authenticate(force?: boolean): Promise<void>;
+      makeRequest(
+        method: string,
+        path: string,
+        body?: string | Buffer,
+        additionalHeaders?: Record<string, string>
+      ): Promise<Response>;
+    };
+    vi.spyOn(modernPrivate, "authenticate").mockResolvedValue(undefined);
+    const modernSpy = vi
+      .spyOn(modernPrivate, "makeRequest")
+      .mockResolvedValue({ ok: true } as Response);
+
+    await expect(modernClient.pauseDownload("hash-v5")).resolves.toEqual({
+      success: true,
+      message: "Download paused successfully",
+    });
+    await expect(modernClient.resumeDownload("hash-v5")).resolves.toEqual({
+      success: true,
+      message: "Download resumed successfully",
+    });
+    expect(modernSpy.mock.calls.map(([, path]) => path)).toEqual([
+      "/api/v2/torrents/stop",
+      "/api/v2/torrents/start",
+    ]);
+
+    const legacyClient = new QBittorrentClient(createDownloader());
+    const legacyPrivate = legacyClient as unknown as {
+      authenticate(force?: boolean): Promise<void>;
+      makeRequest(
+        method: string,
+        path: string,
+        body?: string | Buffer,
+        additionalHeaders?: Record<string, string>
+      ): Promise<Response>;
+    };
+    vi.spyOn(legacyPrivate, "authenticate").mockResolvedValue(undefined);
+    const legacySpy = vi
+      .spyOn(legacyPrivate, "makeRequest")
+      .mockImplementation(async (_method, path) => {
+        if (path.endsWith("/stop") || path.endsWith("/start")) {
+          throw new Error("HTTP 404: Not Found - Endpoint does not exist");
+        }
+        return { ok: true } as Response;
+      });
+
+    await expect(legacyClient.pauseDownload("hash-v4")).resolves.toEqual({
+      success: true,
+      message: "Download paused successfully",
+    });
+    await expect(legacyClient.resumeDownload("hash-v4")).resolves.toEqual({
+      success: true,
+      message: "Download resumed successfully",
+    });
+    // First pause probes stop (404) then pause; resume uses cached legacy path only.
+    expect(legacySpy.mock.calls.map(([, path]) => path)).toEqual([
+      "/api/v2/torrents/stop",
+      "/api/v2/torrents/pause",
+      "/api/v2/torrents/resume",
+    ]);
+  });
+
   it("covers URL-add magnet branches and torrent-upload verification branches", async () => {
     const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
       callback: TimerHandler,

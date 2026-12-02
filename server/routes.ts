@@ -396,7 +396,6 @@ import { backupsRouter } from "./routes/backups.js";
 import { activityRouter } from "./routes/activity.js";
 import { realDebridRouter } from "./routes/realdebrid.js";
 import { ddlRouter } from "./routes/ddl.js";
-import { pcgamingwikiRouter } from "./pcgamingwiki-router.js";
 import {
   listExternalGames,
   previewLibraryTransfer,
@@ -1196,8 +1195,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use(questRoutes);
   app.use(collectionRoutes);
   app.use(tagRoutes);
-  // Use PCGamingWiki Routes
-  app.use(pcgamingwikiRouter);
 
   // ── Server logs ──────────────────────────────────────────────────────────────
 

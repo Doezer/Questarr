@@ -105,12 +105,15 @@ Inventory from `scripts/cve-report.mjs` / `scripts/cwe-report.mjs` against OSV.d
 
 #### Production dependencies
 
-- **node-forge** 1.4.1 → 1.4.4 — fixes 4 advisories:
+- **node-forge** 1.4.1 → 1.4.4 — fixes 5 advisories:
   - **CVE-2026-125333** (MODERATE, CWE-1333) — ReDoS in `forge.http` response header and cookie trimming
   - **CVE-2026-125334** (MODERATE, CWE-476) — TLS client crash on a handshake record received without a session
   - **CVE-2026-125332** (MODERATE, CWE-20 and CWE-248) — TLS client crash on an unsupported ServerHello compression method
   - **CVE-2026-125335** (LOW, CWE-347) — Ed25519 signature verification accepts small-order public keys
-- **fast-xml-parser** 5.11.2 → 5.12.1 — fixes **CVE-2026-126066** (LOW, CWE-407): quadratic CPU consumption scanning unterminated stop-node tags
+  - **CVE-2026-140099** (LOW, CWE-20 and CWE-325) — RSA multi-prime private keys are read as two-prime keys, and signatures leak a factor of the modulus
+- **fast-xml-parser** 5.11.2 → 5.12.1 — fixes 2 advisories:
+  - **CVE-2026-141469** (MODERATE, CWE-400 and CWE-1333) — quadratic-time denial of service in the `XMLValidator` attribute scanner with default options
+  - **CVE-2026-126066** (LOW, CWE-407) — quadratic CPU consumption scanning unterminated stop-node tags
 - **minimatch** 10.2.5 → 11.0.9 — fixes **CVE-2026-118764** / GHSA-g3hv-75wg-m249 (MODERATE, CWE-405): denial of service via globparts amplification; pinned with an `overrides` entry because the only production consumer is `archiver` → `readdir-glob` (not listed by `scripts/cve-report.mjs`, added by hand from OSV.dev)
 
 #### First-party fixes

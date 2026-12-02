@@ -177,6 +177,66 @@ export interface CreatedBackup {
   manifest: BackupManifest;
 }
 
+type BackupSourceFile = { entry: string; source: string };
+
+/** Snapshot the database into the work dir and report its migrations and row counts. */
+async function snapshotDatabase(
+  work: string,
+  files: BackupSourceFile[]
+): Promise<{ migrations: BackupManifest["migrations"]; tables: Record<string, number> }> {
+  if (dialect === "postgres") {
+    const migrations = await readPostgresMigrations();
+    const tables = await exportTables(work);
+    for (const name of TABLE_ORDER) {
+      files.push({
+        entry: ndjsonFileName(name),
+        source: path.join(work, ndjsonFileName(name)),
+      });
+    }
+    return { migrations, tables };
+  }
+  // The online backup API, not a file copy: the database runs in WAL mode, so a
+  // copied .db file can miss everything still sitting in the -wal file.
+  const copy = path.join(work, "sqlite.db");
+  await pool.backup(copy);
+  const snapshot = new Database(copy, { readonly: true });
+  try {
+    const migrations = readSqliteMigrations(snapshot);
+    const tables: Record<string, number> = {};
+    for (const name of TABLE_ORDER) {
+      const row = snapshot.prepare(`SELECT count(*) AS n FROM "${sqlTableName(name)}"`).get() as
+        { n: number } | undefined;
+      tables[name] = row?.n ?? 0;
+    }
+    files.push({ entry: SQLITE_DB_ENTRY, source: copy });
+    return { migrations, tables };
+  } finally {
+    snapshot.close();
+  }
+}
+
+/** Copy screenshots into the work dir; returns whether any were included. */
+async function copyScreenshots(work: string, files: BackupSourceFile[]): Promise<boolean> {
+  const root = getScreenshotsDir();
+  let included = false;
+  let index = 0;
+  for (const rel of await listFilesRecursive(root)) {
+    const copy = path.join(work, "screenshots", String(index++));
+    await fs.promises.mkdir(path.dirname(copy), { recursive: true });
+    try {
+      await fs.promises.copyFile(path.join(root, rel), copy);
+    } catch (err) {
+      // Only a file deleted since the listing may be skipped; anything else (such as
+      // a permission error) must not yield a backup that silently lacks screenshots.
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw err;
+    }
+    files.push({ entry: SCREENSHOTS_PREFIX + rel, source: copy });
+    included = true;
+  }
+  return included;
+}
+
 /**
  * Create a backup archive. Only one runs at a time (a second call rejects), so two
  * clicks or a click during the scheduled run cannot interleave.
@@ -193,39 +253,8 @@ export async function createBackup(kind: BackupKind): Promise<CreatedBackup> {
     await fs.promises.mkdir(work, { recursive: true, mode: 0o700 });
     const settings = await getBackupSettings();
 
-    const files: Array<{ entry: string; source: string }> = [];
-    let tables: Record<string, number>;
-    let migrations: BackupManifest["migrations"];
-
-    if (dialect === "postgres") {
-      migrations = await readPostgresMigrations();
-      tables = await exportTables(work);
-      for (const name of TABLE_ORDER) {
-        files.push({
-          entry: ndjsonFileName(name),
-          source: path.join(work, ndjsonFileName(name)),
-        });
-      }
-    } else {
-      // The online backup API, not a file copy: the database runs in WAL mode, so a
-      // copied .db file can miss everything still sitting in the -wal file.
-      const copy = path.join(work, "sqlite.db");
-      await pool.backup(copy);
-      const snapshot = new Database(copy, { readonly: true });
-      try {
-        migrations = readSqliteMigrations(snapshot);
-        tables = {};
-        for (const name of TABLE_ORDER) {
-          const row = snapshot
-            .prepare(`SELECT count(*) AS n FROM "${sqlTableName(name)}"`)
-            .get() as { n: number } | undefined;
-          tables[name] = row?.n ?? 0;
-        }
-      } finally {
-        snapshot.close();
-      }
-      files.push({ entry: SQLITE_DB_ENTRY, source: copy });
-    }
+    const files: BackupSourceFile[] = [];
+    const { migrations, tables } = await snapshotDatabase(work, files);
 
     // Config and screenshots are copied into the work dir first, then hashed and archived
     // from those copies, so a file changing mid-backup cannot break its own checksum.
@@ -237,25 +266,9 @@ export async function createBackup(kind: BackupKind): Promise<CreatedBackup> {
       files.push({ entry: CONFIG_ENTRY, source: copy });
     }
 
-    let includesScreenshots = false;
-    if (settings.includeScreenshots) {
-      const root = getScreenshotsDir();
-      let index = 0;
-      for (const rel of await listFilesRecursive(root)) {
-        const copy = path.join(work, "screenshots", String(index++));
-        await fs.promises.mkdir(path.dirname(copy), { recursive: true });
-        try {
-          await fs.promises.copyFile(path.join(root, rel), copy);
-        } catch (err) {
-          // Only a file deleted since the listing may be skipped; anything else (such as
-          // a permission error) must not yield a backup that silently lacks screenshots.
-          if ((err as NodeJS.ErrnoException).code === "ENOENT") continue;
-          throw err;
-        }
-        files.push({ entry: SCREENSHOTS_PREFIX + rel, source: copy });
-        includesScreenshots = true;
-      }
-    }
+    const includesScreenshots = settings.includeScreenshots
+      ? await copyScreenshots(work, files)
+      : false;
 
     const manifestFiles: BackupManifestFile[] = await Promise.all(
       files.map(async (f) => ({

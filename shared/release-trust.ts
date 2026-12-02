@@ -60,10 +60,10 @@ function sizeAgrees(size: number | undefined, xrelSize: number | undefined): boo
   return Math.abs(size - xrelSize) / xrelSize <= XREL_SIZE_TOLERANCE;
 }
 
-export function deriveReleaseTrust(
+function riskReasons(
   evaluation: ReleaseEvaluation,
-  signals: TrustSignals = {}
-): ReleaseTrust {
+  signals: TrustSignals
+): { risky: boolean; reasons: TrustReason[] } {
   const reasons: TrustReason[] = [];
   const codes = new Set(evaluation.rejections.map((rejection) => rejection.code));
   let risky = false;
@@ -93,8 +93,14 @@ export function deriveReleaseTrust(
     risky = true;
     reasons.push({ code: "blacklisted", tone: "bad", label: "Blacklisted" });
   }
+  return { risky, reasons };
+}
 
-  const agrees = sizeAgrees(signals.size, evaluation.xrelSizeBytes);
+function xrelReasons(
+  evaluation: ReleaseEvaluation,
+  agrees: boolean | undefined
+): { reasons: TrustReason[]; xrelEvidence: boolean; sizeMismatch: boolean } {
+  const reasons: TrustReason[] = [];
   let xrelEvidence = false;
   let sizeMismatch = false;
   const p2p = evaluation.xrel === "verified" && evaluation.xrelSource === "p2p";
@@ -140,6 +146,17 @@ export function deriveReleaseTrust(
       label: "xREL could not be checked",
     });
   }
+  return { reasons, xrelEvidence, sizeMismatch };
+}
+
+export function deriveReleaseTrust(
+  evaluation: ReleaseEvaluation,
+  signals: TrustSignals = {}
+): ReleaseTrust {
+  const { risky, reasons } = riskReasons(evaluation, signals);
+  const xrel = xrelReasons(evaluation, sizeAgrees(signals.size, evaluation.xrelSizeBytes));
+  const { xrelEvidence, sizeMismatch } = xrel;
+  reasons.push(...xrel.reasons);
 
   if (signals.preferredGroup) {
     reasons.push({ code: "preferred_group", tone: "good", label: "Preferred release group" });

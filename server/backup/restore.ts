@@ -138,6 +138,37 @@ export function stageRestore(zipPath: string, source: string): Promise<BackupMan
 
 let stagingQueue: Promise<unknown> = Promise.resolve();
 
+async function verifyStagedChecksums(manifest: BackupManifest, staging: string): Promise<void> {
+  for (const f of manifest.files) {
+    const file = path.join(staging, f.path);
+    const stat = await fs.promises.stat(file).catch(() => null);
+    if (!stat || stat.size !== f.size || (await sha256(file)) !== f.sha256) {
+      throw new RestoreError(`Checksum mismatch on ${f.path}: the backup is corrupt`);
+    }
+  }
+}
+
+function probeStagedSqlite(staging: string): void {
+  let probe: Database.Database;
+  try {
+    probe = new Database(path.join(staging, SQLITE_DB_ENTRY), { readonly: true });
+  } catch {
+    throw new RestoreError("The database inside the backup cannot be opened");
+  }
+  try {
+    const check = probe.pragma("integrity_check", { simple: true });
+    if (check !== "ok") throw new RestoreError("The database inside the backup is corrupt");
+    if (readSqliteMigrations(probe).applied > getBundledMigrationCount()) {
+      throw new RestoreError("This backup comes from a newer Questarr. Update Questarr first.");
+    }
+    if (!probe.prepare("SELECT 1 FROM sqlite_master WHERE name = 'users'").get()) {
+      throw new RestoreError("The database inside the backup is not a Questarr database");
+    }
+  } finally {
+    probe.close();
+  }
+}
+
 async function stageRestoreLocked(zipPath: string, source: string): Promise<BackupManifest> {
   // An accepted restore must survive: staging another would wipe its files first.
   if (readPendingRestore()) {
@@ -156,34 +187,8 @@ async function stageRestoreLocked(zipPath: string, source: string): Promise<Back
     } catch (err) {
       throw new RestoreError(`Cannot extract the archive: ${(err as Error).message}`);
     }
-    for (const f of manifest.files) {
-      const file = path.join(staging, f.path);
-      const stat = await fs.promises.stat(file).catch(() => null);
-      if (!stat || stat.size !== f.size || (await sha256(file)) !== f.sha256) {
-        throw new RestoreError(`Checksum mismatch on ${f.path}: the backup is corrupt`);
-      }
-    }
-
-    if (dialect === "sqlite") {
-      let probe: Database.Database;
-      try {
-        probe = new Database(path.join(staging, SQLITE_DB_ENTRY), { readonly: true });
-      } catch {
-        throw new RestoreError("The database inside the backup cannot be opened");
-      }
-      try {
-        const check = probe.pragma("integrity_check", { simple: true });
-        if (check !== "ok") throw new RestoreError("The database inside the backup is corrupt");
-        if (readSqliteMigrations(probe).applied > getBundledMigrationCount()) {
-          throw new RestoreError("This backup comes from a newer Questarr. Update Questarr first.");
-        }
-        if (!probe.prepare("SELECT 1 FROM sqlite_master WHERE name = 'users'").get()) {
-          throw new RestoreError("The database inside the backup is not a Questarr database");
-        }
-      } finally {
-        probe.close();
-      }
-    }
+    await verifyStagedChecksums(manifest, staging);
+    if (dialect === "sqlite") probeStagedSqlite(staging);
 
     // Safety net before anything can be overwritten: if this fails, the restore stops here.
     try {

@@ -78,6 +78,8 @@ function findTaggedTorrent<T extends { hash?: string; tags?: unknown }>(
 export class QBittorrentClient implements DownloaderClient {
   private downloader: Downloader;
   private cookie: string | null = null;
+  /** Whether the server speaks the 5.x action names (`stop`/`start`) instead of `pause`/`resume`. */
+  private usesModernTorrentActions: boolean | null = null;
 
   // Maximum ETA value to consider valid (100 days in seconds)
   // qBittorrent returns very large values when ETA is essentially infinite
@@ -1083,29 +1085,49 @@ export class QBittorrentClient implements DownloaderClient {
     }
   }
 
+  /**
+   * Sends a start/stop request to the endpoint that matches the server's API generation.
+   *
+   * qBittorrent 5.0 (WebAPI 2.11) renamed `torrents/pause` and `torrents/resume` to
+   * `torrents/stop` and `torrents/start`; the old paths now answer 404 "Endpoint does not
+   * exist". Questarr supports the 4.x API family too, so probe the modern path first, fall
+   * back to the legacy one on a 404, and remember the answer for this client instance.
+   */
+  private async setTorrentAction(kind: "pause" | "resume", id: string): Promise<void> {
+    const formData = new URLSearchParams();
+    formData.append("hashes", id);
+    const headers = { "Content-Type": "application/x-www-form-urlencoded" };
+    const modern = kind === "pause" ? "stop" : "start";
+
+    const send = (endpoint: string) =>
+      this.makeRequest("POST", `/api/v2/torrents/${endpoint}`, formData.toString(), headers);
+
+    if (this.usesModernTorrentActions === false) return void (await send(kind));
+    if (this.usesModernTorrentActions === true) return void (await send(modern));
+
+    try {
+      await send(modern);
+      this.usesModernTorrentActions = true;
+    } catch (error) {
+      // Only a missing endpoint means "older qBittorrent"; anything else is a real failure.
+      const message = error instanceof Error ? error.message : String(error);
+      if (!/HTTP 404/.test(message)) throw error;
+      await send(kind);
+      this.usesModernTorrentActions = false;
+    }
+  }
+
   async pauseDownload(id: string): Promise<{ success: boolean; message: string }> {
     return runDownloaderAction("pause", async () => {
       await this.authenticate();
-
-      const formData = new URLSearchParams();
-      formData.append("hashes", id);
-
-      await this.makeRequest("POST", "/api/v2/torrents/pause", formData.toString(), {
-        "Content-Type": "application/x-www-form-urlencoded",
-      });
+      await this.setTorrentAction("pause", id);
     });
   }
 
   async resumeDownload(id: string): Promise<{ success: boolean; message: string }> {
     return runDownloaderAction("resume", async () => {
       await this.authenticate();
-
-      const formData = new URLSearchParams();
-      formData.append("hashes", id);
-
-      await this.makeRequest("POST", "/api/v2/torrents/resume", formData.toString(), {
-        "Content-Type": "application/x-www-form-urlencoded",
-      });
+      await this.setTorrentAction("resume", id);
     });
   }
 

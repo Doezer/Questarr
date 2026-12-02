@@ -344,6 +344,93 @@ describe("qbittorrent regression coverage", () => {
     });
   });
 
+  it("uses the 5.x stop/start endpoints and falls back to pause/resume on 4.x", async () => {
+    type PrivateClient = {
+      authenticate(force?: boolean): Promise<void>;
+      makeRequest(
+        method: string,
+        path: string,
+        body?: string | Buffer,
+        additionalHeaders?: Record<string, string>
+      ): Promise<Response>;
+    };
+
+    const modern = new QBittorrentClient(createDownloader());
+    const modernPrivate = modern as unknown as PrivateClient;
+    vi.spyOn(modernPrivate, "authenticate").mockResolvedValue(undefined);
+    const modernSpy = vi
+      .spyOn(modernPrivate, "makeRequest")
+      .mockResolvedValue({ ok: true } as Response);
+
+    await expect(modern.pauseDownload("hash-1")).resolves.toEqual({
+      success: true,
+      message: "Download paused successfully",
+    });
+    expect(modernSpy).toHaveBeenLastCalledWith(
+      "POST",
+      "/api/v2/torrents/stop",
+      expect.any(String),
+      expect.any(Object)
+    );
+
+    await expect(modern.resumeDownload("hash-1")).resolves.toEqual({
+      success: true,
+      message: "Download resumed successfully",
+    });
+    expect(modernSpy).toHaveBeenLastCalledWith(
+      "POST",
+      "/api/v2/torrents/start",
+      expect.any(String),
+      expect.any(Object)
+    );
+
+    // Older servers answer 404 on the new path: the legacy endpoint is used and remembered.
+    const legacy = new QBittorrentClient(createDownloader());
+    const legacyPrivate = legacy as unknown as PrivateClient;
+    vi.spyOn(legacyPrivate, "authenticate").mockResolvedValue(undefined);
+    const legacySpy = vi
+      .spyOn(legacyPrivate, "makeRequest")
+      .mockRejectedValueOnce(new Error("HTTP 404: Not Found - Endpoint does not exist"))
+      .mockResolvedValue({ ok: true } as Response);
+
+    await expect(legacy.pauseDownload("hash-2")).resolves.toEqual({
+      success: true,
+      message: "Download paused successfully",
+    });
+    expect(legacySpy).toHaveBeenLastCalledWith(
+      "POST",
+      "/api/v2/torrents/pause",
+      expect.any(String),
+      expect.any(Object)
+    );
+
+    legacySpy.mockClear();
+    await expect(legacy.pauseDownload("hash-3")).resolves.toEqual({
+      success: true,
+      message: "Download paused successfully",
+    });
+    expect(legacySpy).toHaveBeenCalledTimes(1);
+    expect(legacySpy).toHaveBeenLastCalledWith(
+      "POST",
+      "/api/v2/torrents/pause",
+      expect.any(String),
+      expect.any(Object)
+    );
+
+    // Any other failure is not a version signal and must surface unchanged.
+    const failing = new QBittorrentClient(createDownloader());
+    const failingPrivate = failing as unknown as PrivateClient;
+    vi.spyOn(failingPrivate, "authenticate").mockResolvedValue(undefined);
+    vi.spyOn(failingPrivate, "makeRequest").mockRejectedValueOnce(
+      new Error("HTTP 500: Internal Server Error")
+    );
+
+    await expect(failing.pauseDownload("hash-4")).resolves.toEqual({
+      success: false,
+      message: "Failed to pause download: HTTP 500: Internal Server Error",
+    });
+  });
+
   it("covers URL-add magnet branches and torrent-upload verification branches", async () => {
     const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
       callback: TimerHandler,

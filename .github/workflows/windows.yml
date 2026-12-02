@@ -6,7 +6,9 @@ name: Windows
 # regressions show up before a release rather than in a user's bug report.
 
 # Slow and not needed on every push, so it runs weekly and on demand, plus on pull requests
-# that change this workflow.
+# that change this workflow or the server-side code whose behaviour depends on the platform
+# (paths, archives, native modules, the installer), because several unit tests are skipped on
+# Linux and only run here.
 on:
   schedule:
     - cron: "0 4 * * 0"
@@ -15,6 +17,12 @@ on:
     branches: [main, release/*]
     paths:
       - ".github/workflows/windows.yml"
+      - "server/**"
+      - "shared/**"
+      - "installer/**"
+      - "scripts/**"
+      - "package.json"
+      - "package-lock.json"
 
 concurrency:
   group: windows-${{ github.ref }}

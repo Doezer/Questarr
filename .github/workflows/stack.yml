@@ -5,7 +5,9 @@ name: Real stack
 # client's download and the import into the library (tests/stack/).
 
 # Slow (real daemons, a minute per download check), so it runs weekly and on demand, plus on
-# pull requests that change the journey itself.
+# pull requests that change the journey itself or the code it drives (server, client, shared
+# schema, migrations): a change to the setup wizard or the download flow is caught before the
+# merge instead of by the next Monday run.
 on:
   schedule:
     - cron: "0 6 * * 1"
@@ -16,6 +18,13 @@ on:
       - ".github/workflows/stack.yml"
       - "playwright.stack.config.ts"
       - "tests/stack/**"
+      - "server/**"
+      - "client/src/**"
+      - "shared/**"
+      - "migrations/**"
+      - "migrations-pg/**"
+      - "package.json"
+      - "package-lock.json"
 
 concurrency:
   group: stack-${{ github.ref }}

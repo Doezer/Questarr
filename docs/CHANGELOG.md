@@ -75,6 +75,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **Release dates across time zones**: release dates from IGDB are now formatted in UTC, so a game no longer shows (or lands on the calendar at) the day before its release date for users west of UTC (#1470, thanks to @mrbolton93).
 - **Import into an existing game folder**: a confirmed import now merges into the game's existing folder instead of deleting it first, so files already there are kept (#1455, closes #1453).
 - **IGDB platform discovery with punctuation**: platform names containing punctuation no longer break platform discovery, and the input is sanitized before it reaches IGDB (#1454, thanks to @mrbolton93).
 - **Import into the right platform folder**: an import no longer ignores the game's target platform when choosing the platform folder, so a game goes into the folder of the platform it was added for (#1457).
@@ -118,7 +119,7 @@ Inventory from `scripts/cve-report.mjs` / `scripts/cwe-report.mjs` against OSV.d
 
 ### Dependencies
 
-- Dependency updates: #1297, #1298, #1299, #1313, #1319, #1321, #1328, #1329, #1330, #1327, #1332, #1333, #1334, #1465, #1467, #1468.
+- Dependency updates: #1297, #1298, #1299, #1313, #1319, #1321, #1328, #1329, #1330, #1327, #1332, #1333, #1334, #1465, #1467, #1468, #1472.
 
 ## [1.6.0] - 2026-10-31
 

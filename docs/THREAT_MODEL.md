@@ -2,7 +2,7 @@
 
 **Version:** 1.0
 **Date:** 2026-07-01
-**Last reviewed:** 2026-07-01
+**Last reviewed:** 2026-12-02
 **Author:** Doezer
 **Audience:** Maintainers, contributors, security reviewers
 

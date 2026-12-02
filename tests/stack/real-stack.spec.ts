@@ -98,7 +98,7 @@ test("first-run setup creates the admin account", async () => {
     page.getByRole("button", { name: "Create Account" }).click(),
   ]);
   // Since #1437 a fresh install lands on the setup wizard after account creation.
-  await expect(page).toHaveURL(/\/(setup-wizard)?$/, { timeout: 15_000 });
+  await expect(page).toHaveURL(/^https?:\/\/[^/]+\/(setup-wizard)?$/, { timeout: 15_000 });
 });
 
 test("SQLite upgrade opts in existing HTTP connections and keeps HTTPS opted out", async () => {

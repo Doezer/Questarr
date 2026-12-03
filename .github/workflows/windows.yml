@@ -5,24 +5,21 @@ name: Windows
 # build/start smoke test on windows-latest, so path-separator, file-locking and native-module
 # regressions show up before a release rather than in a user's bug report.
 
-# Slow and not needed on every push, so it runs weekly and on demand, plus on pull requests
-# that change this workflow or the server-side code whose behaviour depends on the platform
-# (paths, archives, native modules, the installer), because several unit tests are skipped on
-# Linux and only run here.
+# Slow and not needed on every push, so it runs weekly, on demand, when a release tag is pushed,
+# and on pull requests that change this workflow.
 on:
   schedule:
     - cron: "0 4 * * 0"
   workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+      # Weekly development pre-releases are already covered by the schedule above
+      - "!v*-dev.*"
   pull_request:
     branches: [main, release/*]
     paths:
       - ".github/workflows/windows.yml"
-      - "server/**"
-      - "shared/**"
-      - "installer/**"
-      - "scripts/**"
-      - "package.json"
-      - "package-lock.json"
 
 concurrency:
   group: windows-${{ github.ref }}

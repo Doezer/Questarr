@@ -52,7 +52,7 @@ jobs:
           TARGET_OS: ${{ matrix.os }}
         run: |
           mkdir -p "scripts/${TARGET_OS}"
-          cp -R "packaging/scripts/${TARGET_OS}/." "scripts/${TARGET_OS}/"
+          cp "packaging/scripts/${TARGET_OS}/build-tarball.sh" "scripts/${TARGET_OS}/build-tarball.sh"
 
       - name: Setup Node.js 22.x
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

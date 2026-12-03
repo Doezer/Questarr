@@ -1,0 +1,8 @@
+# hadolint configuration, used by .github/workflows/lint-shell-docker.yml.
+ignored:
+  # DL3018: pinning apk package versions makes the build fail as soon as Alpine drops the
+  # pinned revision. The base image is pinned by digest and Dependabot bumps it instead.
+  - DL3018
+  # DL3007: questarr/Dockerfile is the Home Assistant add-on wrapper. It deliberately
+  # builds on the latest published Questarr image.
+  - DL3007

@@ -75,6 +75,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **PCGamingWiki link on the game page**: the game page no longer calls the PCGamingWiki Cargo API (it could return errors that were cached as results), and the `GET /api/external/pcgamingwiki` endpoint is removed; the PCGamingWiki link now always points to the PCGamingWiki redirect (by Steam App ID) or a title search (#1482, refs #1481).
+- **Docker entrypoint on Alpine/BusyBox**: the recursive ownership check on the data volume used `find` options BusyBox does not support, so it always failed; it now works with numeric ids. Found by the new Docker image smoke test in CI (#1480).
 - **Release dates across time zones**: release dates from IGDB are now formatted in UTC, so a game no longer shows (or lands on the calendar at) the day before its release date for users west of UTC (#1470, thanks to @mrbolton93).
 - **Import into an existing game folder**: a confirmed import now merges into the game's existing folder instead of deleting it first, so files already there are kept (#1455, closes #1453).
 - **IGDB platform discovery with punctuation**: platform names containing punctuation no longer break platform discovery, and the input is sanitized before it reaches IGDB (#1454, thanks to @mrbolton93).

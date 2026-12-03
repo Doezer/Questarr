@@ -40,6 +40,20 @@ jobs:
           ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
 
+      - name: Checkout the packaging scripts of this workflow's revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: packaging
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Use the packaging scripts with the selected tag's sources
+        env:
+          TARGET_OS: ${{ matrix.os }}
+        run: |
+          mkdir -p "scripts/${TARGET_OS}"
+          cp -R "packaging/scripts/${TARGET_OS}/." "scripts/${TARGET_OS}/"
+
       - name: Setup Node.js 22.x
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

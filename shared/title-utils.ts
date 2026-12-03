@@ -493,9 +493,9 @@ const RELEASE_DRM_PATTERNS: ReadonlyArray<{ label: string; pattern: RegExp }> = 
 
 // More robust group detection: some releases use [Group] at start or end, or -Group at end.
 function extractReleaseGroup(releaseName: string): string | undefined {
-  const dashGroupMatch = releaseName.match(/-(\w+)(?:\[\w+\])?$/);
+  const dashGroupMatch = /-(\w+)(?:\[\w+\])?$/.exec(releaseName);
   if (dashGroupMatch) return dashGroupMatch[1];
-  return releaseName.match(/^\[(\w+)\]/)?.[1];
+  return /^\[(\w+)\]/.exec(releaseName)?.[1];
 }
 
 /**

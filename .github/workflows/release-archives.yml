@@ -1,0 +1,60 @@
+name: Release archives
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to build the Linux and macOS archives for (e.g. v1.6.1-dev.20261130)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  tarball:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            arch: x64
+            runner: ubuntu-22.04
+          - os: linux
+            arch: arm64
+            runner: ubuntu-22.04-arm
+          - os: macos
+            arch: arm64
+            runner: macos-15
+          - os: macos
+            arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+
+      - name: Setup Node.js 22.x
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.x
+          package-manager-cache: false
+
+      - name: Build the tarball
+        env:
+          TARGET_OS: ${{ matrix.os }}
+        run: scripts/${TARGET_OS}/build-tarball.sh release-assets
+
+      - name: Attach the tarball to the release
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          tag_name: ${{ inputs.tag }}
+          files: |
+            release-assets/*.tar.gz
+            release-assets/*.sha256

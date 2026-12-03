@@ -1,0 +1,48 @@
+name: Dead links
+
+# Weekly check of the links in the README and docs. Informational: a broken
+# link is a chore to fix, not a reason to block a PR, so this never runs on
+# pull requests and only fails the scheduled run to make it visible.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: links
+  cancel-in-progress: true
+
+jobs:
+  lychee:
+    name: lychee
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check links
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: >-
+            --no-progress
+            --max-retries 2
+            --timeout 20
+            --accept 200,201,204,206,301,302,303,307,308,403,429
+            --exclude '^https?://(localhost|127\.0\.0\.1|0\.0\.0\.0)'
+            --exclude '^https?://[^/]*\.local'
+            --exclude '^https?://example\.'
+            --exclude '^https://github\.com/Doezer/Questarr-(mgmt|logs)'
+            --
+            README.md
+            'docs/**/*.md'
+          fail: true
+          jobSummary: true

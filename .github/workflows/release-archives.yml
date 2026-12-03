@@ -49,12 +49,21 @@ jobs:
       - name: Build the tarball
         env:
           TARGET_OS: ${{ matrix.os }}
-        run: scripts/${TARGET_OS}/build-tarball.sh release-assets
+          TAG: ${{ inputs.tag }}
+        run: QUESTARR_VERSION="${TAG#v}" scripts/${TARGET_OS}/build-tarball.sh release-assets
+
+      - name: Read the release state
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: echo "draft=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate --jq ".[] | select(.tag_name == \"${TAG}\") | .draft" | head -n1)" >> "$GITHUB_OUTPUT"
 
       - name: Attach the tarball to the release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ inputs.tag }}
+          draft: ${{ steps.release.outputs.draft == 'true' }}
           files: |
             release-assets/*.tar.gz
             release-assets/*.sha256

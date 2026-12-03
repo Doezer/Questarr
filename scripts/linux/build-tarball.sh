@@ -23,7 +23,7 @@ case "$(uname -m)" in
     ;;
 esac
 
-VERSION="$(node -p "require('${ROOT}/package.json').version")"
+VERSION="${QUESTARR_VERSION:-$(node -p "require('${ROOT}/package.json').version")}"
 NAME="questarr-${VERSION}-linux-${ARCH}"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "${STAGE}"' EXIT

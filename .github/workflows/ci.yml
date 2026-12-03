@@ -317,10 +317,21 @@ jobs:
           docker run -d --name questarr-pg --network questarr-pg-net \
             -e POSTGRES_USER=questarr -e POSTGRES_PASSWORD="$pg_password" -e POSTGRES_DB=questarr \
             postgres:17-alpine
+          # Probe over TCP: the postgres image first runs a temporary server that listens only
+          # on its Unix socket while initializing, and a socket probe would pass too early.
+          pg_ready=false
           for i in $(seq 1 30); do
-            docker exec questarr-pg pg_isready -U questarr -d questarr && break
+            if docker exec questarr-pg pg_isready -h 127.0.0.1 -U questarr -d questarr; then
+              pg_ready=true
+              break
+            fi
             sleep 2
           done
+          if [ "$pg_ready" != true ]; then
+            echo "::error::Postgres did not become ready"
+            docker logs questarr-pg
+            exit 1
+          fi
           docker volume create questarr-pg-smoke-data
           docker run -d --name questarr-pg-app --network questarr-pg-net -p 5001:5000 \
             -e DB_DIALECT=postgres \

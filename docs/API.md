@@ -7,9 +7,8 @@ actors and data flow) and [`docs/SECURITY_ASSESSMENT.md`](SECURITY_ASSESSMENT.md
 (risk assessment).
 
 **Update policy:** re-run documentation generation for the affected route
-group whenever `server/routes.ts` changes; manually update the Steam/
-PCGamingWiki sections when `server/steam-routes.ts` or
-`server/pcgamingwiki-router.ts` change.
+group whenever `server/routes.ts` changes; manually update the Steam
+section when `server/steam-routes.ts` changes.
 
 ## Overview
 
@@ -578,14 +577,6 @@ require the usual CSRF header. Responses use `Cache-Control: no-store`.
   are preserved. Retry revalidates current Steam ownership.
 
 See [Steam library import](STEAM_LIBRARY.md) for prerequisites and limits.
-
-## PCGamingWiki
-
-`server/pcgamingwiki-router.ts` — 1 route.
-
-| Method | Path                         | Auth Required | Request Body                                     | Response                                                                                                   |
-| ------ | ---------------------------- | ------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| GET    | `/api/external/pcgamingwiki` | JWT           | Query: `steamAppId` (required, positive integer) | `{ url: string \| null }`; 400 if `steamAppId` missing/invalid; result cached 24h (5min on lookup failure) |
 
 ## Integration API (external clients)
 

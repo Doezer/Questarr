@@ -77,8 +77,9 @@ fi
 # Only chown /app/data if the directory itself or any nested file/dir has wrong ownership.
 # Scanning recursively catches post-restore trees where the top-level inode matches but
 # inner files were created by a different host UID/GID.
-# -print -quit stops at the first mismatch so this is fast even on large trees.
-if find /app/data \( ! -uid "$QUESTARR_UID" -o ! -gid "$QUESTARR_GID" \) -print -quit 2>/dev/null | grep -q .; then
+# `head -n 1` ends the scan at the first mismatch so this is fast even on large trees.
+# BusyBox find (Alpine) has no -uid/-gid/-quit: -user/-group take numeric ids instead.
+if find /app/data \( ! -user "$QUESTARR_UID" -o ! -group "$QUESTARR_GID" \) -print 2>/dev/null | head -n 1 | grep -q .; then
   echo "Setting ownership of /app/data to questarr:questarr"
   chown -R questarr:questarr /app/data
 fi

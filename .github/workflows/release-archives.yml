@@ -57,7 +57,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
-        run: echo "draft=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate --jq ".[] | select(.tag_name == \"${TAG}\") | .draft" | head -n1)" >> "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          draft=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate --jq ".[] | select(.tag_name == \"${TAG}\") | .draft" | head -n1)
+          if [ "${draft}" != "true" ] && [ "${draft}" != "false" ]; then
+            echo "::error::No release found for ${TAG}"
+            exit 1
+          fi
+          echo "draft=${draft}" >> "$GITHUB_OUTPUT"
 
       - name: Attach the tarball to the release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4

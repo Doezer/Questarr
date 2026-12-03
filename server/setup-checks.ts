@@ -245,9 +245,11 @@ export async function checkPaths(): Promise<SetupCheck[]> {
 
   const mappings = await storage.getPathMappings();
   const libraryDev = libraryRoot ? await dirDevice(path.resolve(libraryRoot)) : null;
-  for (const mapping of mappings) {
-    checks.push(await checkPathMapping(mapping, config.transferMode, libraryDev));
-  }
+  checks.push(
+    ...(await Promise.all(
+      mappings.map((mapping) => checkPathMapping(mapping, config.transferMode, libraryDev))
+    ))
+  );
   if (mappings.length === 0) {
     checks.push({
       id: "path-mappings-none",

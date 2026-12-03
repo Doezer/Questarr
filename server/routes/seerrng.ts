@@ -1707,6 +1707,28 @@ seerrngRouter.get(
   }
 );
 
+/**
+ * Parses a single-range `Range: bytes=` header against a file size.
+ *
+ * @returns The inclusive byte window, or null when the header is malformed or unsatisfiable
+ */
+function parseByteRange(range: string, size: number): { start: number; end: number } | null {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+  if (!match || size === 0) return null;
+  let start: number;
+  let end = size - 1;
+  if (match[1]) {
+    start = Number(match[1]);
+    if (match[2]) end = Math.min(size - 1, Number(match[2]));
+  } else {
+    const suffix = Number(match[2]);
+    if (!suffix) return null;
+    start = Math.max(0, size - suffix);
+  }
+  if (!Number.isSafeInteger(start) || start < 0 || start >= size || end < start) return null;
+  return { start, end };
+}
+
 seerrngRouter.get(
   "/requests/:externalRequestId/assets/:assetId",
   scope,
@@ -1742,24 +1764,13 @@ seerrngRouter.get(
       let statusCode = 200;
       const range = req.header("Range");
       if (range) {
-        const match = /^bytes=(\d*)-(\d*)$/.exec(range);
-        const unsatisfiable = () => {
+        const parsed = parseByteRange(range, size);
+        if (!parsed) {
           res.set("Content-Range", `bytes */${size}`);
           void handle.close();
           return res.status(416).end();
-        };
-        if (!match || size === 0) return unsatisfiable();
-        if (!match[1]) {
-          const suffix = Number(match[2]);
-          if (!suffix) return unsatisfiable();
-          start = Math.max(0, size - suffix);
-        } else {
-          start = Number(match[1]);
-          if (match[2]) end = Math.min(size - 1, Number(match[2]));
         }
-        if (!Number.isSafeInteger(start) || start < 0 || start >= size || end < start) {
-          return unsatisfiable();
-        }
+        ({ start, end } = parsed);
         statusCode = 206;
         res.set("Content-Range", `bytes ${start}-${end}/${size}`);
       }

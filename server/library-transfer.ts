@@ -278,6 +278,89 @@ export interface TransferOutcome {
   filesPlaced: number;
 }
 
+async function assertEnoughSpace(source: string, destinationParent: string): Promise<void> {
+  const [size, free] = await Promise.all([directorySize(source), freeBytesAt(destinationParent)]);
+  if (free !== null && size > free) {
+    throw new LibraryTransferError(
+      `Not enough free space in the library root (${size} bytes needed, ${free} available)`,
+      507
+    );
+  }
+}
+
+/**
+ * Claim the destination atomically (non-recursive mkdir fails with EEXIST):
+ * anything cleaned up afterwards was created by this call, never by another import.
+ */
+async function claimDestination(source: string, proposedPath: string): Promise<void> {
+  await fs.ensureDir(path.dirname(proposedPath));
+  try {
+    // Keep the destination's type: a standalone file source gets a file placeholder.
+    if ((await fs.stat(source)).isFile()) {
+      await (await nodeFs.promises.open(proposedPath, "wx")).close();
+    } else {
+      await nodeFs.promises.mkdir(proposedPath);
+    }
+  } catch {
+    throw new LibraryTransferError(
+      `Destination already exists in the library: ${proposedPath}`,
+      409
+    );
+  }
+}
+
+/** Run the import strategy, removing only what this call created if it fails. */
+async function executeWithCleanup(
+  t: ResolvedTransfer,
+  mode: LibraryTransferMode,
+  crossMove: boolean,
+  sourceUntouched: boolean
+) {
+  try {
+    return await t.strategy.executeImport(t.plan, crossMove ? "copy" : mode);
+  } catch (error) {
+    const target = t.plan.proposedPath;
+    if (sourceUntouched) {
+      await fs.remove(target).catch(() => undefined);
+    } else {
+      // Same-disk move failed before taking anything: drop only our empty placeholder.
+      await nodeFs.promises.rmdir(target).catch(() => undefined);
+      const left = await nodeFs.promises.stat(target).catch(() => null);
+      if (left?.isFile() && left.size === 0) {
+        await nodeFs.promises.unlink(target).catch(() => undefined);
+      }
+    }
+    throw error;
+  }
+}
+
+async function recordTransferFailure(
+  taskId: string,
+  gameId: string,
+  error: unknown
+): Promise<void> {
+  const message = error instanceof Error ? error.message : String(error);
+  routesLogger.error({ error, gameId }, "library transfer failed");
+  await storage
+    .addImportTaskItem({
+      taskId,
+      itemName: gameId,
+      result: "failed",
+      gameId,
+      gameTitle: null,
+      errorMessage: message,
+    })
+    .catch(() => undefined);
+  await storage
+    .updateImportTask(taskId, {
+      status: "failed",
+      completedAt: new Date(),
+      failedItems: 1,
+      errorMessage: message,
+    })
+    .catch(() => undefined);
+}
+
 /**
  * Transfer one external game into the library root. Recorded as an import
  * task so it shows up in Import History.
@@ -314,18 +397,7 @@ export async function transferExternalGame(
     const crossFilesystem = await onDifferentDevices(t.source, path.dirname(t.plan.proposedPath));
     // A hardlink across filesystems falls back to a copy, so it needs space too.
     const needsSpace = mode === "copy" || crossFilesystem;
-    if (needsSpace) {
-      const [size, free] = await Promise.all([
-        directorySize(t.source),
-        freeBytesAt(path.dirname(t.plan.proposedPath)),
-      ]);
-      if (free !== null && size > free) {
-        throw new LibraryTransferError(
-          `Not enough free space in the library root (${size} bytes needed, ${free} available)`,
-          507
-        );
-      }
-    }
+    if (needsSpace) await assertEnoughSpace(t.source, path.dirname(t.plan.proposedPath));
 
     const task = await storage.createImportTask({
       userId,
@@ -352,37 +424,8 @@ export async function transferExternalGame(
     // half-written copy can be removed safely. A same-disk move is a rename
     // that already took files out of the source: never delete those.
     const sourceUntouched = mode !== "move" || crossMove;
-    // Claim the destination atomically (non-recursive mkdir fails with EEXIST):
-    // anything cleaned up below was created by this call, never by another import.
-    await fs.ensureDir(path.dirname(t.plan.proposedPath));
-    try {
-      // Keep the destination's type: a standalone file source gets a file placeholder.
-      if ((await fs.stat(t.source)).isFile()) {
-        await (await nodeFs.promises.open(t.plan.proposedPath, "wx")).close();
-      } else {
-        await nodeFs.promises.mkdir(t.plan.proposedPath);
-      }
-    } catch {
-      throw new LibraryTransferError(
-        `Destination already exists in the library: ${t.plan.proposedPath}`,
-        409
-      );
-    }
-    let result;
-    try {
-      result = await t.strategy.executeImport(t.plan, crossMove ? "copy" : mode);
-    } catch (error) {
-      if (sourceUntouched) await fs.remove(t.plan.proposedPath).catch(() => undefined);
-      else {
-        // Same-disk move failed before taking anything: drop only our empty placeholder.
-        await nodeFs.promises.rmdir(t.plan.proposedPath).catch(() => undefined);
-        const left = await nodeFs.promises.stat(t.plan.proposedPath).catch(() => null);
-        if (left?.isFile() && left.size === 0) {
-          await nodeFs.promises.unlink(t.plan.proposedPath).catch(() => undefined);
-        }
-      }
-      throw error;
-    }
+    await claimDestination(t.source, t.plan.proposedPath);
+    const result = await executeWithCleanup(t, mode, crossMove, sourceUntouched);
     if (crossMove) {
       if (!(await verifyCopy(t.source, result.destDir))) {
         await fs.remove(result.destDir).catch(() => undefined);
@@ -430,28 +473,7 @@ export async function transferExternalGame(
       filesPlaced,
     };
   } catch (error) {
-    if (taskId) {
-      const message = error instanceof Error ? error.message : String(error);
-      routesLogger.error({ error, gameId }, "library transfer failed");
-      await storage
-        .addImportTaskItem({
-          taskId,
-          itemName: gameId,
-          result: "failed",
-          gameId,
-          gameTitle: null,
-          errorMessage: message,
-        })
-        .catch(() => undefined);
-      await storage
-        .updateImportTask(taskId, {
-          status: "failed",
-          completedAt: new Date(),
-          failedItems: 1,
-          errorMessage: message,
-        })
-        .catch(() => undefined);
-    }
+    if (taskId) await recordTransferFailure(taskId, gameId, error);
     throw error;
   } finally {
     if (reserved) reservedDestinations.delete(reserved);

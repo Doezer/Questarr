@@ -472,6 +472,32 @@ export interface ReleaseMetadata {
   isScene: boolean;
 }
 
+const RELEASE_LANGUAGE_PATTERNS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
+  { label: "Multi", pattern: /\b(multi\d*|multilingual)\b/i },
+  { label: "German", pattern: /\bgerman\b/i },
+  { label: "French", pattern: /\bfrench\b/i },
+  { label: "Spanish", pattern: /\bspanish\b/i },
+  { label: "Italian", pattern: /\bitalian\b/i },
+  { label: "Russian", pattern: /\brussian\b/i },
+  { label: "Japanese", pattern: /\bjapanese\b/i },
+  { label: "English", pattern: /\benglish\b/i },
+];
+
+// Order matters: the first matching label wins.
+const RELEASE_DRM_PATTERNS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
+  { label: "GOG", pattern: /\bgog\b/i },
+  { label: "Steam", pattern: /\bsteam\b/i },
+  { label: "Epic", pattern: /\bepic\b/i },
+  { label: "DRM-Free", pattern: /\bdrm[ -]?free\b/i },
+];
+
+// More robust group detection: some releases use [Group] at start or end, or -Group at end.
+function extractReleaseGroup(releaseName: string): string | undefined {
+  const dashGroupMatch = releaseName.match(/-(\w+)(?:\[\w+\])?$/);
+  if (dashGroupMatch) return dashGroupMatch[1];
+  return releaseName.match(/^\[(\w+)\]/)?.[1];
+}
+
 /**
  * Parses a release name to extract as much metadata as possible.
  */
@@ -479,15 +505,7 @@ export function parseReleaseMetadata(releaseName: string): ReleaseMetadata {
   const cleaned = releaseName.replace(/[._-]/g, " ");
 
   // 1. Extract Group (usually after the last dash)
-  // More robust group detection: some releases use [Group] at start or end, or -Group at end
-  let group: string | undefined;
-  const dashGroupMatch = releaseName.match(/-(\w+)(?:\[\w+\])?$/);
-  if (dashGroupMatch) {
-    group = dashGroupMatch[1];
-  } else {
-    const bracketMatch = releaseName.match(/^\[(\w+)\]/);
-    if (bracketMatch) group = bracketMatch[1];
-  }
+  const group = extractReleaseGroup(releaseName);
 
   // 2. Extract Version
   // Handles v1.0, v1 0, v1-0, build.123, etc.
@@ -495,15 +513,9 @@ export function parseReleaseMetadata(releaseName: string): ReleaseMetadata {
   const version = versionMatch ? versionMatch[0].replace(/[\s-]/g, ".") : undefined;
 
   // 3. Extract Languages
-  const languages: string[] = [];
-  if (/\b(multi\d*|multilingual)\b/i.test(cleaned)) languages.push("Multi");
-  if (/\bgerman\b/i.test(cleaned)) languages.push("German");
-  if (/\bfrench\b/i.test(cleaned)) languages.push("French");
-  if (/\bspanish\b/i.test(cleaned)) languages.push("Spanish");
-  if (/\bitalian\b/i.test(cleaned)) languages.push("Italian");
-  if (/\brussian\b/i.test(cleaned)) languages.push("Russian");
-  if (/\bjapanese\b/i.test(cleaned)) languages.push("Japanese");
-  if (/\benglish\b/i.test(cleaned)) languages.push("English");
+  const languages = RELEASE_LANGUAGE_PATTERNS.filter(({ pattern }) => pattern.test(cleaned)).map(
+    ({ label }) => label
+  );
 
   // 4. Extract Platform using the shared target-platform catalog.
   const platform = PLATFORM_CATALOG.find(({ releasePattern }) =>
@@ -511,11 +523,7 @@ export function parseReleaseMetadata(releaseName: string): ReleaseMetadata {
   )?.canonical;
 
   // 5. DRM / Source
-  let drm: string | undefined;
-  if (/\bgog\b/i.test(cleaned)) drm = "GOG";
-  else if (/\bsteam\b/i.test(cleaned)) drm = "Steam";
-  else if (/\bepic\b/i.test(cleaned)) drm = "Epic";
-  else if (/\bdrm[ -]?free\b/i.test(cleaned)) drm = "DRM-Free";
+  const drm = RELEASE_DRM_PATTERNS.find(({ pattern }) => pattern.test(cleaned))?.label;
 
   // 6. Base Game Title (using existing cleanReleaseName logic)
   const gameTitle = cleanReleaseName(releaseName);

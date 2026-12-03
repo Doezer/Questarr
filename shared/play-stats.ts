@@ -247,6 +247,91 @@ function streaks(activeDays: Set<number>, today: number): { current: number; lon
   return { current, longest };
 }
 
+function isEstimatedSource(source: string | null | undefined): boolean {
+  return source === "steam" || source === "playnite_import" || source === "steam_import";
+}
+
+function addTagMinutes(
+  totals: Map<string, number>,
+  tags: readonly string[] | null | undefined,
+  minutes: number
+): void {
+  for (const tag of tags ?? []) totals.set(tag, (totals.get(tag) ?? 0) + minutes);
+}
+
+function buildTopGames(
+  rangeGame: ReadonlyMap<string, { minutes: number; sessions: number }>,
+  gameById: ReadonlyMap<string, PlayGameInput>
+): PlayTimeByGame[] {
+  return [...rangeGame.entries()]
+    .filter(([, value]) => value.minutes > 0)
+    .map(([gameId, value]) => {
+      const game = gameById.get(gameId);
+      return {
+        gameId,
+        title: game?.title ?? "Unknown game",
+        minutes: value.minutes,
+        sessions: value.sessions,
+        timeToBeatHours: game?.timeToBeatNormally ?? null,
+      };
+    })
+    .sort((a, b) => b.minutes - a.minutes || a.title.localeCompare(b.title))
+    .slice(0, TOP_GAMES);
+}
+
+function buildGoals(
+  games: readonly PlayGameInput[],
+  sessions: readonly PlaySessionInput[],
+  perGame: ReadonlyMap<string, { minutes: number; sessions: number }>,
+  todayLocal: string,
+  now: Date
+): PlayGoalEntry[] {
+  const goals: PlayGoalEntry[] = [];
+  for (const game of games) {
+    if (!game.finishBy || game.status === "completed") continue;
+    const gameSessions = sessions.filter((s) => s.gameId === game.id);
+    const progress = computeGoalProgress({
+      finishBy: game.finishBy,
+      today: todayLocal,
+      gameStatus: game.status ?? "",
+      playedMinutes: perGame.get(game.id)?.minutes ?? 0,
+      recentMinutes: recentPlayMinutes(gameSessions, now),
+      timeToBeatHours: game.timeToBeatNormally,
+    });
+    goals.push({
+      ...progress,
+      gameId: game.id,
+      title: game.title,
+      finishBy: game.finishBy,
+      playedMinutes: perGame.get(game.id)?.minutes ?? 0,
+      timeToBeatHours: game.timeToBeatNormally ?? null,
+    });
+  }
+  goals.sort((a, b) => a.finishBy.localeCompare(b.finishBy) || a.title.localeCompare(b.title));
+  return goals;
+}
+
+function buildSessionStats(realDurations: readonly number[]): PlayTimeStats["sessionStats"] {
+  const sorted = [...realDurations].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  let median = 0;
+  if (sorted.length % 2) median = sorted[middle] ?? 0;
+  else if (sorted.length > 0) median = ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
+  const buckets = DURATION_BUCKETS.map((b) => ({ label: b.label, count: 0 }));
+  for (const minutes of sorted) {
+    const index = DURATION_BUCKETS.findIndex((b) => minutes < b.max);
+    const bucket = buckets[index];
+    if (bucket) bucket.count++;
+  }
+  return {
+    sampleSize: sorted.length,
+    averageMinutes:
+      sorted.length === 0 ? 0 : Math.round(sorted.reduce((a, b) => a + b, 0) / sorted.length),
+    medianMinutes: Math.round(median),
+    buckets,
+  };
+}
+
 export function computePlayStats(
   sessions: readonly PlaySessionInput[],
   games: readonly PlayGameInput[],
@@ -291,10 +376,7 @@ export function computePlayStats(
       rangeGame.set(session.gameId, rangeEntry);
     }
     // ...but only real time feeds the time-based statistics.
-    const estimated =
-      session.source === "steam" ||
-      session.source === "playnite_import" ||
-      session.source === "steam_import";
+    const estimated = isEstimatedSource(session.source);
     // A short timer rounds to zero minutes but is still a sitting, so it counts as a sample.
     if (inRange && !estimated) realDurations.push(minutes);
     if (minutes <= 0) continue;
@@ -315,12 +397,8 @@ export function computePlayStats(
       longest = { gameId: session.gameId, minutes };
     }
     const game = gameById.get(session.gameId);
-    for (const genre of game?.genres ?? []) {
-      perGenre.set(genre, (perGenre.get(genre) ?? 0) + minutes);
-    }
-    for (const platform of game?.platforms ?? []) {
-      perPlatform.set(platform, (perPlatform.get(platform) ?? 0) + minutes);
-    }
+    addTagMinutes(perGenre, game?.genres, minutes);
+    addTagMinutes(perPlatform, game?.platforms, minutes);
     // Estimates say nothing about when or how long one sitting lasted.
     if (!estimated) {
       dayMinutes.set(day, (dayMinutes.get(day) ?? 0) + minutes);
@@ -344,44 +422,10 @@ export function computePlayStats(
     perMonth.push({ start: dayToDateString(first), minutes: monthMinutes.get(first) ?? 0 });
   }
 
-  const topGames: PlayTimeByGame[] = [...rangeGame.entries()]
-    .filter(([, value]) => value.minutes > 0)
-    .map(([gameId, value]) => {
-      const game = gameById.get(gameId);
-      return {
-        gameId,
-        title: game?.title ?? "Unknown game",
-        minutes: value.minutes,
-        sessions: value.sessions,
-        timeToBeatHours: game?.timeToBeatNormally ?? null,
-      };
-    })
-    .sort((a, b) => b.minutes - a.minutes || a.title.localeCompare(b.title))
-    .slice(0, TOP_GAMES);
+  const topGames = buildTopGames(rangeGame, gameById);
 
   const todayLocal = isoDate(localNow);
-  const goals: PlayGoalEntry[] = [];
-  for (const game of games) {
-    if (!game.finishBy || game.status === "completed") continue;
-    const gameSessions = sessions.filter((s) => s.gameId === game.id);
-    const progress = computeGoalProgress({
-      finishBy: game.finishBy,
-      today: todayLocal,
-      gameStatus: game.status ?? "",
-      playedMinutes: perGame.get(game.id)?.minutes ?? 0,
-      recentMinutes: recentPlayMinutes(gameSessions, now),
-      timeToBeatHours: game.timeToBeatNormally,
-    });
-    goals.push({
-      ...progress,
-      gameId: game.id,
-      title: game.title,
-      finishBy: game.finishBy,
-      playedMinutes: perGame.get(game.id)?.minutes ?? 0,
-      timeToBeatHours: game.timeToBeatNormally ?? null,
-    });
-  }
-  goals.sort((a, b) => a.finishBy.localeCompare(b.finishBy) || a.title.localeCompare(b.title));
+  const goals = buildGoals(games, sessions, perGame, todayLocal, now);
 
   const { current, longest: longestStreak } = streaks(activeDays, dayNumber(localNow));
 
@@ -394,20 +438,7 @@ export function computePlayStats(
     heatDays.push({ start: dayToDateString(d), minutes: dayMinutes.get(d) ?? 0 });
   }
 
-  const sorted = [...realDurations].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  const median =
-    sorted.length === 0
-      ? 0
-      : sorted.length % 2
-        ? (sorted[middle] ?? 0)
-        : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
-  const buckets = DURATION_BUCKETS.map((b) => ({ label: b.label, count: 0 }));
-  for (const minutes of sorted) {
-    const index = DURATION_BUCKETS.findIndex((b) => minutes < b.max);
-    const bucket = buckets[index];
-    if (bucket) bucket.count++;
-  }
+  const sessionStats = buildSessionStats(realDurations);
 
   return {
     range: { from: range.from ?? null, to: range.to ?? null },
@@ -428,13 +459,7 @@ export function computePlayStats(
     topPlatforms: topEntries(perPlatform, TOP_TAGS),
     perWeek,
     perMonth,
-    sessionStats: {
-      sampleSize: sorted.length,
-      averageMinutes:
-        sorted.length === 0 ? 0 : Math.round(sorted.reduce((a, b) => a + b, 0) / sorted.length),
-      medianMinutes: Math.round(median),
-      buckets,
-    },
+    sessionStats,
     heatmap: { days: heatDays, perWeekday, perHour },
   };
 }

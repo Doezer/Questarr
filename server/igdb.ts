@@ -650,13 +650,28 @@ class IGDBClient {
     });
   }
 
+  private lastNotConfiguredWarningAt = 0;
+
+  /** One warning per minute: a user searching before setup would otherwise fill the log. */
+  private warnNotConfiguredOnce(): void {
+    const now = Date.now();
+    if (now - this.lastNotConfiguredWarningAt < 60_000) {
+      igdbLogger.debug("IGDB credentials not configured, skipping search");
+      return;
+    }
+    this.lastNotConfiguredWarningAt = now;
+    igdbLogger.warn(
+      "IGDB credentials not configured, skipping search (add them under Settings > Connections)"
+    );
+  }
+
   async searchGames(
     query: string,
     limit: number = 20,
     options: SearchGamesOptions = {}
   ): Promise<IGDBGame[]> {
     if (!(await this.ensureConfigured())) {
-      igdbLogger.warn("IGDB credentials not configured, skipping search");
+      this.warnNotConfiguredOnce();
       return [];
     }
 

@@ -4,6 +4,17 @@ import { safeFetch } from "./ssrf.js";
 import { normalizeProwlarrUrl } from "./url-utils.js";
 import { ProwlarrRequestError } from "./prowlarr-errors.js";
 
+// The few fields this client reads; anything else in the reply is passed through untouched.
+function isIndexerLike(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const item = value as Record<string, unknown>;
+  return (
+    typeof item.id === "number" &&
+    typeof item.name === "string" &&
+    typeof item.protocol === "string"
+  );
+}
+
 interface ProwlarrIndexer {
   id: number;
   name: string;
@@ -70,7 +81,7 @@ export class ProwlarrClient {
       const body: unknown = await response.json().catch(() => {
         throw new ProwlarrRequestError(0, "the reply was not a list of indexers");
       });
-      if (!Array.isArray(body)) {
+      if (!Array.isArray(body) || !body.every(isIndexerLike)) {
         throw new ProwlarrRequestError(0, "the reply was not a list of indexers");
       }
       const prowlarrIndexers = body as ProwlarrIndexer[];

@@ -174,4 +174,12 @@ describe("ProwlarrClient", () => {
       prowlarrClient.getIndexers("https://prowlarr:9696", "apikey123")
     ).rejects.toMatchObject({ name: "ProwlarrRequestError", status: 0 });
   });
+
+  it("reports a list with malformed entries as a typed error with status 0", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => [null, "nope", { id: 1 }] });
+
+    await expect(
+      prowlarrClient.getIndexers("https://prowlarr:9696", "apikey123")
+    ).rejects.toMatchObject({ name: "ProwlarrRequestError", status: 0 });
+  });
 });

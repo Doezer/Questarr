@@ -185,46 +185,48 @@ export default function ActivityHistoryPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
-      <PageHeader
-        title="History"
-        description="What happened to your downloads: grabbed, completed, imported, failed, removed and blocklisted."
-        actions={
-          <Select
-            value={eventType}
-            onValueChange={(value) => {
-              setEventType(value as DownloadEventType | "all");
-              setPage(0);
-            }}
-          >
-            <SelectTrigger className="h-11 w-full sm:h-9 sm:w-48" aria-label="Filter by event">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All events</SelectItem>
-              {Object.entries(EVENT_LABELS).map(([value, meta]) => (
-                <SelectItem key={value} value={value}>
-                  {meta.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        }
-      />
-      <div className="relative mb-4 max-w-md">
-        <Search
-          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-          aria-hidden="true"
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
+        <PageHeader
+          title="History"
+          description="What happened to your downloads: grabbed, completed, imported, failed, removed and blocklisted."
+          actions={
+            <Select
+              value={eventType}
+              onValueChange={(value) => {
+                setEventType(value as DownloadEventType | "all");
+                setPage(0);
+              }}
+            >
+              <SelectTrigger className="h-11 w-full sm:h-9 sm:w-48" aria-label="Filter by event">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All events</SelectItem>
+                {Object.entries(EVENT_LABELS).map(([value, meta]) => (
+                  <SelectItem key={value} value={value}>
+                    {meta.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          }
         />
-        <Input
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
-          placeholder="Search by release or game"
-          aria-label="Search the history"
-          className="h-11 pl-9 sm:h-10"
-        />
+        <div className="relative mb-4 max-w-md">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Search by release or game"
+            aria-label="Search the history"
+            className="h-11 pl-9 sm:h-10"
+          />
+        </div>
+        {body}
       </div>
-      {body}
     </div>
   );
 }

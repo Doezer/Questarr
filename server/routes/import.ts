@@ -652,6 +652,40 @@ importRouter.get("/:id/operation", (req, res) => {
   return res.json(op);
 });
 
+// Only messages written for the user are forwarded; anything else (fs errors with
+// server paths, driver output) stays in the log and the operation gets a generic text.
+function operationFailureMessage(error: unknown): string {
+  const userFacing =
+    error instanceof ArchivePasswordRequiredError ||
+    error instanceof IncompleteScanError ||
+    error instanceof ImportInProgressError ||
+    (error instanceof Error &&
+      /^(Source path could not be resolved|This download was flagged)/.test(error.message));
+  return userFacing && error instanceof Error
+    ? error.message
+    : "Import failed. See the pending import or the server logs for details.";
+}
+
+function confirmErrorResponse(error: unknown): { status: number; body: object } | null {
+  if (error instanceof z.ZodError) return { status: 400, body: { error: error.issues } };
+  if (error instanceof ArchivePasswordRequiredError) {
+    return { status: 400, body: { error: error.message, passwordRequired: true } };
+  }
+  if (error instanceof IncompleteScanError || error instanceof ImportInProgressError) {
+    return { status: 409, body: { error: error.message } };
+  }
+  if (!(error instanceof Error)) return null;
+  if (
+    error.message === "Invalid proposed path" ||
+    error.message === "Confirmation requires a plan" ||
+    error.message.startsWith("Source path could not be resolved")
+  ) {
+    return { status: 400, body: { error: error.message } };
+  }
+  if (error.message.includes("not found")) return { status: 404, body: { error: error.message } };
+  return null;
+}
+
 importRouter.post("/:id/confirm", async (req, res) => {
   const { id } = req.params;
   try {
@@ -713,18 +747,7 @@ importRouter.post("/:id/confirm", async (req, res) => {
       )
       .then(() => importOperations.complete(operation.id))
       .catch((error: unknown) => {
-        // Only messages written for the user are forwarded; anything else (fs errors with
-        // server paths, driver output) stays in the log and the operation gets a generic text.
-        const userFacing =
-          error instanceof ArchivePasswordRequiredError ||
-          error instanceof IncompleteScanError ||
-          error instanceof ImportInProgressError ||
-          (error instanceof Error &&
-            /^(Source path could not be resolved|This download was flagged)/.test(error.message));
-        const message =
-          userFacing && error instanceof Error
-            ? error.message
-            : "Import failed. See the pending import or the server logs for details.";
+        const message = operationFailureMessage(error);
         importOperations.fail(operation.id, message, {
           passwordRequired: error instanceof ArchivePasswordRequiredError,
           incompleteScan: error instanceof IncompleteScanError,
@@ -734,27 +757,8 @@ importRouter.post("/:id/confirm", async (req, res) => {
 
     return res.status(202).json({ success: true, operationId: operation.id });
   } catch (error) {
-    if (error instanceof z.ZodError) {
-      return res.status(400).json({ error: error.issues });
-    }
-    if (error instanceof ArchivePasswordRequiredError) {
-      return res.status(400).json({ error: error.message, passwordRequired: true });
-    }
-    if (error instanceof IncompleteScanError || error instanceof ImportInProgressError) {
-      return res.status(409).json({ error: error.message });
-    }
-    if (error instanceof Error) {
-      if (
-        error.message === "Invalid proposed path" ||
-        error.message === "Confirmation requires a plan" ||
-        error.message.startsWith("Source path could not be resolved")
-      ) {
-        return res.status(400).json({ error: error.message });
-      }
-      if (error.message.includes("not found")) {
-        return res.status(404).json({ error: error.message });
-      }
-    }
+    const mapped = confirmErrorResponse(error);
+    if (mapped) return res.status(mapped.status).json(mapped.body);
     logger.error({ error }, "Error confirming import");
     return res.status(500).json({ error: "Internal server error" });
   }

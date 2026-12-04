@@ -69,6 +69,52 @@ interface DelugeJSONRPCResponse {
   id?: number | undefined;
 }
 
+function delugeEpochToIso(seconds: number | undefined): string | undefined {
+  return seconds && seconds > 0 ? new Date(seconds * 1000).toISOString() : undefined;
+}
+
+function mapDelugeFilePriority(priority: number): DownloadFile["priority"] {
+  if (priority === 0) return "off";
+  if (priority === 2) return "high";
+  return "normal";
+}
+
+function mapDelugeFiles(status: DelugeTorrentStatus): DownloadFile[] {
+  const files: DownloadFile[] = [];
+  const filePriorities = status.file_priorities || [];
+  const fileProgresses = status.file_progress || [];
+  (status.files ?? []).forEach((file, i) => {
+    if (!file) return;
+    const priority = filePriorities[i] ?? 1;
+    const progress = fileProgresses[i] ?? 0;
+    files.push({
+      name: file.path,
+      size: file.size,
+      progress: Math.round(progress * 100),
+      priority: mapDelugeFilePriority(priority),
+      wanted: priority !== 0,
+    });
+  });
+  return files;
+}
+
+type DelugeTracker = NonNullable<DelugeTorrentStatus["trackers"]>[number];
+
+function mapDelugeTrackerStatus(tracker: DelugeTracker): DownloadTracker["status"] {
+  if (tracker.send_stats === false) return "inactive";
+  if (tracker.last_error?.value) return "error";
+  if (tracker.fails && tracker.fails > 0) return "error";
+  return tracker.verified ? "working" : "updating";
+}
+
+function mapDelugeTrackers(status: DelugeTorrentStatus): DownloadTracker[] {
+  return (status.trackers ?? []).map((tracker) => ({
+    url: tracker.url,
+    tier: tracker.tier ?? 0,
+    status: mapDelugeTrackerStatus(tracker),
+  }));
+}
+
 /**
  * Deluge client implementation using the Web UI JSON-RPC API.
  *
@@ -521,68 +567,15 @@ export class DelugeClient implements DownloaderClient {
       const status = response.result as DelugeTorrentStatus;
       const baseStatus = this.mapDelugeStatus(id, status);
 
-      // Map files
-      const files: DownloadFile[] = [];
-      if (status.files) {
-        const filePriorities = status.file_priorities || [];
-        const fileProgresses = status.file_progress || [];
-        for (let i = 0; i < status.files.length; i++) {
-          const file = status.files[i];
-          if (!file) continue;
-          const priority = filePriorities[i] ?? 1;
-          const progress = fileProgresses[i] ?? 0;
-
-          let filePriority: DownloadFile["priority"] = "normal";
-          if (priority === 0) filePriority = "off";
-          else if (priority === 2) filePriority = "high";
-
-          files.push({
-            name: file.path,
-            size: file.size,
-            progress: Math.round(progress * 100),
-            priority: filePriority,
-            wanted: priority !== 0,
-          });
-        }
-      }
-
-      // Map trackers
-      const trackers: DownloadTracker[] = [];
-      if (status.trackers) {
-        for (const tracker of status.trackers) {
-          let trackerStatus: DownloadTracker["status"] = "inactive";
-          if (tracker.send_stats === false) {
-            trackerStatus = "inactive";
-          } else if (tracker.last_error && tracker.last_error.value) {
-            trackerStatus = "error";
-          } else if (tracker.fails && tracker.fails > 0) {
-            trackerStatus = "error";
-          } else if (tracker.verified) {
-            trackerStatus = "working";
-          } else {
-            trackerStatus = "updating";
-          }
-
-          trackers.push({
-            url: tracker.url,
-            tier: tracker.tier ?? 0,
-            status: trackerStatus,
-          });
-        }
-      }
+      const files = mapDelugeFiles(status);
+      const trackers = mapDelugeTrackers(status);
 
       return {
         ...baseStatus,
         hash: id,
         downloadDir: status.save_path,
-        addedDate:
-          status.time_added && status.time_added > 0
-            ? new Date(status.time_added * 1000).toISOString()
-            : undefined,
-        completedDate:
-          status.completed_time && status.completed_time > 0
-            ? new Date(status.completed_time * 1000).toISOString()
-            : undefined,
+        addedDate: delugeEpochToIso(status.time_added),
+        completedDate: delugeEpochToIso(status.completed_time),
         files,
         trackers,
         totalPeers: status.num_peers,

@@ -102,6 +102,88 @@ function parseParentAndSubcategories(cat: unknown): NewznabCategory[] {
   return results;
 }
 
+/** Parses an optional numeric Newznab attribute; absent or non-numeric values become undefined. */
+function parseOptionalInt(value: string | undefined): number | undefined {
+  if (!value) return undefined;
+  const num = Number.parseInt(value, 10);
+  return Number.isNaN(num) ? undefined : num;
+}
+
+function asArray<T>(value: T | T[] | undefined | null): T[] {
+  if (Array.isArray(value)) return value;
+  return value ? [value] : [];
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function parseRssItem(item: any, indexer: Indexer): NewznabResult {
+  // fast-xml-parser returns a single element as an object, multiple as an array
+  const attrMap = new Map<string, string>();
+  for (const attr of asArray(item["newznab:attr"])) {
+    if (attr["@_name"] && attr["@_value"]) {
+      attrMap.set(attr["@_name"], attr["@_value"]);
+    }
+  }
+
+  // Get size - try multiple sources
+  const size = parseOptionalInt(attrMap.get("size") || item.enclosure?.["@_length"]);
+
+  // Calculate age in days
+  const pubDate = new Date(item.pubDate || Date.now());
+  const age = Math.floor((Date.now() - pubDate.getTime()) / (1000 * 60 * 60 * 24));
+
+  const categories: string[] = asArray(item.category).filter(Boolean).map(String);
+
+  routesLogger.debug(
+    { title: item.title, categories, indexer: indexer.name },
+    "parsed newznab item category"
+  );
+
+  return {
+    title: normalizeReleaseTitle(item.title),
+    link: item.link || item.enclosure?.["@_url"],
+    size,
+    publishDate: item.pubDate,
+    indexerId: indexer.id,
+    indexerName: indexer.name,
+    category: categories,
+    guid: item.guid?.["#text"] || item.guid,
+    // Usenet-specific
+    grabs: parseOptionalInt(attrMap.get("grabs")),
+    age,
+    files: parseOptionalInt(attrMap.get("files")),
+    poster: attrMap.get("poster"),
+    group: attrMap.get("group"),
+  };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function parseRssItems(data: any, indexer: Indexer): NewznabResult[] {
+  return asArray(data.rss?.channel?.item).map((item) => parseRssItem(item, indexer));
+}
+
+/**
+ * A request category matches an item category when equal, or when the request is a parent
+ * (X000, e.g. 4000) and the item sits anywhere in that block (4xxx).
+ */
+function categoryMatches(itemCat: string, reqCat: string): boolean {
+  return (
+    itemCat === reqCat || (reqCat.endsWith("000") && itemCat.startsWith(reqCat.substring(0, 1)))
+  );
+}
+
+function filterByRequestedCategories(
+  results: NewznabResult[],
+  requestedCats: string[]
+): NewznabResult[] {
+  return results.filter((item) => {
+    // If item has no category info, we keep it (conservative approach)
+    if (!item.category || item.category.length === 0) return true;
+    return item.category.some((itemCat) =>
+      requestedCats.some((reqCat) => categoryMatches(itemCat, reqCat))
+    );
+  });
+}
+
 class NewznabClient {
   private buildApiUrl(indexerUrl: string): URL {
     const url = new URL(indexerUrl);
@@ -110,6 +192,46 @@ class NewznabClient {
     }
 
     return url;
+  }
+
+  /** Adds the search parameters to the API URL and returns the final request URL. */
+  private buildSearchRequest(
+    url: URL,
+    indexer: Indexer,
+    params: NewznabSearchParams
+  ): { requestUrl: string } {
+    if (indexerAllowsApiKey(indexer)) {
+      url.searchParams.set("apikey", indexer.apiKey);
+    }
+    url.searchParams.set("t", "search"); // Newznab search function
+    url.searchParams.set("q", params.query);
+
+    const catValue = resolveSearchCategories(params.category, indexer.categories).join(",");
+    url.searchParams.set("cat", catValue);
+
+    if (params.limit) {
+      url.searchParams.set("limit", params.limit.toString());
+    }
+
+    if (params.offset) {
+      url.searchParams.set("offset", params.offset.toString());
+    }
+
+    // Extended attributes for more metadata
+    url.searchParams.set("extended", "1");
+
+    // Newznab expects the categories as a single comma-separated `cat` value
+    // (the spec's canonical form is `cat=200,300,400`). URLSearchParams
+    // percent-encodes the separator commas as `%2C`, and some indexers read
+    // that encoded blob as one opaque category instead of a list -- dropping
+    // every configured category but the first. Leave only the `cat` separator
+    // commas literal so all configured categories reach the indexer, matching
+    // Prowlarr/Jackett. Every other parameter (q, apikey, ...) keeps its
+    // standard URL encoding, so a literal comma in the search query or an API
+    // key is never altered. A single category is unaffected because it has no
+    // separator to encode.
+    const encodedCat = new URLSearchParams({ cat: catValue }).toString();
+    return { requestUrl: url.toString().replace(encodedCat, encodedCat.replaceAll("%2C", ",")) };
   }
 
   /**
@@ -132,38 +254,7 @@ class NewznabClient {
       const url = this.buildApiUrl(indexer.url);
 
       // Build Newznab search parameters
-      if (indexerAllowsApiKey(indexer)) {
-        url.searchParams.set("apikey", indexer.apiKey);
-      }
-      url.searchParams.set("t", "search"); // Newznab search function
-      url.searchParams.set("q", params.query);
-
-      const catValue = resolveSearchCategories(params.category, indexer.categories).join(",");
-      url.searchParams.set("cat", catValue);
-
-      if (params.limit) {
-        url.searchParams.set("limit", params.limit.toString());
-      }
-
-      if (params.offset) {
-        url.searchParams.set("offset", params.offset.toString());
-      }
-
-      // Extended attributes for more metadata
-      url.searchParams.set("extended", "1");
-
-      // Newznab expects the categories as a single comma-separated `cat` value
-      // (the spec's canonical form is `cat=200,300,400`). URLSearchParams
-      // percent-encodes the separator commas as `%2C`, and some indexers read
-      // that encoded blob as one opaque category instead of a list -- dropping
-      // every configured category but the first. Leave only the `cat` separator
-      // commas literal so all configured categories reach the indexer, matching
-      // Prowlarr/Jackett. Every other parameter (q, apikey, ...) keeps its
-      // standard URL encoding, so a literal comma in the search query or an API
-      // key is never altered. A single category is unaffected because it has no
-      // separator to encode.
-      const encodedCat = new URLSearchParams({ cat: catValue }).toString();
-      const requestUrl = url.toString().replace(encodedCat, encodedCat.replaceAll("%2C", ","));
+      const { requestUrl } = this.buildSearchRequest(url, indexer, params);
 
       routesLogger.info(
         { indexer: indexer.name, url: requestUrl, params },
@@ -204,76 +295,7 @@ class NewznabClient {
 
       const data = parser.parse(xmlText);
 
-      let results: NewznabResult[] = [];
-
-      // Parse RSS feed structure
-      if (data.rss?.channel?.item) {
-        const items = Array.isArray(data.rss.channel.item)
-          ? data.rss.channel.item
-          : [data.rss.channel.item];
-
-        for (const item of items) {
-          // Extract Newznab attributes
-          // fast-xml-parser returns a single element as an object, multiple as an array
-          const attrsRaw = item["newznab:attr"];
-          const attrsArray = Array.isArray(attrsRaw) ? attrsRaw : attrsRaw ? [attrsRaw] : [];
-          const attrMap = new Map<string, string>();
-
-          for (const attr of attrsArray) {
-            if (attr["@_name"] && attr["@_value"]) {
-              attrMap.set(attr["@_name"], attr["@_value"]);
-            }
-          }
-
-          // Get size - try multiple sources
-          const sizeBytes = attrMap.get("size") || item.enclosure?.["@_length"];
-          const sizeBytesNum = sizeBytes ? parseInt(sizeBytes, 10) : NaN;
-          const size = !isNaN(sizeBytesNum) ? sizeBytesNum : undefined;
-
-          // Calculate age in days
-          const pubDate = new Date(item.pubDate || Date.now());
-          const age = Math.floor((Date.now() - pubDate.getTime()) / (1000 * 60 * 60 * 24));
-
-          // Get categories
-          const categories: string[] = [];
-          if (item.category) {
-            const cats = Array.isArray(item.category) ? item.category : [item.category];
-            categories.push(...cats.filter(Boolean).map(String));
-          }
-
-          routesLogger.debug(
-            { title: item.title, categories, indexer: indexer.name },
-            "parsed newznab item category"
-          );
-
-          results.push({
-            title: normalizeReleaseTitle(item.title),
-            link: item.link || item.enclosure?.["@_url"],
-            size,
-            publishDate: item.pubDate,
-            indexerId: indexer.id,
-            indexerName: indexer.name,
-            category: categories,
-            guid: item.guid?.["#text"] || item.guid,
-            // Usenet-specific
-            grabs: (() => {
-              const val = attrMap.get("grabs");
-              if (!val) return undefined;
-              const num = parseInt(val, 10);
-              return !isNaN(num) ? num : undefined;
-            })(),
-            age,
-            files: (() => {
-              const val = attrMap.get("files");
-              if (!val) return undefined;
-              const num = parseInt(val, 10);
-              return !isNaN(num) ? num : undefined;
-            })(),
-            poster: attrMap.get("poster"),
-            group: attrMap.get("group"),
-          });
-        }
-      }
+      let results = parseRssItems(data, indexer);
 
       routesLogger.info(
         { indexer: indexer.name, count: results.length },
@@ -282,31 +304,8 @@ class NewznabClient {
 
       // Filter results by category if specific categories were requested
       if (params.category && params.category.length > 0) {
-        const requestedCats = params.category;
         const initialCount = results.length;
-
-        results = results.filter((item) => {
-          // If item has no category info, we keep it (conservative approach)
-          if (!item.category || item.category.length === 0) return true;
-
-          // Check if any of the item's categories match any of the requested categories
-          return item.category.some((itemCat) =>
-            requestedCats.some((reqCat) => {
-              if (itemCat === reqCat) return true;
-
-              // Handle parent categories (e.g. 4000 matches 4050)
-              // If request is X000 (e.g. 4000), it matches 4xxx
-              if (reqCat.endsWith("000") && itemCat.startsWith(reqCat.substring(0, 1))) {
-                return true;
-              }
-              // If request is XX00 (e.g. 4000), it matches 40xx?
-              // Actually 4000 usually means the whole 4xxx block in Torznab/Newznab.
-
-              return false;
-            })
-          );
-        });
-
+        results = filterByRequestedCategories(results, params.category);
         if (results.length < initialCount) {
           routesLogger.info(
             {

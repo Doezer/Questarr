@@ -396,7 +396,6 @@ import { backupsRouter } from "./routes/backups.js";
 import { activityRouter } from "./routes/activity.js";
 import { realDebridRouter } from "./routes/realdebrid.js";
 import { ddlRouter } from "./routes/ddl.js";
-import { pcgamingwikiRouter } from "./pcgamingwiki-router.js";
 import {
   listExternalGames,
   previewLibraryTransfer,
@@ -1196,8 +1195,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use(questRoutes);
   app.use(collectionRoutes);
   app.use(tagRoutes);
-  // Use PCGamingWiki Routes
-  app.use(pcgamingwikiRouter);
 
   // ── Server logs ──────────────────────────────────────────────────────────────
 
@@ -1349,7 +1346,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // server/security.ts); the token is also still returned in the body
       // for backward compatibility with any non-browser/bearer-only client.
       setAuthCookies(req, res, token);
-      return res.json({ token, user: { id: user.id, username: user.username } });
+      return res.json({
+        token,
+        user: { id: user.id, username: user.username, steamId64: user.steamId64 },
+      });
     } catch (error) {
       routesLogger.error(
         {
@@ -1435,7 +1435,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     // server/security.ts); the token is also still returned in the body
     // for backward compatibility with any non-browser/bearer-only client.
     setAuthCookies(req, res, token);
-    return res.json({ token, user: { id: user.id, username: user.username } });
+    return res.json({
+      token,
+      user: { id: user.id, username: user.username, steamId64: user.steamId64 },
+    });
   });
 
   app.get("/api/auth/me", authenticateToken, (req, res) => {

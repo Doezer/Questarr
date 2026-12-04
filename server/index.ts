@@ -58,59 +58,123 @@ function handleFatalError(source: "uncaughtException" | "unhandledRejection", er
 process.on("uncaughtException", (err) => handleFatalError("uncaughtException", err));
 process.on("unhandledRejection", (reason) => handleFatalError("unhandledRejection", reason));
 
+async function loadPersistedSettings(): Promise<void> {
+  // Seed default platform mappings (must run after migrations create the table)
+  try {
+    await platformMappingService.initializeDefaults();
+  } catch (err) {
+    log("Failed to initialize platform mappings: " + String(err));
+  }
+
+  // Initialize RSS service (seeding default feeds)
+  await rssService.initialize();
+
+  // Apply the classification settings saved in the DB (environment variables still win).
+  // A failure here must not let auto-search run on the defaults, which could release a
+  // download the saved settings would hold, so it is retried and then stops the startup.
+  await loadClassificationSettingsWithRetry();
+
+  // Load the downloader debug-logging setting from the DB into memory
+  try {
+    const debugLoggingSetting = await storage.getSystemConfig(DOWNLOADER_DEBUG_LOGGING_CONFIG_KEY);
+    setCachedDownloaderDebugLogging(debugLoggingSetting === "true");
+  } catch (err) {
+    log("Failed to load downloader debug logging setting; defaulting to disabled: " + String(err));
+  }
+
+  // Initialize NexusMods client from DB (env var already applied at module load)
+  const dbNexusKey = await storage.getSystemConfig("nexusmods.apiKey");
+  if (dbNexusKey && dbNexusKey.length > 0) {
+    nexusmodsClient.configure(dbNexusKey);
+    log("NexusMods API key loaded from database");
+  }
+
+  // Steam Web API key saved in Settings (the environment variable is the fallback)
+  try {
+    await loadSteamApiKey();
+  } catch (err) {
+    log("Failed to load the saved Steam API key: " + String(err));
+  }
+
+  // Initialize Apprise client from DB config
+  const appriseSettings = await readAppriseSettings(storage);
+  appriseClient.configure(appriseSettings);
+  if (appriseClient.isConfigured()) {
+    log(`Apprise client configured from database (${appriseSettings.mode} mode)`);
+  }
+}
+
+async function startHttpsServer(
+  handler: RequestListener,
+  host: string,
+  onRedirectReady: (port: number) => void
+): Promise<void> {
+  const { ssl } = config;
+  if (!(ssl.enabled && ssl.certPath && ssl.keyPath)) return;
+  try {
+    // Validate certs before attempting to start
+    const { validateCertFiles } = await import("./ssl.js");
+    const { valid, error } = await validateCertFiles(ssl.certPath, ssl.keyPath);
+
+    if (!valid) {
+      log(`⚠️ SSL Configuration Invalid: ${error}. Starting in HTTP-only mode.`);
+      return;
+    }
+    const httpsOptions = {
+      key: await fs.promises.readFile(ssl.keyPath),
+      cert: await fs.promises.readFile(ssl.certPath),
+    };
+
+    const httpsServer = https.createServer(httpsOptions, handler);
+
+    // Setup Socket.IO for HTTPS server as well
+    setupSocketIO(httpsServer);
+
+    // A port clash surfaces as an async "error" event, not a throw, so
+    // the catch below never sees it. Log it and leave HTTP serving.
+    httpsServer.on("error", (error) => {
+      log("Failed to start HTTPS server: " + String(error));
+    });
+
+    httpsServer.listen(ssl.port, host, () => {
+      log(`HTTPS server serving on ${host}:${ssl.port}`);
+      // Only redirect once HTTPS is actually listening, so a listener
+      // that fails to bind never locks users out of the HTTP one.
+      if (ssl.redirectHttp) {
+        onRedirectReady(ssl.port);
+      }
+    });
+  } catch (error) {
+    log("Failed to start HTTPS server: " + String(error));
+    // Fallback or just log error, HTTP server is already running
+  }
+}
+
+function logSafeConfig(): void {
+  // Log non-sensitive config
+  log("Server initialized with configuration:");
+  const safeConfig = { ...config };
+  // Redact sensitive info
+  if (safeConfig.auth) {
+    safeConfig.auth = { ...safeConfig.auth, jwtSecret: "***REDACTED***" };
+  }
+  if (safeConfig.igdb) {
+    safeConfig.igdb = {
+      ...safeConfig.igdb,
+      clientId: safeConfig.igdb.clientId ? "***REDACTED***" : undefined,
+      clientSecret: safeConfig.igdb.clientSecret ? "***REDACTED***" : undefined,
+    };
+  }
+  log(JSON.stringify(safeConfig, null, 2));
+}
+
 void (async () => {
   try {
     // Ensure database is ready before starting server
     await ensureDatabase();
     await applyPendingPostgresRestore();
 
-    // Seed default platform mappings (must run after migrations create the table)
-    try {
-      await platformMappingService.initializeDefaults();
-    } catch (err) {
-      log("Failed to initialize platform mappings: " + String(err));
-    }
-
-    // Initialize RSS service (seeding default feeds)
-    await rssService.initialize();
-
-    // Apply the classification settings saved in the DB (environment variables still win).
-    // A failure here must not let auto-search run on the defaults, which could release a
-    // download the saved settings would hold, so it is retried and then stops the startup.
-    await loadClassificationSettingsWithRetry();
-
-    // Load the downloader debug-logging setting from the DB into memory
-    try {
-      const debugLoggingSetting = await storage.getSystemConfig(
-        DOWNLOADER_DEBUG_LOGGING_CONFIG_KEY
-      );
-      setCachedDownloaderDebugLogging(debugLoggingSetting === "true");
-    } catch (err) {
-      log(
-        "Failed to load downloader debug logging setting; defaulting to disabled: " + String(err)
-      );
-    }
-
-    // Initialize NexusMods client from DB (env var already applied at module load)
-    const dbNexusKey = await storage.getSystemConfig("nexusmods.apiKey");
-    if (dbNexusKey && dbNexusKey.length > 0) {
-      nexusmodsClient.configure(dbNexusKey);
-      log("NexusMods API key loaded from database");
-    }
-
-    // Steam Web API key saved in Settings (the environment variable is the fallback)
-    try {
-      await loadSteamApiKey();
-    } catch (err) {
-      log("Failed to load the saved Steam API key: " + String(err));
-    }
-
-    // Initialize Apprise client from DB config
-    const appriseSettings = await readAppriseSettings(storage);
-    appriseClient.configure(appriseSettings);
-    if (appriseClient.isConfigured()) {
-      log(`Apprise client configured from database (${appriseSettings.mode} mode)`);
-    }
+    await loadPersistedSettings();
 
     // Installed before every route so it can run at all; it stays a no-op until
     // the HTTPS server below is up and ssl.redirectHttp is set.
@@ -149,63 +213,11 @@ void (async () => {
       log(`HTTP server serving on ${host}:${port}`);
     });
 
-    // Start HTTPS server if enabled
-    if (ssl.enabled && ssl.certPath && ssl.keyPath) {
-      try {
-        // Validate certs before attempting to start
-        const { validateCertFiles } = await import("./ssl.js");
-        const { valid, error } = await validateCertFiles(ssl.certPath, ssl.keyPath);
+    await startHttpsServer(rootRequestHandler ?? app, host, (port) => {
+      httpsRedirectPort = port;
+    });
 
-        if (!valid) {
-          log(`⚠️ SSL Configuration Invalid: ${error}. Starting in HTTP-only mode.`);
-          // Skip HTTPS setup
-        } else {
-          const httpsOptions = {
-            key: await fs.promises.readFile(ssl.keyPath),
-            cert: await fs.promises.readFile(ssl.certPath),
-          };
-
-          const httpsServer = https.createServer(httpsOptions, rootRequestHandler ?? app);
-
-          // Setup Socket.IO for HTTPS server as well
-          setupSocketIO(httpsServer);
-
-          // A port clash surfaces as an async "error" event, not a throw, so
-          // the catch below never sees it. Log it and leave HTTP serving.
-          httpsServer.on("error", (error) => {
-            log("Failed to start HTTPS server: " + String(error));
-          });
-
-          httpsServer.listen(ssl.port, host, () => {
-            log(`HTTPS server serving on ${host}:${ssl.port}`);
-            // Only redirect once HTTPS is actually listening, so a listener
-            // that fails to bind never locks users out of the HTTP one.
-            if (ssl.redirectHttp) {
-              httpsRedirectPort = ssl.port;
-            }
-          });
-        }
-      } catch (error) {
-        log("Failed to start HTTPS server: " + String(error));
-        // Fallback or just log error, HTTP server is already running
-      }
-    }
-
-    // Log non-sensitive config
-    log("Server initialized with configuration:");
-    const safeConfig = { ...config };
-    // Redact sensitive info
-    if (safeConfig.auth) {
-      safeConfig.auth = { ...safeConfig.auth, jwtSecret: "***REDACTED***" };
-    }
-    if (safeConfig.igdb) {
-      safeConfig.igdb = {
-        ...safeConfig.igdb,
-        clientId: safeConfig.igdb.clientId ? "***REDACTED***" : undefined,
-        clientSecret: safeConfig.igdb.clientSecret ? "***REDACTED***" : undefined,
-      };
-    }
-    log(JSON.stringify(safeConfig, null, 2));
+    logSafeConfig();
 
     if (ssl.enabled && ssl.redirectHttp) {
       log("⚠️ WARNING: HTTP to HTTPS redirection is ENABLED.");

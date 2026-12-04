@@ -23,12 +23,13 @@ jobs:
 
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
+          secure-registry: true
 
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.2.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js 26.x
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -45,4 +46,8 @@ jobs:
       # newer version available. See scripts/check-deprecated-deps.mjs for what this can
       # and can't detect.
       - name: Check for actionable deprecated dependencies
+        # Secure Registry stays on for `npm ci`, but this lookup reads the public registry:
+        # the 2-day cooldown would hide fresh fixes and report them as still deprecated.
+        env:
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
         run: npm run check:deprecated

@@ -440,7 +440,7 @@ describe("ImportManager", () => {
 
     expect(executeSpy).toHaveBeenCalled();
     const review = executeSpy.mock.calls[0]![0];
-    expect(review.addonGameFolder).toBe("/safe/root/PC/My Game");
+    expect(review.addonGameFolder).toBe(path.normalize("/safe/root/PC/My Game"));
     executeSpy.mockRestore();
   });
 

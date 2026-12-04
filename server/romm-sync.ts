@@ -51,6 +51,23 @@ function matchRomToGame(
   return game && fits(game) ? game : undefined;
 }
 
+function indexGames(games: Game[]): {
+  byIgdbId: Map<number, Game[]>;
+  byTitle: Map<string, Game | null>;
+} {
+  // games.igdbId is not unique: the same title can sit in the library once per platform.
+  const byIgdbId = new Map<number, Game[]>();
+  // A title shared by several games is ambiguous: it is never used for matching.
+  const byTitle = new Map<string, Game | null>();
+  for (const game of games) {
+    if (game.igdbId != null)
+      byIgdbId.set(game.igdbId, [...(byIgdbId.get(game.igdbId) ?? []), game]);
+    const key = normalizeTitle(game.title);
+    if (key) byTitle.set(key, byTitle.has(key) ? null : game);
+  }
+  return { byIgdbId, byTitle };
+}
+
 /**
  * Pulls the RomM library and marks matching Questarr games as owned. A ROM matches a game by
  * IGDB id first, then by normalized title. Games RomM has and Questarr does not know are only
@@ -68,16 +85,7 @@ export async function syncFromRomm(
   // A scheduled run fetches the shared library once and hands it to every user.
   const roms = preloadedRoms ?? (await rommClient.listAllRoms(settings));
   const games = await storage.getUserGames(userId, true);
-  // games.igdbId is not unique: the same title can sit in the library once per platform.
-  const byIgdbId = new Map<number, Game[]>();
-  // A title shared by several games is ambiguous: it is never used for matching.
-  const byTitle = new Map<string, Game | null>();
-  for (const game of games) {
-    if (game.igdbId != null)
-      byIgdbId.set(game.igdbId, [...(byIgdbId.get(game.igdbId) ?? []), game]);
-    const key = normalizeTitle(game.title);
-    if (key) byTitle.set(key, byTitle.has(key) ? null : game);
-  }
+  const { byIgdbId, byTitle } = indexGames(games);
 
   const summary: RommSyncSummary = {
     totalRoms: roms.length,

@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Award, CalendarDays, CheckCircle2, ChevronDown, Target, Trophy } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { useLocalStorageState } from "@/hooks/use-local-storage-state";
 import { useViewerZone } from "@/hooks/use-viewer-zone";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -76,7 +77,7 @@ function QuestRow({ quest }: { quest: QuestView }) {
   const percent = Math.min(100, Math.round((quest.progress / quest.target) * 100));
   const done = quest.status === "completed";
   return (
-    <li className="space-y-2 rounded-md border p-3" data-testid={`quest-${quest.kind}`}>
+    <li className="space-y-1.5 rounded-md border px-3 py-2" data-testid={`quest-${quest.kind}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 text-sm font-medium">
@@ -87,7 +88,9 @@ function QuestRow({ quest }: { quest: QuestView }) {
             )}
             {text?.title ?? quest.kind}
           </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">{text?.describe(quest) ?? ""}</p>
+          <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
+            {text?.describe(quest) ?? ""}
+          </p>
         </div>
         <Badge variant="outline" className="shrink-0">
           {quest.period === "week" ? "Weekly" : "Monthly"}
@@ -111,8 +114,20 @@ function QuestRow({ quest }: { quest: QuestView }) {
  * The backlog quests of the current week and month, the month's backlog progress, the medals and
  * the past quests. Hidden when the user turned quests off in Settings.
  */
-export default function QuestsCard({ showHistory = false }: { showHistory?: boolean }) {
+export default function QuestsCard({
+  showHistory = false,
+  defaultCollapsed = false,
+}: {
+  showHistory?: boolean;
+  /** Initial state until the user picks one; the choice is then remembered per page. */
+  defaultCollapsed?: boolean;
+}) {
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [collapsed, setCollapsed] = useLocalStorageState(
+    `questarr.quests.collapsed.${showHistory ? "stats" : "playing"}`,
+    defaultCollapsed
+  );
+  const panelId = useId();
   const { tz, timeZone, search } = useViewerZone();
 
   const { data, isError, refetch } = useQuery<QuestsData>({
@@ -137,16 +152,42 @@ export default function QuestsCard({ showHistory = false }: { showHistory?: bool
   }
   if (!data?.enabled) return null;
   const { current, history, medals, backlogProgress } = data;
+  const doneCount = current.filter((q) => q.status === "completed").length;
+  const summary = [
+    current.length > 0 ? `${doneCount}/${current.length} done` : "No quest",
+    backlogProgress ? `Backlog ${backlogProgress.percent}%` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <Card data-testid="card-quests">
-      <CardHeader className="pb-2">
-        <CardTitle className="flex items-center gap-2 text-base">
-          <Trophy className="h-4 w-4 text-primary" aria-hidden="true" />
-          Backlog quests
-        </CardTitle>
+      <CardHeader className="p-0">
+        <button
+          type="button"
+          className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-4 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-expanded={!collapsed}
+          aria-controls={panelId}
+          onClick={() => setCollapsed((c) => !c)}
+          data-testid="quests-toggle"
+        >
+          <CardTitle className="flex min-w-0 items-center gap-2 text-base">
+            <Trophy className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            Backlog quests
+            <span
+              className="truncate text-xs font-normal text-muted-foreground"
+              data-testid="quests-summary"
+            >
+              {summary}
+            </span>
+          </CardTitle>
+          <ChevronDown
+            className={`h-4 w-4 shrink-0 transition-transform ${collapsed ? "" : "rotate-180"}`}
+            aria-hidden="true"
+          />
+        </button>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent id={panelId} hidden={collapsed} className="space-y-3 pt-1">
         {backlogProgress && (
           <div className="space-y-1.5" data-testid="quests-backlog-progress">
             <div className="flex items-baseline justify-between gap-2 text-sm">
@@ -169,7 +210,7 @@ export default function QuestsCard({ showHistory = false }: { showHistory?: bool
             appear here.
           </p>
         ) : (
-          <ul className="space-y-2">
+          <ul className="space-y-1.5">
             {current.map((q) => (
               <QuestRow key={q.id} quest={q} />
             ))}

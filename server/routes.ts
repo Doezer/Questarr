@@ -6164,9 +6164,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           // crack status. Answering here keeps it out of the error telemetry.
           routesLogger.warn(
             { error: error instanceof Error ? error.message : String(error), gameId: game.id },
-            "xREL unavailable, answering with no crack status"
+            "xREL unavailable, answering with an unavailable crack status"
           );
-          const unavailable: XrelGameStatus = { crackTypes: [] };
+          const unavailable: XrelGameStatus = { crackTypes: [], unavailable: true };
           return res.json(unavailable);
         }
 

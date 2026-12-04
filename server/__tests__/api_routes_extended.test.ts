@@ -602,7 +602,7 @@ describe("API Routes - Additional Coverage", () => {
         );
         const res = await request(app).get(`/api/games/${gameId}/xrel-status`);
         expect(res.status).toBe(200);
-        expect(res.body).toEqual({ crackTypes: [] });
+        expect(res.body).toEqual({ crackTypes: [], unavailable: true });
       });
 
       it("returns 403 when game belongs to another user", async () => {

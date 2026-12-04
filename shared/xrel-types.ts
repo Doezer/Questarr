@@ -51,4 +51,6 @@ export function deriveCrackType(dirname: string): "hypervisor" | "cracked" {
 // consumed by the game detail page's Crack Status section.
 export interface XrelGameStatus {
   crackTypes: ("cracked" | "hypervisor")[];
+  /** True when xREL could not be reached, so an empty crackTypes is not a confirmed absence. */
+  unavailable?: boolean;
 }

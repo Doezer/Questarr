@@ -1276,7 +1276,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                     </h3>
                     <CrackStatusContent
                       isLoading={xrelStatusLoading}
-                      isError={xrelStatusError}
+                      isError={xrelStatusError || xrelStatus?.unavailable === true}
                       crackTypes={xrelStatus?.crackTypes}
                       testId={`text-crack-status-${game.id}`}
                     />

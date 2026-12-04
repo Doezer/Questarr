@@ -448,19 +448,25 @@ describe("SecurityScanService.scan", () => {
     expect(result).toMatchObject({ blocked: false, incomplete: true, source: "clamav" });
   });
 
-  it("still holds the download when an oversized .bin starts like a ZIP archive", async () => {
-    const dir = path.join(tmpDir, "release-disguised-zip");
-    fs.mkdirSync(dir);
-    fs.writeFileSync(path.join(dir, "payload.bin"), Buffer.from([0x50, 0x4b, 0x03, 0x04]));
-    fs.truncateSync(path.join(dir, "payload.bin"), 2 ** 31);
-    vi.mocked(resolveSafeAddress).mockResolvedValue({ address: "10.0.0.5", family: 4 });
-    clamAvTestState.responseQueue = ["RESET:INSTREAM size limit exceeded. ERROR\0"];
-    const service = new SecurityScanService(
-      mockStorage({ "security.clamav.enabled": "true", "security.clamav.host": "clamav" })
-    );
-    const result = await service.scan(dir);
-    expect(result).toMatchObject({ blocked: false, incomplete: true, source: "clamav" });
-  });
+  it.each([
+    ["ZIP", [0x50, 0x4b, 0x03, 0x04]],
+    ["Zstandard", [0x28, 0xb5, 0x2f, 0xfd]],
+  ])(
+    "still holds the download when an oversized .bin starts like a %s archive",
+    async (_name, magic) => {
+      const dir = path.join(tmpDir, `release-disguised-${_name}`);
+      fs.mkdirSync(dir);
+      fs.writeFileSync(path.join(dir, "payload.bin"), Buffer.from(magic));
+      fs.truncateSync(path.join(dir, "payload.bin"), 2 ** 31);
+      vi.mocked(resolveSafeAddress).mockResolvedValue({ address: "10.0.0.5", family: 4 });
+      clamAvTestState.responseQueue = ["RESET:INSTREAM size limit exceeded. ERROR\0"];
+      const service = new SecurityScanService(
+        mockStorage({ "security.clamav.enabled": "true", "security.clamav.host": "clamav" })
+      );
+      const result = await service.scan(dir);
+      expect(result).toMatchObject({ blocked: false, incomplete: true, source: "clamav" });
+    }
+  );
 
   it("still holds the download when an oversized .bin is a tar archive", async () => {
     const dir = path.join(tmpDir, "release-disguised-tar");

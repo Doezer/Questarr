@@ -56,6 +56,9 @@ const EXECUTABLE_MAGIC: readonly Buffer[] = [
   Buffer.from([0xfd, 0x37, 0x7a, 0x58]), // xz
   Buffer.from("BZh"),
   Buffer.from("MSCF"), // CAB
+  Buffer.from([0x28, 0xb5, 0x2f, 0xfd]), // Zstandard
+  Buffer.from([0x04, 0x22, 0x4d, 0x18]), // LZ4
+  Buffer.from("hsqs"), // SquashFS
   Buffer.from([0xd0, 0xcf, 0x11, 0xe0]), // OLE (MSI)
 ];
 

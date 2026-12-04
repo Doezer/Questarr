@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { formatDaysLeft, formatMinutes, GOAL_STATUS_STYLE } from "@/lib/play-time";
-import { computeGoalProgress } from "@shared/play-goal";
+import { computeGoalProgress, type PlayGoalProgress } from "@shared/play-goal";
 
 interface GamePlayGoalProps {
   gameId: string;
@@ -21,6 +21,40 @@ interface GamePlayGoalProps {
   timeToBeatHours: number | null;
   /** Today as `YYYY-MM-DD` in the viewer's local time. */
   today: string;
+}
+
+function GoalSummary({
+  current,
+  progress,
+}: Readonly<{ current: string; progress: PlayGoalProgress }>) {
+  return (
+    <div className="space-y-1 text-sm">
+      <p className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-medium tabular-nums" data-testid="text-goal-date">
+          {new Date(`${current}T12:00:00`).toLocaleDateString(undefined, {
+            dateStyle: "medium",
+          })}
+        </span>
+        <span className="text-muted-foreground">
+          {progress.status === "done" ? "Completed" : formatDaysLeft(progress.daysLeft)}
+        </span>
+      </p>
+      {progress.status !== "done" && progress.remainingMinutes !== null ? (
+        <p className="text-muted-foreground" data-testid="text-goal-pace">
+          {formatMinutes(progress.remainingMinutes)} left to beat
+          {progress.neededMinutesPerDay !== null
+            ? ` · needs ${formatMinutes(progress.neededMinutesPerDay)}/day`
+            : ""}
+          {` · you average ${formatMinutes(progress.recentMinutesPerDay)}/day (last 14 days)`}
+        </p>
+      ) : null}
+      {progress.status === "no-estimate" ? (
+        <p className="text-muted-foreground">
+          IGDB has no Time to Beat for this game, so only the countdown is shown.
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 /** A "finish by" target for one game, compared with its Time to Beat and the pace so far. */
@@ -84,32 +118,7 @@ export default function GamePlayGoal({
       </div>
 
       {current && progress ? (
-        <div className="space-y-1 text-sm">
-          <p className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-medium tabular-nums" data-testid="text-goal-date">
-              {new Date(`${current}T12:00:00`).toLocaleDateString(undefined, {
-                dateStyle: "medium",
-              })}
-            </span>
-            <span className="text-muted-foreground">
-              {progress.status === "done" ? "Completed" : formatDaysLeft(progress.daysLeft)}
-            </span>
-          </p>
-          {progress.status !== "done" && progress.remainingMinutes !== null ? (
-            <p className="text-muted-foreground" data-testid="text-goal-pace">
-              {formatMinutes(progress.remainingMinutes)} left to beat
-              {progress.neededMinutesPerDay !== null
-                ? ` · needs ${formatMinutes(progress.neededMinutesPerDay)}/day`
-                : ""}
-              {` · you average ${formatMinutes(progress.recentMinutesPerDay)}/day (last 14 days)`}
-            </p>
-          ) : null}
-          {progress.status === "no-estimate" ? (
-            <p className="text-muted-foreground">
-              IGDB has no Time to Beat for this game, so only the countdown is shown.
-            </p>
-          ) : null}
-        </div>
+        <GoalSummary current={current} progress={progress} />
       ) : (
         <p className="text-sm text-muted-foreground">
           Pick a day to finish this game and see if your pace gets you there.

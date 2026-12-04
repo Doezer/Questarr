@@ -4,6 +4,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { Clock, Download, Flame, Hourglass, Target, Timer } from "lucide-react";
 import { Link } from "wouter";
 import { apiFetch, apiRequest, throwIfResNotOk } from "@/lib/queryClient";
+import { useViewerZone } from "@/hooks/use-viewer-zone";
 import { useToast } from "@/hooks/use-toast";
 import { localDay, PLAY_RANGE_LABELS, presetBounds, type PlayRangePreset } from "@/lib/play-range";
 import { PlayTimeHeatmap, PlaySessionLengths } from "@/components/PlayTimeInsights";
@@ -63,24 +64,8 @@ function TagList({
   );
 }
 
-/** The "Play time" part of the Statistics page, fed by `/api/stats/play-time`. */
-export default function PlayTimeStats() {
-  const [range, setRange] = useState<Range>("week");
-  // Days follow the browser's clock, so the server needs its offset from UTC.
-  // The IANA zone makes the server apply daylight saving time per session; the offset is the fallback.
-  const tz = useMemo(() => new Date().getTimezoneOffset(), []);
-  const timeZone = useMemo(() => {
-    try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-    } catch {
-      return "";
-    }
-  }, []);
-
-  const { toast } = useToast();
-  const [preset, setPreset] = useState<PlayRangePreset>("all");
-  const [custom, setCustom] = useState({ from: "", to: "" });
-  // The presets end "today", so the window has to move when the local day rolls over.
+/** Today's local day, refreshed every minute and whenever the page regains focus. */
+function useLocalToday(): string {
   const [today, setToday] = useState(() => localDay(new Date()));
   useEffect(() => {
     const refresh = () => setToday(localDay(new Date()));
@@ -93,6 +78,20 @@ export default function PlayTimeStats() {
       window.removeEventListener("focus", refresh);
     };
   }, []);
+  return today;
+}
+
+/** The "Play time" part of the Statistics page, fed by `/api/stats/play-time`. */
+export default function PlayTimeStats() {
+  const [range, setRange] = useState<Range>("week");
+  // Days follow the browser's clock, so the server needs its offset from UTC and its IANA zone.
+  const { tz, timeZone } = useViewerZone();
+
+  const { toast } = useToast();
+  const [preset, setPreset] = useState<PlayRangePreset>("all");
+  const [custom, setCustom] = useState({ from: "", to: "" });
+  // The presets end "today", so the window has to move when the local day rolls over.
+  const today = useLocalToday();
   const bounds = useMemo(
     () => presetBounds(preset, new Date(), custom),
     // `today` is not read inside, it only makes the window move at midnight.

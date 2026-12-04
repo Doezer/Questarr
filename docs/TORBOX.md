@@ -48,4 +48,3 @@ any other download, as described below. A downloader without an explicit choice 
 ## Not included
 
 - Usenet downloads through TorBox.
-- A "link only" mode that skips the local copy (tracked separately).

@@ -163,61 +163,63 @@ export default function ActivityBlocklistPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
-      <PageHeader
-        title="Blocklist"
-        description="Releases you blocked from a game's download results. They are skipped by search and auto-download."
-        actions={
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button
-                variant="outline"
-                className="h-11 justify-center sm:h-9"
-                disabled={!data?.length || clearMutation.isPending}
-              >
-                <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
-                Unblock all
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Unblock all releases?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  {data?.length ?? 0} blocked release{data?.length === 1 ? "" : "s"} will show up in
-                  search results and can be auto-downloaded again.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction onClick={() => clearMutation.mutate()}>
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
+        <PageHeader
+          title="Blocklist"
+          description="Releases you blocked from a game's download results. They are skipped by search and auto-download."
+          actions={
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  variant="outline"
+                  className="h-11 justify-center sm:h-9"
+                  disabled={!data?.length || clearMutation.isPending}
+                >
+                  <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
                   Unblock all
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        }
-      />
-      <p className="mb-4 text-sm text-muted-foreground">
-        Release name terms that hide matching releases everywhere live in{" "}
-        <Link href={routePaths.settings} className="text-primary underline underline-offset-2">
-          Settings
-        </Link>{" "}
-        under Discovery &amp; Downloads.
-      </p>
-      <div className="relative mb-4 max-w-md">
-        <Search
-          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-          aria-hidden="true"
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Unblock all releases?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {data?.length ?? 0} blocked release{data?.length === 1 ? "" : "s"} will show up
+                    in search results and can be auto-downloaded again.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => clearMutation.mutate()}>
+                    Unblock all
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          }
         />
-        <Input
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          placeholder="Filter by release, game or indexer"
-          aria-label="Filter the blocklist"
-          className="h-11 pl-9 sm:h-10"
-        />
+        <p className="mb-4 text-sm text-muted-foreground">
+          Release name terms that hide matching releases everywhere live in{" "}
+          <Link href={routePaths.settings} className="text-primary underline underline-offset-2">
+            Settings
+          </Link>{" "}
+          under Discovery &amp; Downloads.
+        </p>
+        <div className="relative mb-4 max-w-md">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Filter by release, game or indexer"
+            aria-label="Filter the blocklist"
+            className="h-11 pl-9 sm:h-10"
+          />
+        </div>
+        {body}
       </div>
-      {body}
     </div>
   );
 }

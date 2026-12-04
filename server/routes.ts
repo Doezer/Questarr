@@ -79,7 +79,7 @@ import { z } from "zod";
 import { routesLogger } from "./logger.js";
 import { getPendingReport, sendPendingReport } from "./error-telemetry.js";
 import { buildDiagnosticsSnapshot, formatDiagnosticsBlock } from "./diagnostics.js";
-import { SCAN_MAX_FILES, SCAN_TIME_BUDGET_MS } from "./scan-limits.js";
+import { scanBudgets } from "./scan-limits.js";
 import {
   igdbRateLimiter,
   sensitiveEndpointLimiter,
@@ -1346,7 +1346,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // server/security.ts); the token is also still returned in the body
       // for backward compatibility with any non-browser/bearer-only client.
       setAuthCookies(req, res, token);
-      return res.json({ token, user: { id: user.id, username: user.username } });
+      return res.json({
+        token,
+        user: { id: user.id, username: user.username, steamId64: user.steamId64 },
+      });
     } catch (error) {
       routesLogger.error(
         {
@@ -1432,7 +1435,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     // server/security.ts); the token is also still returned in the body
     // for backward compatibility with any non-browser/bearer-only client.
     setAuthCookies(req, res, token);
-    return res.json({ token, user: { id: user.id, username: user.username } });
+    return res.json({
+      token,
+      user: { id: user.id, username: user.username, steamId64: user.steamId64 },
+    });
   });
 
   app.get("/api/auth/me", authenticateToken, (req, res) => {
@@ -3248,7 +3254,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           category === "packs" ? "extra" : category;
         const files: ScannedGameFile[] = [];
         let truncated = false;
-        const deadline = Date.now() + SCAN_TIME_BUDGET_MS;
+        const deadline = Date.now() + scanBudgets.timeBudgetMs;
         const walk = async (dir: string, inheritedCategory?: DownloadCategory): Promise<void> => {
           if (truncated) return;
           const canonicalDir = await realpathOrNull(dir);
@@ -3263,7 +3269,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           for (const entry of entries) {
             // Stop traversing once a budget is exceeded; `truncated` short-circuits
             // every pending recursion level on the way back up the tree.
-            if (truncated || files.length >= SCAN_MAX_FILES || Date.now() >= deadline) {
+            if (truncated || files.length >= scanBudgets.maxFiles || Date.now() >= deadline) {
               truncated = true;
               return;
             }

@@ -44,6 +44,36 @@ function toOptions(values: string[]) {
   return values.map((value) => ({ label: value, value }));
 }
 
+function buildRules(form: {
+  statuses: string[];
+  genres: string[];
+  gameModes: string[];
+  platforms: string[];
+  minRating: string;
+  minUserRating: string;
+  yearFrom: string;
+  yearTo: string;
+  titleContains: string;
+}): CollectionRules {
+  const { statuses, genres, gameModes, platforms } = form;
+  const minRating = toNumber(form.minRating);
+  const minUserRating = toNumber(form.minUserRating);
+  const releaseYearFrom = toNumber(form.yearFrom);
+  const releaseYearTo = toNumber(form.yearTo);
+  const titleContains = form.titleContains.trim();
+  const rules: CollectionRules = {};
+  if (statuses.length > 0) rules.statuses = statuses;
+  if (genres.length > 0) rules.genres = genres;
+  if (gameModes.length > 0) rules.gameModes = gameModes;
+  if (platforms.length > 0) rules.platforms = platforms;
+  if (minRating !== undefined) rules.minRating = minRating;
+  if (minUserRating !== undefined) rules.minUserRating = minUserRating;
+  if (releaseYearFrom !== undefined) rules.releaseYearFrom = releaseYearFrom;
+  if (releaseYearTo !== undefined) rules.releaseYearTo = releaseYearTo;
+  if (titleContains !== "") rules.titleContains = titleContains;
+  return rules;
+}
+
 export default function CollectionDialog({
   open,
   onOpenChange,
@@ -113,34 +143,31 @@ export default function CollectionDialog({
     };
   }, [games, genres, gameModes, platforms]);
 
-  const rules = useMemo<CollectionRules>(() => {
-    const minRatingValue = toNumber(minRating);
-    const minUserRatingValue = toNumber(minUserRating);
-    const yearFromValue = toNumber(yearFrom);
-    const yearToValue = toNumber(yearTo);
-    const title = titleContains.trim();
-    return {
-      ...(statuses.length > 0 && { statuses }),
-      ...(genres.length > 0 && { genres }),
-      ...(gameModes.length > 0 && { gameModes }),
-      ...(platforms.length > 0 && { platforms }),
-      ...(minRatingValue !== undefined && { minRating: minRatingValue }),
-      ...(minUserRatingValue !== undefined && { minUserRating: minUserRatingValue }),
-      ...(yearFromValue !== undefined && { releaseYearFrom: yearFromValue }),
-      ...(yearToValue !== undefined && { releaseYearTo: yearToValue }),
-      ...(title !== "" && { titleContains: title }),
-    };
-  }, [
-    statuses,
-    genres,
-    gameModes,
-    platforms,
-    minRating,
-    minUserRating,
-    yearFrom,
-    yearTo,
-    titleContains,
-  ]);
+  const rules = useMemo<CollectionRules>(
+    () =>
+      buildRules({
+        statuses,
+        genres,
+        gameModes,
+        platforms,
+        minRating,
+        minUserRating,
+        yearFrom,
+        yearTo,
+        titleContains,
+      }),
+    [
+      statuses,
+      genres,
+      gameModes,
+      platforms,
+      minRating,
+      minUserRating,
+      yearFrom,
+      yearTo,
+      titleContains,
+    ]
+  );
 
   const hasRules = !isEmptyCollectionRules(rules);
   const reversedYears = hasReversedYearRange(rules);

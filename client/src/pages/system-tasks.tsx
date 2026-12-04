@@ -136,144 +136,148 @@ export default function SystemTasksPage() {
   });
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
-      <PageHeader
-        title="System Tasks"
-        description="Background jobs that keep Questarr up to date. Run any of them now."
-      />
-
-      <div className="relative mb-4 max-w-md">
-        <Search
-          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-          aria-hidden="true"
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
+        <PageHeader
+          title="System Tasks"
+          description="Background jobs that keep Questarr up to date. Run any of them now."
         />
-        <Input
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          placeholder="Search tasks"
-          aria-label="Search tasks"
-          className="h-11 pl-9 sm:h-10"
-        />
-      </div>
 
-      {isError && !data ? (
-        <div className="flex items-center gap-3 text-sm text-destructive">
-          <span>Could not load the scheduled tasks.</span>
-          <Button variant="outline" size="sm" onClick={() => refetch()}>
-            Retry
-          </Button>
+        <div className="relative mb-4 max-w-md">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Search tasks"
+            aria-label="Search tasks"
+            className="h-11 pl-9 sm:h-10"
+          />
         </div>
-      ) : tasks.length === 0 ? (
-        <div className="flex h-48 flex-col items-center justify-center text-slate-500">
-          <Timer className="mb-3 h-10 w-10 opacity-30" aria-hidden="true" />
-          <p className="text-sm">{filter ? "No task matches" : "No scheduled tasks"}</p>
-        </div>
-      ) : (
-        <>
-          {/* Phones: one card per task */}
-          <ul className="flex flex-col gap-3 md:hidden" aria-label="Scheduled tasks">
-            {tasks.map((task) => (
-              <li
-                key={task.name}
-                className="rounded-lg border border-[#374151]/40 bg-card p-4"
-                data-testid={`task-card-${task.name}`}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="font-medium text-white">{task.title}</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">{task.description}</p>
-                  </div>
-                  <ResultBadge task={task} />
-                </div>
-                <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-                  <dt className="text-muted-foreground">Every</dt>
-                  <dd>{formatInterval(task.intervalMs)}</dd>
-                  <dt className="text-muted-foreground">Last run</dt>
-                  <dd>{formatRelative(task.lastFinishedAt, now)}</dd>
-                  <dt className="text-muted-foreground">Duration</dt>
-                  <dd>{formatDuration(task.lastDurationMs)}</dd>
-                  <dt className="text-muted-foreground">Next run</dt>
-                  <dd>{task.running ? "—" : formatRelative(task.nextRunAt, now)}</dd>
-                </dl>
-                {task.lastError && (
-                  <p className="mt-2 break-words text-xs text-red-400">{task.lastError}</p>
-                )}
-                <Button
-                  className="mt-3 h-11 w-full"
-                  variant="secondary"
-                  disabled={task.running || pendingTaskNames.includes(task.name)}
-                  onClick={() => runTask.mutate(task.name)}
-                  aria-label={`Run ${task.title} now`}
-                >
-                  <Play className="mr-2 h-4 w-4" aria-hidden="true" />
-                  Run now
-                </Button>
-              </li>
-            ))}
-          </ul>
 
-          {/* Tablet and desktop: table */}
-          <div className="hidden overflow-hidden rounded-lg border border-[#374151]/40 md:block">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[#374151]/40 bg-[#111827] text-left text-slate-400">
-                  <th className="px-4 py-3 font-medium">Task</th>
-                  <th className="px-4 py-3 font-medium">Interval</th>
-                  <th className="px-4 py-3 font-medium">Last run</th>
-                  <th className="px-4 py-3 font-medium">Duration</th>
-                  <th className="px-4 py-3 font-medium">Result</th>
-                  <th className="px-4 py-3 font-medium">Next run</th>
-                  <th className="px-4 py-3 text-right font-medium">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {tasks.map((task) => (
-                  <tr
-                    key={task.name}
-                    className="border-b border-[#374151]/30 last:border-0"
-                    data-testid={`task-row-${task.name}`}
-                  >
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-white">{task.title}</p>
-                      <p className="text-xs text-muted-foreground">{task.description}</p>
-                      {task.lastError && (
-                        <p className="mt-1 break-words text-xs text-red-400">{task.lastError}</p>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-slate-300">{formatInterval(task.intervalMs)}</td>
-                    <td className="px-4 py-3 text-slate-300">
-                      {formatRelative(task.lastFinishedAt, now)}
-                    </td>
-                    <td className="px-4 py-3 text-slate-300">
-                      {formatDuration(task.lastDurationMs)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <ResultBadge task={task} />
-                    </td>
-                    <td className="px-4 py-3 text-slate-300">
-                      {task.running ? "—" : formatRelative(task.nextRunAt, now)}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={task.running || pendingTaskNames.includes(task.name)}
-                        onClick={() => runTask.mutate(task.name)}
-                        aria-label={`Run ${task.title} now`}
-                      >
-                        <Play className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                        Run now
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {isError && !data ? (
+          <div className="flex items-center gap-3 text-sm text-destructive">
+            <span>Could not load the scheduled tasks.</span>
+            <Button variant="outline" size="sm" onClick={() => refetch()}>
+              Retry
+            </Button>
           </div>
-        </>
-      )}
+        ) : tasks.length === 0 ? (
+          <div className="flex h-48 flex-col items-center justify-center text-slate-500">
+            <Timer className="mb-3 h-10 w-10 opacity-30" aria-hidden="true" />
+            <p className="text-sm">{filter ? "No task matches" : "No scheduled tasks"}</p>
+          </div>
+        ) : (
+          <>
+            {/* Phones: one card per task */}
+            <ul className="flex flex-col gap-3 md:hidden" aria-label="Scheduled tasks">
+              {tasks.map((task) => (
+                <li
+                  key={task.name}
+                  className="rounded-lg border border-[#374151]/40 bg-card p-4"
+                  data-testid={`task-card-${task.name}`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-medium text-white">{task.title}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">{task.description}</p>
+                    </div>
+                    <ResultBadge task={task} />
+                  </div>
+                  <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                    <dt className="text-muted-foreground">Every</dt>
+                    <dd>{formatInterval(task.intervalMs)}</dd>
+                    <dt className="text-muted-foreground">Last run</dt>
+                    <dd>{formatRelative(task.lastFinishedAt, now)}</dd>
+                    <dt className="text-muted-foreground">Duration</dt>
+                    <dd>{formatDuration(task.lastDurationMs)}</dd>
+                    <dt className="text-muted-foreground">Next run</dt>
+                    <dd>{task.running ? "—" : formatRelative(task.nextRunAt, now)}</dd>
+                  </dl>
+                  {task.lastError && (
+                    <p className="mt-2 break-words text-xs text-red-400">{task.lastError}</p>
+                  )}
+                  <Button
+                    className="mt-3 h-11 w-full"
+                    variant="secondary"
+                    disabled={task.running || pendingTaskNames.includes(task.name)}
+                    onClick={() => runTask.mutate(task.name)}
+                    aria-label={`Run ${task.title} now`}
+                  >
+                    <Play className="mr-2 h-4 w-4" aria-hidden="true" />
+                    Run now
+                  </Button>
+                </li>
+              ))}
+            </ul>
+
+            {/* Tablet and desktop: table */}
+            <div className="hidden overflow-hidden rounded-lg border border-[#374151]/40 md:block">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-[#374151]/40 bg-[#111827] text-left text-slate-400">
+                    <th className="px-4 py-3 font-medium">Task</th>
+                    <th className="px-4 py-3 font-medium">Interval</th>
+                    <th className="px-4 py-3 font-medium">Last run</th>
+                    <th className="px-4 py-3 font-medium">Duration</th>
+                    <th className="px-4 py-3 font-medium">Result</th>
+                    <th className="px-4 py-3 font-medium">Next run</th>
+                    <th className="px-4 py-3 text-right font-medium">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tasks.map((task) => (
+                    <tr
+                      key={task.name}
+                      className="border-b border-[#374151]/30 last:border-0"
+                      data-testid={`task-row-${task.name}`}
+                    >
+                      <td className="px-4 py-3">
+                        <p className="font-medium text-white">{task.title}</p>
+                        <p className="text-xs text-muted-foreground">{task.description}</p>
+                        {task.lastError && (
+                          <p className="mt-1 break-words text-xs text-red-400">{task.lastError}</p>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-slate-300">
+                        {formatInterval(task.intervalMs)}
+                      </td>
+                      <td className="px-4 py-3 text-slate-300">
+                        {formatRelative(task.lastFinishedAt, now)}
+                      </td>
+                      <td className="px-4 py-3 text-slate-300">
+                        {formatDuration(task.lastDurationMs)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <ResultBadge task={task} />
+                      </td>
+                      <td className="px-4 py-3 text-slate-300">
+                        {task.running ? "—" : formatRelative(task.nextRunAt, now)}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={task.running || pendingTaskNames.includes(task.name)}
+                          onClick={() => runTask.mutate(task.name)}
+                          aria-label={`Run ${task.title} now`}
+                        >
+                          <Play className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                          Run now
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }

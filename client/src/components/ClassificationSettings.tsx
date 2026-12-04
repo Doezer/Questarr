@@ -89,6 +89,21 @@ function LockedNote({ name }: Readonly<{ name: string | undefined }>) {
   );
 }
 
+/** The edited values that differ from the saved ones and are not fixed by an environment variable. */
+function changedValues(
+  edited: Values,
+  current: Values,
+  locked: Partial<Record<keyof Values, unknown>>
+): Partial<Values> {
+  const changes: Partial<Values> = {};
+  for (const key of Object.keys(edited) as (keyof Values)[]) {
+    if (!(key in locked) && !sameValue(edited[key], current[key])) {
+      Object.assign(changes, { [key]: edited[key] });
+    }
+  }
+  return changes;
+}
+
 /**
  * Release classification settings (docs/RELEASE_CLASSIFICATION.md): the classifier mode and
  * thresholds, and the active-learning options. An environment variable still wins over a saved
@@ -171,23 +186,22 @@ export default function ClassificationSettings() {
 
   // Only what changed and can change: a locked setting would be refused, and an untouched value
   // must not overwrite a change made from another session since this form loaded
-  const changes: Partial<Values> = {};
-  if (valid && lowConfidenceValue !== null && maxValue !== null) {
-    const edited: Values = {
-      mode,
-      localThreshold: thresholdValue ?? current.localThreshold,
-      holdUnknown,
-      collect,
-      cloudSuggest,
-      lowConfidence: lowConfidenceValue,
-      maxCandidates: maxValue,
-    };
-    for (const key of Object.keys(edited) as (keyof Values)[]) {
-      if (!(key in locked) && !sameValue(edited[key], current[key])) {
-        Object.assign(changes, { [key]: edited[key] });
-      }
-    }
-  }
+  const changes: Partial<Values> =
+    valid && lowConfidenceValue !== null && maxValue !== null
+      ? changedValues(
+          {
+            mode,
+            localThreshold: thresholdValue ?? current.localThreshold,
+            holdUnknown,
+            collect,
+            cloudSuggest,
+            lowConfidence: lowConfidenceValue,
+            maxCandidates: maxValue,
+          },
+          current,
+          locked
+        )
+      : {};
   const dirty = Object.keys(changes).length > 0;
 
   const onSave = () => {

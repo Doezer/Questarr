@@ -730,7 +730,9 @@ export class SABnzbdClient implements DownloaderClient {
 
   async pauseDownload(id: string): Promise<{ success: boolean; message: string }> {
     try {
-      const url = this.getApiUrl("pause", { value: id });
+      // Per-job pause: mode=queue&name=pause&value=<nzo_id>.
+      // mode=pause is global and ignores value, pausing the entire SABnzbd queue.
+      const url = this.getApiUrl("queue", { name: "pause", value: id });
       const response = await this.fetchWithFallback(url);
       const data = await response.json();
 
@@ -749,7 +751,9 @@ export class SABnzbdClient implements DownloaderClient {
 
   async resumeDownload(id: string): Promise<{ success: boolean; message: string }> {
     try {
-      const url = this.getApiUrl("resume", { value: id });
+      // Per-job resume: mode=queue&name=resume&value=<nzo_id>.
+      // mode=resume is global and ignores value.
+      const url = this.getApiUrl("queue", { name: "resume", value: id });
       const response = await this.fetchWithFallback(url);
       const data = await response.json();
 

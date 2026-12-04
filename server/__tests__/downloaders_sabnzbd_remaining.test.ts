@@ -728,6 +728,42 @@ describe("sabnzbd remaining regression coverage", () => {
     expect(requestedUrls[2].searchParams.get("nzo_ids")).toBe("archived-job");
   });
 
+  it("pauses and resumes a single job via mode=queue&name=pause|resume (not global mode=pause)", async () => {
+    // mode=pause / mode=resume are global queue commands that ignore `value`.
+    // Per-job control must use mode=queue with name=pause|resume and value=<nzo_id>.
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ status: true, nzo_ids: ["sab-1"] }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ status: true, nzo_ids: ["sab-1"] }),
+      } as Response);
+
+    await expect(client.pauseDownload("sab-1")).resolves.toEqual({
+      success: true,
+      message: "NZB paused",
+    });
+    await expect(client.resumeDownload("sab-1")).resolves.toEqual({
+      success: true,
+      message: "NZB resumed",
+    });
+
+    const [pauseUrl, resumeUrl] = fetchWithFallbackSpy.mock.calls.map(
+      ([url]) => new URL(url as string)
+    );
+    expect(pauseUrl.searchParams.get("mode")).toBe("queue");
+    expect(pauseUrl.searchParams.get("name")).toBe("pause");
+    expect(pauseUrl.searchParams.get("value")).toBe("sab-1");
+    expect(resumeUrl.searchParams.get("mode")).toBe("queue");
+    expect(resumeUrl.searchParams.get("name")).toBe("resume");
+    expect(resumeUrl.searchParams.get("value")).toBe("sab-1");
+  });
+
   it("finds a non-archived job the nzo_ids filter misses by falling back to a large unfiltered page", async () => {
     // Real-world case: SABnzbd's `nzo_ids` filter can come back empty for a job
     // that's genuinely present (non-archived) in history, and an unfiltered

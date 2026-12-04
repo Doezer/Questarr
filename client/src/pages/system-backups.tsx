@@ -242,306 +242,307 @@ export default function SystemBackupsPage() {
     retentionNum <= 3650;
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
-      <PageHeader
-        title="Backups"
-        description="Save your library and settings, and restore them on this or another install."
-        actions={
-          <>
-            <input
-              ref={fileInput}
-              type="file"
-              accept=".zip,application/zip"
-              className="sr-only"
-              aria-label="Backup file to restore"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) setRestoreTarget({ kind: "upload", file });
-                e.target.value = "";
-              }}
-            />
-            <Button
-              variant="outline"
-              className="h-11 justify-center sm:h-9"
-              onClick={() => fileInput.current?.click()}
-            >
-              <Upload className="mr-2 h-4 w-4" aria-hidden="true" />
-              Restore from file
-            </Button>
-            <Button
-              className="h-11 justify-center sm:h-9"
-              disabled={running || createBackup.isPending}
-              onClick={() => createBackup.mutate()}
-            >
-              {running ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <DatabaseBackup className="mr-2 h-4 w-4" aria-hidden="true" />
-              )}
-              {running ? "Backing up…" : "Back up now"}
-            </Button>
-          </>
-        }
-      />
-
-      {isError && !data && (
-        <div className="mb-4 flex items-center gap-3 text-sm text-destructive">
-          <span>Could not load the backups.</span>
-          <Button variant="outline" size="sm" onClick={() => refetch()}>
-            Retry
-          </Button>
-        </div>
-      )}
-
-      {restoreDone && (
-        <Alert className="mb-4 border-emerald-700/50" role="status">
-          <RotateCcw className="h-4 w-4" aria-hidden="true" />
-          <AlertTitle>Restore ready</AlertTitle>
-          <AlertDescription>
-            {restoreDone.restarting
-              ? "Questarr is restarting to apply the backup. If it does not come back in a minute, start it again."
-              : "Restart Questarr to apply the backup. Nothing changes until you do."}
-          </AlertDescription>
-        </Alert>
-      )}
-
-      {data?.lastRestore && (
-        <Alert
-          variant={data.lastRestore.ok ? "default" : "destructive"}
-          className="mb-4"
-          role="status"
-        >
-          <AlertTitle>
-            {data.lastRestore.ok ? "Backup restored" : "The last restore failed"}
-          </AlertTitle>
-          <AlertDescription className="break-words">
-            {new Date(data.lastRestore.at).toLocaleString()}
-            {data.lastRestore.error
-              ? `: ${data.lastRestore.error}`
-              : `. Sign in again if asked.${data.lastRestore.warning ? ` ${data.lastRestore.warning}` : ""}`}{" "}
-            <button
-              type="button"
-              className="underline"
-              onClick={async () => {
-                await apiRequest("DELETE", "/api/system/backups/last-restore");
-                await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
-              }}
-            >
-              Dismiss
-            </button>
-          </AlertDescription>
-        </Alert>
-      )}
-
-      {data?.state.lastError && (
-        <Alert variant="destructive" className="mb-4">
-          <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-          <AlertTitle>The last backup failed</AlertTitle>
-          <AlertDescription className="break-words">{data.state.lastError}</AlertDescription>
-        </Alert>
-      )}
-
-      <Alert className="mb-4 border-amber-700/50">
-        <AlertTriangle className="h-4 w-4 text-amber-400" aria-hidden="true" />
-        <AlertTitle>Keep backups private</AlertTitle>
-        <AlertDescription>
-          A backup holds your password hashes and sign-in secrets, which is as good as full access
-          to Questarr. Store it somewhere only you can reach.
-          {env?.encryptionKeySource === "env" && (
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
+        <PageHeader
+          title="Backups"
+          description="Save your library and settings, and restore them on this or another install."
+          actions={
             <>
-              {" "}
-              Your credential encryption key comes from the <code>
-                CREDENTIALS_ENCRYPTION_KEY
-              </code>{" "}
-              environment variable and is <strong>not</strong> in the backup: keep it, or restored
-              indexer and downloader passwords will not decrypt.
+              <input
+                ref={fileInput}
+                type="file"
+                accept=".zip,application/zip"
+                className="sr-only"
+                aria-label="Backup file to restore"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) setRestoreTarget({ kind: "upload", file });
+                  e.target.value = "";
+                }}
+              />
+              <Button
+                variant="outline"
+                className="h-11 justify-center sm:h-9"
+                onClick={() => fileInput.current?.click()}
+              >
+                <Upload className="mr-2 h-4 w-4" aria-hidden="true" />
+                Restore from file
+              </Button>
+              <Button
+                className="h-11 justify-center sm:h-9"
+                disabled={running || createBackup.isPending}
+                onClick={() => createBackup.mutate()}
+              >
+                {running ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <DatabaseBackup className="mr-2 h-4 w-4" aria-hidden="true" />
+                )}
+                {running ? "Backing up…" : "Back up now"}
+              </Button>
             </>
-          )}
-          {env?.jwtSecretSource === "env" && (
-            <>
-              {" "}
-              Your <code>JWT_SECRET</code> is also set in the environment and is not included.
-            </>
-          )}
-        </AlertDescription>
-      </Alert>
-
-      <section
-        aria-labelledby="backup-settings-heading"
-        className="mb-6 rounded-lg border border-[#374151]/40 bg-card p-4"
-      >
-        <h2 id="backup-settings-heading" className="mb-3 text-base font-semibold">
-          Schedule
-        </h2>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="backup-interval">Back up every (days)</Label>
-            <Input
-              id="backup-interval"
-              inputMode="numeric"
-              className="h-11 sm:h-10"
-              value={interval}
-              onChange={(e) => setIntervalDays(e.target.value)}
-            />
-            <p className="text-xs text-muted-foreground">0 turns scheduled backups off.</p>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="backup-retention">Keep scheduled backups (days)</Label>
-            <Input
-              id="backup-retention"
-              inputMode="numeric"
-              className="h-11 sm:h-10"
-              value={retention}
-              onChange={(e) => setRetention(e.target.value)}
-            />
-            <p className="text-xs text-muted-foreground">
-              Manual and before-restore backups are never deleted automatically.
-            </p>
-          </div>
-          <div className="flex items-start gap-3 pt-6">
-            <Switch
-              id="backup-screenshots"
-              checked={screenshots}
-              onCheckedChange={setScreenshots}
-              aria-label="Include journal screenshots"
-            />
-            <Label htmlFor="backup-screenshots" className="leading-snug">
-              Include journal screenshots
-              <span className="block text-xs font-normal text-muted-foreground">
-                Can make backups much larger.
-              </span>
-            </Label>
-          </div>
-        </div>
-        <Button
-          className="mt-4 h-11 w-full sm:h-9 sm:w-auto"
-          disabled={!settingsLoaded || !settingsValid || saveSettings.isPending}
-          onClick={() =>
-            saveSettings.mutate({
-              intervalDays: intervalNum,
-              retentionDays: retentionNum,
-              includeScreenshots: screenshots,
-            })
           }
+        />
+
+        {isError && !data && (
+          <div className="mb-4 flex items-center gap-3 text-sm text-destructive">
+            <span>Could not load the backups.</span>
+            <Button variant="outline" size="sm" onClick={() => refetch()}>
+              Retry
+            </Button>
+          </div>
+        )}
+
+        {restoreDone && (
+          <Alert className="mb-4 border-emerald-700/50" role="status">
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            <AlertTitle>Restore ready</AlertTitle>
+            <AlertDescription>
+              {restoreDone.restarting
+                ? "Questarr is restarting to apply the backup. If it does not come back in a minute, start it again."
+                : "Restart Questarr to apply the backup. Nothing changes until you do."}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {data?.lastRestore && (
+          <Alert
+            variant={data.lastRestore.ok ? "default" : "destructive"}
+            className="mb-4"
+            role="status"
+          >
+            <AlertTitle>
+              {data.lastRestore.ok ? "Backup restored" : "The last restore failed"}
+            </AlertTitle>
+            <AlertDescription className="break-words">
+              {new Date(data.lastRestore.at).toLocaleString()}
+              {data.lastRestore.error
+                ? `: ${data.lastRestore.error}`
+                : `. Sign in again if asked.${data.lastRestore.warning ? ` ${data.lastRestore.warning}` : ""}`}{" "}
+              <button
+                type="button"
+                className="underline"
+                onClick={async () => {
+                  await apiRequest("DELETE", "/api/system/backups/last-restore");
+                  await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+                }}
+              >
+                Dismiss
+              </button>
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {data?.state.lastError && (
+          <Alert variant="destructive" className="mb-4">
+            <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+            <AlertTitle>The last backup failed</AlertTitle>
+            <AlertDescription className="break-words">{data.state.lastError}</AlertDescription>
+          </Alert>
+        )}
+
+        <Alert className="mb-4 border-amber-700/50">
+          <AlertTriangle className="h-4 w-4 text-amber-400" aria-hidden="true" />
+          <AlertTitle>Keep backups private</AlertTitle>
+          <AlertDescription>
+            A backup holds your password hashes and sign-in secrets, which is as good as full access
+            to Questarr. Store it somewhere only you can reach.
+            {env?.encryptionKeySource === "env" && (
+              <>
+                {" "}
+                Your credential encryption key comes from the{" "}
+                <code>CREDENTIALS_ENCRYPTION_KEY</code> environment variable and is{" "}
+                <strong>not</strong> in the backup: keep it, or restored indexer and downloader
+                passwords will not decrypt.
+              </>
+            )}
+            {env?.jwtSecretSource === "env" && (
+              <>
+                {" "}
+                Your <code>JWT_SECRET</code> is also set in the environment and is not included.
+              </>
+            )}
+          </AlertDescription>
+        </Alert>
+
+        <section
+          aria-labelledby="backup-settings-heading"
+          className="mb-6 rounded-lg border border-[#374151]/40 bg-card p-4"
         >
-          Save schedule
-        </Button>
-      </section>
+          <h2 id="backup-settings-heading" className="mb-3 text-base font-semibold">
+            Schedule
+          </h2>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="backup-interval">Back up every (days)</Label>
+              <Input
+                id="backup-interval"
+                inputMode="numeric"
+                className="h-11 sm:h-10"
+                value={interval}
+                onChange={(e) => setIntervalDays(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">0 turns scheduled backups off.</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="backup-retention">Keep scheduled backups (days)</Label>
+              <Input
+                id="backup-retention"
+                inputMode="numeric"
+                className="h-11 sm:h-10"
+                value={retention}
+                onChange={(e) => setRetention(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                Manual and before-restore backups are never deleted automatically.
+              </p>
+            </div>
+            <div className="flex items-start gap-3 pt-6">
+              <Switch
+                id="backup-screenshots"
+                checked={screenshots}
+                onCheckedChange={setScreenshots}
+                aria-label="Include journal screenshots"
+              />
+              <Label htmlFor="backup-screenshots" className="leading-snug">
+                Include journal screenshots
+                <span className="block text-xs font-normal text-muted-foreground">
+                  Can make backups much larger.
+                </span>
+              </Label>
+            </div>
+          </div>
+          <Button
+            className="mt-4 h-11 w-full sm:h-9 sm:w-auto"
+            disabled={!settingsLoaded || !settingsValid || saveSettings.isPending}
+            onClick={() =>
+              saveSettings.mutate({
+                intervalDays: intervalNum,
+                retentionDays: retentionNum,
+                includeScreenshots: screenshots,
+              })
+            }
+          >
+            Save schedule
+          </Button>
+        </section>
 
-      <h2 className="mb-3 text-base font-semibold">Saved backups</h2>
-      {backups.length === 0 ? (
-        <div className="flex h-40 flex-col items-center justify-center text-slate-500">
-          <Archive className="mb-3 h-10 w-10 opacity-30" aria-hidden="true" />
-          <p className="text-sm">No backup yet</p>
-        </div>
-      ) : (
-        <ul className="flex flex-col gap-3" aria-label="Saved backups">
-          {backups.map((b) => (
-            <li
-              key={b.name}
-              className="flex flex-col gap-3 rounded-lg border border-[#374151]/40 bg-card p-4 sm:flex-row sm:items-center sm:justify-between"
-              data-testid={`backup-${b.name}`}
-            >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium text-white">{formatDate(b.createdAt)}</span>
-                  <Badge variant="outline">{KIND_LABEL[b.kind]}</Badge>
-                  {!b.manifest && (
-                    <Badge className="border-red-700/50 bg-red-900/40 text-red-400">
-                      Unreadable
-                    </Badge>
-                  )}
+        <h2 className="mb-3 text-base font-semibold">Saved backups</h2>
+        {backups.length === 0 ? (
+          <div className="flex h-40 flex-col items-center justify-center text-slate-500">
+            <Archive className="mb-3 h-10 w-10 opacity-30" aria-hidden="true" />
+            <p className="text-sm">No backup yet</p>
+          </div>
+        ) : (
+          <ul className="flex flex-col gap-3" aria-label="Saved backups">
+            {backups.map((b) => (
+              <li
+                key={b.name}
+                className="flex flex-col gap-3 rounded-lg border border-[#374151]/40 bg-card p-4 sm:flex-row sm:items-center sm:justify-between"
+                data-testid={`backup-${b.name}`}
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-white">{formatDate(b.createdAt)}</span>
+                    <Badge variant="outline">{KIND_LABEL[b.kind]}</Badge>
+                    {!b.manifest && (
+                      <Badge className="border-red-700/50 bg-red-900/40 text-red-400">
+                        Unreadable
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="mt-1 break-all text-xs text-muted-foreground">
+                    {formatSize(b.size)}
+                    {b.manifest && ` · Questarr ${b.manifest.appVersion}`}
+                    {b.manifest?.includesScreenshots && " · with screenshots"}
+                  </p>
                 </div>
-                <p className="mt-1 break-all text-xs text-muted-foreground">
-                  {formatSize(b.size)}
-                  {b.manifest && ` · Questarr ${b.manifest.appVersion}`}
-                  {b.manifest?.includesScreenshots && " · with screenshots"}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="secondary"
-                  className="h-11 flex-1 sm:h-9 sm:flex-none"
-                  onClick={() => downloadBackup(b)}
-                  aria-label={`Download backup from ${formatDate(b.createdAt)}`}
-                >
-                  <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                  Download
-                </Button>
-                <Button
-                  variant="secondary"
-                  className="h-11 flex-1 sm:h-9 sm:flex-none"
-                  disabled={!b.manifest}
-                  onClick={() => setRestoreTarget({ kind: "stored", backup: b })}
-                  aria-label={`Restore backup from ${formatDate(b.createdAt)}`}
-                >
-                  <RotateCcw className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                  Restore
-                </Button>
-                <Button
-                  variant="outline"
-                  className="h-11 w-11 p-0 sm:h-9 sm:w-9"
-                  onClick={() => setDeleteTarget(b)}
-                  aria-label={`Delete backup from ${formatDate(b.createdAt)}`}
-                >
-                  <Trash2 className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="secondary"
+                    className="h-11 flex-1 sm:h-9 sm:flex-none"
+                    onClick={() => downloadBackup(b)}
+                    aria-label={`Download backup from ${formatDate(b.createdAt)}`}
+                  >
+                    <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                    Download
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    className="h-11 flex-1 sm:h-9 sm:flex-none"
+                    disabled={!b.manifest}
+                    onClick={() => setRestoreTarget({ kind: "stored", backup: b })}
+                    aria-label={`Restore backup from ${formatDate(b.createdAt)}`}
+                  >
+                    <RotateCcw className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                    Restore
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="h-11 w-11 p-0 sm:h-9 sm:w-9"
+                    onClick={() => setDeleteTarget(b)}
+                    aria-label={`Delete backup from ${formatDate(b.createdAt)}`}
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
 
-      <AlertDialog
-        open={restoreTarget !== null}
-        onOpenChange={(o) => !o && !restore.isPending && setRestoreTarget(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Restore this backup?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Everything in your library and settings is replaced by the backup, and sign-ins may
-              stop working. A backup of the current state is saved first, and the restore is applied
-              when Questarr restarts.
-              {env && !env.restartsAutomatically && " You will need to restart it yourself."}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={restore.isPending}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={restore.isPending}
-              onClick={(e) => {
-                e.preventDefault();
-                if (restoreTarget) restore.mutate(restoreTarget);
-              }}
-            >
-              {restore.isPending ? "Checking the backup…" : "Restore"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        <AlertDialog
+          open={restoreTarget !== null}
+          onOpenChange={(o) => !o && !restore.isPending && setRestoreTarget(null)}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Restore this backup?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Everything in your library and settings is replaced by the backup, and sign-ins may
+                stop working. A backup of the current state is saved first, and the restore is
+                applied when Questarr restarts.
+                {env && !env.restartsAutomatically && " You will need to restart it yourself."}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={restore.isPending}>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                disabled={restore.isPending}
+                onClick={(e) => {
+                  e.preventDefault();
+                  if (restoreTarget) restore.mutate(restoreTarget);
+                }}
+              >
+                {restore.isPending ? "Checking the backup…" : "Restore"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
-      <AlertDialog open={deleteTarget !== null} onOpenChange={(o) => !o && setDeleteTarget(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete this backup?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The file is removed from the server and cannot be recovered.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (deleteTarget) deleteBackup.mutate(deleteTarget.name);
-                setDeleteTarget(null);
-              }}
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        <AlertDialog open={deleteTarget !== null} onOpenChange={(o) => !o && setDeleteTarget(null)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete this backup?</AlertDialogTitle>
+              <AlertDialogDescription>
+                The file is removed from the server and cannot be recovered.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  if (deleteTarget) deleteBackup.mutate(deleteTarget.name);
+                  setDeleteTarget(null);
+                }}
+              >
+                Delete
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
     </div>
   );
 }

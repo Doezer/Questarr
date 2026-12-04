@@ -111,64 +111,52 @@ async function checkWritable(dir: string): Promise<string | null> {
   }
 }
 
-export async function checkPaths(): Promise<SetupCheck[]> {
-  const checks: SetupCheck[] = [];
-  const config = await storage.getImportConfig();
-  const libraryRoot = config.libraryRoot?.trim();
-
+async function checkLibraryRoot(libraryRoot: string | undefined): Promise<SetupCheck> {
+  const base = { id: "library-root", group: "paths" as const, title: "Library root" };
   if (!libraryRoot) {
-    checks.push({
-      id: "library-root",
-      group: "paths",
-      title: "Library root",
+    return {
+      ...base,
       status: "fail",
       message: "No library root is configured.",
       fix: "Set the library root in Settings > Import so imported games have a destination.",
-    });
-  } else {
-    const health = await probeRootFolder(libraryRoot);
-    if (!health.accessible) {
-      checks.push({
-        id: "library-root",
-        group: "paths",
-        title: "Library root",
-        status: "fail",
-        message: `${libraryRoot} is not accessible: ${health.error ?? "unknown error"}.`,
-        fix: "Check that the folder exists and is mounted into the container (Docker: add a volume for it), then fix its permissions for the user Questarr runs as.",
-      });
-    } else {
-      const writeError = await checkWritable(libraryRoot);
-      if (writeError) {
-        checks.push({
-          id: "library-root",
-          group: "paths",
-          title: "Library root",
-          status: "fail",
-          message: `${libraryRoot} exists but is not writable: ${writeError}.`,
-          fix: "Imports need write access. Fix ownership or permissions (PUID/PGID in Docker) and make sure the volume is not mounted read-only.",
-        });
-      } else if (health.diskFreeBytes !== null && health.diskFreeBytes < LOW_DISK_BYTES) {
-        checks.push({
-          id: "library-root",
-          group: "paths",
-          title: "Library root",
-          status: "warn",
-          message: `${libraryRoot} is writable but only ${GB(health.diskFreeBytes)} is free.`,
-          fix: "Free up disk space before importing large games.",
-        });
-      } else {
-        const free = health.diskFreeBytes === null ? "" : `, ${GB(health.diskFreeBytes)} free`;
-        checks.push({
-          id: "library-root",
-          group: "paths",
-          title: "Library root",
-          status: "pass",
-          message: `${libraryRoot} exists and is writable${free}.`,
-        });
-      }
-    }
+    };
   }
+  const health = await probeRootFolder(libraryRoot);
+  if (!health.accessible) {
+    return {
+      ...base,
+      status: "fail",
+      message: `${libraryRoot} is not accessible: ${health.error ?? "unknown error"}.`,
+      fix: "Check that the folder exists and is mounted into the container (Docker: add a volume for it), then fix its permissions for the user Questarr runs as.",
+    };
+  }
+  const writeError = await checkWritable(libraryRoot);
+  if (writeError) {
+    return {
+      ...base,
+      status: "fail",
+      message: `${libraryRoot} exists but is not writable: ${writeError}.`,
+      fix: "Imports need write access. Fix ownership or permissions (PUID/PGID in Docker) and make sure the volume is not mounted read-only.",
+    };
+  }
+  if (health.diskFreeBytes !== null && health.diskFreeBytes < LOW_DISK_BYTES) {
+    return {
+      ...base,
+      status: "warn",
+      message: `${libraryRoot} is writable but only ${GB(health.diskFreeBytes)} is free.`,
+      fix: "Free up disk space before importing large games.",
+    };
+  }
+  const free = health.diskFreeBytes === null ? "" : `, ${GB(health.diskFreeBytes)} free`;
+  return {
+    ...base,
+    status: "pass",
+    message: `${libraryRoot} exists and is writable${free}.`,
+  };
+}
 
+async function checkRootFolders(): Promise<SetupCheck[]> {
+  const checks: SetupCheck[] = [];
   const rootFolders = await storage.getAllRootFolders();
   for (const folder of rootFolders) {
     const health = await probeRootFolder(folder.path);
@@ -195,54 +183,73 @@ export async function checkPaths(): Promise<SetupCheck[]> {
       checks.push({ ...base, status: "pass", message: "Readable." });
     }
   }
+  return checks;
+}
+
+type PathMapping = Awaited<ReturnType<typeof storage.getPathMappings>>[number];
+
+async function checkPathMapping(
+  mapping: PathMapping,
+  transferMode: string | undefined,
+  libraryDev: number | string | null
+): Promise<SetupCheck> {
+  const base = {
+    id: `path-mapping-${mapping.id}`,
+    group: "paths" as const,
+    title: `Path mapping ${mapping.remotePath} → ${mapping.localPath}`,
+  };
+  const localDev = await dirDevice(path.resolve(mapping.localPath));
+  if (localDev === null) {
+    return {
+      ...base,
+      status: "fail",
+      message: `The local path ${mapping.localPath} does not exist or is not a folder inside Questarr.`,
+      fix: "The local path is as Questarr sees it. In Docker, mount the downloader's download folder into the Questarr container and use that container path here.",
+    };
+  }
+  try {
+    await fs.promises.access(mapping.localPath, fs.constants.R_OK);
+  } catch (error) {
+    return {
+      ...base,
+      status: "fail",
+      message: `The local path is not readable: ${errText(error)}.`,
+      fix: "Give the Questarr user read access to the download folder.",
+    };
+  }
+  if (transferMode === "hardlink" && libraryDev !== null && libraryDev !== localDev) {
+    return {
+      ...base,
+      status: "warn",
+      message:
+        "Downloads and the library root are on different filesystems, so hardlinks are impossible.",
+      fix: "Mount one parent folder (for example /data) that contains both the downloads and the library, or switch the transfer mode to copy or move in Settings > Import.",
+    };
+  }
+  if (transferMode === "hardlink" && libraryDev !== null) {
+    return {
+      ...base,
+      status: "pass",
+      message: "Readable, same filesystem as the library root (hardlinks possible).",
+    };
+  }
+  return { ...base, status: "pass", message: "Readable." };
+}
+
+export async function checkPaths(): Promise<SetupCheck[]> {
+  const config = await storage.getImportConfig();
+  const libraryRoot = config.libraryRoot?.trim();
+
+  const checks: SetupCheck[] = [await checkLibraryRoot(libraryRoot)];
+  checks.push(...(await checkRootFolders()));
 
   const mappings = await storage.getPathMappings();
   const libraryDev = libraryRoot ? await dirDevice(path.resolve(libraryRoot)) : null;
-  for (const mapping of mappings) {
-    const base = {
-      id: `path-mapping-${mapping.id}`,
-      group: "paths" as const,
-      title: `Path mapping ${mapping.remotePath} → ${mapping.localPath}`,
-    };
-    const localDev = await dirDevice(path.resolve(mapping.localPath));
-    if (localDev === null) {
-      checks.push({
-        ...base,
-        status: "fail",
-        message: `The local path ${mapping.localPath} does not exist or is not a folder inside Questarr.`,
-        fix: "The local path is as Questarr sees it. In Docker, mount the downloader's download folder into the Questarr container and use that container path here.",
-      });
-      continue;
-    }
-    try {
-      await fs.promises.access(mapping.localPath, fs.constants.R_OK);
-    } catch (error) {
-      checks.push({
-        ...base,
-        status: "fail",
-        message: `The local path is not readable: ${errText(error)}.`,
-        fix: "Give the Questarr user read access to the download folder.",
-      });
-      continue;
-    }
-    if (config.transferMode === "hardlink" && libraryDev !== null && libraryDev !== localDev) {
-      checks.push({
-        ...base,
-        status: "warn",
-        message:
-          "Downloads and the library root are on different filesystems, so hardlinks are impossible.",
-        fix: "Mount one parent folder (for example /data) that contains both the downloads and the library, or switch the transfer mode to copy or move in Settings > Import.",
-      });
-    } else if (config.transferMode === "hardlink" && libraryDev !== null) {
-      checks.push({
-        ...base,
-        status: "pass",
-        message: "Readable, same filesystem as the library root (hardlinks possible).",
-      });
-    } else {
-      checks.push({ ...base, status: "pass", message: "Readable." });
-    }
-  }
+  checks.push(
+    ...(await Promise.all(
+      mappings.map((mapping) => checkPathMapping(mapping, config.transferMode, libraryDev))
+    ))
+  );
   if (mappings.length === 0) {
     checks.push({
       id: "path-mappings-none",

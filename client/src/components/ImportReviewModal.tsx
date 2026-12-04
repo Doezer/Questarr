@@ -38,6 +38,20 @@ interface ImportReviewModalProps {
   passwordRequired?: boolean;
 }
 
+function isNotFound(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404;
+}
+
+/** Poll every 1.5 s until a terminal result or a 404 (the server forgot the operation). */
+function operationPollInterval(query: {
+  state: { data: ImportOperation | undefined; error: unknown };
+}): number | false {
+  const { data, error } = query.state;
+  if (data && data.status !== "running") return false;
+  if (isNotFound(error)) return false;
+  return 1500;
+}
+
 export default function ImportReviewModal({
   open,
   onOpenChange,
@@ -114,19 +128,12 @@ export default function ImportReviewModal({
     queryKey: [`/api/imports/operations/${operationId}`],
     enabled: open && !!operationId,
     retry: false,
-    refetchInterval: (query) => {
-      const data = query.state.data;
-      if (data && data.status !== "running") return false;
-      const err = query.state.error;
-      if (err instanceof ApiError && err.status === 404) return false;
-      return 1500;
-    },
+    refetchInterval: operationPollInterval,
   });
   // A 404 just means "nothing to restore"; anything else leaves us unsure whether an import is
   // already running, so review actions stay locked until the check succeeds.
-  const restoreFailed =
-    !!restoreError && !(restoreError instanceof ApiError && restoreError.status === 404);
-  const operationLost = operationError instanceof ApiError && operationError.status === 404;
+  const restoreFailed = !!restoreError && !isNotFound(restoreError);
+  const operationLost = isNotFound(operationError);
 
   const planUrl = sourcePath
     ? `/api/imports/${downloadId}/plan?sourcePath=${encodeURIComponent(sourcePath)}`

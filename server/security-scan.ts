@@ -59,13 +59,20 @@ const EXECUTABLE_MAGIC: readonly Buffer[] = [
   Buffer.from([0xd0, 0xcf, 0x11, 0xe0]), // OLE (MSI)
 ];
 
+const TAR_MAGIC_OFFSET = 257;
+const TAR_MAGIC = Buffer.from("ustar");
+
 async function startsLikeExecutableOrArchive(file: string): Promise<boolean> {
   const handle = await fs.open(file, "r");
   try {
-    const head = Buffer.alloc(4);
-    const { bytesRead } = await fs.read(handle, head, 0, 4, 0);
+    const head = Buffer.alloc(TAR_MAGIC_OFFSET + TAR_MAGIC.length);
+    const { bytesRead } = await fs.read(handle, head, 0, head.length, 0);
     const start = head.subarray(0, bytesRead);
-    return EXECUTABLE_MAGIC.some((magic) => start.subarray(0, magic.length).equals(magic));
+    if (EXECUTABLE_MAGIC.some((magic) => start.subarray(0, magic.length).equals(magic))) {
+      return true;
+    }
+    // POSIX tar keeps its signature at offset 257, not at the start of the file.
+    return start.subarray(TAR_MAGIC_OFFSET, TAR_MAGIC_OFFSET + TAR_MAGIC.length).equals(TAR_MAGIC);
   } finally {
     await fs.close(handle);
   }

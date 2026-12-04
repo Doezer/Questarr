@@ -462,6 +462,22 @@ describe("SecurityScanService.scan", () => {
     expect(result).toMatchObject({ blocked: false, incomplete: true, source: "clamav" });
   });
 
+  it("still holds the download when an oversized .bin is a tar archive", async () => {
+    const dir = path.join(tmpDir, "release-disguised-tar");
+    fs.mkdirSync(dir);
+    const header = Buffer.alloc(262);
+    header.write("ustar", 257);
+    fs.writeFileSync(path.join(dir, "payload.bin"), header);
+    fs.truncateSync(path.join(dir, "payload.bin"), 2 ** 31);
+    vi.mocked(resolveSafeAddress).mockResolvedValue({ address: "10.0.0.5", family: 4 });
+    clamAvTestState.responseQueue = ["RESET:INSTREAM size limit exceeded. ERROR\0"];
+    const service = new SecurityScanService(
+      mockStorage({ "security.clamav.enabled": "true", "security.clamav.host": "clamav" })
+    );
+    const result = await service.scan(dir);
+    expect(result).toMatchObject({ blocked: false, incomplete: true, source: "clamav" });
+  });
+
   it("still holds the download when an oversized file is not plain game data", async () => {
     const dir = path.join(tmpDir, "release-oversized-archive");
     fs.mkdirSync(dir);

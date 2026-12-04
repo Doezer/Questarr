@@ -169,7 +169,7 @@ export default function PlayingPage() {
           )}
         </div>
 
-        <QuestsCard />
+        <QuestsCard defaultCollapsed />
 
         <PageToolbar
           search={searchQuery}

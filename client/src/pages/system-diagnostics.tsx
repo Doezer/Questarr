@@ -122,69 +122,75 @@ export default function SystemDiagnosticsPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6">
-      <PageHeader
-        title="Diagnostics"
-        description="Checks your setup (paths, hardlinks, indexers, download clients, tools) and explains how to fix what is wrong. Nothing is changed."
-        actions={
-          <>
-            {report && (
-              <Button variant="outline" className="h-11 justify-center sm:h-9" onClick={copyReport}>
-                <Clipboard className="mr-2 h-4 w-4" aria-hidden="true" />
-                Copy report
-              </Button>
-            )}
-            <Button
-              className="h-11 justify-center sm:h-9"
-              onClick={() => run.mutate()}
-              disabled={run.isPending}
-            >
-              {run.isPending ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Play className="mr-2 h-4 w-4" aria-hidden="true" />
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6">
+        <PageHeader
+          title="Diagnostics"
+          description="Checks your setup (paths, hardlinks, indexers, download clients, tools) and explains how to fix what is wrong. Nothing is changed."
+          actions={
+            <>
+              {report && (
+                <Button
+                  variant="outline"
+                  className="h-11 justify-center sm:h-9"
+                  onClick={copyReport}
+                >
+                  <Clipboard className="mr-2 h-4 w-4" aria-hidden="true" />
+                  Copy report
+                </Button>
               )}
-              {report ? "Run again" : "Run checks"}
-            </Button>
-          </>
-        }
-      />
+              <Button
+                className="h-11 justify-center sm:h-9"
+                onClick={() => run.mutate()}
+                disabled={run.isPending}
+              >
+                {run.isPending ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Play className="mr-2 h-4 w-4" aria-hidden="true" />
+                )}
+                {report ? "Run again" : "Run checks"}
+              </Button>
+            </>
+          }
+        />
 
-      {!report && !run.isPending && (
-        <div className="flex h-48 flex-col items-center justify-center text-center text-muted-foreground">
-          <Stethoscope className="mb-3 h-10 w-10 opacity-30" aria-hidden="true" />
-          <p className="text-sm">Run the checks to see what needs attention.</p>
-        </div>
-      )}
-      {run.isPending && !report && (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          Checking indexers and download clients…
-        </p>
-      )}
-
-      {report && (
-        <div aria-live="polite">
-          <p className="mb-4 text-sm text-muted-foreground" data-testid="setup-check-summary">
-            {report.summary.fail} failed · {report.summary.warn} warnings · {report.summary.pass}{" "}
-            passed
-          </p>
-          <div className="flex flex-col gap-6">
-            {groups.map(({ group, checks }) => (
-              <section key={group} aria-labelledby={`setup-group-${group}`}>
-                <h2 id={`setup-group-${group}`} className="mb-2 text-lg font-semibold">
-                  {GROUP_LABELS[group]}
-                </h2>
-                <ul className="flex flex-col gap-2">
-                  {checks.map((check) => (
-                    <CheckRow key={check.id} check={check} />
-                  ))}
-                </ul>
-              </section>
-            ))}
+        {!report && !run.isPending && (
+          <div className="flex h-48 flex-col items-center justify-center text-center text-muted-foreground">
+            <Stethoscope className="mb-3 h-10 w-10 opacity-30" aria-hidden="true" />
+            <p className="text-sm">Run the checks to see what needs attention.</p>
           </div>
-        </div>
-      )}
+        )}
+        {run.isPending && !report && (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            Checking indexers and download clients…
+          </p>
+        )}
+
+        {report && (
+          <div aria-live="polite">
+            <p className="mb-4 text-sm text-muted-foreground" data-testid="setup-check-summary">
+              {report.summary.fail} failed · {report.summary.warn} warnings · {report.summary.pass}{" "}
+              passed
+            </p>
+            <div className="flex flex-col gap-6">
+              {groups.map(({ group, checks }) => (
+                <section key={group} aria-labelledby={`setup-group-${group}`}>
+                  <h2 id={`setup-group-${group}`} className="mb-2 text-lg font-semibold">
+                    {GROUP_LABELS[group]}
+                  </h2>
+                  <ul className="flex flex-col gap-2">
+                    {checks.map((check) => (
+                      <CheckRow key={check.id} check={check} />
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

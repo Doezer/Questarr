@@ -5,12 +5,17 @@ name: Windows
 # build/start smoke test on windows-latest, so path-separator, file-locking and native-module
 # regressions show up before a release rather than in a user's bug report.
 
-# Slow and not needed on every push, so it runs weekly and on demand, plus on pull requests
-# that change this workflow.
+# Slow and not needed on every push, so it runs weekly, on demand, when a release tag is pushed,
+# and on pull requests that change this workflow.
 on:
   schedule:
     - cron: "0 4 * * 0"
   workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+      # Weekly development pre-releases are already covered by the schedule above
+      - "!v*-dev.*"
   pull_request:
     branches: [main, release/*]
     paths:
@@ -36,7 +41,7 @@ jobs:
           egress-policy: audit
 
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.2.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -108,7 +113,7 @@ jobs:
           egress-policy: audit
 
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.2.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -181,7 +186,7 @@ jobs:
           egress-policy: audit
 
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.2.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 

@@ -1,0 +1,90 @@
+name: Release archives
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to build the Linux and macOS archives for (e.g. v1.6.1-dev.20261130)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  tarball:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            arch: x64
+            runner: ubuntu-22.04
+          - os: linux
+            arch: arm64
+            runner: ubuntu-22.04-arm
+          - os: macos
+            arch: arm64
+            runner: macos-15
+          - os: macos
+            arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+
+      - name: Checkout the packaging scripts of this workflow's revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: packaging
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Use the packaging scripts with the selected tag's sources
+        env:
+          TARGET_OS: ${{ matrix.os }}
+        run: |
+          mkdir -p "scripts/${TARGET_OS}"
+          cp "packaging/scripts/${TARGET_OS}/build-tarball.sh" "scripts/${TARGET_OS}/build-tarball.sh"
+
+      - name: Setup Node.js 22.x
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.x
+          package-manager-cache: false
+
+      - name: Build the tarball
+        env:
+          TARGET_OS: ${{ matrix.os }}
+          TAG: ${{ inputs.tag }}
+        run: QUESTARR_VERSION="${TAG#v}" scripts/${TARGET_OS}/build-tarball.sh release-assets
+
+      - name: Read the release state
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          draft=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate --jq ".[] | select(.tag_name == \"${TAG}\") | .draft" | head -n1)
+          if [ "${draft}" != "true" ] && [ "${draft}" != "false" ]; then
+            echo "::error::No release found for ${TAG}"
+            exit 1
+          fi
+          echo "draft=${draft}" >> "$GITHUB_OUTPUT"
+
+      - name: Attach the tarball to the release
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          tag_name: ${{ inputs.tag }}
+          draft: ${{ steps.release.outputs.draft == 'true' }}
+          files: |
+            release-assets/*.tar.gz
+            release-assets/*.sha256

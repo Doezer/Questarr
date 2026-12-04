@@ -447,6 +447,32 @@ describe("integration API", () => {
       expect(res.body.unmatched).toEqual([{ externalId: "pn-9", title: "A Game Not In Questarr" }]);
     });
 
+    it("never matches two different titles that both normalize to an empty key", async () => {
+      (storage.getUserGames as Mock).mockResolvedValue([
+        ...library,
+        { id: "game-jp", title: "逆転裁判", status: "owned", steamAppId: null },
+      ]);
+
+      const res = await withKey(request(app).post("/api/integration/library/sync")).send({
+        games: [{ title: "大神", externalId: "pn-jp" }],
+      });
+
+      expect(res.body.matched).toHaveLength(0);
+      expect(res.body.unmatched).toEqual([{ externalId: "pn-jp", title: "大神" }]);
+    });
+
+    it("still matches a symbol-only title through its Steam app id", async () => {
+      (storage.getUserGames as Mock).mockResolvedValue([
+        { id: "game-jp", title: "逆転裁判", status: "owned", steamAppId: 1234 },
+      ]);
+
+      const res = await withKey(request(app).post("/api/integration/library/sync")).send({
+        games: [{ title: "大神", steamAppId: 1234 }],
+      });
+
+      expect(res.body.matched[0].gameId).toBe("game-jp");
+    });
+
     it("leaves statuses alone unless markInstalledAsOwned is set", async () => {
       const res = await withKey(request(app).post("/api/integration/library/sync")).send({
         games: [{ title: "The Witcher 3: Wild Hunt", installed: true }],

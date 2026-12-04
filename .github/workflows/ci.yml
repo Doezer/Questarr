@@ -50,7 +50,7 @@ jobs:
           secure-registry: true
 
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.2.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -135,7 +135,7 @@ jobs:
           secure-registry: true
 
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.2.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -198,7 +198,7 @@ jobs:
           secure-registry: true
 
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.2.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -246,7 +246,7 @@ jobs:
             www.rarlab.com:443
 
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.2.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -304,3 +304,64 @@ jobs:
           echo "$status" | grep -q '{' || { echo "::error::Unexpected /api/auth/status response"; exit 1; }
           docker exec questarr-smoke ls /app/data
           docker rm -f questarr-smoke
+
+      # Same image against a real Postgres server. The unit tests run Postgres through PGlite
+      # (in-process), which cannot see problems specific to the real driver: pg pool and
+      # connection handling, the advisory lock around migrations, or a migration file that
+      # only a real server rejects. Restarting the container re-runs the migrator on a
+      # database that is already up to date, which must be a no-op.
+      - name: Smoke test Docker image on Postgres
+        run: |
+          pg_password=$(openssl rand -hex 16)
+          docker network create questarr-pg-net
+          docker run -d --name questarr-pg --network questarr-pg-net \
+            -e POSTGRES_USER=questarr -e POSTGRES_PASSWORD="$pg_password" -e POSTGRES_DB=questarr \
+            postgres:17-alpine
+          # Probe over TCP: the postgres image first runs a temporary server that listens only
+          # on its Unix socket while initializing, and a socket probe would pass too early.
+          pg_ready=false
+          for i in $(seq 1 30); do
+            if docker exec questarr-pg pg_isready -h 127.0.0.1 -U questarr -d questarr; then
+              pg_ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$pg_ready" != true ]; then
+            echo "::error::Postgres did not become ready"
+            docker logs questarr-pg
+            exit 1
+          fi
+          docker volume create questarr-pg-smoke-data
+          docker run -d --name questarr-pg-app --network questarr-pg-net -p 5001:5000 \
+            -e DB_DIALECT=postgres \
+            -e DATABASE_URL="postgres://questarr:${pg_password}@questarr-pg:5432/questarr" \
+            -v questarr-pg-smoke-data:/app/data questarr:test
+          wait_healthy() {
+            for i in $(seq 1 45); do
+              code=$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' http://localhost:5001/api/health) || code=000
+              if [ "$code" = "200" ]; then
+                return 0
+              fi
+              if [ "$(docker inspect -f '{{.State.Running}}' questarr-pg-app)" != "true" ]; then
+                return 1
+              fi
+              sleep 2
+            done
+            return 1
+          }
+          fail() {
+            echo "::error::$1"
+            docker logs questarr-pg-app
+            exit 1
+          }
+          wait_healthy || fail "Container did not become healthy on Postgres"
+          applied=$(docker exec questarr-pg psql -U questarr -d questarr -tAc 'select count(*) from drizzle.__drizzle_migrations')
+          expected=$(find migrations-pg -maxdepth 1 -name '*.sql' | wc -l)
+          echo "migrations applied: $applied, files: $expected"
+          [ "$applied" = "$expected" ] || fail "Applied migrations ($applied) differ from migration files ($expected)"
+          docker restart questarr-pg-app
+          wait_healthy || fail "Container did not come back after restart on Postgres"
+          after=$(docker exec questarr-pg psql -U questarr -d questarr -tAc 'select count(*) from drizzle.__drizzle_migrations')
+          [ "$after" = "$applied" ] || fail "Restart changed the applied migration count ($applied -> $after)"
+          docker rm -f questarr-pg-app questarr-pg

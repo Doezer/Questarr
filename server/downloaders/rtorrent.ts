@@ -44,6 +44,50 @@ function deriveRTorrentStatus(
   return complete ? "completed" : "paused";
 }
 
+function buildXmlRpcBody(method: string, params: unknown[]): string {
+  const xmlParams = params
+    .map((param) => `<param><value>${serializeXmlRpcValue(param)}</value></param>`)
+    .join("");
+
+  return `<?xml version="1.0"?>
+<methodCall>
+  <methodName>${escapeXml(method)}</methodName>
+  <params>
+    ${xmlParams}
+  </params>
+</methodCall>`;
+}
+
+/** Directory and category go in as inline load commands so they are applied atomically. */
+function buildInlineCommands(
+  category: string | null | undefined,
+  downloadPath: string | null | undefined
+): string[] {
+  const commands: string[] = [];
+  if (category) commands.push(`d.custom1.set=${category}`);
+  if (downloadPath) commands.push(`d.directory.set=${downloadPath}`);
+  return commands;
+}
+
+async function readTorrentInfoHash(buffer: Buffer): Promise<string> {
+  try {
+    const parsed = await parseTorrent(buffer);
+    if (parsed?.infoHash) return parsed.infoHash.toLowerCase();
+  } catch (error) {
+    downloadersLogger.warn({ error }, "Failed to parse file for hash");
+  }
+  return "unknown";
+}
+
+async function retryWithoutFileParam(url: string): ReturnType<typeof fetchWithMagnetDetection> {
+  const urlNoFile = url.split("&file=")[0] ?? url;
+  downloadersLogger.warn(
+    { original: url, fixed: urlNoFile },
+    "Retrying download without &file= parameter"
+  );
+  return fetchWithMagnetDetection(urlNoFile);
+}
+
 export class RTorrentClient implements DownloaderClient {
   private downloader: Downloader;
 
@@ -94,6 +138,23 @@ export class RTorrentClient implements DownloaderClient {
     );
   }
 
+  private toAddResult(
+    result: XMLValue,
+    id: string
+  ): { success: boolean; id?: string; message: string } {
+    if (result === 0) {
+      return {
+        success: true,
+        id,
+        message: `Download added successfully${this.downloader.addStopped ? " (stopped)" : ""}`,
+      };
+    }
+    return {
+      success: false,
+      message: `Failed to add download (rTorrent returned code: ${result})`,
+    };
+  }
+
   async addDownload(
     request: DownloadRequest
   ): Promise<{ success: boolean; id?: string; message: string }> {
@@ -123,21 +184,9 @@ export class RTorrentClient implements DownloaderClient {
           "Adding magnet link to rTorrent"
         );
         // Pass directory and category as inline commands so they are applied atomically
-        const commands: string[] = [];
-        if (category) commands.push(`d.custom1.set=${category}`);
-        if (downloadPath) commands.push(`d.directory.set=${downloadPath}`);
+        const commands = buildInlineCommands(category, downloadPath);
         const result = await this.makeXMLRPCRequest(addMethod, ["", magnetUri, ...commands]);
-        if (result === 0) {
-          return {
-            success: true,
-            id: infoHash,
-            message: `Download added successfully${this.downloader.addStopped ? " (stopped)" : ""}`,
-          };
-        }
-        return {
-          success: false,
-          message: `Failed to add download (rTorrent returned code: ${result})`,
-        };
+        return this.toAddResult(result, infoHash);
       };
 
       if (isMagnet) {
@@ -151,12 +200,7 @@ export class RTorrentClient implements DownloaderClient {
 
       // Some indexers reject the request when a &file= param is present — retry without it
       if (!fetchResult.magnetLink && !fetchResult.response?.ok && request.url.includes("&file=")) {
-        const urlNoFile = request.url.split("&file=")[0] ?? request.url;
-        downloadersLogger.warn(
-          { original: request.url, fixed: urlNoFile },
-          "Retrying download without &file= parameter"
-        );
-        fetchResult = await fetchWithMagnetDetection(urlNoFile);
+        fetchResult = await retryWithoutFileParam(request.url);
       }
 
       if (fetchResult.magnetLink) {
@@ -181,15 +225,7 @@ export class RTorrentClient implements DownloaderClient {
       const buffer = Buffer.from(arrayBuffer);
 
       // Parse the torrent to extract the info hash for subsequent property-setting calls
-      let infoHash = "unknown";
-      try {
-        const parsed = await parseTorrent(buffer);
-        if (parsed && parsed.infoHash) {
-          infoHash = parsed.infoHash.toLowerCase();
-        }
-      } catch (_e) {
-        downloadersLogger.warn({ error: _e }, "Failed to parse file for hash");
-      }
+      const infoHash = await readTorrentInfoHash(buffer);
 
       const addMethod = this.downloader.addStopped ? "load.raw" : "load.raw_start";
       downloadersLogger.debug(
@@ -198,23 +234,9 @@ export class RTorrentClient implements DownloaderClient {
       );
 
       // Pass directory and category as inline commands so they are applied atomically
-      const rawCommands: string[] = [];
-      if (category) rawCommands.push(`d.custom1.set=${category}`);
-      if (downloadPath) rawCommands.push(`d.directory.set=${downloadPath}`);
+      const rawCommands = buildInlineCommands(category, downloadPath);
       const result = await this.makeXMLRPCRequest(addMethod, ["", buffer, ...rawCommands]);
-
-      if (result === 0) {
-        return {
-          success: true,
-          id: infoHash,
-          message: `Download added successfully${this.downloader.addStopped ? " (stopped)" : ""}`,
-        };
-      }
-
-      return {
-        success: false,
-        message: `Failed to add download (rTorrent returned code: ${result})`,
-      };
+      return this.toAddResult(result, infoHash);
     } catch (error) {
       const errorMessage = getErrorMessage(error);
       downloadersLogger.error({ error, url: request.url }, "Failed to add download");
@@ -633,19 +655,13 @@ export class RTorrentClient implements DownloaderClient {
     return auth;
   }
 
-  /**
-   * Sends an XML-RPC request with configured authentication, retrying with Digest
-   * authentication when required.
-   *
-   * @throws If the transport policy forbids the configured credentials, the initial
-   * RPC call fails, or the Digest authentication retry fails.
-   */
-  private async makeXMLRPCRequest(method: string, params: unknown[]): Promise<XMLValue> {
+  /** Full XML-RPC endpoint: protocol://host:port/basePath/urlPath. */
+  private buildRpcUrl(): string {
     // Build the complete URL with protocol, host, port, and path
     let baseUrl = this.downloader.url;
 
     // Add protocol if not present
-    if (!baseUrl.startsWith("http://") && !baseUrl.startsWith("https://")) {
+    if (!/^https?:\/\//.test(baseUrl)) {
       const protocol = this.downloader.useSsl ? "https://" : "http://";
       baseUrl = protocol + baseUrl;
     }
@@ -666,35 +682,84 @@ export class RTorrentClient implements DownloaderClient {
 
     // Get the base path from the URL (e.g., /rutorrent from https://host/rutorrent)
     // Remove trailing slash if present
-    let basePath = urlObj.pathname;
-    if (basePath.endsWith("/")) {
-      basePath = basePath.slice(0, -1);
-    }
+    const basePath = urlObj.pathname.replace(/\/$/, "");
 
     // Add URL path (defaults to RPC2 if not specified)
     // Ensure urlPath doesn't start with / to avoid double slashes when joining
-    let urlPath = this.downloader.urlPath || "RPC2";
-    if (urlPath.startsWith("/")) {
-      urlPath = urlPath.substring(1);
-    }
+    const urlPath = (this.downloader.urlPath || "RPC2").replace(/^\//, "");
 
     // Construct final URL
     // Format: protocol://host:port/basePath/urlPath
     urlObj.pathname = `${basePath}/${urlPath}`;
-    const url = urlObj.toString();
+    return urlObj.toString();
+  }
 
-    // Build XML-RPC request
-    const xmlParams = params
-      .map((param) => `<param><value>${serializeXmlRpcValue(param)}</value></param>`)
-      .join("");
+  /** Retries a request that got a 401 Digest challenge, rethrowing failures with context. */
+  private async retryWithDigest(
+    url: string,
+    method: string,
+    xmlBody: string,
+    headers: Record<string, string>,
+    authHeader: string
+  ): Promise<XMLValue> {
+    const { username, password } = this.downloader;
+    if (!username || !password) throw new Error("Digest Auth Error: missing credentials");
+    try {
+      const parsedUrl = new URL(url);
+      const uri = parsedUrl.pathname + parsedUrl.search;
+      const digestAuth = this.computeDigestHeader("POST", uri, authHeader, username, password);
 
-    const xmlBody = `<?xml version="1.0"?>
-<methodCall>
-  <methodName>${escapeXml(method)}</methodName>
-  <params>
-    ${xmlParams}
-  </params>
-</methodCall>`;
+      headers["Authorization"] = digestAuth;
+
+      downloadersLogger.debug({ url }, "Retrying rTorrent request with Digest Auth");
+
+      const retryResponse = await safeFetch(url, {
+        method: "POST",
+        headers,
+        body: xmlBody,
+        signal: AbortSignal.timeout(30000),
+        requireHttps: isHttpsUrl(url),
+      });
+      await logDownloaderDebugResponse("rTorrent", method, url, retryResponse);
+
+      if (retryResponse.ok) {
+        const retryResponseText = await retryResponse.text();
+        return parseXmlRpcResponse(retryResponseText);
+      } else {
+        const retryErrorText = await retryResponse.text().catch(() => "No error details");
+        downloadersLogger.error(
+          {
+            status: retryResponse.status,
+            url,
+            username: username,
+            method,
+            authHeader,
+            errorText: retryErrorText,
+          },
+          "rTorrent Digest Authentication failed"
+        );
+        const isHttp = url.startsWith("http://");
+        throw new Error(
+          `Digest Authentication failed (wrong credentials${isHttp ? ", or server may have switched to HTTPS" : ""})`
+        );
+      }
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+      downloadersLogger.error({ error: errorMessage }, "Error processing Digest Auth");
+      throw new Error(`Digest Auth Error: ${errorMessage}`, { cause: error });
+    }
+  }
+
+  /**
+   * Sends an XML-RPC request with configured authentication, retrying with Digest
+   * authentication when required.
+   *
+   * @throws If the transport policy forbids the configured credentials, the initial
+   * RPC call fails, or the Digest authentication retry fails.
+   */
+  private async makeXMLRPCRequest(method: string, params: unknown[]): Promise<XMLValue> {
+    const url = this.buildRpcUrl();
+    const xmlBody = buildXmlRpcBody(method, params);
 
     const headers: Record<string, string> = {
       "Content-Type": "text/xml",
@@ -733,55 +798,7 @@ export class RTorrentClient implements DownloaderClient {
           this.downloader.username &&
           this.downloader.password
         ) {
-          try {
-            const uri = urlObj.pathname + urlObj.search;
-            const digestAuth = this.computeDigestHeader(
-              "POST",
-              uri,
-              authHeader,
-              this.downloader.username,
-              this.downloader.password
-            );
-
-            headers["Authorization"] = digestAuth;
-
-            downloadersLogger.debug({ url }, "Retrying rTorrent request with Digest Auth");
-
-            const retryResponse = await safeFetch(url, {
-              method: "POST",
-              headers,
-              body: xmlBody,
-              signal: AbortSignal.timeout(30000),
-              requireHttps: isHttpsUrl(url),
-            });
-            await logDownloaderDebugResponse("rTorrent", method, url, retryResponse);
-
-            if (retryResponse.ok) {
-              const retryResponseText = await retryResponse.text();
-              return parseXmlRpcResponse(retryResponseText);
-            } else {
-              const retryErrorText = await retryResponse.text().catch(() => "No error details");
-              downloadersLogger.error(
-                {
-                  status: retryResponse.status,
-                  url,
-                  username: this.downloader.username,
-                  method,
-                  authHeader,
-                  errorText: retryErrorText,
-                },
-                "rTorrent Digest Authentication failed"
-              );
-              const isHttp = url.startsWith("http://");
-              throw new Error(
-                `Digest Authentication failed (wrong credentials${isHttp ? ", or server may have switched to HTTPS" : ""})`
-              );
-            }
-          } catch (error) {
-            const errorMessage = getErrorMessage(error);
-            downloadersLogger.error({ error: errorMessage }, "Error processing Digest Auth");
-            throw new Error(`Digest Auth Error: ${errorMessage}`, { cause: error });
-          }
+          return await this.retryWithDigest(url, method, xmlBody, headers, authHeader);
         }
 
         downloadersLogger.error(

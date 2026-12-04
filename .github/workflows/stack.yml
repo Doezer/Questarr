@@ -4,12 +4,17 @@ name: Real stack
 # and a fake Torznab/Newznab indexer: setup, connection tests, a grab from the library, the
 # client's download and the import into the library (tests/stack/).
 
-# Slow (real daemons, a minute per download check), so it runs weekly and on demand, plus on
-# pull requests that change the journey itself.
+# Slow (real daemons, a minute per download check), so it runs weekly, on demand, when a release
+# tag is pushed, and on pull requests that change the journey itself, not on every backend PR.
 on:
   schedule:
     - cron: "0 6 * * 1"
   workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+      # Weekly development pre-releases are already covered by the schedule above
+      - "!v*-dev.*"
   pull_request:
     branches: [main, release/*]
     paths:
@@ -38,7 +43,7 @@ jobs:
           secure-registry: true
 
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.2.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 

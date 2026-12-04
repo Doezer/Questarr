@@ -1,0 +1,85 @@
+name: Shell and Dockerfile Lint
+
+# hadolint checks the Dockerfiles, shellcheck every shell script in the repository
+# (entrypoints and the Linux, macOS and Proxmox installers). Runs only when one of
+# those files changes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**/Dockerfile"
+      - "**/*.sh"
+      - ".github/requirements/shellcheck.*"
+      - ".hadolint.yaml"
+      - ".github/workflows/lint-shell-docker.yml"
+  pull_request:
+    paths:
+      - "**/Dockerfile"
+      - "**/*.sh"
+      - ".github/requirements/shellcheck.*"
+      - ".hadolint.yaml"
+      - ".github/workflows/lint-shell-docker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lint-shell-docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hadolint:
+    name: hadolint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint Dockerfile
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: Dockerfile
+          config: .hadolint.yaml
+          failure-threshold: warning
+
+      - name: Lint questarr/Dockerfile (Home Assistant add-on)
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: questarr/Dockerfile
+          config: .hadolint.yaml
+          failure-threshold: warning
+
+  shellcheck:
+    name: shellcheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install shellcheck (hash-pinned)
+        run: pip install --require-hashes -r .github/requirements/shellcheck.txt
+
+      - name: Run shellcheck
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck

@@ -31,7 +31,13 @@ export function AchievementsSettings() {
           ))}
         </TabsList>
         {SOURCES.map(({ id, Content }) => (
-          <TabsContent key={id} value={id} className="mt-0">
+          <TabsContent
+            key={id}
+            value={id}
+            // Keep every source mounted so unsaved credentials survive a tab switch.
+            forceMount
+            className="mt-0 data-[state=inactive]:hidden"
+          >
             <Content />
           </TabsContent>
         ))}

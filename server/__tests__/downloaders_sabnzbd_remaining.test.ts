@@ -995,4 +995,455 @@ describe("sabnzbd remaining regression coverage", () => {
       privateClient.getFromHistory("confirmed-missing", { throwOnError: true })
     ).resolves.toBeNull();
   });
+
+  const historySlot = (
+    id: string,
+    status: string,
+    paths: { path?: string; storage?: string } = {}
+  ) => ({
+    nzo_id: id,
+    name: "Game",
+    status,
+    fail_message: "",
+    path: paths.path ?? "/incomplete/Game",
+    storage: paths.storage ?? "/complete/Game",
+    size: "1 GB",
+    bytes: 1,
+    category: "games",
+    download_time: 1,
+    completed: 1,
+    action_line: "",
+    stage_log: [],
+  });
+
+  it("reports that completed files remain when history delete cannot remove them", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_done";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Completed")]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: SABnzbdClient.COMPLETED_FILES_REMAIN,
+    });
+
+    const requestedUrls = fetchWithFallbackSpy.mock.calls.map(([url]) => new URL(url as string));
+    expect(requestedUrls).toHaveLength(2);
+    expect(requestedUrls[0].searchParams.get("mode")).toBe("queue");
+    expect(requestedUrls[0].searchParams.get("name")).toBe("delete");
+    expect(requestedUrls[0].searchParams.get("del_files")).toBe("1");
+    expect(requestedUrls[1].searchParams.get("mode")).toBe("history");
+    expect(requestedUrls[1].searchParams.get("name")).toBeNull();
+    expect(requestedUrls[1].searchParams.get("nzo_ids")).toBe(id);
+    expect(
+      requestedUrls.some(
+        (url) =>
+          url.searchParams.get("name") === "delete" && url.searchParams.get("mode") === "history"
+      )
+    ).toBe(false);
+  });
+
+  it("reports that a failed job's completed output remains", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_script_failed";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Failed")]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: SABnzbdClient.FAILED_OUTPUT_REMAINS,
+    });
+
+    const requestedUrls = fetchWithFallbackSpy.mock.calls.map(([url]) => new URL(url as string));
+    expect(
+      requestedUrls.some(
+        (url) =>
+          url.searchParams.get("name") === "delete" && url.searchParams.get("mode") === "history"
+      )
+    ).toBe(false);
+  });
+
+  it("deletes incomplete files for a failed history job when deleteFiles is set", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_failed";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(
+        historyResponse([
+          historySlot(id, "Failed", { path: "/incomplete/Game", storage: "/incomplete/Game/" }),
+        ])
+      )
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response);
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: true,
+      message: "NZB removed",
+    });
+
+    const requestedUrls = fetchWithFallbackSpy.mock.calls.map(([url]) => new URL(url as string));
+    expect(requestedUrls[2].searchParams.get("mode")).toBe("history");
+    expect(requestedUrls[2].searchParams.get("name")).toBe("delete");
+    expect(requestedUrls[2].searchParams.get("value")).toBe(id);
+    expect(requestedUrls[2].searchParams.get("del_files")).toBe("1");
+  });
+
+  it("deletes a failed job whose storage file is inside the incomplete folder", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_inside";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(
+        historyResponse([
+          historySlot(id, "Failed", {
+            path: "D:\\incomplete\\Game",
+            storage: "D:\\incomplete\\Game\\setup.exe",
+          }),
+        ])
+      )
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response);
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: true,
+      message: "NZB removed",
+    });
+  });
+
+  it.each([
+    ["no storage", { storage: "" }],
+    [
+      "a Windows incomplete folder",
+      { path: "C:\\sab\\incomplete\\Game", storage: "C:\\sab\\incomplete\\Game\\Game.iso" },
+    ],
+  ])("deletes a failed job with %s", async (_label, paths) => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_failed";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Failed", paths)]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response);
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: true,
+      message: "NZB removed",
+    });
+    expect(
+      new URL(fetchWithFallbackSpy.mock.calls[2][0] as string).searchParams.get("del_files")
+    ).toBe("1");
+  });
+
+  it("deletes a job still waiting for post-processing with its files", async () => {
+    // PostProcessor.delete() purges a Queued job's data with del_files=1.
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_pp_waiting";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Queued", { storage: "" })]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response)
+      // A purged job has no database row yet, so it is gone from history.
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce(historyResponse([]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: true,
+      message: "NZB removed",
+    });
+    const del = new URL(fetchWithFallbackSpy.mock.calls[2][0] as string).searchParams;
+    expect(del.get("mode")).toBe("history");
+    expect(del.get("del_files")).toBe("1");
+  });
+
+  it("does not report a queued job as removed when it started post-processing first", async () => {
+    // SABnzbd answers status true but PostProcessor.delete() leaves an active job alone.
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_pp_raced";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Queued", { storage: "" })]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Extracting", { storage: "" })]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: "SABnzbd is still post-processing this job (Extracting). It was not removed.",
+    });
+  });
+
+  it("does not report a queued job as removed when the check after the delete cannot reach SABnzbd", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_pp_unknown";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Queued", { storage: "" })]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response)
+      .mockRejectedValue(new Error("connection refused"));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: "SABnzbd accepted the delete, but the job's state could not be confirmed.",
+    });
+  });
+
+  it("does not report a queued job as removed when only the archive lookups answered", async () => {
+    // A job that started post-processing can only be in active history.
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_pp_active_down";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Queued", { storage: "" })]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response)
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce(historyResponse([]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: "SABnzbd accepted the delete, but the job's state could not be confirmed.",
+    });
+  });
+
+  it("does not report a queued job as removed when the full active scan fails after an empty filtered lookup", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_pp_filter_only";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Queued", { storage: "" })]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response)
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce(historyResponse([]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: "SABnzbd accepted the delete, but the job's state could not be confirmed.",
+    });
+  });
+
+  it("does not report a queued job as removed when the full active scan has no slots list", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_pp_filter_malformed";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Queued", { storage: "" })]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response)
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ history: {} }) } as Response)
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce(historyResponse([]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: "SABnzbd accepted the delete, but the job's state could not be confirmed.",
+    });
+  });
+
+  it("does not report a queued job as removed when the full active scan returns non-array slots", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_pp_slots_object";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Queued", { storage: "" })]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response)
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ history: { slots: {} } }),
+      } as Response)
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce(historyResponse([]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: "SABnzbd accepted the delete, but the job's state could not be confirmed.",
+    });
+  });
+
+  it("does not report a queued job as removed when the full active scan has a null slot", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_pp_null_slot";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Queued", { storage: "" })]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response)
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ history: { slots: [null] } }),
+      } as Response)
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce(historyResponse([]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: "SABnzbd accepted the delete, but the job's state could not be confirmed.",
+    });
+  });
+
+  it("does not report a queued job as removed when active history has no slots list", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_pp_malformed";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Queued", { storage: "" })]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ history: {} }) } as Response)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ history: {} }) } as Response)
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce(historyResponse([]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: "SABnzbd accepted the delete, but the job's state could not be confirmed.",
+    });
+  });
+
+  it.each(["Verifying", "Repairing", "Extracting", "Moving", "Running", "QuickCheck"])(
+    "reports a job that is %s as still post-processing and does not delete it",
+    async (status) => {
+      const client = new SABnzbdClient(createDownloader());
+      const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+      const id = "SABnzbd_nzo_pp_busy";
+
+      fetchWithFallbackSpy
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+        .mockResolvedValueOnce(historyResponse([historySlot(id, status)]));
+
+      await expect(client.removeDownload(id, true)).resolves.toEqual({
+        success: false,
+        message: `SABnzbd is still post-processing this job (${status}). It was not removed.`,
+      });
+      expect(fetchWithFallbackSpy).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it("reports the real status of any other job it cannot remove", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_odd";
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Deleted")]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: "SABnzbd did not remove this job (status: Deleted).",
+    });
+    expect(fetchWithFallbackSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("removes a finished job from history without deleting files when deleteFiles is false", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response);
+
+    await expect(client.removeDownload("SABnzbd_nzo_done", false)).resolves.toEqual({
+      success: true,
+      message: "NZB removed",
+    });
+
+    const requestedUrls = fetchWithFallbackSpy.mock.calls.map(([url]) => new URL(url as string));
+    expect(requestedUrls).toHaveLength(2);
+    expect(requestedUrls[1].searchParams.get("mode")).toBe("history");
+    expect(requestedUrls[1].searchParams.get("name")).toBe("delete");
+    expect(requestedUrls[1].searchParams.get("del_files")).toBeNull();
+  });
+
+  it("leaves del_files off and skips history when the queue delete succeeds", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    fetchWithFallbackSpy.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ status: true }),
+    } as Response);
+
+    await expect(client.removeDownload("SABnzbd_nzo_queue")).resolves.toEqual({
+      success: true,
+      message: "NZB removed",
+    });
+
+    expect(fetchWithFallbackSpy).toHaveBeenCalledTimes(1);
+    const url = new URL(fetchWithFallbackSpy.mock.calls[0][0] as string);
+    expect(url.searchParams.get("mode")).toBe("queue");
+    expect(url.searchParams.get("del_files")).toBeNull();
+  });
+
+  it("sends del_files on a queue delete and does not fall back when that succeeds", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    fetchWithFallbackSpy.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ status: true }),
+    } as Response);
+
+    await expect(client.removeDownload("SABnzbd_nzo_queue", true)).resolves.toEqual({
+      success: true,
+      message: "NZB removed",
+    });
+
+    expect(fetchWithFallbackSpy).toHaveBeenCalledTimes(1);
+    const url = new URL(fetchWithFallbackSpy.mock.calls[0][0] as string);
+    expect(url.searchParams.get("mode")).toBe("queue");
+    expect(url.searchParams.get("del_files")).toBe("1");
+  });
+
+  it("reports failure when the job is in neither the queue nor history", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const missing = { ok: true, json: async () => ({}) } as Response;
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(missing)
+      .mockResolvedValueOnce(missing)
+      .mockResolvedValueOnce(missing)
+      .mockResolvedValueOnce(missing);
+
+    await expect(client.removeDownload("missing", true)).resolves.toEqual({
+      success: false,
+      message: "Failed to remove NZB",
+    });
+
+    const deletes = fetchWithFallbackSpy.mock.calls.filter(([url]) => {
+      const params = new URL(url as string).searchParams;
+      return params.get("name") === "delete";
+    });
+    expect(deletes).toHaveLength(1);
+    expect(new URL(deletes[0][0] as string).searchParams.get("mode")).toBe("queue");
+  });
 });

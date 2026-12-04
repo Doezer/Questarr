@@ -520,6 +520,24 @@ export class SABnzbdClient implements DownloaderClient {
   // page large enough to contain it.
   private static readonly HISTORY_FALLBACK_LIMIT = "1000";
 
+  // Shown to ImportManager when deleteFiles was requested and the completed
+  // folder is still there. SABnzbd 5.1.3 has no API that removes it.
+  static readonly COMPLETED_FILES_REMAIN =
+    "SABnzbd left the completed files on disk. History delete only removes incomplete files from failed jobs.";
+  static readonly FAILED_OUTPUT_REMAINS =
+    "SABnzbd marked the job failed after writing its output to the completed folder. History delete only removes the incomplete folder, so the output would stay on disk.";
+
+  // Post-processing statuses that SABnzbd 5.1.3 cannot delete: PostProcessor.delete()
+  // only purges jobs that are still waiting (Queued) and ignores these, row included.
+  private static readonly POSTPROCESSING_STATUSES = new Set([
+    "QuickCheck",
+    "Verifying",
+    "Repairing",
+    "Extracting",
+    "Moving",
+    "Running",
+  ]);
+
   // SABnzbd moves finished jobs out of its "active" history into a separate
   // "archive" bucket once the configured history retention (job count/age) is
   // exceeded -- see auto_history_purge() in SABnzbd's database layer. The
@@ -532,9 +550,13 @@ export class SABnzbdClient implements DownloaderClient {
   // filtering isn't supported, or simply doesn't match on this SABnzbd
   // instance) using a large explicit `limit` so the job isn't missed just for
   // being older than the default page.
+  //
+  // With `confirmAbsent`, a `null` result means the full scan of both buckets
+  // returned a valid slots list without the job. Otherwise it throws, so a
+  // failed or malformed lookup is never read as the job being gone.
   private async fetchHistorySlot(
     id: string,
-    options?: { throwOnError?: boolean }
+    options?: { throwOnError?: boolean; confirmAbsent?: boolean }
   ): Promise<SABnzbdHistory["slots"][number] | null> {
     // Tracks whether ANY attempt actually reached SABnzbd and got a response
     // (even an empty/non-matching one). If every single attempt threw --
@@ -544,8 +566,10 @@ export class SABnzbdClient implements DownloaderClient {
     // get the last error instead of a false "not found".
     let sawCleanResponse = false;
     let lastError: unknown;
+    let uncheckedBucket = false;
 
     for (const archive of [false, true]) {
+      let bucketChecked = false;
       for (const useFilter of [true, false]) {
         try {
           const params: Record<string, string> = {
@@ -559,7 +583,7 @@ export class SABnzbdClient implements DownloaderClient {
           sawCleanResponse = true;
           const history: SABnzbdHistory = data.history;
 
-          if (!history?.slots) {
+          if (!Array.isArray(history?.slots)) {
             downloadersLogger.debug(
               { id, useFilter, archive },
               "SABnzbd: history response missing slots"
@@ -569,6 +593,8 @@ export class SABnzbdClient implements DownloaderClient {
           }
 
           const item = history.slots.find((slot) => slot.nzo_id === id);
+          // The filter can miss a job, so only the full scan confirms absence.
+          if (!useFilter) bucketChecked = true;
           downloadersLogger.debug(
             { id, useFilter, archive, slotCount: history.slots.length, found: !!item },
             "SABnzbd: history result"
@@ -589,8 +615,12 @@ export class SABnzbdClient implements DownloaderClient {
           break;
         }
       }
+      if (!bucketChecked) uncheckedBucket = true;
     }
 
+    if (options?.confirmAbsent && uncheckedBucket) {
+      throw lastError ?? new Error("SABnzbd history could not be checked");
+    }
     if (!sawCleanResponse && options?.throwOnError && lastError) {
       throw lastError;
     }
@@ -687,6 +717,23 @@ export class SABnzbdClient implements DownloaderClient {
     return completedPath;
   }
 
+  // History delete removes only `path`, and only for status Failed. That path is
+  // the incomplete folder. `storage` starts as the same folder and becomes the
+  // completed directory once unpack moves the files. A script can then fail, so
+  // status is Failed while the unpacked files stay in `storage`.
+  private failedOutputRemains(item: SABnzbdHistory["slots"][number]): boolean {
+    const storage = SABnzbdClient.normalizeHistoryPath(item.storage);
+    if (!storage) return false;
+    const incomplete = SABnzbdClient.normalizeHistoryPath(item.path);
+    if (!incomplete) return true;
+    return storage !== incomplete && !storage.startsWith(`${incomplete}/`);
+  }
+
+  private static normalizeHistoryPath(value: string | undefined): string {
+    if (!value) return "";
+    return stripTrailingPathSeparators(value).replaceAll("\\", "/");
+  }
+
   async getDownloadDetails(id: string): Promise<DownloadDetails | null> {
     const status = await this.getDownloadStatus(id);
     if (!status) return null;
@@ -768,24 +815,111 @@ export class SABnzbdClient implements DownloaderClient {
 
   async removeDownload(
     id: string,
-    _deleteFiles?: boolean
+    deleteFiles = false
   ): Promise<{ success: boolean; message: string }> {
-    try {
-      const url = this.getApiUrl("queue", { name: "delete", value: id });
-      const response = await this.fetchWithFallback(url);
-      const data = await response.json();
+    // Queue delete with del_files=1 sets delete_all_data, so a job still in the
+    // queue really loses its files. History delete does not: SABnzbd 5.1.3 only
+    // removes get_incomplete_path(), and that query matches status = FAILED.
+    // A completed job's folder stays on disk, and report() still returns
+    // status true. Success here has to mean the files are gone, because
+    // ImportManager skips the auto-delete warning on success.
+    const queueParams: Record<string, string> = { name: "delete", value: id };
+    if (deleteFiles) {
+      queueParams.del_files = "1";
+    }
 
-      if (data.status === true) {
+    try {
+      const queueResponse = await this.fetchWithFallback(this.getApiUrl("queue", queueParams));
+      const queueData = await queueResponse.json();
+      if (queueData.status === true) {
         return { success: true, message: "NZB removed" };
       }
 
-      return { success: false, message: "Failed to remove NZB" };
+      if (!deleteFiles) {
+        const historyResponse = await this.fetchWithFallback(
+          this.getApiUrl("history", { name: "delete", value: id })
+        );
+        const historyData = await historyResponse.json();
+        if (historyData.status === true) {
+          return { success: true, message: "NZB removed" };
+        }
+        return { success: false, message: "Failed to remove NZB" };
+      }
+
+      const item = await this.fetchHistorySlot(id);
+      if (!item) {
+        return { success: false, message: "Failed to remove NZB" };
+      }
+
+      // What SABnzbd 5.1.3 does with history delete + del_files=1, by status:
+      // - Queued/Downloading: the job is still waiting for post-processing, and
+      //   PostProcessor.delete() purges all of its data.
+      // - Failed: only the incomplete folder is removed. A job that unpacked and
+      //   then failed its script keeps its output in `storage`.
+      // - Completed: nothing is removed.
+      // - QuickCheck, Verifying, Extracting, Running, ...: nothing happens, not
+      //   even the row.
+      // Wherever files would stay, leave the row so the job stays visible.
+      const waiting = item.status === "Queued" || item.status === "Downloading";
+      const removable = waiting || (item.status === "Failed" && !this.failedOutputRemains(item));
+      if (!removable) {
+        return this.notRemoved(item);
+      }
+
+      const historyResponse = await this.fetchWithFallback(
+        this.getApiUrl("history", { name: "delete", value: id, del_files: "1" })
+      );
+      const historyData = await historyResponse.json();
+      if (historyData.status !== true) {
+        return { success: false, message: "Failed to remove NZB" };
+      }
+      if (!waiting) {
+        return { success: true, message: "NZB removed" };
+      }
+
+      // A waiting job can start post-processing between the lookup above and the
+      // delete, and SABnzbd answers status true while leaving it alone. Jobs in
+      // post-processing have no database row yet, so a purged job is gone from
+      // history. If it is still listed, report what it is doing now.
+      let after: SABnzbdHistory["slots"][number] | null;
+      try {
+        after = await this.fetchHistorySlot(id, { confirmAbsent: true });
+      } catch {
+        return {
+          success: false,
+          message: "SABnzbd accepted the delete, but the job's state could not be confirmed.",
+        };
+      }
+      return after ? this.notRemoved(after) : { success: true, message: "NZB removed" };
     } catch (error) {
       return {
         success: false,
         message: getErrorMessage(error),
       };
     }
+  }
+
+  // Why a job that is still in SABnzbd's history was not removed with its files.
+  private notRemoved(item: SABnzbdHistory["slots"][number]): {
+    success: boolean;
+    message: string;
+  } {
+    if (item.status === "Failed" && this.failedOutputRemains(item)) {
+      return { success: false, message: SABnzbdClient.FAILED_OUTPUT_REMAINS };
+    }
+    if (item.status === "Completed") {
+      return { success: false, message: SABnzbdClient.COMPLETED_FILES_REMAIN };
+    }
+    if (SABnzbdClient.POSTPROCESSING_STATUSES.has(item.status)) {
+      return {
+        success: false,
+        message: `SABnzbd is still post-processing this job (${item.status}). It was not removed.`,
+      };
+    }
+    return {
+      success: false,
+      message: `SABnzbd did not remove this job (status: ${item.status}).`,
+    };
   }
 
   async getFreeSpace(): Promise<number> {

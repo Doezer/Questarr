@@ -2,6 +2,7 @@ import { type Indexer } from "../shared/schema.js";
 import { torznabLogger } from "./logger.js";
 import { safeFetch } from "./ssrf.js";
 import { normalizeProwlarrUrl } from "./url-utils.js";
+import { ProwlarrRequestError } from "./prowlarr-errors.js";
 
 interface ProwlarrIndexer {
   id: number;
@@ -60,7 +61,7 @@ export class ProwlarrClient {
       });
 
       if (!response.ok) {
-        throw new Error(`Failed to fetch indexers from Prowlarr: ${response.statusText}`);
+        throw new ProwlarrRequestError(response.status, response.statusText);
       }
 
       const prowlarrIndexers = (await response.json()) as ProwlarrIndexer[];

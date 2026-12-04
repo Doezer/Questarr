@@ -1,3 +1,4 @@
+import { ProwlarrRequestError } from "../prowlarr-errors.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import express from "express";
 import request from "supertest";
@@ -3299,6 +3300,45 @@ describe("API Routes - Extended Coverage", () => {
 
       expect(response.status).toBe(400);
       expect(prowlarrClient.getIndexers).not.toHaveBeenCalled();
+    });
+
+    it("answers a rejected Prowlarr API key with a 400 and a clear message", async () => {
+      vi.spyOn(ssrfModule, "isSafeUrl").mockResolvedValue(true);
+      vi.mocked(prowlarrClient.getIndexers).mockRejectedValueOnce(
+        new ProwlarrRequestError(401, "Unauthorized")
+      );
+
+      const response = await request(app)
+        .post("/api/indexers/prowlarr/sync")
+        .send({ url: "http://192.168.1.10:9696", apiKey: "wrong" });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error).toMatch(/rejected the API key/);
+    });
+
+    it("answers a Prowlarr outage with a 502", async () => {
+      vi.spyOn(ssrfModule, "isSafeUrl").mockResolvedValue(true);
+      vi.mocked(prowlarrClient.getIndexers).mockRejectedValueOnce(
+        new ProwlarrRequestError(503, "Service Unavailable")
+      );
+
+      const response = await request(app)
+        .post("/api/indexers/prowlarr/sync")
+        .send({ url: "http://192.168.1.10:9696", apiKey: "key" });
+
+      expect(response.status).toBe(502);
+      expect(response.body.error).toMatch(/HTTP 503/);
+    });
+
+    it("says why a Prowlarr URL was refused", async () => {
+      vi.spyOn(ssrfModule, "isSafeUrl").mockResolvedValue(false);
+
+      const response = await request(app)
+        .post("/api/indexers/prowlarr/sync")
+        .send({ url: "http://169.254.169.254", apiKey: "key" });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error).toMatch(/^Invalid or unsafe URL: the address is blocked/);
     });
 
     it.each([

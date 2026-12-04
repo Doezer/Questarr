@@ -595,6 +595,16 @@ describe("API Routes - Additional Coverage", () => {
         expect(res.body).toEqual({ crackTypes: ["cracked", "hypervisor"] });
       });
 
+      it("answers with no crack status instead of a 500 when xREL is down", async () => {
+        vi.mocked(storage.getGame).mockResolvedValue(mockGame as never);
+        vi.mocked(xrelClient.searchReleases).mockRejectedValue(
+          new Error("xREL API error: 504 Gateway Timeout")
+        );
+        const res = await request(app).get(`/api/games/${gameId}/xrel-status`);
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ crackTypes: [] });
+      });
+
       it("returns 403 when game belongs to another user", async () => {
         vi.mocked(storage.getGame).mockResolvedValue({
           ...mockGame,

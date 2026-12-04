@@ -274,7 +274,7 @@ describe("SSRF Vulnerability in Routes", () => {
         .send({ url, apiKey: "abc", allowInsecureLan: false });
 
       expect(response.status).toBe(400);
-      expect(response.body.error).toBe("Invalid or unsafe URL");
+      expect(response.body.error).toMatch(/^Invalid or unsafe URL: /);
       expect(storage.setSystemConfigBatch).not.toHaveBeenCalled();
       expect(storage.updateIndexer).not.toHaveBeenCalled();
       expect(prowlarrClient.getIndexers).not.toHaveBeenCalled();

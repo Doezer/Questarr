@@ -1,10 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { SteamLibraryImport } from "@/components/SteamLibraryImport";
 import { SteamPlaytimeSync } from "@/components/SteamPlaytimeSync";
-import { SteamAchievementsSync } from "@/components/SteamAchievementsSync";
-import { RetroAchievementsSync } from "@/components/RetroAchievementsSync";
-import { PsnAchievementsSync } from "@/components/PsnAchievementsSync";
-import { XboxAchievementsSync } from "@/components/XboxAchievementsSync";
+import { AchievementsSettings } from "@/components/AchievementsSettings";
 import { PlayniteSyncStatus } from "@/components/PlayniteSyncStatus";
 import { Link, useLocation, useSearch } from "wouter";
 import { useQuery, useMutation, useQueryClient, useIsMutating } from "@tanstack/react-query";
@@ -278,7 +275,12 @@ function SettingsPanel({
 }
 
 type SettingsSectionId =
-  "auto-search" | "content-filter" | "library-filter" | "quests" | "steam-sync" | "telemetry";
+  | "auto-search"
+  | "content-filter"
+  | "library-filter"
+  | "quests"
+  | "steam-sync"
+  | "telemetry";
 
 interface SettingsSection {
   id: SettingsSectionId;
@@ -2475,7 +2477,7 @@ export default function SettingsPage() {
                   </div>
                 )}
 
-                <div className="flex justify-end pt-2 border-t">
+                <div className="flex justify-end pt-4 border-t">
                   <UnsavedHint show={isSectionDirty("steam-sync")} />
                   <Button
                     onClick={handleSaveSteamSync}
@@ -2502,10 +2504,7 @@ export default function SettingsPage() {
           <SteamLibraryImport />
 
           <SteamPlaytimeSync />
-          <SteamAchievementsSync />
-          <RetroAchievementsSync />
-          <PsnAchievementsSync />
-          <XboxAchievementsSync />
+          <AchievementsSettings />
 
           <PlayniteSyncStatus />
 
@@ -2587,7 +2586,7 @@ export default function SettingsPage() {
                   )}
                 </p>
               </div>
-              <div className="flex justify-end pt-2 border-t">
+              <div className="flex justify-end pt-4 border-t">
                 <Button
                   onClick={handleSaveNexus}
                   disabled={updateNexusMutation.isPending || !nexusApiKey.trim()}
@@ -2707,7 +2706,7 @@ export default function SettingsPage() {
                   the model to <code className="text-[10px]">typesafe/jev-1.13</code>.
                 </p>
               </div>
-              <div className="flex justify-end gap-2 pt-2 border-t">
+              <div className="flex justify-end gap-2 pt-4 border-t">
                 {typesafeSettings?.configured && (
                   <Button
                     variant="outline"

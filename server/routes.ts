@@ -1346,7 +1346,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // server/security.ts); the token is also still returned in the body
       // for backward compatibility with any non-browser/bearer-only client.
       setAuthCookies(req, res, token);
-      return res.json({ token, user: { id: user.id, username: user.username } });
+      return res.json({
+        token,
+        user: { id: user.id, username: user.username, steamId64: user.steamId64 },
+      });
     } catch (error) {
       routesLogger.error(
         {
@@ -1432,7 +1435,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     // server/security.ts); the token is also still returned in the body
     // for backward compatibility with any non-browser/bearer-only client.
     setAuthCookies(req, res, token);
-    return res.json({ token, user: { id: user.id, username: user.username } });
+    return res.json({
+      token,
+      user: { id: user.id, username: user.username, steamId64: user.steamId64 },
+    });
   });
 
   app.get("/api/auth/me", authenticateToken, (req, res) => {

@@ -487,6 +487,20 @@ describe("API Routes - Extended Coverage", () => {
     });
 
     describe("POST /api/auth/login", () => {
+      it("should include steamId64 in the returned user so the client cache keeps the Steam sync button", async () => {
+        vi.mocked(storage.getUserByUsername).mockResolvedValue({
+          ...mockUserHashed,
+          steamId64: "76561198000000000",
+        });
+        vi.mocked(comparePassword).mockResolvedValue(true);
+
+        const res = await request(app)
+          .post("/api/auth/login")
+          .send({ username: "testuser", password: "password123" });
+        expect(res.status).toBe(200);
+        expect(res.body.user).toMatchObject({ steamId64: "76561198000000000" });
+      });
+
       it("should return 401 for invalid credentials", async () => {
         vi.mocked(storage.getUserByUsername).mockResolvedValue(mockUserHashed);
         vi.mocked(comparePassword).mockResolvedValue(false);

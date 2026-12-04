@@ -119,8 +119,7 @@ export function SteamPlaytimeSync() {
 
   const error = toggle.error ?? syncNow.error ?? runImport.error ?? preview.error;
   const result = syncNow.data as
-    | { result: { sessionsAdded: number; minutesAdded: number } }
-    | undefined;
+    { result: { sessionsAdded: number; minutesAdded: number } } | undefined;
 
   return (
     <SettingsCard

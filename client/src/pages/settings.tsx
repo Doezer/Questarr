@@ -275,12 +275,7 @@ function SettingsPanel({
 }
 
 type SettingsSectionId =
-  | "auto-search"
-  | "content-filter"
-  | "library-filter"
-  | "quests"
-  | "steam-sync"
-  | "telemetry";
+  "auto-search" | "content-filter" | "library-filter" | "quests" | "steam-sync" | "telemetry";
 
 interface SettingsSection {
   id: SettingsSectionId;

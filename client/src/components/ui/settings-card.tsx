@@ -29,12 +29,13 @@ export function SettingsCard({
   className,
   children,
 }: Readonly<SettingsCardProps>) {
+  const titleId = React.useId();
   return (
-    <Card id={id} className={className}>
+    <Card id={id} role="region" aria-labelledby={titleId} className={className}>
       <CardHeader>
         <div className="flex items-center space-x-3">
           <Icon className="h-5 w-5 text-muted-foreground" aria-hidden={true} />
-          <CardTitle as="h2" className="text-lg">
+          <CardTitle as="h2" id={titleId} className="text-lg">
             {title}
           </CardTitle>
         </div>

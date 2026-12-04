@@ -3316,6 +3316,20 @@ describe("API Routes - Extended Coverage", () => {
       expect(response.body.error).toMatch(/rejected the API key/);
     });
 
+    it("answers an unreachable Prowlarr with a 502", async () => {
+      vi.spyOn(ssrfModule, "isSafeUrl").mockResolvedValue(true);
+      vi.mocked(prowlarrClient.getIndexers).mockRejectedValueOnce(
+        new ProwlarrRequestError(0, "connect ECONNREFUSED")
+      );
+
+      const response = await request(app)
+        .post("/api/indexers/prowlarr/sync")
+        .send({ url: "http://192.168.1.10:9696", apiKey: "key" });
+
+      expect(response.status).toBe(502);
+      expect(response.body.error).toMatch(/Could not reach Prowlarr/);
+    });
+
     it("answers a Prowlarr outage with a 502", async () => {
       vi.spyOn(ssrfModule, "isSafeUrl").mockResolvedValue(true);
       vi.mocked(prowlarrClient.getIndexers).mockRejectedValueOnce(

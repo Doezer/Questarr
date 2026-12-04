@@ -58,13 +58,18 @@ export class ProwlarrClient {
         requireHttps: overrides.allowInsecureLan !== true,
         // The key is scoped to this configured endpoint, even when HTTP is opted in.
         redirect: "manual",
+      }).catch((error: unknown) => {
+        // A wrong host or port, a timeout, or an http:// URL without the opt-in
+        throw new ProwlarrRequestError(0, error instanceof Error ? error.message : String(error));
       });
 
       if (!response.ok) {
         throw new ProwlarrRequestError(response.status, response.statusText);
       }
 
-      const prowlarrIndexers = (await response.json()) as ProwlarrIndexer[];
+      const prowlarrIndexers = (await response.json().catch(() => {
+        throw new ProwlarrRequestError(0, "the reply was not a list of indexers");
+      })) as ProwlarrIndexer[];
 
       torznabLogger.info(
         {

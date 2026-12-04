@@ -537,11 +537,15 @@ describe("resolveSafeAddress", () => {
 });
 
 describe("describeUnsafeUrl", () => {
-  it("names a malformed URL", async () => {
-    await expect(describeUnsafeUrl("http://[")).resolves.toMatch(/not valid/);
+  it("names a malformed URL", () => {
+    expect(describeUnsafeUrl("http://[")).toMatch(/not valid/);
   });
 
-  it("names a blocked address", async () => {
-    await expect(describeUnsafeUrl("http://169.254.169.254")).resolves.toMatch(/blocked/);
+  it("names a blocked address", () => {
+    expect(describeUnsafeUrl("http://169.254.169.254")).toMatch(/blocked/);
+  });
+
+  it("names an unsupported scheme", () => {
+    expect(describeUnsafeUrl("ftp://prowlarr:9696")).toMatch(/only http/);
   });
 });

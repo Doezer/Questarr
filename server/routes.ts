@@ -1969,7 +1969,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         if (!(await isSafeUrl(url))) {
           return res
             .status(400)
-            .json({ error: `Invalid or unsafe URL: ${await describeUnsafeUrl(url)}` });
+            .json({ error: `Invalid or unsafe URL: ${describeUnsafeUrl(url)}` });
         }
 
         let indexers;
@@ -1980,15 +1980,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
             categories,
           });
         } catch (error) {
-          // A rejected key or an unhappy Prowlarr is the user's setup, not a crash of
+          // A rejected key or an unreachable Prowlarr is the user's setup, not a crash of
           // ours: answer it here so it neither reads as a 500 nor reaches error telemetry.
           if (error instanceof ProwlarrRequestError) {
             routesLogger.warn({ status: error.status }, "Prowlarr refused the indexer sync");
-            return res.status(error.isAuthFailure ? 400 : 502).json({
-              error: error.isAuthFailure
-                ? "Prowlarr rejected the API key. Check it under Prowlarr > Settings > General."
-                : `Prowlarr answered with an error (HTTP ${error.status}). Check that it is running and the URL is right.`,
-            });
+            return res.status(error.isAuthFailure ? 400 : 502).json({ error: error.userMessage });
           }
           throw error;
         }

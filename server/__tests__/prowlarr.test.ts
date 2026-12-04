@@ -145,4 +145,25 @@ describe("ProwlarrClient", () => {
     expect(indexers.every((i) => !("categories" in i))).toBe(true);
     expect(indexers.map((i) => i.priority)).toEqual([1, 2]);
   });
+
+  it("reports an unreachable Prowlarr as a typed error with status 0", async () => {
+    fetchMock.mockRejectedValueOnce(new Error("connect ECONNREFUSED 10.0.0.2:9696"));
+
+    await expect(
+      prowlarrClient.getIndexers("https://prowlarr:9696", "apikey123")
+    ).rejects.toMatchObject({ name: "ProwlarrRequestError", status: 0 });
+  });
+
+  it("reports a reply that is not JSON as a typed error with status 0", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => {
+        throw new SyntaxError("Unexpected token <");
+      },
+    });
+
+    await expect(
+      prowlarrClient.getIndexers("https://prowlarr:9696", "apikey123")
+    ).rejects.toMatchObject({ name: "ProwlarrRequestError", status: 0 });
+  });
 });

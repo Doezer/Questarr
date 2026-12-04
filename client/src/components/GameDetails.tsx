@@ -744,7 +744,8 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
       return res.json();
     },
     enabled: open && !!game.id && !isDiscoveryId(game.id),
-    staleTime: 5 * 60 * 1000,
+    // An xREL outage must not stick for five minutes: retry on the next open.
+    staleTime: (query) => (query.state.data?.unavailable ? 0 : 5 * 60 * 1000),
   });
 
   const { data: nexusGameData, isError: nexusDomainError } = useQuery<{

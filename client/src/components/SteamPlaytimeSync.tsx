@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { SettingRow } from "@/components/ui/setting-row";
+import { SettingsCard, SettingsSubsection } from "@/components/ui/settings-card";
+import { Clock } from "lucide-react";
 import { formatMinutes } from "@/lib/play-time";
 
 export interface SteamPlaytimeStatus {
@@ -120,15 +122,12 @@ export function SteamPlaytimeSync() {
     { result: { sessionsAdded: number; minutesAdded: number } } | undefined;
 
   return (
-    <section className="space-y-3 border-t pt-4" aria-labelledby="steam-playtime-title">
-      <h3 id="steam-playtime-title" className="font-medium">
-        Steam play time
-      </h3>
-      <p className="text-sm text-muted-foreground">
-        Record the time you play on Steam in your play-time statistics. Steam only reports a running
-        total per game, so each sync adds the difference as one estimated session. The first sync
-        only notes your current totals; use the import below to bring in earlier hours.
-      </p>
+    <SettingsCard
+      id="steam-playtime"
+      icon={Clock}
+      title="Steam play time"
+      description="Record the time you play on Steam in your play-time statistics. Steam only reports a running total per game, so each sync adds the difference as one estimated session. The first sync only notes your current totals; use the import below to bring in earlier hours."
+    >
       <p className="text-xs text-muted-foreground">
         Estimated sessions count in your totals but not in the longest session or the streaks. Time
         you already entered by hand, with the timer or from Playnite is not counted twice. Requires
@@ -184,8 +183,11 @@ export function SteamPlaytimeSync() {
       )}
 
       {status?.available && (
-        <div className="space-y-2 rounded-md border bg-muted/30 p-4" data-testid="steam-import">
-          <h4 className="text-sm font-medium">Import play time from before tracking</h4>
+        <SettingsSubsection
+          headingId="steam-import-title"
+          title="Import play time from before tracking"
+          data-testid="steam-import"
+        >
           <p className="text-xs text-muted-foreground">
             Steam already holds your total hours per game. Preview what is missing from Questarr,
             pick the games, and each one becomes one estimated session ending on the day you last
@@ -255,7 +257,7 @@ export function SteamPlaytimeSync() {
               {formatMinutes(runImport.data.minutesAdded)}).
             </p>
           )}
-        </div>
+        </SettingsSubsection>
       )}
 
       {error && (
@@ -263,6 +265,6 @@ export function SteamPlaytimeSync() {
           {errorText(error)}
         </p>
       )}
-    </section>
+    </SettingsCard>
   );
 }

@@ -58,10 +58,7 @@ export function SteamAchievementsSync() {
   const error = toggle.error ?? syncNow.error;
 
   return (
-    <section className="space-y-3 border-t pt-4" aria-labelledby="steam-achievements-title">
-      <h3 id="steam-achievements-title" className="font-medium">
-        Steam achievements
-      </h3>
+    <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
         Keep the achievement progress of your owned and playing Steam games up to date. The
         percentage appears on game cards, and the Statistics page shows your completion rate and
@@ -125,6 +122,6 @@ export function SteamAchievementsSync() {
           {errorText(error)}
         </p>
       )}
-    </section>
+    </div>
   );
 }

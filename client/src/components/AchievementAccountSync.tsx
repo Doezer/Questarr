@@ -129,10 +129,7 @@ export function AchievementAccountSync({
     (secret.trim().length > 0 || Boolean(status?.available));
 
   return (
-    <section className="space-y-3 border-t pt-4" aria-labelledby={`${idPrefix}-title`}>
-      <h3 id={`${idPrefix}-title`} className="font-medium">
-        {label}
-      </h3>
+    <div className="space-y-4">
       <p className="text-sm text-muted-foreground">{description}</p>
 
       <form
@@ -263,6 +260,6 @@ export function AchievementAccountSync({
           {errorText(error, label)}
         </p>
       )}
-    </section>
+    </div>
   );
 }

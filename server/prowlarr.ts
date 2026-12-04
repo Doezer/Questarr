@@ -67,9 +67,13 @@ export class ProwlarrClient {
         throw new ProwlarrRequestError(response.status, response.statusText);
       }
 
-      const prowlarrIndexers = (await response.json().catch(() => {
+      const body: unknown = await response.json().catch(() => {
         throw new ProwlarrRequestError(0, "the reply was not a list of indexers");
-      })) as ProwlarrIndexer[];
+      });
+      if (!Array.isArray(body)) {
+        throw new ProwlarrRequestError(0, "the reply was not a list of indexers");
+      }
+      const prowlarrIndexers = body as ProwlarrIndexer[];
 
       torznabLogger.info(
         {

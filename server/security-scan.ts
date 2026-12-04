@@ -25,6 +25,22 @@ export const CLAMAV_TOTAL_SCAN_BUDGET_MS = 30 * 60 * 1000;
 // manual review rather than quarantined.
 export const MAX_CLAMAV_SCAN_FILES = 10_000;
 
+/**
+ * Plain game data parts: repacks and GOG installers ship these over 2 GB, past what
+ * clamd can take (its stream limit tops out near 2 GB). When clamd refuses one of
+ * them for size, the file is skipped and noted instead of holding the whole import.
+ * Executables, installers and archives are never on this list: a refusal there still
+ * holds the import for review.
+ */
+const SIZE_SKIPPABLE_DATA_EXTENSIONS = new Set([".bin", ".esd", ".pak", ".pck", ".arc", ".dat"]);
+
+function isSkippableOversizedDataFile(file: string, error: string): boolean {
+  return (
+    /size limit exceeded/i.test(error) &&
+    SIZE_SKIPPABLE_DATA_EXTENSIONS.has(path.extname(file).toLowerCase())
+  );
+}
+
 export interface VirusTotalSettings {
   enabled: boolean;
   apiKey: string | null;
@@ -549,6 +565,13 @@ export class SecurityScanService {
               reason:
                 "ClamAV stopped responding before scanning every file. Review it before importing.",
             };
+          }
+          if (isSkippableOversizedDataFile(file, verdict.error)) {
+            securityScanLogger.info(
+              { file },
+              "ClamAV skipped an oversized game data file; the rest of the download was still scanned"
+            );
+            continue;
           }
           // A file-level refusal (e.g. over clamd's stream size limit) only skips
           // that file: the remaining files are still scanned, so a detection in

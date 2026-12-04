@@ -389,8 +389,8 @@ describe("SecurityScanService.scan", () => {
   it("holds the download for review when clamd refuses a file and the rest are clean", async () => {
     const dir = path.join(tmpDir, "release-refused-clean");
     fs.mkdirSync(dir);
-    fs.writeFileSync(path.join(dir, "a.bin"), "x");
-    fs.writeFileSync(path.join(dir, "b.bin"), "y");
+    fs.writeFileSync(path.join(dir, "a.exe"), "x");
+    fs.writeFileSync(path.join(dir, "b.exe"), "y");
     vi.mocked(resolveSafeAddress).mockResolvedValue({ address: "10.0.0.5", family: 4 });
     clamAvTestState.responseQueue = ["RESET:INSTREAM size limit exceeded. ERROR\0", "stream: OK\0"];
     const service = new SecurityScanService(
@@ -403,11 +403,40 @@ describe("SecurityScanService.scan", () => {
     expect(clamAvTestState.createdSockets).toHaveLength(2);
   });
 
+  it("skips an oversized game data file instead of holding the download (issue #1473)", async () => {
+    const dir = path.join(tmpDir, "release-oversized-data");
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, "setup.exe"), "x");
+    fs.writeFileSync(path.join(dir, "data-1.bin"), "y");
+    vi.mocked(resolveSafeAddress).mockResolvedValue({ address: "10.0.0.5", family: 4 });
+    // The data part is refused for its size; the executable is still scanned and clean.
+    clamAvTestState.responseQueue = ["RESET:INSTREAM size limit exceeded. ERROR\0", "stream: OK\0"];
+    const service = new SecurityScanService(
+      mockStorage({ "security.clamav.enabled": "true", "security.clamav.host": "clamav" })
+    );
+    const result = await service.scan(dir);
+    expect(result).toEqual({ blocked: false });
+    expect(clamAvTestState.createdSockets).toHaveLength(2);
+  });
+
+  it("still holds the download when an oversized file is not plain game data", async () => {
+    const dir = path.join(tmpDir, "release-oversized-archive");
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, "release.rar"), "x");
+    vi.mocked(resolveSafeAddress).mockResolvedValue({ address: "10.0.0.5", family: 4 });
+    clamAvTestState.responseQueue = ["RESET:INSTREAM size limit exceeded. ERROR\0"];
+    const service = new SecurityScanService(
+      mockStorage({ "security.clamav.enabled": "true", "security.clamav.host": "clamav" })
+    );
+    const result = await service.scan(dir);
+    expect(result).toMatchObject({ blocked: false, incomplete: true, source: "clamav" });
+  });
+
   it("keeps scanning the other files when clamd refuses one file", async () => {
     const dir = path.join(tmpDir, "release-with-big-file");
     fs.mkdirSync(dir);
-    fs.writeFileSync(path.join(dir, "a.bin"), "x");
-    fs.writeFileSync(path.join(dir, "b.bin"), "y");
+    fs.writeFileSync(path.join(dir, "a.exe"), "x");
+    fs.writeFileSync(path.join(dir, "b.exe"), "y");
     vi.mocked(resolveSafeAddress).mockResolvedValue({ address: "10.0.0.5", family: 4 });
     // Whichever file is scanned first is refused; the other one is still checked.
     clamAvTestState.responseQueue = [
@@ -425,8 +454,8 @@ describe("SecurityScanService.scan", () => {
   it("keeps scanning when clamd resets the connection after refusing an oversized file", async () => {
     const dir = path.join(tmpDir, "release-with-reset");
     fs.mkdirSync(dir);
-    fs.writeFileSync(path.join(dir, "a.bin"), "x");
-    fs.writeFileSync(path.join(dir, "b.bin"), "y");
+    fs.writeFileSync(path.join(dir, "a.exe"), "x");
+    fs.writeFileSync(path.join(dir, "b.exe"), "y");
     vi.mocked(resolveSafeAddress).mockResolvedValue({ address: "10.0.0.5", family: 4 });
     clamAvTestState.responseQueue = [
       "RESET:INSTREAM size limit exceeded. ERROR\0",

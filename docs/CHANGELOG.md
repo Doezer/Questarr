@@ -123,7 +123,7 @@ Inventory from `scripts/cve-report.mjs` / `scripts/cwe-report.mjs` against OSV.d
 
 #### Development dependencies (not shipped in the production image)
 
-- **cross-spawn** 7.0.6 → 7.1.2 — fixes **CVE-2026-137199** (CRITICAL, CWE-78): command injection on Windows when spawning batch files
+- **cross-spawn** 7.0.6 → 7.1.2 — fixes 2 advisories: **CVE-2026-137199** (CRITICAL, CWE-78): command injection on Windows when spawning batch files; **CVE-2026-137198** (HIGH, CWE-88): argument injection on Windows via backslashes before a double quote
 
 #### First-party fixes
 

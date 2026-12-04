@@ -34,6 +34,53 @@ interface GameCarouselSectionProps {
   hideWhenEmpty?: boolean;
 }
 
+interface PageButtonProps {
+  enabled: boolean;
+  onClick: () => void;
+  enabledLabel: string;
+  disabledLabel: string;
+  testId: string;
+  icon: ReactNode;
+}
+
+function PageButton({
+  enabled,
+  onClick,
+  enabledLabel,
+  disabledLabel,
+  testId,
+  icon,
+}: Readonly<PageButtonProps>) {
+  const label = enabled ? enabledLabel : disabledLabel;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <div
+          className="inline-block"
+          role={enabled ? undefined : "group"}
+          aria-label={enabled ? undefined : disabledLabel}
+          tabIndex={enabled ? undefined : 0}
+        >
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-8 w-8 disabled:opacity-50"
+            onClick={onClick}
+            disabled={!enabled}
+            aria-label={label}
+            data-testid={testId}
+          >
+            {icon}
+          </Button>
+        </div>
+      </TooltipTrigger>
+      <TooltipContent>
+        <p>{label}</p>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 // ⚡ Bolt: Using React.memo to prevent this component from re-rendering if its props
 // have not changed. This is effective because parent components now pass memoized
 // functions (via useCallback), preventing unnecessary re-renders for the entire section.
@@ -180,56 +227,22 @@ const GameCarouselSection = ({
             </TooltipTrigger>
             <TooltipContent>Refresh</TooltipContent>
           </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div
-                className="inline-block"
-                role={canScrollPrev ? undefined : "group"}
-                aria-label={canScrollPrev ? undefined : "First page reached"}
-                tabIndex={canScrollPrev ? undefined : 0}
-              >
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="h-8 w-8 disabled:opacity-50"
-                  onClick={scrollPrev}
-                  disabled={!canScrollPrev}
-                  aria-label={canScrollPrev ? "Previous page" : "First page reached"}
-                  data-testid={`carousel-prev-${title.toLowerCase().replace(/\s+/g, "-")}`}
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-              </div>
-            </TooltipTrigger>
-            <TooltipContent>
-              <p>{canScrollPrev ? "Previous page" : "First page reached"}</p>
-            </TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div
-                className="inline-block"
-                role={canScrollNext ? undefined : "group"}
-                aria-label={canScrollNext ? undefined : "Last page reached"}
-                tabIndex={canScrollNext ? undefined : 0}
-              >
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="h-8 w-8 disabled:opacity-50"
-                  onClick={scrollNext}
-                  disabled={!canScrollNext}
-                  aria-label={canScrollNext ? "Next page" : "Last page reached"}
-                  data-testid={`carousel-next-${title.toLowerCase().replace(/\s+/g, "-")}`}
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </TooltipTrigger>
-            <TooltipContent>
-              <p>{canScrollNext ? "Next page" : "Last page reached"}</p>
-            </TooltipContent>
-          </Tooltip>
+          <PageButton
+            enabled={canScrollPrev}
+            onClick={scrollPrev}
+            enabledLabel="Previous page"
+            disabledLabel="First page reached"
+            testId={`carousel-prev-${title.toLowerCase().replace(/\s+/g, "-")}`}
+            icon={<ChevronLeft className="h-4 w-4" />}
+          />
+          <PageButton
+            enabled={canScrollNext}
+            onClick={scrollNext}
+            enabledLabel="Next page"
+            disabledLabel="Last page reached"
+            testId={`carousel-next-${title.toLowerCase().replace(/\s+/g, "-")}`}
+            icon={<ChevronRight className="h-4 w-4" />}
+          />
         </div>
       </div>
       <div className="relative w-full overflow-hidden" aria-busy={isFetching && !isLoading}>

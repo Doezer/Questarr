@@ -411,6 +411,40 @@ export function isPrivateNetworkAddress(hostname: string): boolean {
 }
 
 /**
+ * Refuses a redirect that would hand a credential-bearing request to an unvalidated origin.
+ *
+ * A 307/308 redirect preserves the request body verbatim, so a credential-bearing request (the
+ * NZBGet XML-RPC body, SABnzbd's addfile query string) redirected to a different -- but still
+ * HTTPS -- origin would hand it to a host we never validated as the intended target.
+ * requireHttps therefore also pins the redirect chain to the origin the caller actually asked
+ * for. A scheme downgrade is reported by the protocol check at the top of the redirect loop
+ * on the next iteration instead, so this only fires for a same-scheme (HTTPS) host/port change.
+ * A same-host HTTP -> HTTPS upgrade (a reverse proxy forcing TLS) only improves the transport,
+ * so pinOrigin lets it through; any other origin change is refused.
+ *
+ * @returns Whether the redirect is a same-host HTTP -> HTTPS upgrade
+ * @throws If the redirect crosses to a different origin the options do not allow
+ */
+function assertRedirectOriginAllowed(
+  currentUrl: URL,
+  nextUrl: URL,
+  { pinOrigin, requireHttps }: { pinOrigin: boolean; requireHttps: boolean }
+): boolean {
+  const isSameHostHttpsUpgrade =
+    currentUrl.protocol === "http:" &&
+    nextUrl.protocol === "https:" &&
+    nextUrl.hostname === currentUrl.hostname;
+  const pinsOrigin = pinOrigin && !isSameHostHttpsUpgrade;
+  const pinsHttpsOrigin = requireHttps && nextUrl.protocol === "https:";
+  if (nextUrl.origin !== currentUrl.origin && (pinsOrigin || pinsHttpsOrigin)) {
+    throw new Error(
+      `Refusing to redirect a credential-bearing request to a different origin: ${nextUrl.origin}`
+    );
+  }
+  return isSameHostHttpsUpgrade;
+}
+
+/**
  * Fetches a URL while validating each request target against SSRF risks and DNS rebinding.
  *
  * Follows redirects when configured, validating every redirect target and applying redirect
@@ -477,27 +511,10 @@ export async function safeFetch(urlStr: string, options: SafeFetchOptions = {}):
 
     const nextUrl = new URL(location, currentUrl);
 
-    // A 307/308 redirect preserves the request body verbatim, so a credential-bearing
-    // request (the NZBGet XML-RPC body, SABnzbd's addfile query string) redirected to a
-    // different -- but still HTTPS -- origin would hand it to a host we never validated
-    // as the intended target. requireHttps therefore also pins the redirect chain to the
-    // origin the caller actually asked for. A scheme downgrade is reported by the
-    // protocol check at the top of the loop on the next iteration instead, so this only
-    // fires for a same-scheme (HTTPS) host/port change.
-    // A same-host HTTP -> HTTPS upgrade (a reverse proxy forcing TLS) only improves the
-    // transport, so pinOrigin lets it through; any other origin change is refused.
-    const isSameHostHttpsUpgrade =
-      currentUrl.protocol === "http:" &&
-      nextUrl.protocol === "https:" &&
-      nextUrl.hostname === currentUrl.hostname;
-    if (
-      nextUrl.origin !== currentUrl.origin &&
-      ((pinOrigin && !isSameHostHttpsUpgrade) || (requireHttps && nextUrl.protocol === "https:"))
-    ) {
-      throw new Error(
-        `Refusing to redirect a credential-bearing request to a different origin: ${nextUrl.origin}`
-      );
-    }
+    const isSameHostHttpsUpgrade = assertRedirectOriginAllowed(currentUrl, nextUrl, {
+      pinOrigin,
+      requireHttps,
+    });
 
     // An allowed same-host HTTP -> HTTPS upgrade keeps its credentials: they already went
     // out in clear text to this very host, so replaying them over TLS exposes nothing new.

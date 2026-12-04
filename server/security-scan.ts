@@ -46,9 +46,20 @@ const EXECUTABLE_MAGIC: readonly Buffer[] = [
   Buffer.from([0xce, 0xfa, 0xed, 0xfe]),
   Buffer.from([0xcf, 0xfa, 0xed, 0xfe]),
   Buffer.from([0xca, 0xfe, 0xba, 0xbe]), // Mach-O universal
+  // Archives and installers: an oversized one under a data extension must still hold the import.
+  Buffer.from([0x50, 0x4b, 0x03, 0x04]), // ZIP
+  Buffer.from([0x50, 0x4b, 0x05, 0x06]), // ZIP (empty)
+  Buffer.from([0x50, 0x4b, 0x07, 0x08]), // ZIP (spanned)
+  Buffer.from("Rar!"),
+  Buffer.from([0x37, 0x7a, 0xbc, 0xaf]), // 7z
+  Buffer.from([0x1f, 0x8b]), // gzip
+  Buffer.from([0xfd, 0x37, 0x7a, 0x58]), // xz
+  Buffer.from("BZh"),
+  Buffer.from("MSCF"), // CAB
+  Buffer.from([0xd0, 0xcf, 0x11, 0xe0]), // OLE (MSI)
 ];
 
-async function startsLikeExecutable(file: string): Promise<boolean> {
+async function startsLikeExecutableOrArchive(file: string): Promise<boolean> {
   const handle = await fs.open(file, "r");
   try {
     const head = Buffer.alloc(4);
@@ -66,7 +77,7 @@ async function isSkippableOversizedDataFile(file: string, error: string): Promis
   try {
     const stat = await fs.stat(file);
     if (stat.size < CLAMD_HARD_STREAM_CEILING) return false;
-    return !(await startsLikeExecutable(file));
+    return !(await startsLikeExecutableOrArchive(file));
   } catch {
     return false;
   }

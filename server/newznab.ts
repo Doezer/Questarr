@@ -376,7 +376,10 @@ class NewznabClient {
 
     return {
       results: {
-        items: allResults.slice(params.offset || 0, (params.offset || 0) + (params.limit || 50)),
+        // Each indexer already applied `limit`/`offset` to its own request. Slicing the
+        // merged list again would share one limit across all indexers (pushing older
+        // results of one indexer out) and apply the offset twice.
+        items: allResults,
         total: allResults.length,
         offset: params.offset || 0,
       },

@@ -1,0 +1,51 @@
+name: Dead code (knip)
+
+# Informational weekly report of unused files, exports and dependencies.
+# Never blocks anything: it runs on a schedule or by hand and always exits 0.
+# The report is written to the job summary.
+on:
+  schedule:
+    - cron: "43 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: knip
+  cancel-in-progress: true
+
+jobs:
+  knip:
+    name: knip
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Run knip
+        run: |
+          {
+            echo '## knip report'
+            echo
+            echo '```'
+            npx knip --no-exit-code --reporter compact || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

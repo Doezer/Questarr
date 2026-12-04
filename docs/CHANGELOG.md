@@ -71,11 +71,16 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **Collapsible backlog quests panel**: the Backlog quests card on **Stats** and **Playing** can be collapsed to a single line (done count and backlog progress) and is more compact; the choice is remembered per page (#1498).
 - **Bigger touch targets on phones**: the Downloads page controls, the header notification bell and the setup prompt now have 40 px touch targets on phones (#1463).
 - **Settings reorganized**: each section now has its own page under `/settings` (for example `/settings/connections`), listed in a sidebar: **General**, **Search & Downloads**, **Release Scoring**, **Notifications**, **Connections**, **Import**, **Security** and **System**. Release scoring and the release classification cards moved to their own **Release Scoring** page, and the IGDB card comes first under **Connections** (previously **Integrations**). Links to the classification review from older notifications still open the right card. Each Settings card now shows unsaved changes and saves on its own, muted text and primary buttons meet WCAG AA contrast, and the page width is capped (#1378, #1380, #1381, #1382, #1390).
 
 ### Fixed
 
+- **qBittorrent 5.x pause and resume**: qBittorrent 5.0 renamed its pause and resume endpoints to stop and start, so pausing or resuming a download failed with a 404. Questarr now tries the 5.x endpoint first, falls back to the older one, and remembers which one your server uses (#1485, thanks to @tvstreamberry).
+- **SABnzbd pause and resume per download**: pausing one download in SABnzbd paused the whole queue. Pause and resume now apply to the selected download only (#1489, closes #1484, thanks to @radouane-tamouss).
+- **Steam sync button after login or setup**: the **Sync Steam** button was hidden after logging in or finishing setup until the page was refreshed, because the login and setup responses left out the linked Steam account (#1500).
+- **Scrolling on Diagnostics and System pages**: Diagnostics, System tasks, Backups, History and Blocklist pages scroll again when their content is taller than the screen (#1499).
 - **PCGamingWiki link on the game page**: the game page no longer calls the PCGamingWiki Cargo API (it could return errors that were cached as results), and the `GET /api/external/pcgamingwiki` endpoint is removed; the PCGamingWiki link now always points to the PCGamingWiki redirect (by Steam App ID) or a title search (#1482, refs #1481).
 - **Docker entrypoint on Alpine/BusyBox**: the recursive ownership check on the data volume used `find` options BusyBox does not support, so it always failed; it now works with numeric ids. Found by the new Docker image smoke test in CI (#1480).
 - **Release dates across time zones**: release dates from IGDB are now formatted in UTC, so a game no longer shows (or lands on the calendar at) the day before its release date for users west of UTC (#1470, thanks to @mrbolton93).

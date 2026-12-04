@@ -82,6 +82,9 @@ Each period gets up to two quests, picked in a stable order so reloading the
 page does not change them. Progress follows your status changes and play
 sessions; only finishing a game that was in your backlog counts. A quest ends as
 **Completed**, or **Missed** once its period is over, and stays in the history.
+
+The card can be collapsed to one line showing how many quests are done and your
+backlog progress; Questarr remembers the choice for each page.
 Completing quests unlocks medals (Sprinter, Backlog Slayer, Retro Explorer,
 Regular for five quests). The card also shows how much of the month's backlog
 you have cleared.

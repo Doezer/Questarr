@@ -469,11 +469,16 @@ export class SABnzbdClient implements DownloaderClient {
           status = "paused";
           break;
         case "repairing":
+        case "verifying":
+        case "checking":
+        case "quickcheck":
           status = "repairing";
           repairStatus = "repairing";
           break;
         case "extracting":
         case "unpacking":
+        case "moving":
+        case "running":
           status = "unpacking";
           unpackStatus = "unpacking";
           break;
@@ -490,12 +495,18 @@ export class SABnzbdClient implements DownloaderClient {
           status = "downloading";
       }
 
+      // A job still in the queue is never finished: SABnzbd only reports a
+      // storage path once post-processing (DirectUnpack, repair, move) is done and
+      // the job reaches history. Its queue percentage hits 100 as soon as the last
+      // article arrives, so cap it to keep the completion check from firing early.
+      const queueProgress = status === "completed" ? progress : Math.min(progress, 99.9);
+
       return {
         id: item.nzo_id,
         name: item.filename,
         downloadType: "usenet",
         status,
-        progress,
+        progress: queueProgress,
         downloadSpeed: (parseFloat(queue.speed) || 0) * 1024 * 1024, // Convert MB/s to bytes/s
         eta,
         size: totalMB * 1024 * 1024, // Convert MB to bytes

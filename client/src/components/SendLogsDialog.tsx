@@ -71,7 +71,7 @@ export default function SendLogsDialog({
     async (force = false) => {
       const currentDate = getCurrentDate?.() ?? new Date();
       if (!force) {
-        const earlier = findRecentDuplicate(logLines, currentDate.getTime());
+        const earlier = findRecentDuplicate(logLines, note, currentDate.getTime());
         if (earlier) {
           setDuplicate(earlier);
           return;
@@ -99,7 +99,7 @@ export default function SendLogsDialog({
         ...(report.note ? { note: report.note } : {}),
       });
 
-      if (outcome.ok) recordSentReport(report.signature, outcome.code, currentDate.getTime());
+      if (outcome.ok) recordSentReport(report.duplicateKey, outcome.code, currentDate.getTime());
       setResult(outcome);
       setStep(outcome.ok ? "success" : "error");
     },

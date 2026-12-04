@@ -25,6 +25,74 @@ export const CLAMAV_TOTAL_SCAN_BUDGET_MS = 30 * 60 * 1000;
 // manual review rather than quarantined.
 export const MAX_CLAMAV_SCAN_FILES = 10_000;
 
+/**
+ * Plain game data parts: repacks and GOG installers ship these over 2 GB, past what
+ * clamd can take (its stream limit tops out near 2 GB whatever StreamMaxLength says).
+ * Such a file is skipped and noted instead of holding the whole import, but only when
+ * it is really that large (a file merely over a low configured limit still holds the
+ * import) and does not start like an executable or script, since the extension is
+ * chosen by whoever made the release. Executables, installers and archives are never
+ * on this list: a refusal there always holds the import for review.
+ */
+const SIZE_SKIPPABLE_DATA_EXTENSIONS = new Set([".bin", ".esd", ".pak", ".pck", ".arc", ".dat"]);
+const CLAMD_HARD_STREAM_CEILING = 2 ** 31 - 1;
+
+const EXECUTABLE_MAGIC: readonly Buffer[] = [
+  Buffer.from("MZ"),
+  Buffer.from([0x7f, 0x45, 0x4c, 0x46]), // ELF
+  Buffer.from("#!"),
+  Buffer.from([0xfe, 0xed, 0xfa, 0xce]), // Mach-O
+  Buffer.from([0xfe, 0xed, 0xfa, 0xcf]),
+  Buffer.from([0xce, 0xfa, 0xed, 0xfe]),
+  Buffer.from([0xcf, 0xfa, 0xed, 0xfe]),
+  Buffer.from([0xca, 0xfe, 0xba, 0xbe]), // Mach-O universal
+  // Archives and installers: an oversized one under a data extension must still hold the import.
+  Buffer.from([0x50, 0x4b, 0x03, 0x04]), // ZIP
+  Buffer.from([0x50, 0x4b, 0x05, 0x06]), // ZIP (empty)
+  Buffer.from([0x50, 0x4b, 0x07, 0x08]), // ZIP (spanned)
+  Buffer.from("Rar!"),
+  Buffer.from([0x37, 0x7a, 0xbc, 0xaf]), // 7z
+  Buffer.from([0x1f, 0x8b]), // gzip
+  Buffer.from([0xfd, 0x37, 0x7a, 0x58]), // xz
+  Buffer.from("BZh"),
+  Buffer.from("MSCF"), // CAB
+  Buffer.from([0x28, 0xb5, 0x2f, 0xfd]), // Zstandard
+  Buffer.from([0x04, 0x22, 0x4d, 0x18]), // LZ4
+  Buffer.from("hsqs"), // SquashFS
+  Buffer.from([0xd0, 0xcf, 0x11, 0xe0]), // OLE (MSI)
+];
+
+const TAR_MAGIC_OFFSET = 257;
+const TAR_MAGIC = Buffer.from("ustar");
+
+async function startsLikeExecutableOrArchive(file: string): Promise<boolean> {
+  const handle = await fs.open(file, "r");
+  try {
+    const head = Buffer.alloc(TAR_MAGIC_OFFSET + TAR_MAGIC.length);
+    const { bytesRead } = await fs.read(handle, head, 0, head.length, 0);
+    const start = head.subarray(0, bytesRead);
+    if (EXECUTABLE_MAGIC.some((magic) => start.subarray(0, magic.length).equals(magic))) {
+      return true;
+    }
+    // POSIX tar keeps its signature at offset 257, not at the start of the file.
+    return start.subarray(TAR_MAGIC_OFFSET, TAR_MAGIC_OFFSET + TAR_MAGIC.length).equals(TAR_MAGIC);
+  } finally {
+    await fs.close(handle);
+  }
+}
+
+async function isSkippableOversizedDataFile(file: string, error: string): Promise<boolean> {
+  if (!/size limit exceeded/i.test(error)) return false;
+  if (!SIZE_SKIPPABLE_DATA_EXTENSIONS.has(path.extname(file).toLowerCase())) return false;
+  try {
+    const stat = await fs.stat(file);
+    if (stat.size < CLAMD_HARD_STREAM_CEILING) return false;
+    return !(await startsLikeExecutableOrArchive(file));
+  } catch {
+    return false;
+  }
+}
+
 export interface VirusTotalSettings {
   enabled: boolean;
   apiKey: string | null;
@@ -209,6 +277,9 @@ async function listAllFiles(localPath: string): Promise<ListAllFilesResult> {
       incomplete = true;
       return;
     }
+    // Directory order differs between filesystems; a fixed order keeps scans, logs and
+    // the file named in a "could not scan" reason the same everywhere.
+    entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
       if (files.length >= enumerationLimit) return;
       const entryPath = path.join(dir, entry.name);
@@ -549,6 +620,13 @@ export class SecurityScanService {
               reason:
                 "ClamAV stopped responding before scanning every file. Review it before importing.",
             };
+          }
+          if (await isSkippableOversizedDataFile(file, verdict.error)) {
+            securityScanLogger.info(
+              { file },
+              "ClamAV skipped an oversized game data file; the rest of the download was still scanned"
+            );
+            continue;
           }
           // A file-level refusal (e.g. over clamd's stream size limit) only skips
           // that file: the remaining files are still scanned, so a detection in

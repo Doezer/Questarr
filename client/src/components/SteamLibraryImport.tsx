@@ -4,6 +4,8 @@ import { ApiError, apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
+import { SettingsCard } from "@/components/ui/settings-card";
+import { Download } from "lucide-react";
 import type { SteamLibraryJobView } from "@shared/steam-library";
 
 interface PreviewGame {
@@ -118,29 +120,29 @@ export function SteamLibraryImport() {
   const pageGames = visible.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
 
   return (
-    <section className="space-y-3 border-t pt-4" aria-labelledby="steam-library-title">
-      <h3 id="steam-library-title" className="font-medium">
-        Import owned Steam games
-      </h3>
-      <p className="text-sm text-muted-foreground">
-        Import your whole library in one go. New games are added as Owned; existing progress,
-        statuses and files stay unchanged. This action does not start downloads.
-      </p>
+    <SettingsCard
+      id="steam-library-import"
+      icon={Download}
+      title="Import owned Steam games"
+      description="Import your whole library in one go. New games are added as Owned; existing progress, statuses and files stay unchanged. This action does not start downloads."
+      footer={
+        <Button
+          variant="outline"
+          disabled={pending}
+          onClick={() => {
+            importGames.reset();
+            retry.reset();
+            preview.mutate();
+          }}
+        >
+          {preview.isPending ? "Reading Steam library…" : "Preview owned games"}
+        </Button>
+      }
+    >
       <p className="text-xs text-muted-foreground">
         Requires a saved Steam ID, a Steam Web API key, configured IGDB, and public Steam Game
         details. Only exact Steam-to-IGDB matches are imported. Separate from wishlist sync.
       </p>
-      <Button
-        variant="outline"
-        disabled={pending}
-        onClick={() => {
-          importGames.reset();
-          retry.reset();
-          preview.mutate();
-        }}
-      >
-        {preview.isPending ? "Reading Steam library…" : "Preview owned games"}
-      </Button>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {errorText(error)}
@@ -296,6 +298,6 @@ export function SteamLibraryImport() {
           </div>
         </>
       )}
-    </section>
+    </SettingsCard>
   );
 }

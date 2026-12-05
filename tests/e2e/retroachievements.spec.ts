@@ -47,7 +47,8 @@ test("saves a RetroAchievements account, turns the sync on and runs it", async (
 
   await page.goto("/settings?tab=integrations");
   await openSettingsSection(page, "Connections");
-  const panel = page.getByRole("region", { name: "RetroAchievements" });
+  await page.getByRole("tab", { name: "RetroAchievements", exact: true }).click();
+  const panel = page.getByRole("tabpanel", { name: "RetroAchievements", exact: true });
   await expect(panel.getByRole("switch", { name: "Sync RetroAchievements" })).toBeDisabled();
   await panel.screenshot({ path: testInfo.outputPath("retroachievements-empty.png") });
 

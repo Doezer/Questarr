@@ -71,7 +71,8 @@ for (const p of providers) {
     await mockProvider(page, p.apiPath, p.account, p.matched);
     await page.goto("/settings?tab=integrations");
     await openSettingsSection(page, "Connections");
-    const panel = page.getByRole("region", { name: p.name, exact: true });
+    await page.getByRole("tab", { name: p.name, exact: true }).click();
+    const panel = page.getByRole("tabpanel", { name: p.name, exact: true });
     await expect(panel.getByRole("switch", { name: `Sync ${p.name}` })).toBeDisabled();
     await panel.scrollIntoViewIfNeeded();
     await panel.screenshot({ path: testInfo.outputPath(`${p.shot}-empty.png`) });

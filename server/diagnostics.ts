@@ -139,7 +139,7 @@ function parseStrict(raw: string): URL | null {
 
 function classifyHost(hostname: string): HostKind {
   const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  if (host === "localhost" || host === "::1" || /^127\./.test(host)) return "loopback";
+  if (host === "localhost" || host === "::1" || host.startsWith("127.")) return "loopback";
   const octets = host.split(".");
   if (octets.length === 4 && octets.every((o) => /^\d{1,3}$/.test(o) && Number(o) <= 255)) {
     const [a, b] = octets.map(Number) as [number, number];

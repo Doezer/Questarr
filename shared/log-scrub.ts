@@ -103,7 +103,7 @@ const IPV4_RE = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
 const IPV6_RE = /(?<![A-Fa-f0-9:])[A-Fa-f0-9:]{2,}(?![A-Fa-f0-9:])/g;
 
 /** IPv4-mapped IPv6 (`::ffff:192.168.1.5`, what `req.ip` gives on a dual-stack listener) */
-const IPV4_MAPPED_RE = /(?<![A-Fa-f0-9:])::ffff:((?:\d{1,3}\.){3}\d{1,3})(?![\d.])/gi;
+const IPV4_MAPPED_RE = /(?<![a-f0-9:])::ffff:((?:\d{1,3}\.){3}\d{1,3})(?![\d.])/gi;
 
 /** RFC-4122 UUID */
 const UUID_RE = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g;

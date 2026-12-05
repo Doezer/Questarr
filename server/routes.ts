@@ -1085,6 +1085,50 @@ async function testClamAvProvider(res: Response) {
   }
 }
 
+/** A root folder is rescanned when it is switched on or pointed at a new path. */
+function shouldRescanRootFolder(
+  before: { enabled: boolean; path: string },
+  after: { enabled: boolean; path: string }
+): boolean {
+  return after.enabled && (!before.enabled || after.path !== before.path);
+}
+
+/** Lists library entries two levels under the root (platform/entry) that no game owns. */
+async function findOrphanedLibraryPaths(
+  resolvedRoot: string,
+  knownPaths: Set<string>
+): Promise<Array<{ path: string }>> {
+  const orphaned: Array<{ path: string }> = [];
+  let platformDirs: string[] = [];
+  try {
+    platformDirs = (await fsExtra.readdir(resolvedRoot, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+  } catch (dirError) {
+    routesLogger.warn(
+      { dirError, resolvedRoot },
+      "failed to read library root during health check"
+    );
+  }
+
+  for (const platformDir of platformDirs) {
+    const platformPath = path.join(resolvedRoot, platformDir);
+    try {
+      const children = await fsExtra.readdir(platformPath);
+      for (const child of children) {
+        const childPath = path.resolve(path.join(platformPath, child));
+        if (!knownPaths.has(childPath)) orphaned.push({ path: childPath });
+      }
+    } catch (dirError) {
+      routesLogger.warn(
+        { dirError, platformPath },
+        "failed to read platform dir during health check"
+      );
+    }
+  }
+  return orphaned;
+}
+
 export async function registerRoutes(app: Express): Promise<Server> {
   // Express 5 parses `req.query` simply by default and re-parses it on every access, so
   // express-validator sanitizers (toInt/toBoolean) would write to a throwaway object. Keep the
@@ -2485,39 +2529,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .map(({ game }) => ({ id: game.id, title: game.title, libraryPath: game.libraryPath }));
 
       const knownPaths = new Set(gamesWithPath.map((g) => path.resolve(g.libraryPath)));
-      const orphaned: Array<{ path: string }> = [];
-
-      if (await fsExtra.pathExists(resolvedRoot)) {
-        let platformDirs: string[] = [];
-        try {
-          platformDirs = (await fsExtra.readdir(resolvedRoot, { withFileTypes: true }))
-            .filter((entry) => entry.isDirectory())
-            .map((entry) => entry.name);
-        } catch (dirError) {
-          routesLogger.warn(
-            { dirError, resolvedRoot },
-            "failed to read library root during health check"
-          );
-        }
-
-        for (const platformDir of platformDirs) {
-          const platformPath = path.join(resolvedRoot, platformDir);
-          try {
-            const children = await fsExtra.readdir(platformPath);
-            for (const child of children) {
-              const childPath = path.resolve(path.join(platformPath, child));
-              if (!knownPaths.has(childPath)) {
-                orphaned.push({ path: childPath });
-              }
-            }
-          } catch (dirError) {
-            routesLogger.warn(
-              { dirError, platformPath },
-              "failed to read platform dir during health check"
-            );
-          }
-        }
-      }
+      const orphaned = (await fsExtra.pathExists(resolvedRoot))
+        ? await findOrphanedLibraryPaths(resolvedRoot, knownPaths)
+        : [];
 
       res.json({ drifted, orphaned, libraryRoot: resolvedRoot });
     } catch (error) {
@@ -2623,7 +2637,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // Rescan when a folder is switched on or pointed at a new path, so the
         // Discover list reflects what is on disk there without a manual scan.
         const shouldScan = (folder: { enabled: boolean; path: string }) =>
-          folder.enabled && (!before.enabled || folder.path !== before.path);
+          shouldRescanRootFolder(before, folder);
 
         if (updates.path) {
           // Same canonicalization as the create route — resolve before the

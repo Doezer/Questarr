@@ -62,7 +62,8 @@ export const sensitiveEndpointLimiter = rateLimit({
 export const authRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 20, // limit each IP to 20 requests per 15 minutes
-  message: "Too many authentication attempts, please try again later",
+  message:
+    "Too many authentication attempts, please try again later. If you forgot your password, see the reset steps in docs/QUICKSTART.md (Forgot your password).",
   standardHeaders: true,
   legacyHeaders: false,
   skip: rateLimitsDisabled,

@@ -119,12 +119,19 @@ import { config as appConfig } from "./config.js";
 import { configLoader } from "./config-loader.js";
 import { notificationUrl } from "./notification-links.js";
 import { prowlarrClient } from "./prowlarr.js";
+import { ProwlarrRequestError } from "./prowlarr-errors.js";
 import {
   loadProwlarrSyncSettings,
   saveProwlarrSyncSettings,
   revokeProwlarrHttpOptIn,
 } from "./prowlarr-settings.js";
-import { isSafeUrl, safeFetch, resolveSafeAddress, normalizeHostname } from "./ssrf.js";
+import {
+  isSafeUrl,
+  describeUnsafeUrl,
+  safeFetch,
+  resolveSafeAddress,
+  normalizeHostname,
+} from "./ssrf.js";
 import {
   hashPassword,
   comparePassword,
@@ -1960,14 +1967,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
         if (allowInsecureLan === false) await revokeProwlarrHttpOptIn(url);
 
         if (!(await isSafeUrl(url))) {
-          return res.status(400).json({ error: "Invalid or unsafe URL" });
+          return res
+            .status(400)
+            .json({ error: `Invalid or unsafe URL: ${describeUnsafeUrl(url)}` });
         }
 
-        const indexers = await prowlarrClient.getIndexers(url, apiKey, {
-          allowInsecureLan,
-          priority,
-          categories,
-        });
+        let indexers;
+        try {
+          indexers = await prowlarrClient.getIndexers(url, apiKey, {
+            allowInsecureLan,
+            priority,
+            categories,
+          });
+        } catch (error) {
+          // A rejected key or an unreachable Prowlarr is the user's setup, not a crash of
+          // ours: answer it here so it neither reads as a 500 nor reaches error telemetry.
+          if (error instanceof ProwlarrRequestError) {
+            routesLogger.warn({ status: error.status }, "Prowlarr refused the indexer sync");
+            return res.status(error.isAuthFailure ? 400 : 502).json({ error: error.userMessage });
+          }
+          throw error;
+        }
 
         // ⚡ Bolt: Use batched sync method to handle all indexers in a single transaction
         const results = await storage.syncIndexers(indexers);
@@ -6131,12 +6151,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
           process.env.XREL_API_BASE ||
           DEFAULT_XREL_BASE;
 
-        const results = await xrelClient.searchReleases(game.title, {
-          scene: true,
-          p2p: true,
-          limit: 25,
-          baseUrl,
-        });
+        let results;
+        try {
+          results = await xrelClient.searchReleases(game.title, {
+            scene: true,
+            p2p: true,
+            limit: 25,
+            baseUrl,
+          });
+        } catch (error) {
+          // xREL being down or slow is not a failure of ours: the game page just shows no
+          // crack status. Answering here keeps it out of the error telemetry.
+          routesLogger.warn(
+            { error: error instanceof Error ? error.message : String(error), gameId: game.id },
+            "xREL unavailable, answering with an unavailable crack status"
+          );
+          const unavailable: XrelGameStatus = { crackTypes: [], unavailable: true };
+          return res.json(unavailable);
+        }
 
         const matches = results.filter(
           (r) =>

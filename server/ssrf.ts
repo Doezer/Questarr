@@ -298,6 +298,23 @@ export async function isSafeUrl(
 }
 
 /**
+ * Says why a URL that isSafeUrl() rejected was rejected, so a form can show the user
+ * something to act on instead of a bare "Invalid or unsafe URL".
+ */
+export function describeUnsafeUrl(urlStr: string): string {
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(urlStr)?.[1]?.toLowerCase();
+  if (scheme && scheme !== "http" && scheme !== "https") {
+    return "only http:// and https:// URLs are supported";
+  }
+  try {
+    new URL(scheme ? urlStr : `http://${urlStr}`);
+  } catch {
+    return "the URL is not valid (check the host and port)";
+  }
+  return "the address is blocked (link-local, cloud metadata and unspecified addresses are never allowed)";
+}
+
+/**
  * Checks if an IP address is safe to connect to.
  *
  * Always blocks (regardless of allowPrivate):

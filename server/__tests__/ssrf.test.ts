@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { isSafeUrl, safeFetch, resolveSafeAddress } from "../ssrf";
+import { isSafeUrl, safeFetch, resolveSafeAddress, describeUnsafeUrl } from "../ssrf";
 import dns from "dns/promises";
 import { Agent, fetch as undiciFetch } from "undici";
 import type { LookupFunction } from "net";
@@ -533,5 +533,19 @@ describe("resolveSafeAddress", () => {
     await expect(resolveSafeAddress("no-such-host.example.com")).rejects.toThrow(
       "Failed to resolve hostname: no-such-host.example.com"
     );
+  });
+});
+
+describe("describeUnsafeUrl", () => {
+  it("names a malformed URL", () => {
+    expect(describeUnsafeUrl("http://[")).toMatch(/not valid/);
+  });
+
+  it("names a blocked address", () => {
+    expect(describeUnsafeUrl("http://169.254.169.254")).toMatch(/blocked/);
+  });
+
+  it("names an unsupported scheme", () => {
+    expect(describeUnsafeUrl("ftp://prowlarr:9696")).toMatch(/only http/);
   });
 });

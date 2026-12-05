@@ -96,6 +96,16 @@ export default function LoginPage() {
               </Button>
             </form>
           </Form>
+          <p className="mt-4 text-center text-sm text-muted-foreground">
+            <a
+              href="https://github.com/Doezer/Questarr/blob/main/docs/QUICKSTART.md#forgot-your-password"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-4 hover:text-foreground"
+            >
+              Forgot your password?
+            </a>
+          </p>
         </CardContent>
       </Card>
       <div className="mt-4 flex items-center justify-center">

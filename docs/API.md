@@ -104,19 +104,19 @@ configuration routes (see
 
 ## Tags
 
-Your own labels for games. Tags belong to the user; a game must belong to the caller to be tagged.
+Your own labels for games. Tags belong to the user; a game must belong to the caller to be tagged. Errors are `{ error }` JSON (400 validation, 404 not found, 500 server error).
 
-| Method | Path                             | Request Body                                        |
-| ------ | -------------------------------- | --------------------------------------------------- |
-| GET    | `/api/tags`                      | —                                                   |
-| POST   | `/api/tags`                      | `{ name, color? }`                                  |
-| GET    | `/api/tags/:tagId`               | —                                                   |
-| PATCH  | `/api/tags/:tagId`               | Any of `name`, `color` (`color: null` clears it)    |
-| DELETE | `/api/tags/:tagId`               | —                                                   |
-| GET    | `/api/tags/:tagId/games`         | —                                                   |
-| GET    | `/api/games/:gameId/tags`        | —                                                   |
-| POST   | `/api/games/:gameId/tags`        | `{ tagId }` (409 when the game already has the tag) |
-| DELETE | `/api/games/:gameId/tags/:tagId` | —                                                   |
+| Method | Path                             | Request Body                                     | Response                                                                   |
+| ------ | -------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------- |
+| GET    | `/api/tags`                      | —                                                | Array of tags                                                              |
+| POST   | `/api/tags`                      | `{ name, color? }`                               | 201 with the created tag                                                   |
+| GET    | `/api/tags/:tagId`               | —                                                | The tag; 404 if not found                                                  |
+| PATCH  | `/api/tags/:tagId`               | Any of `name`, `color` (`color: null` clears it) | The updated tag; 400 if no field given, 404                                |
+| DELETE | `/api/tags/:tagId`               | —                                                | `{ success: true }`; 404 if not found                                      |
+| GET    | `/api/tags/:tagId/games`         | —                                                | Array of the caller's games with this tag; 404                             |
+| GET    | `/api/games/:gameId/tags`        | —                                                | Array of game-tag links, each with its `tag`; 404 if the game is not yours |
+| POST   | `/api/games/:gameId/tags`        | `{ tagId }`                                      | 201 with the link; 404 game or tag, 409 already added                      |
+| DELETE | `/api/games/:gameId/tags/:tagId` | —                                                | `{ success: true }`; 404 if the game does not have it                      |
 
 ## Collections
 
@@ -514,12 +514,12 @@ router), both behind the global auth gate plus explicit `authenticateToken`.
 `server/steam-achievements-routes.ts` — turns the Steam achievements sync on or off, runs it and reads
 the stored progress. All routes require a JWT.
 
-| Method | Path                           | Body                   | Response                                                                                                                |
-| ------ | ------------------------------ | ---------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/api/steam/achievements`      | —                      | `{ available, enabled, lastSyncAt, ... }` status; `available` needs a Steam key and a linked Steam ID                   |
-| PUT    | `/api/steam/achievements`      | `{ enabled: boolean }` | The same status; 400 on another body                                                                                    |
-| POST   | `/api/steam/achievements/sync` | —                      | `{ result, status }`; 400 if the sync is off or Steam is not set up; a run within 30 minutes of the last one is refused |
-| GET    | `/api/achievements/progress`   | —                      | Stored progress per game (unlocked, total, rarest unlock), content filters applied                                      |
+| Method | Path                           | Body                   | Response                                                                                                                                                                                                           |
+| ------ | ------------------------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| GET    | `/api/steam/achievements`      | —                      | `{ available, enabled, lastSyncAt, ... }` status; `available` needs a Steam key and a linked Steam ID                                                                                                              |
+| PUT    | `/api/steam/achievements`      | `{ enabled: boolean }` | The same status; 400 on another body                                                                                                                                                                               |
+| POST   | `/api/steam/achievements/sync` | —                      | `{ result, status }`; runs immediately even within 30 minutes of the last sync (the 30-minute gap applies only to scheduled runs); 400 if the sync is off or Steam is not set up; 409 if a sync is already running |
+| GET    | `/api/achievements/progress`   | —                      | Stored progress per game (unlocked, total, rarest unlock), content filters applied                                                                                                                                 |
 
 ### RetroAchievements
 

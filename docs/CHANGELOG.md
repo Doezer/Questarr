@@ -71,12 +71,14 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **Help for fresh installs**: the login page links to the password reset steps, the message shown after too many sign-in attempts points to them too, and searching without IGDB credentials logs one warning a minute instead of one per request (Questarr-mgmt#126).
 - **Collapsible backlog quests panel**: the Backlog quests card on **Stats** and **Playing** can be collapsed to a single line (done count and backlog progress) and is more compact; the choice is remembered per page (#1498).
 - **Bigger touch targets on phones**: the Downloads page controls, the header notification bell and the setup prompt now have 40 px touch targets on phones (#1463).
 - **Settings reorganized**: each section now has its own page under `/settings` (for example `/settings/connections`), listed in a sidebar: **General**, **Search & Downloads**, **Release Scoring**, **Notifications**, **Connections**, **Import**, **Security** and **System**. Release scoring and the release classification cards moved to their own **Release Scoring** page, and the IGDB card comes first under **Connections** (previously **Integrations**). Links to the classification review from older notifications still open the right card. Each Settings card now shows unsaved changes and saves on its own, muted text and primary buttons meet WCAG AA contrast, and the page width is capped (#1378, #1380, #1381, #1382, #1390).
 
 ### Fixed
 
+- **Prowlarr and xREL outages no longer show as server errors**: a wrong Prowlarr API key now answers with a clear 400 message, an unreachable Prowlarr or a reply that is not a list of indexers with a 502, and the Prowlarr URL check says why a URL was refused. When xREL is down the crack status endpoint returns an empty status and flags the outage, so the game page does not show it as "no crack" and checks again sooner (Questarr-mgmt#125, #1506).
 - **qBittorrent 5.x pause and resume**: qBittorrent 5.0 renamed its pause and resume endpoints to stop and start, so pausing or resuming a download failed with a 404. Questarr now tries the 5.x endpoint first, falls back to the older one, and remembers which one your server uses (#1485, thanks to @tvstreamberry).
 - **SABnzbd pause and resume per download**: pausing one download in SABnzbd paused the whole queue. Pause and resume now apply to the selected download only (#1489, closes #1484, thanks to @radouane-tamouss).
 - **Steam sync button after login or setup**: the **Sync Steam** button was hidden after logging in or finishing setup until the page was refreshed, because the login and setup responses left out the linked Steam account (#1500).
@@ -123,12 +125,12 @@ Inventory from `scripts/cve-report.mjs` / `scripts/cwe-report.mjs` against OSV.d
   - **CVE-2026-141469** (MODERATE, CWE-400 and CWE-1333) — quadratic-time denial of service in the `XMLValidator` attribute scanner with default options
   - **CVE-2026-126066** (LOW, CWE-407) — quadratic CPU consumption scanning unterminated stop-node tags
 - **minimatch** 10.2.5 → 11.0.9 — fixes **CVE-2026-118764** / GHSA-g3hv-75wg-m249 (MODERATE, CWE-405): denial of service via globparts amplification; pinned with an `overrides` entry because the only production consumer is `archiver` → `readdir-glob` (not listed by `scripts/cve-report.mjs`, added by hand from OSV.dev)
-- **engine.io** 6.6.11 → 6.6.13 — fixes **CVE-2026-137200** (HIGH, CWE-248): Socket.IO denial of service through an unhandled upgrade error in Engine.IO
+- **engine.io** 6.6.11 → 6.6.13 — fixes 2 advisories: **CVE-2026-137200** (HIGH, CWE-248): Socket.IO denial of service through an unhandled upgrade error in Engine.IO; **CVE-2026-144306** (HIGH, CWE-770): Engine.IO denial of service through memory exhaustion
 - **ws** 8.21.0 → 8.23.1 (npm `overrides` pin, because `engine.io-client` and `socket.io-adapter` still allow the vulnerable 8.21 range) — fixes **CVE-2026-140009** (GHSA-37g9-w4hg-h9qr, HIGH, CWE-770): memory exhaustion denial of service through unbounded automatic pong responses (#1475)
 
 #### Development dependencies (not shipped in the production image)
 
-- **cross-spawn** 7.0.6 → 7.1.2 — fixes 2 advisories: **CVE-2026-137199** (CRITICAL, CWE-78): command injection on Windows when spawning batch files; **CVE-2026-137198** (HIGH, CWE-88): argument injection on Windows via backslashes before a double quote
+- **cross-spawn** 7.0.6 → 7.1.2 — fixes 3 advisories: **CVE-2026-137199** (CRITICAL, CWE-78): command injection on Windows when spawning batch files; **CVE-2026-137198** (HIGH, CWE-88): argument injection on Windows via backslashes before a double quote; **CVE-2026-137197** (HIGH, CWE-78): command injection on Windows when the command is not a plain program name or path
 
 #### First-party fixes
 

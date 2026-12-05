@@ -3569,7 +3569,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   /** Tail of the pending status writes of each game, so those writes run one at a time. */
-  private statusEventQueues = new Map<string, Promise<unknown>>();
+  private readonly statusEventQueues = new Map<string, Promise<unknown>>();
 
   /** Runs `task` after the earlier status writes of the same game, keeping their order. */
   private runPerGame<T>(gameId: string, task: () => Promise<T>): Promise<T> {

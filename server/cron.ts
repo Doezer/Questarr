@@ -3170,6 +3170,22 @@ export async function checkXrelReleases() {
 
 let steamWishlistCheckInProgress = false;
 
+/** True when auto-sync is enabled and the configured interval has elapsed since the last sync. */
+function isSteamSyncDue(
+  settings:
+    | {
+        steamSyncEnabled: boolean;
+        lastSteamSync: Date | string | null;
+        steamSyncIntervalHours: number;
+      }
+    | undefined
+): boolean {
+  if (!settings?.steamSyncEnabled) return false;
+  const lastSync = settings.lastSteamSync ? new Date(settings.lastSteamSync).getTime() : 0;
+  const intervalMs = settings.steamSyncIntervalHours * 60 * 60 * 1000;
+  return Date.now() - lastSync >= intervalMs;
+}
+
 export async function checkSteamWishlist() {
   if (steamWishlistCheckInProgress) {
     igdbLogger.debug("Skipping Steam Wishlist auto-sync check — previous run still in progress");
@@ -3185,12 +3201,7 @@ export async function checkSteamWishlist() {
 
       try {
         const settings = await storage.getUserSettings(user.id);
-        if (!settings || !settings.steamSyncEnabled) continue;
-
-        const lastSync = settings.lastSteamSync ? new Date(settings.lastSteamSync).getTime() : 0;
-        const intervalMs = settings.steamSyncIntervalHours * 60 * 60 * 1000;
-
-        if (Date.now() - lastSync < intervalMs) continue;
+        if (!isSteamSyncDue(settings)) continue;
 
         igdbLogger.info({ userId: user.id }, "Running scheduled Steam Wishlist sync");
         const result = await syncUserSteamWishlist(user.id, "system");

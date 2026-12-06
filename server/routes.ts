@@ -1157,7 +1157,13 @@ async function findOrphanedLibraryPaths(
       continue;
     }
     // Leftover empty folders (e.g. an emptied platform folder) are not orphaned games.
-    const entries = await fsExtra.readdir(rootDirPath).catch(() => [] as string[]);
+    const entries = await fsExtra.readdir(rootDirPath).catch((dirError) => {
+      routesLogger.warn(
+        { dirError, rootDirPath },
+        "failed to read library folder during health check"
+      );
+      return [] as string[];
+    });
     if (entries.length > 0) orphaned.push({ path: rootDirPath });
   }
   return orphaned;

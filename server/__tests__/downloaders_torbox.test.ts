@@ -174,6 +174,21 @@ describe("TorBoxClient", () => {
       fetchSpy.mockRestore();
     });
 
+    it("still refuses a private .torrent that parse-torrent cannot read", async () => {
+      const fetchSpy = vi
+        .spyOn(await import("../downloaders/utils.js"), "fetchWithMagnetDetection")
+        .mockResolvedValue({
+          response: new Response(Buffer.from("d4:infod4:name1:a7:privatei1eee"), { status: 200 }),
+        });
+      const result = await new TorBoxClient(createDownloader()).addDownload({
+        url: "https://indexer.example/t.torrent",
+        title: "G",
+      });
+      expect(result.success).toBe(false);
+      expect(result.message).toMatch(/private tracker/);
+      fetchSpy.mockRestore();
+    });
+
     it("sends a private .torrent when explicitly allowed", async () => {
       const fetchSpy = vi
         .spyOn(await import("../downloaders/utils.js"), "fetchWithMagnetDetection")

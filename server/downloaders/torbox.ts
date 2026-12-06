@@ -435,13 +435,16 @@ export class TorBoxClient implements DownloaderClient {
     }
   }
 
-  /** Whether the .torrent file carries the private flag. An unreadable file counts as public. */
+  /**
+   * Whether the .torrent file carries the private flag. When parse-torrent cannot read the file
+   * (e.g. a v2-only layout), fall back to the raw bencoded flag so the guard fails closed.
+   */
   private async isPrivateTorrent(bytes: Buffer): Promise<boolean> {
     try {
       const parsed = await parseTorrent(bytes);
       return (parsed as { private?: boolean }).private === true;
     } catch {
-      return false;
+      return bytes.includes("7:privatei1e");
     }
   }
 

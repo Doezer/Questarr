@@ -398,12 +398,22 @@ export class TorBoxClient implements DownloaderClient {
         } else if (fetched.response?.ok) {
           // Questarr fetches the file itself, so TorBox never sees the indexer or proxy URL.
           const bytes = Buffer.from(await fetched.response.arrayBuffer());
-          if (!options.allowPrivate && (await this.isPrivateTorrent(bytes))) {
-            return {
-              success: false,
-              message:
-                'This torrent comes from a private tracker and was not sent to TorBox. Enable "Allow private tracker torrents" in the downloader settings to send it anyway (this can get your tracker account banned).',
-            };
+          if (!options.allowPrivate) {
+            const isPrivate = await this.inspectPrivateFlag(bytes);
+            if (isPrivate === null) {
+              return {
+                success: false,
+                message:
+                  'Could not read the .torrent file to check whether it comes from a private tracker, so it was not sent to TorBox. Enable "Allow private tracker torrents" to send it anyway.',
+              };
+            }
+            if (isPrivate) {
+              return {
+                success: false,
+                message:
+                  'This torrent comes from a private tracker and was not sent to TorBox. Enable "Allow private tracker torrents" in the downloader settings to send it anyway (this can get your tracker account banned).',
+              };
+            }
           }
           body = this.form(fields);
           body.set(
@@ -436,15 +446,15 @@ export class TorBoxClient implements DownloaderClient {
   }
 
   /**
-   * Whether the .torrent file carries the private flag. When parse-torrent cannot read the file
-   * (e.g. a v2-only layout), fall back to the raw bencoded flag so the guard fails closed.
+   * Whether the .torrent file carries the private flag, or `null` when it cannot be read. The guard
+   * refuses unreadable files too (fail closed). A raw `7:privatei1e` marker still counts as private.
    */
-  private async isPrivateTorrent(bytes: Buffer): Promise<boolean> {
+  private async inspectPrivateFlag(bytes: Buffer): Promise<boolean | null> {
     try {
       const parsed = await parseTorrent(bytes);
       return (parsed as { private?: boolean }).private === true;
     } catch {
-      return bytes.includes("7:privatei1e");
+      return bytes.includes("7:privatei1e") ? true : null;
     }
   }
 

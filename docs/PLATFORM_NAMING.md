@@ -82,7 +82,7 @@ platform available from IGDB.
    because the chosen ID has no folder mapping. This naming fallback does not
    bypass the automatic import filter.
 
-Configure the filter in **Settings → Appearance → Platforms**. An empty
+Configure the filter in **Settings → General → Platforms**. An empty
 selection allows every platform. With a nonempty selection, a detected release
 platform must be selected; otherwise, a matching game platform is required.
 Unknown metadata alone does not satisfy that selection. Games whose platforms

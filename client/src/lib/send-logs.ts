@@ -154,6 +154,7 @@ export function loadSentReports(): SentRecord[] {
 
 /** Remembers a successful submission so an identical one is flagged for an hour. */
 export function recordSentReport(signature: string, code: string, now: number): void {
+  if (!signature) return;
   try {
     localStorage.setItem(
       SENT_REPORTS_KEY,
@@ -172,7 +173,10 @@ export function recordSentReport(signature: string, code: string, now: number): 
  */
 function duplicateKeyFor(logLines: string[], note: string): string {
   const groups = summarizeErrors(logLines, Infinity);
-  return groups.length > 0 ? reportSignature(groups) : `quiet:${hashText(cleanNote(note))}`;
+  if (groups.length > 0) return reportSignature(groups);
+  // A blank note identifies nothing: unrelated quiet reports must not collide.
+  const cleaned = cleanNote(note);
+  return cleaned ? `quiet:${hashText(cleaned)}` : "";
 }
 
 /** The submission of the same problem in the last hour, if any. */
@@ -181,7 +185,8 @@ export function findRecentDuplicate(
   note: string,
   now: number
 ): SentRecord | undefined {
-  return findDuplicateReport(duplicateKeyFor(logLines, note), loadSentReports(), now);
+  const key = duplicateKeyFor(logLines, note);
+  return key ? findDuplicateReport(key, loadSentReports(), now) : undefined;
 }
 
 export interface PreparedReport {

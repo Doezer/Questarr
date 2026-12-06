@@ -293,6 +293,22 @@ describe("prepareReport and duplicate detection", () => {
     expect(findRecentDuplicate(tail("b2"), "Search is stuck", now + 1000)).toBeUndefined();
   });
 
+  it("never matches quiet reports with a blank note", () => {
+    const now = Date.UTC(2026, 10, 26, 12, 0, 0);
+    const tail = [JSON.stringify({ level: 30, msg: "GET" })];
+    const { duplicateKey } = prepareReport({
+      logLines: tail,
+      diagnostics: "",
+      note: "  ",
+      appVersion: "1.7.0",
+      platform: "Linux",
+    });
+    expect(duplicateKey).toBe("");
+    recordSentReport(duplicateKey, "ABCD", now);
+
+    expect(findRecentDuplicate(tail, "", now + 1000)).toBeUndefined();
+  });
+
   it("survives unavailable or corrupt storage", () => {
     localStorage.setItem("questarr.sentSupportReports", "not json");
     expect(loadSentReports()).toEqual([]);

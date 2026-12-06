@@ -99,7 +99,9 @@ export default function SendLogsDialog({
         ...(report.note ? { note: report.note } : {}),
       });
 
-      if (outcome.ok) recordSentReport(report.duplicateKey, outcome.code, currentDate.getTime());
+      if (outcome.ok && report.duplicateKey) {
+        recordSentReport(report.duplicateKey, outcome.code, currentDate.getTime());
+      }
       setResult(outcome);
       setStep(outcome.ok ? "success" : "error");
     },

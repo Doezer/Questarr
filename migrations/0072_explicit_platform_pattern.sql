@@ -53,7 +53,9 @@ CREATE UNIQUE INDEX `user_settings_user_id_unique` ON `user_settings` (`user_id`
 --> statement-breakpoint
 -- Existing installs relied on the implicit platform folder: make it explicit so their paths do not change.
 -- A pattern the old rules rejected (empty, or with a slash) was rendered as the title in the platform folder: that is the new default.
+-- Rows that already start with {Platform}/ are left alone, so running this again changes nothing.
 UPDATE `user_settings` SET `rename_pattern` = CASE
   WHEN trim(`rename_pattern`) = '' OR instr(`rename_pattern`, '/') > 0 OR instr(`rename_pattern`, '\') > 0 THEN '{Platform}/{Title} ({Region})'
   ELSE '{Platform}/' || `rename_pattern`
-END;
+END
+WHERE lower(substr(`rename_pattern`, 1, 11)) <> '{platform}/';

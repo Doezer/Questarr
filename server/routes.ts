@@ -1120,8 +1120,9 @@ async function findOrphanedLibraryPaths(
       for (const child of children) {
         const childPath = path.resolve(path.join(container, child.name));
         if (knownPaths.has(childPath)) continue;
-        if (child.isDirectory() && levelsLeft > 0 && holdsKnownGame(childPath)) {
-          await scan(childPath, levelsLeft - 1);
+        if (child.isDirectory() && holdsKnownGame(childPath)) {
+          // Too deep to look inside: it still holds a tracked game, so it is not an orphan.
+          if (levelsLeft > 0) await scan(childPath, levelsLeft - 1);
         } else {
           orphaned.push({ path: childPath });
         }

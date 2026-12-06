@@ -1263,7 +1263,8 @@ export class ImportManager {
     const resolvedStaging = path.resolve(
       path.dirname(libraryRoot),
       ".questarr-quarantine-staging",
-      path.basename(downloadId)
+      // One folder per attempt, so files left by an earlier failed put-back are never cleared.
+      `${path.basename(downloadId)}-${Date.now()}`
     );
     // Both ends of every move stay inside their folder: the relative paths come from reading the
     // disk, and a name that climbed out of it must never be moved.
@@ -1277,7 +1278,7 @@ export class ImportManager {
       return inside(fromRel) && inside(toRel) ? [{ from, to }] : [];
     });
     if (pairs.length !== added.length) throw new Error("Extracted path escaped its folder");
-    await fs.emptyDir(resolvedStaging);
+    await fs.ensureDir(resolvedStaging);
     const moved: typeof pairs = [];
     const putBack = async () => {
       const results = await Promise.allSettled(
@@ -1289,7 +1290,11 @@ export class ImportManager {
           { downloadId, failures, staging: resolvedStaging },
           "[ImportManager] Could not put staged files back; they remain in staging"
         );
+        throw new Error(
+          `${failures} extracted file(s) could not be put back and remain in ${resolvedStaging}`
+        );
       }
+      await fs.remove(resolvedStaging).catch(() => undefined);
     };
     try {
       // Every move settles before recovery, so a failure leaves a list of what really moved.

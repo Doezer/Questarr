@@ -517,9 +517,12 @@ describe("ImportManager.reportLeftoverArchives", () => {
   });
 
   describe("scan of the extracted files", () => {
-    async function importWithScan(scan: ReturnType<typeof vi.fn>) {
+    async function importWithScan(scan: ReturnType<typeof vi.fn>, existingFile?: string) {
       const libraryRoot = tempDir();
       const downloadsRoot = tempDir();
+      if (existingFile) {
+        await fs.outputFile(path.join(libraryRoot, "PC", "My Game", existingFile), "old");
+      }
       const sourceDir = path.join(downloadsRoot, "Game-Release");
       await fs.ensureDir(sourceDir);
       await fs.writeFile(path.join(sourceDir, "game.part1.rar"), "part1-bytes");
@@ -572,6 +575,26 @@ describe("ImportManager.reportLeftoverArchives", () => {
         "dl-1",
         "imported",
         expect.anything()
+      );
+    });
+
+    it("does not quarantine a folder that already held files, and holds the import for review", async () => {
+      const scan = vi
+        .fn()
+        .mockResolvedValueOnce({ blocked: false })
+        .mockResolvedValueOnce({ blocked: true, source: "clamav", reason: "Win.Trojan FOUND" });
+      const { destDir, storage } = await importWithScan(scan, "saves.dat");
+
+      expect(await fs.pathExists(path.join(destDir, "saves.dat"))).toBe(true);
+      expect(storage.updateGameDownloadStatus).not.toHaveBeenCalledWith(
+        "dl-1",
+        "quarantined",
+        expect.anything()
+      );
+      expect(storage.updateGameDownloadStatus).toHaveBeenCalledWith(
+        "dl-1",
+        "manual_review_required",
+        expect.stringContaining("Win.Trojan FOUND")
       );
     });
 

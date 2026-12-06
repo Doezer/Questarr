@@ -1137,22 +1137,22 @@ export class ImportManager {
    * archive: ClamAV cannot look inside RAR volumes split across files, so the game's own
    * executables were never examined. A detection quarantines the extracted folder, then throws
    * so the import is rolled back (a replaced version is put back); this runs before that
-   * rollback, while the folder still holds only what the import wrote. A merge into an
-   * existing folder is not quarantined, as it also holds files from before: the import goes
-   * to manual review with the scan's reason. An incomplete scan only warns, as the import has
-   * already happened.
+   * rollback, while the folder still holds only what the import wrote. A folder that already
+   * held files before extraction (read after an upgrade set the old version aside) is not
+   * quarantined, as that would take those files too: the import goes to manual review with
+   * the scan's reason. An incomplete scan only warns, as the import has already happened.
    */
   private async scanExtractedOutput(
     result: ImportResult,
     downloadId: string,
     game: { title: string; userId?: string | null },
     libraryRoot: string,
-    destinationExists: boolean | undefined
+    destinationHeldFiles: boolean
   ): Promise<void> {
     const scan = await this.securityScanService.scan(result.destDir);
     if (scan.blocked) {
       let quarantined = false;
-      if (!destinationExists) {
+      if (!destinationHeldFiles) {
         try {
           await this.quarantineDownload(downloadId, game, result.destDir, scan, libraryRoot);
           quarantined = true;
@@ -1512,6 +1512,9 @@ export class ImportManager {
         download,
         game,
         async () => {
+          // Read now, after an upgrade has set the old version aside: whatever is at the
+          // destination before extraction is not the import's own, and is never quarantined.
+          const destinationHeldFiles = needsExtraction && (await fs.pathExists(plan.proposedPath));
           const transferred = await this.transferWithUnpack(
             plan,
             config.transferMode,
@@ -1527,7 +1530,7 @@ export class ImportManager {
               downloadId,
               game,
               config.libraryRoot || "/data",
-              plan.destinationExists && !replacement?.samePath
+              destinationHeldFiles
             );
           }
           // An update or DLC in a subfolder does not move the game's own entry.
@@ -1970,6 +1973,8 @@ export class ImportManager {
             ) {
               planToExecute.destinationExists = true;
             }
+            const destinationHeldFiles =
+              needsExtraction && (await fs.pathExists(planToExecute.proposedPath));
             const transferred = await this.transferWithUnpack(
               planToExecute,
               transferMode,
@@ -1985,7 +1990,7 @@ export class ImportManager {
                 downloadId,
                 current,
                 config.libraryRoot || "/data",
-                planToExecute.destinationExists && !replacement?.samePath
+                destinationHeldFiles
               );
             }
             // An update or DLC in a subfolder does not move the game's own entry.

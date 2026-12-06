@@ -156,6 +156,17 @@ describe("evaluateRelease built-in rules", () => {
     expect(fitgirl.lines.map((l) => l.ruleId)).toEqual(["title_exact", "repack"]);
   });
 
+  it("scores a DODI repack above an anonymous upload, with no size cap", () => {
+    const dodi = evaluateRelease(
+      torrent("Dishonored (v1.145 + MULTi9) [DODI Repack]", { size: 120 * 1024 ** 3 }),
+      ctx
+    );
+    expect(dodi.accepted).toBe(true);
+    expect(dodi.lines.map((l) => l.ruleId)).toContain("repack");
+    const anon = evaluateRelease(torrent("Dishonored", { size: 120 * 1024 ** 3 }), ctx);
+    expect(dodi.score).toBeGreaterThan(anon.score);
+  });
+
   it("rejects sequels and mismatches", () => {
     const sequel = evaluateRelease(torrent("Dishonored.2-CODEX"), ctx);
     expect(sequel.accepted).toBe(false);

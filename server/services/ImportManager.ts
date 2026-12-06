@@ -1286,7 +1286,11 @@ export class ImportManager {
     if (pairs.length !== added.length) throw new Error("Extracted path escaped its folder");
     await fs.ensureDir(resolvedStaging);
     const moved: typeof pairs = [];
+    // A put-back runs once: a second pass would find nothing left to restore and then delete the
+    // staging folder together with the files that could not be put back the first time.
+    let putBackAttempted = false;
     const putBack = async () => {
+      putBackAttempted = true;
       const results = await Promise.allSettled(
         moved.splice(0).map(({ from, to }) => fs.move(to, from, { overwrite: true }))
       );
@@ -1322,7 +1326,7 @@ export class ImportManager {
       }
     } catch (err) {
       // A move or the rescan failed: whatever reached staging goes back where it came from.
-      await putBack();
+      if (!putBackAttempted) await putBack();
       throw err;
     }
     await this.quarantineDownload(downloadId, game, resolvedStaging, scan, libraryRoot);

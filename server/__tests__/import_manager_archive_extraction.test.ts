@@ -632,6 +632,36 @@ describe("ImportManager.reportLeftoverArchives", () => {
       );
     });
 
+    it("keeps staged files and names their folder when they cannot be put back", async () => {
+      const realMove = fs.move.bind(fs);
+      const spy = vi.spyOn(fs, "move").mockImplementation((async (
+        src: string,
+        dest: string,
+        opts?: object
+      ) => {
+        if (String(src).includes(".questarr-quarantine-staging")) throw new Error("EBUSY");
+        return realMove(src, dest, opts);
+      }) as never);
+      try {
+        const scan = vi
+          .fn()
+          .mockResolvedValueOnce({ blocked: false })
+          .mockResolvedValueOnce({ blocked: true, source: "clamav", reason: "Win.Trojan FOUND" })
+          .mockResolvedValueOnce({ blocked: false });
+        const { storage } = await importWithScan(scan, "saves.dat");
+
+        const call = storage.updateGameDownloadStatus.mock.calls.find(
+          (c: unknown[]) => c[1] === "manual_review_required"
+        );
+        const reason = String(call?.[2]);
+        expect(reason).toMatch(/could not be put back and remain in .*quarantine-staging/);
+        const staging = /remain in (.+)$/.exec(reason)?.[1] ?? "";
+        expect(await fs.pathExists(path.join(staging, "game.exe"))).toBe(true);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     it("quarantines the added files when their own rescan is incomplete", async () => {
       const scan = vi
         .fn()

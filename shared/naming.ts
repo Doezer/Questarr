@@ -47,6 +47,9 @@ export const DEFAULT_NAMING_PATTERN = "{Platform}/{Title} ({Region})";
 /** Longest folder path a pattern may produce under the library root. */
 export const MAX_PATTERN_SEGMENTS = 4;
 
+/** Longest pattern accepted (the old 200 plus room for the "{Platform}/" a migration prefixes). */
+export const MAX_PATTERN_LENGTH = 256;
+
 export const MAX_NAME_BYTES = 200;
 
 export interface NamingContext {
@@ -220,7 +223,10 @@ export function fallbackName(ctx: NamingContext): string {
  * path or a separator that did not come from the pattern itself.
  */
 export function renderNameOrFallback(pattern: string, ctx: NamingContext): string {
-  if (!validatePattern(pattern).ok) return fallbackName(ctx);
+  // An unusable pattern keeps the layout the importer always had: platform folder, then title.
+  if (!validatePattern(pattern).ok) {
+    return [renderName("{Platform}", ctx), fallbackName(ctx)].filter(Boolean).join("/");
+  }
   const segments = pattern.split("/");
   const last = segments.pop() ?? "";
   const folders = segments.map((segment) => renderName(segment, ctx)).filter(Boolean);

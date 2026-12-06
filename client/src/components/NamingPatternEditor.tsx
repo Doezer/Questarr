@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { useDebounce } from "@/hooks/use-debounce";
 import {
+  MAX_PATTERN_LENGTH,
   NAMING_TOKENS,
   NAMING_TOKEN_HELP,
   renderNameOrFallback,
@@ -88,7 +89,7 @@ export function NamingPatternEditor({ value, onChange }: NamingPatternEditorProp
           id="rename-pattern"
           ref={inputRef}
           value={value}
-          maxLength={200}
+          maxLength={MAX_PATTERN_LENGTH}
           aria-invalid={!validation.ok}
           aria-describedby="rename-pattern-help rename-pattern-errors"
           onChange={(e) => onChange(e.target.value)}

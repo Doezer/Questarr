@@ -143,6 +143,11 @@ describe("naming engine", () => {
       );
     });
 
+    it("keeps the platform folder when the pattern is unusable", () => {
+      expect(renderNameOrFallback("{Platform}/", ctx)).toBe("PC/Hades");
+      expect(renderNameOrFallback("{Nope}", ctx)).toBe("PC/Hades");
+    });
+
     it("falls back to the title when the last segment is empty", () => {
       expect(renderNameOrFallback("{Platform}/{Group}", ctx)).toBe("PC/Hades");
     });

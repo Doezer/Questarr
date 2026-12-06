@@ -790,11 +790,13 @@ export class ImportManager {
         if ((err as NodeJS.ErrnoException).code !== "ENOENT") complete = false;
         return;
       }
-      for (const entry of entries) {
-        const full = path.join(current, entry.name);
-        if (entry.isDirectory()) await walk(full);
-        else files.add(path.relative(dir, full));
-      }
+      await Promise.all(
+        entries.map(async (entry) => {
+          const full = path.join(current, entry.name);
+          if (entry.isDirectory()) await walk(full);
+          else files.add(path.relative(dir, full));
+        })
+      );
     };
     await walk(dir);
     return files.size === 0 && complete ? null : { files, complete };
@@ -1242,9 +1244,11 @@ export class ImportManager {
       downloadId
     );
     await fs.emptyDir(staging);
-    for (const rel of added) {
-      await fs.move(path.join(destDir, rel), path.join(staging, rel), { overwrite: true });
-    }
+    await Promise.all(
+      added.map((rel) =>
+        fs.move(path.join(destDir, rel), path.join(staging, rel), { overwrite: true })
+      )
+    );
     await this.quarantineDownload(downloadId, game, staging, scan, libraryRoot);
   }
 

@@ -88,6 +88,16 @@ export const ARCHIVE_PASSWORD_REQUIRED_PREFIX = "ARCHIVE_PASSWORD_REQUIRED:";
 /** Thrown when a confirmation is the first to learn the security scan was incomplete. */
 export class IncompleteScanError extends Error {}
 
+/** Thrown when the files an import extracted are flagged by the security scan. */
+class ExtractedContentFlaggedError extends Error {
+  constructor(
+    readonly scanResult: ScanResult,
+    readonly destDir: string
+  ) {
+    super(scanResult.reason ?? "Flagged by security scan");
+  }
+}
+
 type ConfirmPlan = ImportReview & {
   transferMode?: "move" | "copy" | "hardlink" | "symlink" | undefined;
   unpack?: boolean | undefined;
@@ -1122,6 +1132,59 @@ export class ImportManager {
   }
 
   /**
+   * Scans what an import just extracted. The scan that runs before the import only sees the
+   * archive: ClamAV cannot look inside RAR volumes split across files, so the game's own
+   * executables were never examined. A detection throws, and the caller quarantines the
+   * extracted folder; an incomplete scan only warns, as the import has already happened.
+   */
+  private async scanExtractedOutput(
+    result: ImportResult,
+    game: { title: string; userId?: string | null }
+  ): Promise<void> {
+    const scan = await this.securityScanService.scan(result.destDir);
+    if (scan.blocked) throw new ExtractedContentFlaggedError(scan, result.destDir);
+    if (!scan.incomplete) return;
+    logger.warn(
+      { gameTitle: game.title, reason: scan.reason },
+      "[ImportManager] Security scan of the extracted files was incomplete"
+    );
+    if (!game.userId) return;
+    try {
+      const notification = await this.storage.addNotification({
+        userId: game.userId,
+        type: "warning",
+        title: "Extracted files were not fully scanned",
+        message:
+          `"${game.title}" was imported, but ClamAV could not examine every extracted file. ${scan.reason ?? ""}`.trim(),
+        link: "/downloads",
+      });
+      notifyUser("notification", notification, notification.userId);
+    } catch (err) {
+      logger.error({ err }, "[ImportManager] Failed to create extracted-scan notification");
+    }
+  }
+
+  /**
+   * Quarantines the folder an import extracted when the scan flagged it. Returns true when it
+   * did; false when the folder is gone (a replacement rollback removed it) or could not be
+   * moved, so the caller falls back to manual review with the scan's reason.
+   */
+  private async quarantineExtractedOutput(
+    downloadId: string,
+    game: { title: string; userId?: string | null },
+    err: ExtractedContentFlaggedError,
+    libraryRoot: string
+  ): Promise<boolean> {
+    if (!(await fs.pathExists(err.destDir))) return false;
+    try {
+      await this.quarantineDownload(downloadId, game, err.destDir, err.scanResult, libraryRoot);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Moves a scan-flagged download out of the downloader's directory and into an
    * isolated quarantine folder (a sibling of the library root, never inside it),
    * marks the download "quarantined" instead of importing it, and raises a
@@ -1459,6 +1522,7 @@ export class ImportManager {
             // Already inside update/ or dlc/: nothing left to sort.
             config.sortExtras && !plan.addonGameFolder
           );
+          if (needsExtraction) await this.scanExtractedOutput(transferred, game);
           // An update or DLC in a subfolder does not move the game's own entry.
           return plan.addonGameFolder
             ? { ...transferred, libraryEntry: game.libraryPath ?? plan.addonGameFolder }
@@ -1471,6 +1535,18 @@ export class ImportManager {
       await this.autoDeleteIfConfigured(downloadId, download, game, config);
     } catch (err) {
       logger.error({ err, downloadId }, "[ImportManager] Import failed");
+      if (
+        err instanceof ExtractedContentFlaggedError &&
+        (await this.quarantineExtractedOutput(
+          downloadId,
+          queuedGame,
+          err,
+          (await this.storage.getImportConfig(queuedGame.userId ?? undefined)).libraryRoot ||
+            "/data"
+        ))
+      ) {
+        return;
+      }
       try {
         // Route to manual review instead of a terminal "error" status so the
         // download stays actionable — it surfaces under Pending Manual Imports
@@ -1907,6 +1983,7 @@ export class ImportManager {
               config.sortExtras && !planToExecute.addonGameFolder,
               progress
             );
+            if (needsExtraction) await this.scanExtractedOutput(transferred, current);
             // An update or DLC in a subfolder does not move the game's own entry.
             return planToExecute.addonGameFolder
               ? {
@@ -1924,6 +2001,17 @@ export class ImportManager {
       });
     } catch (err) {
       logger.error({ err, downloadId }, "[ImportManager] confirmImport failed");
+      if (
+        err instanceof ExtractedContentFlaggedError &&
+        (await this.quarantineExtractedOutput(
+          downloadId,
+          game,
+          err,
+          (await this.storage.getImportConfig(game.userId ?? undefined)).libraryRoot || "/data"
+        ))
+      ) {
+        throw new Error(err.message, { cause: err });
+      }
       try {
         // Keep the download in manual review rather than a terminal "error"
         // status, so a failed retry attempt can itself be re-attempted.

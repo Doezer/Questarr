@@ -15,6 +15,7 @@ import {
   buildReportEnvelope,
   cleanNote,
   findDuplicateReport,
+  hashText,
   rememberReport,
   reportSignature,
   type SentRecord,
@@ -153,6 +154,7 @@ export function loadSentReports(): SentRecord[] {
 
 /** Remembers a successful submission so an identical one is flagged for an hour. */
 export function recordSentReport(signature: string, code: string, now: number): void {
+  if (!signature) return;
   try {
     localStorage.setItem(
       SENT_REPORTS_KEY,
@@ -163,10 +165,28 @@ export function recordSentReport(signature: string, code: string, now: number): 
   }
 }
 
+/**
+ * Local identity of a manual submission. Without warnings or errors the log tail
+ * never repeats (every click adds requests with new ids and durations), so those
+ * reports are matched on the note instead. This key is never sent: the collector
+ * would merge unrelated users' reports on it.
+ */
+function duplicateKeyFor(logLines: string[], note: string): string {
+  const groups = summarizeErrors(logLines, Infinity);
+  if (groups.length > 0) return reportSignature(groups);
+  // A blank note identifies nothing: unrelated quiet reports must not collide.
+  const cleaned = cleanNote(note);
+  return cleaned ? `quiet:${hashText(cleaned)}` : "";
+}
+
 /** The submission of the same problem in the last hour, if any. */
-export function findRecentDuplicate(logLines: string[], now: number): SentRecord | undefined {
-  const signature = reportSignature(summarizeErrors(logLines, Infinity), logLines);
-  return findDuplicateReport(signature, loadSentReports(), now);
+export function findRecentDuplicate(
+  logLines: string[],
+  note: string,
+  now: number
+): SentRecord | undefined {
+  const key = duplicateKeyFor(logLines, note);
+  return key ? findDuplicateReport(key, loadSentReports(), now) : undefined;
 }
 
 export interface PreparedReport {
@@ -174,6 +194,8 @@ export interface PreparedReport {
   title: string;
   labels: string[];
   signature: string;
+  /** What to pass to `recordSentReport` once the submission succeeds. */
+  duplicateKey: string;
   note: string;
 }
 
@@ -203,6 +225,7 @@ export function prepareReport(options: {
     title: envelope.title,
     labels: envelope.labels,
     signature: envelope.signature,
+    duplicateKey: duplicateKeyFor(options.logLines, options.note),
     note: cleanNote(options.note),
   };
 }

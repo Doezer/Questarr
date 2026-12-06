@@ -44,7 +44,11 @@ jobs:
           set -euo pipefail
           tag="${INPUT_TAG}"
           if [ -z "${tag}" ]; then
-            tag=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=20" --jq '[.[] | select(.draft | not)][0].tag_name')
+            tag=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30" --jq "[.[] | select(.draft | not) | select(any(.assets[].name; test(\"-${TARGET_OS}-${TARGET_ARCH}\\\\.tar\\\\.gz\\\\.sha256\$\")))][0].tag_name // empty")
+            if [ -z "${tag}" ]; then
+              echo "::error::No recent release carries a ${TARGET_OS}-${TARGET_ARCH} archive; run the Release archives workflow first"
+              exit 1
+            fi
           fi
           echo "Testing ${tag}"
           mkdir -p "${RUNNER_TEMP}/dl"

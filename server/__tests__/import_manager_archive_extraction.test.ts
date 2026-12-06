@@ -578,7 +578,7 @@ describe("ImportManager.reportLeftoverArchives", () => {
       );
     });
 
-    it("does not quarantine a folder that already held files, and holds the import for review", async () => {
+    it("quarantines only the extracted files from a folder that already held files", async () => {
       const scan = vi
         .fn()
         .mockResolvedValueOnce({ blocked: false })
@@ -586,15 +586,11 @@ describe("ImportManager.reportLeftoverArchives", () => {
       const { destDir, storage } = await importWithScan(scan, "saves.dat");
 
       expect(await fs.pathExists(path.join(destDir, "saves.dat"))).toBe(true);
-      expect(storage.updateGameDownloadStatus).not.toHaveBeenCalledWith(
-        "dl-1",
-        "quarantined",
-        expect.anything()
-      );
+      expect(await fs.pathExists(path.join(destDir, "game.exe"))).toBe(false);
       expect(storage.updateGameDownloadStatus).toHaveBeenCalledWith(
         "dl-1",
-        "manual_review_required",
-        expect.stringContaining("Win.Trojan FOUND")
+        "quarantined",
+        "Win.Trojan FOUND"
       );
     });
 

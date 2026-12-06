@@ -774,15 +774,30 @@ export class ImportManager {
   }
 
   /**
-   * Whether a folder already has entries. An absent or empty folder holds nothing of anyone's;
-   * one that cannot be read is treated as held, so nothing is moved out of it by mistake.
+   * The files a folder holds, as paths relative to it, or null when it is absent or empty. A
+   * folder that cannot be read comes back as incomplete, so nothing is moved out of it by mistake.
    */
-  private async hasPreExistingContents(dir: string): Promise<boolean> {
-    try {
-      return (await fs.readdir(dir)).length > 0;
-    } catch (err) {
-      return (err as NodeJS.ErrnoException).code !== "ENOENT";
-    }
+  private async snapshotFiles(
+    dir: string
+  ): Promise<{ files: Set<string>; complete: boolean } | null> {
+    const files = new Set<string>();
+    let complete = true;
+    const walk = async (current: string): Promise<void> => {
+      let entries: import("node:fs").Dirent[];
+      try {
+        entries = await fs.readdir(current, { withFileTypes: true });
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") complete = false;
+        return;
+      }
+      for (const entry of entries) {
+        const full = path.join(current, entry.name);
+        if (entry.isDirectory()) await walk(full);
+        else files.add(path.relative(dir, full));
+      }
+    };
+    await walk(dir);
+    return files.size === 0 && complete ? null : { files, complete };
   }
 
   /** Same as acquireGameLock for a destination folder, so two games never race into one folder. */
@@ -1150,27 +1165,32 @@ export class ImportManager {
    * executables were never examined. A detection quarantines the extracted folder, then throws
    * so the import is rolled back (a replaced version is put back); this runs before that
    * rollback, while the folder still holds only what the import wrote. A folder that already
-   * held files before extraction (read after an upgrade set the old version aside) is not
-   * quarantined, as that would take those files too: the import goes to manual review with
-   * the scan's reason. An incomplete scan only warns, as the import has already happened.
+   * held files before extraction (read after an upgrade set the old version aside) only has
+   * the files the import added quarantined, so the user's own stay. An incomplete scan only
+   * warns, as the import has already happened.
    */
   private async scanExtractedOutput(
     result: ImportResult,
     downloadId: string,
     game: { title: string; userId?: string | null },
     libraryRoot: string,
-    destinationHeldFiles: boolean
+    before: { files: Set<string>; complete: boolean } | null
   ): Promise<void> {
     const scan = await this.securityScanService.scan(result.destDir);
     if (scan.blocked) {
       let quarantined = false;
-      if (!destinationHeldFiles) {
-        try {
-          await this.quarantineDownload(downloadId, game, result.destDir, scan, libraryRoot);
-          quarantined = true;
-        } catch (err) {
-          logger.error({ err, downloadId }, "[ImportManager] Could not quarantine extracted files");
-        }
+      try {
+        await this.quarantineExtractedFiles(
+          result.destDir,
+          downloadId,
+          game,
+          scan,
+          libraryRoot,
+          before
+        );
+        quarantined = true;
+      } catch (err) {
+        logger.error({ err, downloadId }, "[ImportManager] Could not quarantine extracted files");
       }
       throw new ExtractedContentFlaggedError(scan, quarantined);
     }
@@ -1193,6 +1213,39 @@ export class ImportManager {
     } catch (err) {
       logger.error({ err }, "[ImportManager] Failed to create extracted-scan notification");
     }
+  }
+
+  /**
+   * Quarantines what an import extracted. Into an empty or absent folder that is the whole
+   * folder. Into a folder that already held files, only the files that were not there before
+   * are moved out, so the user's own files stay; a folder that could not be read beforehand
+   * cannot be told apart, so nothing is moved and the import goes to manual review.
+   */
+  private async quarantineExtractedFiles(
+    destDir: string,
+    downloadId: string,
+    game: { title: string; userId?: string | null },
+    scan: ScanResult,
+    libraryRoot: string,
+    before: { files: Set<string>; complete: boolean } | null
+  ): Promise<void> {
+    if (!before) {
+      await this.quarantineDownload(downloadId, game, destDir, scan, libraryRoot);
+      return;
+    }
+    if (!before.complete) throw new Error("Destination could not be read before extraction");
+    const after = await this.snapshotFiles(destDir);
+    const added = [...(after?.files ?? [])].filter((rel) => !before.files.has(rel));
+    const staging = path.join(
+      path.dirname(libraryRoot),
+      ".questarr-quarantine-staging",
+      downloadId
+    );
+    await fs.emptyDir(staging);
+    for (const rel of added) {
+      await fs.move(path.join(destDir, rel), path.join(staging, rel), { overwrite: true });
+    }
+    await this.quarantineDownload(downloadId, game, staging, scan, libraryRoot);
   }
 
   /**
@@ -1533,8 +1586,9 @@ export class ImportManager {
           try {
             // Read now, after an upgrade has set the old version aside: whatever is at the
             // destination before extraction is not the import's own, and is never quarantined.
-            const destinationHeldFiles =
-              needsExtraction && (await this.hasPreExistingContents(plan.proposedPath));
+            const filesBefore = needsExtraction
+              ? await this.snapshotFiles(plan.proposedPath)
+              : null;
             const transferred = await this.transferWithUnpack(
               plan,
               config.transferMode,
@@ -1550,7 +1604,7 @@ export class ImportManager {
                 downloadId,
                 game,
                 config.libraryRoot || "/data",
-                destinationHeldFiles
+                filesBefore
               );
             }
             return plan.addonGameFolder
@@ -1995,8 +2049,9 @@ export class ImportManager {
             ) {
               planToExecute.destinationExists = true;
             }
-            const destinationHeldFiles =
-              needsExtraction && (await this.hasPreExistingContents(planToExecute.proposedPath));
+            const filesBefore = needsExtraction
+              ? await this.snapshotFiles(planToExecute.proposedPath)
+              : null;
             const transferred = await this.transferWithUnpack(
               planToExecute,
               transferMode,
@@ -2012,7 +2067,7 @@ export class ImportManager {
                 downloadId,
                 current,
                 config.libraryRoot || "/data",
-                destinationHeldFiles
+                filesBefore
               );
             }
             // An update or DLC in a subfolder does not move the game's own entry.

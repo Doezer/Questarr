@@ -92,7 +92,10 @@ export class IncompleteScanError extends Error {}
 class ExtractedContentFlaggedError extends Error {
   constructor(
     readonly scanResult: ScanResult,
-    readonly destDir: string
+    readonly destDir: string,
+    // False when destDir also holds files that were there before this import (a restored
+    // previous version, or a merge into an existing folder): those are never quarantined.
+    readonly ownedByImport: boolean
   ) {
     super(scanResult.reason ?? "Flagged by security scan");
   }
@@ -1139,10 +1142,13 @@ export class ImportManager {
    */
   private async scanExtractedOutput(
     result: ImportResult,
-    game: { title: string; userId?: string | null }
+    game: { title: string; userId?: string | null },
+    ownedByImport: boolean
   ): Promise<void> {
     const scan = await this.securityScanService.scan(result.destDir);
-    if (scan.blocked) throw new ExtractedContentFlaggedError(scan, result.destDir);
+    if (scan.blocked) {
+      throw new ExtractedContentFlaggedError(scan, result.destDir, ownedByImport);
+    }
     if (!scan.incomplete) return;
     logger.warn(
       { gameTitle: game.title, reason: scan.reason },
@@ -1166,8 +1172,8 @@ export class ImportManager {
 
   /**
    * Quarantines the folder an import extracted when the scan flagged it. Returns true when it
-   * did; false when the folder is gone (a replacement rollback removed it) or could not be
-   * moved, so the caller falls back to manual review with the scan's reason.
+   * did; false when the folder is gone, is shared with files from before the import, or could
+   * not be moved, so the caller falls back to manual review with the scan's reason.
    */
   private async quarantineExtractedOutput(
     downloadId: string,
@@ -1175,7 +1181,7 @@ export class ImportManager {
     err: ExtractedContentFlaggedError,
     libraryRoot: string
   ): Promise<boolean> {
-    if (!(await fs.pathExists(err.destDir))) return false;
+    if (!err.ownedByImport || !(await fs.pathExists(err.destDir))) return false;
     try {
       await this.quarantineDownload(downloadId, game, err.destDir, err.scanResult, libraryRoot);
       return true;
@@ -1522,7 +1528,13 @@ export class ImportManager {
             // Already inside update/ or dlc/: nothing left to sort.
             config.sortExtras && !plan.addonGameFolder
           );
-          if (needsExtraction) await this.scanExtractedOutput(transferred, game);
+          if (needsExtraction) {
+            await this.scanExtractedOutput(
+              transferred,
+              game,
+              !replacement?.samePath && !plan.destinationExists
+            );
+          }
           // An update or DLC in a subfolder does not move the game's own entry.
           return plan.addonGameFolder
             ? { ...transferred, libraryEntry: game.libraryPath ?? plan.addonGameFolder }
@@ -1983,7 +1995,13 @@ export class ImportManager {
               config.sortExtras && !planToExecute.addonGameFolder,
               progress
             );
-            if (needsExtraction) await this.scanExtractedOutput(transferred, current);
+            if (needsExtraction) {
+              await this.scanExtractedOutput(
+                transferred,
+                current,
+                !replacement?.samePath && !planToExecute.destinationExists
+              );
+            }
             // An update or DLC in a subfolder does not move the game's own entry.
             return planToExecute.addonGameFolder
               ? {

@@ -1100,15 +1100,44 @@ function shouldRescanRootFolder(
   return after.enabled && (!before.enabled || after.path !== before.path);
 }
 
-/** Lists library entries two levels under the root (platform/entry) that no game owns. */
+/**
+ * Lists library entries that no game owns. A folder directly under the root is a container
+ * (usually the platform folder) only when it holds a tracked game, otherwise it is reported; inside a container an entry is skipped when a game owns it,
+ * scanned further when it only holds tracked games ("{Platform}/{Year}/{Title}"), and reported
+ * otherwise.
+ */
 async function findOrphanedLibraryPaths(
   resolvedRoot: string,
   knownPaths: Set<string>
 ): Promise<Array<{ path: string }>> {
   const orphaned: Array<{ path: string }> = [];
-  let platformDirs: string[] = [];
+  const known = [...knownPaths];
+  const holdsKnownGame = (dir: string) => known.some((p) => p.startsWith(dir + path.sep));
+
+  const scan = async (container: string, levelsLeft: number) => {
+    try {
+      const children = await fsExtra.readdir(container, { withFileTypes: true });
+      for (const child of children) {
+        const childPath = path.resolve(path.join(container, child.name));
+        if (knownPaths.has(childPath)) continue;
+        if (child.isDirectory() && holdsKnownGame(childPath)) {
+          // Too deep to look inside: it still holds a tracked game, so it is not an orphan.
+          if (levelsLeft > 0) await scan(childPath, levelsLeft - 1);
+        } else {
+          orphaned.push({ path: childPath });
+        }
+      }
+    } catch (dirError) {
+      routesLogger.warn(
+        { dirError, container },
+        "failed to read library folder during health check"
+      );
+    }
+  };
+
+  let rootDirs: string[] = [];
   try {
-    platformDirs = (await fsExtra.readdir(resolvedRoot, { withFileTypes: true }))
+    rootDirs = (await fsExtra.readdir(resolvedRoot, { withFileTypes: true }))
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name);
   } catch (dirError) {
@@ -1118,20 +1147,24 @@ async function findOrphanedLibraryPaths(
     );
   }
 
-  for (const platformDir of platformDirs) {
-    const platformPath = path.join(resolvedRoot, platformDir);
-    try {
-      const children = await fsExtra.readdir(platformPath);
-      for (const child of children) {
-        const childPath = path.resolve(path.join(platformPath, child));
-        if (!knownPaths.has(childPath)) orphaned.push({ path: childPath });
-      }
-    } catch (dirError) {
-      routesLogger.warn(
-        { dirError, platformPath },
-        "failed to read platform dir during health check"
-      );
+  for (const rootDir of rootDirs) {
+    const rootDirPath = path.resolve(path.join(resolvedRoot, rootDir));
+    // A pattern without {Platform}/ puts game folders straight under the root, so a root folder
+    // is only a container when it holds a tracked game; otherwise it is an orphan itself.
+    if (knownPaths.has(rootDirPath)) continue;
+    if (holdsKnownGame(rootDirPath)) {
+      await scan(rootDirPath, 3);
+      continue;
     }
+    // Leftover empty folders (e.g. an emptied platform folder) are not orphaned games.
+    const entries = await fsExtra.readdir(rootDirPath).catch((dirError) => {
+      routesLogger.warn(
+        { dirError, rootDirPath },
+        "failed to read library folder during health check"
+      );
+      return [] as string[];
+    });
+    if (entries.length > 0) orphaned.push({ path: rootDirPath });
   }
   return orphaned;
 }

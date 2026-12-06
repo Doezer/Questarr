@@ -78,7 +78,13 @@ describe("naming engine", () => {
     expect(validatePattern("{title}").ok).toBe(true);
     expect(validatePattern("{Foo}").errors).toContain("Unknown token {Foo}");
     expect(validatePattern("../{Title}").ok).toBe(false);
-    expect(validatePattern("a/{Title}").ok).toBe(false);
+    expect(validatePattern("{Platform}/{Title}").ok).toBe(true);
+    expect(validatePattern("{Platform}/{Year}/{Title}").ok).toBe(true);
+    expect(validatePattern("/{Title}").ok).toBe(false);
+    expect(validatePattern("{Platform}/").ok).toBe(false);
+    expect(validatePattern("{Platform}//{Title}").ok).toBe(false);
+    expect(validatePattern("a/b/c/d/e").ok).toBe(false);
+    expect(validatePattern("a\\{Title}").ok).toBe(false);
     expect(validatePattern("C:\\{Title}").ok).toBe(false);
     expect(validatePattern("{Title").ok).toBe(false);
     expect(validatePattern("{{Title}}").ok).toBe(false);
@@ -118,5 +124,32 @@ describe("naming engine", () => {
     expect(built.year).toBe("2020-09-17");
     expect(built.group).toBe("GOG");
     expect(built.version).toBeTruthy();
+  });
+
+  describe("path patterns", () => {
+    const ctx = { title: "Hades", year: "2020-09-17", platform: "PC" };
+
+    it("adds no platform folder unless the pattern asks for it", () => {
+      expect(renderNameOrFallback("{Title} ({Year})", ctx)).toBe("Hades (2020)");
+      expect(renderNameOrFallback("{Platform}/{Title} ({Year})", ctx)).toBe("PC/Hades (2020)");
+      expect(renderNameOrFallback("{Platform}/{Year}/{Title}", ctx)).toBe("PC/2020/Hades");
+    });
+
+    it("drops a folder that renders to nothing and sanitizes each segment", () => {
+      expect(renderNameOrFallback("{Group}/{Title}", ctx)).toBe("Hades");
+      expect(renderNameOrFallback("{Platform}/{Title}", { ...ctx, title: "A: B" })).toBe("PC/A_ B");
+      expect(renderNameOrFallback("{Platform}/{Title}", { ...ctx, platform: "a/../b" })).toBe(
+        "a_.._b/Hades"
+      );
+    });
+
+    it("keeps the platform folder when the pattern is unusable", () => {
+      expect(renderNameOrFallback("{Platform}/", ctx)).toBe("PC/Hades");
+      expect(renderNameOrFallback("{Nope}", ctx)).toBe("PC/Hades");
+    });
+
+    it("falls back to the title when the last segment is empty", () => {
+      expect(renderNameOrFallback("{Platform}/{Group}", ctx)).toBe("PC/Hades");
+    });
   });
 });

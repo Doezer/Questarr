@@ -9,6 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { apiRequest } from "@/lib/queryClient";
 import CompactRssFeedItem from "./CompactRssFeedItem";
 import RssItemLinks from "./RssItemLinks";
+import RssItemMagnet from "./RssItemMagnet";
 import { cn, safeUrl } from "@/lib/utils";
 import { useLocalStorageState } from "@/hooks/use-local-storage-state";
 
@@ -159,6 +160,7 @@ export default function RssFeedList() {
                   <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   View Original
                 </a>
+                <RssItemMagnet item={item} />
                 <RssItemLinks item={item} />
               </CardContent>
             </Card>

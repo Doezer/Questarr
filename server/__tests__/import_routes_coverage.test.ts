@@ -319,14 +319,17 @@ describe("PATCH /api/imports/config — createUserSettings branch", () => {
 });
 
 describe("naming pattern validation", () => {
-  it.each(["../{Title}", "a/{Title}", "{Foo}", "{Title"])("PATCH rejects %s", async (pattern) => {
-    const res = await request(createApp())
-      .patch("/api/imports/config")
-      .send({ renamePattern: pattern });
-    expect(res.status).toBe(400);
-    expect(mockStorage.updateUserSettings).not.toHaveBeenCalled();
-    expect(mockStorage.createUserSettings).not.toHaveBeenCalled();
-  });
+  it.each(["../{Title}", "/{Title}", "{Platform}//{Title}", "a\\{Title}", "{Foo}", "{Title"])(
+    "PATCH rejects %s",
+    async (pattern) => {
+      const res = await request(createApp())
+        .patch("/api/imports/config")
+        .send({ renamePattern: pattern });
+      expect(res.status).toBe(400);
+      expect(mockStorage.updateUserSettings).not.toHaveBeenCalled();
+      expect(mockStorage.createUserSettings).not.toHaveBeenCalled();
+    }
+  );
 
   it("POST /naming/preview returns samples for a valid pattern", async () => {
     mockImportManager.previewNaming.mockResolvedValue([

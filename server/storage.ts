@@ -176,6 +176,7 @@ import {
 } from "./db/transactional-ops.js";
 import { categorizeDownload } from "../shared/download-categorizer.js";
 import { canAutoWriteVersion } from "../shared/version-utils.js";
+import { DEFAULT_NAMING_PATTERN } from "../shared/naming.js";
 import { firstOrThrow, stripUndefined } from "./object-utils.js";
 import {
   encryptCredential,
@@ -228,7 +229,7 @@ function buildImportConfigFromSettings(
   const parsed = importConfigSchema.safeParse({
     enablePostProcessing: settings?.enablePostProcessing ?? false,
     autoUnpack: settings?.autoUnpack ?? false,
-    renamePattern: settings?.renamePattern ?? "{Title} ({Region})",
+    renamePattern: settings?.renamePattern ?? DEFAULT_NAMING_PATTERN,
     overwriteExisting: settings?.overwriteExisting ?? false,
     transferMode: settings?.transferMode ?? "hardlink",
     importPlatformIds: settings?.importPlatformIds ?? [],
@@ -247,7 +248,7 @@ function buildImportConfigFromSettings(
   return {
     enablePostProcessing: settings?.enablePostProcessing ?? false,
     autoUnpack: settings?.autoUnpack ?? false,
-    renamePattern: settings?.renamePattern ?? "{Title} ({Region})",
+    renamePattern: settings?.renamePattern ?? DEFAULT_NAMING_PATTERN,
     overwriteExisting: settings?.overwriteExisting ?? false,
     transferMode: "hardlink",
     importPlatformIds: settings?.importPlatformIds ?? [],
@@ -561,6 +562,8 @@ export interface IStorage {
   getAllRssFeeds(): Promise<RssFeed[]>;
   getRssFeed(id: string): Promise<RssFeed | undefined>;
   addRssFeed(feed: InsertRssFeed): Promise<RssFeed>;
+  /** Adds several feeds in one statement: either all of them are stored or none. */
+  addRssFeeds(feeds: InsertRssFeed[]): Promise<RssFeed[]>;
   updateRssFeed(id: string, updates: Partial<RssFeed>): Promise<RssFeed | undefined>;
   removeRssFeed(id: string): Promise<boolean>;
   getRssFeedItem(id: string): Promise<RssFeedItem | undefined>;
@@ -2272,6 +2275,10 @@ export class MemStorage implements IStorage {
     return newFeed;
   }
 
+  async addRssFeeds(feeds: InsertRssFeed[]): Promise<RssFeed[]> {
+    return Promise.all(feeds.map((feed) => this.addRssFeed(feed)));
+  }
+
   async updateRssFeed(id: string, updates: Partial<RssFeed>): Promise<RssFeed | undefined> {
     const feed = this.rssFeeds.get(id);
     if (!feed) return undefined;
@@ -2310,6 +2317,7 @@ export class MemStorage implements IStorage {
       igdbGameName: item.igdbGameName ?? null,
       coverUrl: item.coverUrl ?? null,
       links: item.links ?? null,
+      magnetLink: item.magnetLink ?? null,
       pubDate: item.pubDate ?? null,
       sourceName: item.sourceName ?? null,
     };
@@ -2361,7 +2369,7 @@ export class MemStorage implements IStorage {
       // Import Engine Defaults
       enablePostProcessing: insertSettings.enablePostProcessing ?? false,
       autoUnpack: insertSettings.autoUnpack ?? false,
-      renamePattern: insertSettings.renamePattern ?? "{Title} ({Region})",
+      renamePattern: insertSettings.renamePattern ?? DEFAULT_NAMING_PATTERN,
       overwriteExisting: insertSettings.overwriteExisting ?? false,
       transferMode: insertSettings.transferMode ?? "hardlink",
       importPlatformIds: insertSettings.importPlatformIds ?? [],
@@ -5077,6 +5085,15 @@ export class DatabaseStorage implements IStorage {
       .values({ ...feed, id })
       .returning();
     return firstOrThrow(rows);
+  }
+
+  async addRssFeeds(feeds: InsertRssFeed[]): Promise<RssFeed[]> {
+    if (feeds.length === 0) return [];
+    // One INSERT statement is atomic on both dialects
+    return db
+      .insert(rssFeeds)
+      .values(feeds.map((feed) => ({ ...feed, id: randomUUID() })))
+      .returning();
   }
 
   async updateRssFeed(id: string, updates: Partial<RssFeed>): Promise<RssFeed | undefined> {

@@ -31,6 +31,8 @@ export interface SearchCacheKeyInput {
     categories?: string[] | null;
     timeoutSeconds?: number | null;
   }>;
+  /** Built-in sources searched next to the indexers (e.g. "fitgirl"). */
+  extraSources?: string[] | undefined;
 }
 
 export function buildSearchCacheKey(input: SearchCacheKeyInput): string {
@@ -52,6 +54,9 @@ export function buildSearchCacheKey(input: SearchCacheKeyInput): string {
     input.limit ?? 50,
     input.offset ?? 0,
     indexers,
+    ...(input.extraSources?.length
+      ? [[...input.extraSources].sort((a, b) => a.localeCompare(b))]
+      : []),
   ]);
 }
 

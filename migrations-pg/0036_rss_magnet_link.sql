@@ -1,0 +1,1 @@
+ALTER TABLE "rss_feed_items" ADD COLUMN "magnet_link" text;

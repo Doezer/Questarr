@@ -263,7 +263,7 @@ describe("prepareReport and duplicate detection", () => {
 
   it("flags an identical report sent within the hour and forgets it afterwards", () => {
     const now = Date.UTC(2026, 10, 26, 12, 0, 0);
-    const { signature } = prepareReport({
+    const { duplicateKey } = prepareReport({
       logLines: [failing],
       diagnostics: "",
       note: "",
@@ -271,10 +271,42 @@ describe("prepareReport and duplicate detection", () => {
       platform: "Linux",
     });
 
-    expect(findRecentDuplicate([failing], now)).toBeUndefined();
-    recordSentReport(signature, "ABCD", now);
-    expect(findRecentDuplicate([failing], now + 60_000)?.code).toBe("ABCD");
-    expect(findRecentDuplicate([failing], now + 2 * 60 * 60 * 1000)).toBeUndefined();
+    expect(findRecentDuplicate([failing], "", now)).toBeUndefined();
+    recordSentReport(duplicateKey, "ABCD", now);
+    expect(findRecentDuplicate([failing], "", now + 60_000)?.code).toBe("ABCD");
+    expect(findRecentDuplicate([failing], "", now + 2 * 60 * 60 * 1000)).toBeUndefined();
+  });
+
+  it("flags a repeat without errors by its note, although the log tail moved on", () => {
+    const now = Date.UTC(2026, 10, 26, 12, 0, 0);
+    const tail = (requestId: string) => [JSON.stringify({ level: 30, requestId, msg: "GET" })];
+    const { duplicateKey } = prepareReport({
+      logLines: tail("a1"),
+      diagnostics: "",
+      note: "Just testing",
+      appVersion: "1.7.0",
+      platform: "Linux",
+    });
+    recordSentReport(duplicateKey, "ABCD", now);
+
+    expect(findRecentDuplicate(tail("b2"), "Just testing", now + 1000)?.code).toBe("ABCD");
+    expect(findRecentDuplicate(tail("b2"), "Search is stuck", now + 1000)).toBeUndefined();
+  });
+
+  it("never matches quiet reports with a blank note", () => {
+    const now = Date.UTC(2026, 10, 26, 12, 0, 0);
+    const tail = [JSON.stringify({ level: 30, msg: "GET" })];
+    const { duplicateKey } = prepareReport({
+      logLines: tail,
+      diagnostics: "",
+      note: "  ",
+      appVersion: "1.7.0",
+      platform: "Linux",
+    });
+    expect(duplicateKey).toBe("");
+    recordSentReport(duplicateKey, "ABCD", now);
+
+    expect(findRecentDuplicate(tail, "", now + 1000)).toBeUndefined();
   });
 
   it("survives unavailable or corrupt storage", () => {

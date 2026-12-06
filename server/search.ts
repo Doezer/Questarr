@@ -9,6 +9,7 @@ import { typesafeClient, type ReleaseType } from "./typesafe.js";
 import { config } from "./config.js";
 import type { SearchPriority } from "./search-guard.js";
 import { buildSearchCacheKey, getCachedSearch, setCachedSearch } from "./search-cache.js";
+import { isFitGirlSearchEnabled, searchFitGirl } from "./fitgirl.js";
 import { classifyRelease, legacyType, PROVIDER_MAX_ITEMS } from "./classification/hold.js";
 
 // Cap how many top results get AI-enriched per search so an optional, user-supplied
@@ -97,7 +98,8 @@ export async function searchAllIndexers(
     first.items.length === 0 &&
     // a failing indexer would fail again for every variant: only an error-free empty search
     // is worth retrying
-    first.errors.length === 0;
+    // (the built-in FitGirl source being unreachable says nothing about the indexers)
+    first.errors.every((error) => error === FITGIRL_UNREACHABLE);
   if (!canFallback) return first;
 
   const errors = [...first.errors];
@@ -124,8 +126,13 @@ async function searchIndexersOnce(
   options: AggregatedSearchOptions
 ): Promise<AggregatedSearchResults> {
   const enabledIndexers = await storage.getEnabledIndexers();
+  // FitGirl is a built-in source: a search with no indexer at all still looks there
+  // FitGirl results are PC (4000) repacks: skip them when the caller filters on other categories
+  const wantsPc =
+    !options.category?.length || options.category.some((c) => c === "4000" || c === "4050");
+  const withFitGirl = isFitGirlSearchEnabled() && !!options.query && wantsPc;
 
-  if (enabledIndexers.length === 0) {
+  if (enabledIndexers.length === 0 && !withFitGirl) {
     return { items: [], total: 0, offset: options.offset || 0, errors: ["No indexers configured"] };
   }
 
@@ -136,6 +143,7 @@ async function searchIndexersOnce(
         limit: options.limit,
         offset: options.offset,
         indexers: enabledIndexers,
+        extraSources: withFitGirl ? ["fitgirl"] : undefined,
       })
     : undefined;
   if (cacheKey) {
@@ -145,10 +153,39 @@ async function searchIndexersOnce(
       return cached;
     }
   }
-  const results = await runIndexerSearch(options, enabledIndexers);
+  const [indexerResults, fitgirlItems] = await Promise.all([
+    enabledIndexers.length > 0
+      ? runIndexerSearch(options, enabledIndexers)
+      : Promise.resolve<AggregatedSearchResults>({
+          items: [],
+          total: 0,
+          offset: options.offset || 0,
+          errors: [],
+        }),
+    // Only the first page: the source has no paging of its own
+    withFitGirl && (options.offset ?? 0) === 0 ? searchFitGirl(options.query) : Promise.resolve([]),
+  ]);
+  const results = mergeFitGirl(indexerResults, fitgirlItems);
   // an aborted search is partial: never remember it
   if (cacheKey && !options.signal?.aborted) setCachedSearch(cacheKey, results);
   return results;
+}
+
+/** The error of the built-in FitGirl source: it says nothing about the indexers. */
+export const FITGIRL_UNREACHABLE = "FitGirl Repacks: could not be reached";
+
+function mergeFitGirl(
+  results: AggregatedSearchResults,
+  fitgirlItems: SearchItem[] | null
+): AggregatedSearchResults {
+  if (fitgirlItems === null) {
+    return { ...results, errors: [...results.errors, FITGIRL_UNREACHABLE] };
+  }
+  if (fitgirlItems.length === 0) return results;
+  const items = [...results.items, ...fitgirlItems].sort(
+    (a, b) => new Date(b.pubDate).getTime() - new Date(a.pubDate).getTime()
+  );
+  return { ...results, items, total: results.total + fitgirlItems.length };
 }
 
 async function runIndexerSearch(

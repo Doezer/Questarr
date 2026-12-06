@@ -80,7 +80,7 @@ export const userSettings = sqliteTable("user_settings", {
     .notNull()
     .default(false),
   autoUnpack: integer("auto_unpack", { mode: "boolean" }).notNull().default(false),
-  renamePattern: text("rename_pattern").notNull().default("{Title} ({Region})"),
+  renamePattern: text("rename_pattern").notNull().default("{Platform}/{Title} ({Region})"),
   overwriteExisting: integer("overwrite_existing", { mode: "boolean" }).notNull().default(false),
   transferMode: text("transfer_mode").notNull().default("hardlink"),
   importPlatformIds: text("import_platform_ids", { mode: "json" }).$type<number[]>().default([]),
@@ -1848,6 +1848,8 @@ export const rssFeedItems = sqliteTable("rss_feed_items", {
   coverUrl: text("cover_url"),
   // Hoster links found in the item content (direct-download feeds only).
   links: text("links", { mode: "json" }).$type<string[]>(),
+  // First magnet link found in the item content (e.g. FitGirl's torrent mirrors).
+  magnetLink: text("magnet_link"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).default(
     sql`(strftime('%s', 'now') * 1000)`
   ),

@@ -59,10 +59,13 @@ export function reportSignature(groups: ErrorGroup[], tail: string[] = []): stri
     return hashText(stable.join("\n"));
   }
   // Every group counts: a display cap here would let a count change swap which problems are hashed.
-  const keys = groups
-    .map((group) => `${group.module}|${group.message}`)
-    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const keys = groups.map((group) => `${group.module}|${group.message}`).sort(compareStrings);
   return hashText(keys.join("\n"));
+}
+
+function compareStrings(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
 }
 
 function clipText(text: string, max: number): string {
@@ -95,12 +98,12 @@ export function buildReportLabels(meta: ReportMeta): string[] {
 /** Deduplicated warn/error digest, one line per distinct problem. */
 export function formatErrorSummary(groups: ErrorGroup[]): string {
   const lines = groups.slice(0, MAX_SUMMARY_GROUPS).map((group) => {
-    const range =
-      group.firstSeen && group.lastSeen && group.firstSeen !== group.lastSeen
-        ? ` (${group.firstSeen} -> ${group.lastSeen})`
-        : group.lastSeen
-          ? ` (${group.lastSeen})`
-          : "";
+    let range = "";
+    if (group.firstSeen && group.lastSeen && group.firstSeen !== group.lastSeen) {
+      range = ` (${group.firstSeen} -> ${group.lastSeen})`;
+    } else if (group.lastSeen) {
+      range = ` (${group.lastSeen})`;
+    }
     return `${group.count}x [${group.module}] ${group.message}${range}`;
   });
   return lines.length > 0 ? lines.join("\n") : "No warnings or errors in the attached logs.";

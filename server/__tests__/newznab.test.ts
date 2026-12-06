@@ -397,6 +397,28 @@ describe("NewznabClient", () => {
       expect(res.results.items.length).toBe(2);
     });
 
+    it("does not apply the limit or offset again to the merged results (issue #1461)", async () => {
+      (isSafeUrl as Mock).mockResolvedValue(true);
+      const xmlWithItems = (prefix: string, count: number) =>
+        `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:newznab="http://www.newznab.com/dtd/2010/newznab/1.0"><channel>${Array.from(
+          { length: count },
+          (_, i) =>
+            `<item><title>${prefix} ${i}</title><guid>${prefix}-${i}</guid><link>http://example.com/get/${prefix}-${i}</link><pubDate>Thu, 21 Feb 2026 12:00:0${i} +0000</pubDate><category>4000</category><enclosure url="http://example.com/get/${prefix}-${i}" length="1" type="application/x-nzb" /></item>`
+        ).join("")}</channel></rss>`;
+      (safeFetch as Mock)
+        .mockResolvedValueOnce({ ok: true, text: async () => xmlWithItems("A", 3) })
+        .mockResolvedValueOnce({ ok: true, text: async () => xmlWithItems("B", 3) });
+
+      const res = await newznabClient.searchMultipleIndexers(
+        [mockIndexer, { ...mockIndexer, id: "indexer-b", name: "Indexer B" }],
+        { query: "test", limit: 3, offset: 3 }
+      );
+
+      // Each indexer returns its own page of 3; neither is cut by a shared limit or offset
+      expect(res.results.items.length).toBe(6);
+      expect(res.results.total).toBe(6);
+    });
+
     it("should handle errors from one indexer gracefully", async () => {
       (isSafeUrl as Mock).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
 

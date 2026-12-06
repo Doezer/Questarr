@@ -173,7 +173,10 @@ export default function SearchPage() {
       // one that found it. Read from the first page itself, which survives a cached remount.
       const query = allPages[0]?.queryUsed;
       return {
-        offset: lastPageParam.offset + lastPage.items.length,
+        // Every indexer pages with the same limit and offset, so a page holds up to
+        // PAGE_SIZE items per indexer: advance by the requested page size, not by how
+        // many items came back.
+        offset: lastPageParam.offset + PAGE_SIZE,
         ...(query ? { query } : {}),
       };
     },

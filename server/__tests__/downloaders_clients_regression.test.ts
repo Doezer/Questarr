@@ -904,7 +904,8 @@ describe("downloader client regression coverage", () => {
     fetchWithFallbackSpy
       .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
       .mockRejectedValueOnce(new Error("resume boom"))
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response) // queue delete
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response) // history delete
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({ queue: { diskspace1: "NaN" } }),

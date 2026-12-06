@@ -112,10 +112,12 @@ export class RssService {
 
   /** Items stored before magnets were read: fill them in from the feed's current content. */
   private async backfillMagnet(
-    existing: { id: number | string; magnetLink?: string | null },
+    feed: RssFeed,
+    existing: { id: number | string; feedId: string; magnetLink?: string | null },
     item: unknown
   ): Promise<void> {
-    if (existing.magnetLink != null) return;
+    // GUIDs are looked up across feeds: never fill in another feed's item
+    if (existing.feedId !== feed.id || existing.magnetLink != null) return;
     const magnetLink = extractMagnetLink(item as Record<string, unknown>);
     if (magnetLink) await storage.updateRssFeedItem(String(existing.id), { magnetLink });
   }
@@ -145,7 +147,7 @@ export class RssService {
       const existing = await storage.getRssFeedItemByGuid(normalized.guid);
       if (existing) {
         await this.backfillLinks(feed, existing, item);
-        backfills.push(this.backfillMagnet(existing, item));
+        backfills.push(this.backfillMagnet(feed, existing, item));
         continue;
       }
 

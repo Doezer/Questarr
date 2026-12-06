@@ -39,6 +39,7 @@ describe("titleMatchesQuery", () => {
   it("needs every query word, ignoring case and punctuation", () => {
     expect(titleMatchesQuery("Hades II – v1.0", "hades ii")).toBe(true);
     expect(titleMatchesQuery("God of War III Remastered", "hades")).toBe(false);
+    expect(titleMatchesQuery("Warhammer 40,000: Space Marine", "war")).toBe(false);
     expect(titleMatchesQuery("Dishonored: Death of the Outsider", "death of outsider")).toBe(true);
   });
 });

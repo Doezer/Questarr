@@ -98,7 +98,8 @@ export async function searchAllIndexers(
     first.items.length === 0 &&
     // a failing indexer would fail again for every variant: only an error-free empty search
     // is worth retrying
-    first.errors.length === 0;
+    // (the built-in FitGirl source being unreachable says nothing about the indexers)
+    first.errors.every((error) => error === FITGIRL_UNREACHABLE);
   if (!canFallback) return first;
 
   const errors = [...first.errors];
@@ -167,12 +168,15 @@ async function searchIndexersOnce(
   return results;
 }
 
+/** The error of the built-in FitGirl source: it says nothing about the indexers. */
+export const FITGIRL_UNREACHABLE = "FitGirl Repacks: could not be reached";
+
 function mergeFitGirl(
   results: AggregatedSearchResults,
   fitgirlItems: SearchItem[] | null
 ): AggregatedSearchResults {
   if (fitgirlItems === null) {
-    return { ...results, errors: [...results.errors, "FitGirl Repacks: could not be reached"] };
+    return { ...results, errors: [...results.errors, FITGIRL_UNREACHABLE] };
   }
   if (fitgirlItems.length === 0) return results;
   const items = [...results.items, ...fitgirlItems].sort(

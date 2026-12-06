@@ -37,8 +37,8 @@ const normalize = (text: string) =>
 export function titleMatchesQuery(title: string, query: string): boolean {
   const words = normalize(query).split(" ").filter(Boolean);
   if (words.length === 0) return false;
-  const haystack = ` ${normalize(title)} `;
-  return words.every((word) => haystack.includes(` ${word} `) || haystack.includes(` ${word}`));
+  const tokens = new Set(normalize(title).split(" "));
+  return words.every((word) => tokens.has(word));
 }
 
 /** The text of an HTML fragment: tags replaced by spaces (a linear scan, no backtracking). */
@@ -97,6 +97,13 @@ function toSearchItem(item: Record<string, unknown>): SearchItem | null {
   };
 }
 
+/** Remembers an answer (or a failure), dropping the oldest entry once the cache is full. */
+function remember(key: string, items: SearchItem[] | null): void {
+  cache.delete(key);
+  if (cache.size >= MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value as string);
+  cache.set(key, { at: Date.now(), items });
+}
+
 /**
  * Repacks on FitGirl's site matching the query, with their magnet link. Null when the site could
  * not be read. One request per uncached query; results (and failures, briefly) are cached.
@@ -117,15 +124,14 @@ export async function searchFitGirl(query: string): Promise<SearchItem[] | null>
       .filter((item) => titleMatchesQuery(item.title ?? "", query))
       .map((item) => toSearchItem(item as Record<string, unknown>))
       .filter((item): item is SearchItem => item !== null);
-    if (cache.size >= MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value as string);
-    cache.set(key, { at: Date.now(), items });
+    remember(key, items);
     return items;
   } catch (error) {
     searchLogger.warn(
       { error: error instanceof Error ? error.message : error },
       "FitGirl search failed"
     );
-    cache.set(key, { at: Date.now(), items: null });
+    remember(key, null);
     return null;
   }
 }

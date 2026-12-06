@@ -37,6 +37,39 @@ describe("RssService", () => {
     rssService = new RssService();
   });
 
+  it("stores the magnet link of an item and fills it in on items stored before", async () => {
+    const feed = { id: "f1", name: "FitGirl", url: "http://x/feed", enabled: true, type: "preset" };
+    vi.mocked(storage.getAllRssFeeds).mockResolvedValue([
+      feed,
+    ] as unknown as import("../../shared/schema").RssFeed[]);
+    const html = '<a href="magnet:?xt=urn:btih:ABC&#038;dn=G">m</a>';
+    mocks.parseString.mockResolvedValue({
+      items: [
+        { title: "New", link: "http://x/new", guid: "new", "content:encoded": html },
+        { title: "Old", link: "http://x/old", guid: "old", "content:encoded": html },
+      ],
+    });
+    vi.mocked(storage.getRssFeedItemByGuid).mockImplementation(async (guid: string) =>
+      guid === "old"
+        ? ({
+            id: "old-id",
+            feedId: "f1",
+            magnetLink: null,
+          } as unknown as import("../../shared/schema").RssFeedItem)
+        : undefined
+    );
+    vi.mocked(storage.addRssFeedItem).mockResolvedValue({ id: "n1" } as never);
+
+    await rssService.refreshFeeds();
+
+    expect(storage.addRssFeedItem).toHaveBeenCalledWith(
+      expect.objectContaining({ guid: "new", magnetLink: "magnet:?xt=urn:btih:ABC&dn=G" })
+    );
+    expect(storage.updateRssFeedItem).toHaveBeenCalledWith("old-id", {
+      magnetLink: "magnet:?xt=urn:btih:ABC&dn=G",
+    });
+  });
+
   it("should refresh feeds and store new items", async () => {
     const mockFeed = {
       id: "feed-1",

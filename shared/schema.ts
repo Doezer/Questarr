@@ -1848,6 +1848,8 @@ export const rssFeedItems = sqliteTable("rss_feed_items", {
   coverUrl: text("cover_url"),
   // Hoster links found in the item content (direct-download feeds only).
   links: text("links", { mode: "json" }).$type<string[]>(),
+  // First magnet link found in the item content (e.g. FitGirl's torrent mirrors).
+  magnetLink: text("magnet_link"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).default(
     sql`(strftime('%s', 'now') * 1000)`
   ),

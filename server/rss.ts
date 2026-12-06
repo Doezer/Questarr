@@ -5,6 +5,7 @@ import { logger } from "./logger.js";
 import { RssFeed, InsertRssFeedItem } from "../shared/schema.js";
 import { safeFetch } from "./ssrf.js";
 import { extractItemLinks } from "./ddl-feed.js";
+import { extractMagnetLink } from "./magnet.js";
 
 const rssLogger = logger.child({ module: "rss" });
 
@@ -102,6 +103,16 @@ export class RssService {
     if (links) await storage.updateRssFeedItem(String(existing.id), { links });
   }
 
+  /** Items stored before magnets were read: fill them in from the feed's current content. */
+  private async backfillMagnet(
+    existing: { id: number | string; magnetLink?: string | null },
+    item: unknown
+  ): Promise<void> {
+    if (existing.magnetLink != null) return;
+    const magnetLink = extractMagnetLink(item as Record<string, unknown>);
+    if (magnetLink) await storage.updateRssFeedItem(String(existing.id), { magnetLink });
+  }
+
   private async fetchFeed(feed: RssFeed) {
     rssLogger.debug(`Fetching feed: ${feed.name} (${feed.url})`);
 
@@ -126,6 +137,7 @@ export class RssService {
       const existing = await storage.getRssFeedItemByGuid(normalized.guid);
       if (existing) {
         await this.backfillLinks(feed, existing, item);
+        await this.backfillMagnet(existing, item);
         continue;
       }
 
@@ -141,6 +153,7 @@ export class RssService {
         igdbGameId: null,
         igdbGameName: null,
         coverUrl: null,
+        magnetLink: extractMagnetLink(item as Record<string, unknown>),
         links: feed.extractLinks
           ? await extractItemLinks(item as Record<string, unknown>, feed.url)
           : null,

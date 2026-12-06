@@ -379,55 +379,56 @@ export class TorBoxClient implements DownloaderClient {
     );
   }
 
+  /** The multipart body for createtorrent, or a refusal message when the torrent must not be sent. */
+  private async buildAddBody(
+    url: string,
+    options: ReturnType<typeof getTorBoxOptions>
+  ): Promise<{ body: FormData } | { refusal: string }> {
+    const fields: Record<string, string> = { as_queued: "false" };
+    if (options.cachedOnly) fields.add_only_if_cached = "true";
+    if (options.seedMode !== "default") fields.seed = String(TORBOX_SEED_VALUES[options.seedMode]);
+
+    if (url.startsWith("magnet:")) return { body: this.form({ ...fields, magnet: url }) };
+
+    const fetched = await fetchWithMagnetDetection(url);
+    if (fetched.magnetLink) return { body: this.form({ ...fields, magnet: fetched.magnetLink }) };
+    if (!fetched.response?.ok) {
+      return {
+        refusal: `Could not fetch the torrent file (HTTP ${fetched.response?.status ?? "?"})`,
+      };
+    }
+
+    // Questarr fetches the file itself, so TorBox never sees the indexer or proxy URL.
+    const bytes = Buffer.from(await fetched.response.arrayBuffer());
+    if (!options.allowPrivate) {
+      const isPrivate = await this.inspectPrivateFlag(bytes);
+      if (isPrivate === null) {
+        return {
+          refusal:
+            'Could not read the .torrent file to check whether it comes from a private tracker, so it was not sent to TorBox. Enable "Allow private tracker torrents" to send it anyway.',
+        };
+      }
+      if (isPrivate) {
+        return {
+          refusal:
+            'This torrent comes from a private tracker and was not sent to TorBox. Enable "Allow private tracker torrents" in the downloader settings to send it anyway (this can get your tracker account banned).',
+        };
+      }
+    }
+    const body = this.form(fields);
+    body.set("file", new Blob([bytes], { type: "application/x-bittorrent" }), "release.torrent");
+    return { body };
+  }
+
   async addDownload(request: DownloadRequest): Promise<DownloadResult> {
     try {
       if (!this.linkOnly) this.stagingRoot();
-      const options = getTorBoxOptions(this.downloader.settings);
-      const fields: Record<string, string> = { as_queued: "false" };
-      if (options.cachedOnly) fields.add_only_if_cached = "true";
-      if (options.seedMode !== "default")
-        fields.seed = String(TORBOX_SEED_VALUES[options.seedMode]);
-      let body: FormData;
-
-      if (request.url.startsWith("magnet:")) {
-        body = this.form({ ...fields, magnet: request.url });
-      } else {
-        const fetched = await fetchWithMagnetDetection(request.url);
-        if (fetched.magnetLink) {
-          body = this.form({ ...fields, magnet: fetched.magnetLink });
-        } else if (fetched.response?.ok) {
-          // Questarr fetches the file itself, so TorBox never sees the indexer or proxy URL.
-          const bytes = Buffer.from(await fetched.response.arrayBuffer());
-          if (!options.allowPrivate) {
-            const isPrivate = await this.inspectPrivateFlag(bytes);
-            if (isPrivate === null) {
-              return {
-                success: false,
-                message:
-                  'Could not read the .torrent file to check whether it comes from a private tracker, so it was not sent to TorBox. Enable "Allow private tracker torrents" to send it anyway.',
-              };
-            }
-            if (isPrivate) {
-              return {
-                success: false,
-                message:
-                  'This torrent comes from a private tracker and was not sent to TorBox. Enable "Allow private tracker torrents" in the downloader settings to send it anyway (this can get your tracker account banned).',
-              };
-            }
-          }
-          body = this.form(fields);
-          body.set(
-            "file",
-            new Blob([bytes], { type: "application/x-bittorrent" }),
-            "release.torrent"
-          );
-        } else {
-          return {
-            success: false,
-            message: `Could not fetch the torrent file (HTTP ${fetched.response?.status ?? "?"})`,
-          };
-        }
-      }
+      const built = await this.buildAddBody(
+        request.url,
+        getTorBoxOptions(this.downloader.settings)
+      );
+      if ("refusal" in built) return { success: false, message: built.refusal };
+      const { body } = built;
 
       const data = await this.call<{ torrent_id?: number; queued_id?: number }>(
         "/torrents/createtorrent",

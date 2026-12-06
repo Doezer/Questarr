@@ -1101,8 +1101,8 @@ function shouldRescanRootFolder(
 }
 
 /**
- * Lists library entries that no game owns. Each folder directly under the root is a container
- * (usually the platform folder); inside a container an entry is skipped when a game owns it,
+ * Lists library entries that no game owns. A folder directly under the root is a container
+ * (usually the platform folder) only when it holds a tracked game, otherwise it is reported; inside a container an entry is skipped when a game owns it,
  * scanned further when it only holds tracked games ("{Platform}/{Year}/{Title}"), and reported
  * otherwise.
  */
@@ -1149,9 +1149,11 @@ async function findOrphanedLibraryPaths(
 
   for (const rootDir of rootDirs) {
     const rootDirPath = path.resolve(path.join(resolvedRoot, rootDir));
-    // A pattern without {Platform}/ puts game folders straight under the root.
+    // A pattern without {Platform}/ puts game folders straight under the root, so a root folder
+    // is only a container when it holds a tracked game; otherwise it is an orphan itself.
     if (knownPaths.has(rootDirPath)) continue;
-    await scan(rootDirPath, 3);
+    if (holdsKnownGame(rootDirPath)) await scan(rootDirPath, 3);
+    else orphaned.push({ path: rootDirPath });
   }
   return orphaned;
 }

@@ -1,9 +1,11 @@
 # TorBox
 
 Questarr can use [TorBox](https://torbox.app/) as a torrent downloader. TorBox fetches the torrent
-on its servers; Questarr then copies the finished files to a local **staging folder** and runs the
-normal import pipeline on them. It works the same way as [Real-Debrid](REAL-DEBRID.md) and shares
-its staging code.
+on its servers. By default the finished files stay on TorBox and Questarr only hands you a link
+(see [Link-only or local copy](#link-only-or-local-copy)). With **Fetch files to this server** on,
+Questarr instead copies the finished files to a local **staging folder** and runs the normal import
+pipeline on them. It works the same way as [Real-Debrid](REAL-DEBRID.md) and shares its staging
+code.
 
 > **Not tested against a real account yet.** The calls follow TorBox's published OpenAPI
 > document, but it does not describe the answers in detail (torrent fields, status values), so

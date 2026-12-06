@@ -41,16 +41,35 @@ export function titleMatchesQuery(title: string, query: string): boolean {
   return words.every((word) => haystack.includes(` ${word} `) || haystack.includes(` ${word}`));
 }
 
+/** The text of an HTML fragment: tags replaced by spaces (a linear scan, no backtracking). */
+function stripTags(html: string): string {
+  let out = "";
+  let inTag = false;
+  for (const char of html) {
+    if (char === "<") inTag = true;
+    else if (char === ">" && inTag) {
+      inTag = false;
+      out += " ";
+    } else if (!inTag) out += char;
+  }
+  return out;
+}
+
 /** "Repack Size: 20.6 GB" (or "from 20.6 GB") in the post text, in bytes. */
 function parseRepackSize(content: string): number | undefined {
-  const text = content.replaceAll(/<[^>]+>/g, " ");
-  const at = text.search(/Repack Size:/i);
+  const text = stripTags(content);
+  const at = text.toLowerCase().indexOf("repack size:");
   if (at === -1) return undefined;
-  // Only the few characters after the label: "from ~20.6 GB"
-  const match = /(\d[\d.,]*) ?(GB|MB)/i.exec(text.slice(at, at + 40));
-  const value = match?.[1] ? Number.parseFloat(match[1].replace(",", ".")) : Number.NaN;
+  // Only the few words after the label: "from ~20.6 GB"
+  const words = text
+    .slice(at + 12, at + 52)
+    .split(/\s+/)
+    .filter(Boolean);
+  const unitAt = words.findIndex((word) => ["GB", "MB"].includes(word.toUpperCase()));
+  const value =
+    unitAt > 0 ? Number.parseFloat((words[unitAt - 1] ?? "").replace(",", ".")) : Number.NaN;
   if (!Number.isFinite(value)) return undefined;
-  const unit = match?.[2]?.toUpperCase() === "MB" ? 1024 ** 2 : 1024 ** 3;
+  const unit = words[unitAt]?.toUpperCase() === "MB" ? 1024 ** 2 : 1024 ** 3;
   return Math.round(value * unit);
 }
 

@@ -88,6 +88,27 @@ export const ARCHIVE_PASSWORD_REQUIRED_PREFIX = "ARCHIVE_PASSWORD_REQUIRED:";
 /** Thrown when a confirmation is the first to learn the security scan was incomplete. */
 export class IncompleteScanError extends Error {}
 
+/** Files in a folder as relative path -> size, modified time and inode, so changes can be told apart later. */
+interface FileSnapshot {
+  files: Map<string, string>;
+  complete: boolean;
+}
+
+/** Thrown when the files an import extracted are flagged by the security scan. */
+class ExtractedContentFlaggedError extends Error {
+  constructor(
+    readonly scanResult: ScanResult,
+    // True when the flagged files were already moved to quarantine and the download marked so.
+    readonly quarantined: boolean,
+    // Why quarantining failed (for example where unrestored files were left), shown in manual review.
+    recoveryNote?: string
+  ) {
+    super(
+      [scanResult.reason ?? "Flagged by security scan", recoveryNote].filter(Boolean).join(" — ")
+    );
+  }
+}
+
 type ConfirmPlan = ImportReview & {
   transferMode?: "move" | "copy" | "hardlink" | "symlink" | undefined;
   unpack?: boolean | undefined;
@@ -762,6 +783,49 @@ export class ImportManager {
     return this.acquireKeyedLock(this.gameImportQueues, gameId);
   }
 
+  /** Extracting into a folder whose contents cannot all be read could not be undone safely. */
+  private requireReadableSnapshot(snapshot: FileSnapshot | null): void {
+    if (snapshot && !snapshot.complete) {
+      throw new Error(
+        "Could not read every file already in the destination folder, so nothing was extracted into it"
+      );
+    }
+  }
+
+  /**
+   * The files a folder holds, as paths relative to it, or null when it is absent or empty. A
+   * folder that cannot be read comes back as incomplete, so nothing is moved out of it by mistake.
+   */
+  private async snapshotFiles(dir: string): Promise<FileSnapshot | null> {
+    const files = new Map<string, string>();
+    let complete = true;
+    const walk = async (current: string): Promise<void> => {
+      let entries: import("node:fs").Dirent[];
+      try {
+        entries = await fs.readdir(current, { withFileTypes: true });
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") complete = false;
+        return;
+      }
+      await Promise.all(
+        entries.map(async (entry) => {
+          const full = path.join(current, entry.name);
+          if (entry.isDirectory()) await walk(full);
+          else {
+            const stat = await fs.stat(full).catch(() => null);
+            if (!stat) complete = false;
+            files.set(
+              path.relative(dir, full),
+              stat ? `${stat.size}:${stat.mtimeMs}:${stat.ino}` : "?"
+            );
+          }
+        })
+      );
+    };
+    await walk(dir);
+    return files.size === 0 && complete ? null : { files, complete };
+  }
+
   /** Same as acquireGameLock for a destination folder, so two games never race into one folder. */
   async acquireDestinationLock(destination: string): Promise<() => void> {
     return this.acquireKeyedLock(this.destinationImportQueues, destination);
@@ -1122,6 +1186,162 @@ export class ImportManager {
   }
 
   /**
+   * Scans what an import just extracted. The scan that runs before the import only sees the
+   * archive: ClamAV cannot look inside RAR volumes split across files, so the game's own
+   * executables were never examined. A detection quarantines the extracted folder, then throws
+   * so the import is rolled back (a replaced version is put back); this runs before that
+   * rollback, while the folder still holds only what the import wrote. A folder that already
+   * held files before extraction (read after an upgrade set the old version aside) only has
+   * the files the import added quarantined, so the user's own stay. An incomplete scan only
+   * warns, as the import has already happened.
+   */
+  private async scanExtractedOutput(
+    result: ImportResult,
+    downloadId: string,
+    game: { title: string; userId?: string | null },
+    libraryRoot: string,
+    before: FileSnapshot | null
+  ): Promise<void> {
+    const scan = await this.securityScanService.scan(result.destDir);
+    if (scan.blocked) {
+      let quarantined = false;
+      let recoveryNote: string | undefined;
+      try {
+        await this.quarantineExtractedFiles(
+          result.destDir,
+          downloadId,
+          game,
+          scan,
+          libraryRoot,
+          before
+        );
+        quarantined = true;
+      } catch (err) {
+        logger.error({ err, downloadId }, "[ImportManager] Could not quarantine extracted files");
+        recoveryNote = err instanceof Error ? err.message : String(err);
+      }
+      throw new ExtractedContentFlaggedError(scan, quarantined, recoveryNote);
+    }
+    if (!scan.incomplete) return;
+    logger.warn(
+      { gameTitle: game.title, reason: scan.reason },
+      "[ImportManager] Security scan of the extracted files was incomplete"
+    );
+    if (!game.userId) return;
+    try {
+      const notification = await this.storage.addNotification({
+        userId: game.userId,
+        type: "warning",
+        title: "Extracted files were not fully scanned",
+        message:
+          `"${game.title}" was imported, but ClamAV could not examine every extracted file. ${scan.reason ?? ""}`.trim(),
+        link: "/downloads",
+      });
+      notifyUser("notification", notification, notification.userId);
+    } catch (err) {
+      logger.error({ err }, "[ImportManager] Failed to create extracted-scan notification");
+    }
+  }
+
+  /**
+   * Quarantines what an import extracted. Into an empty or absent folder that is the whole
+   * folder. Into a folder that already held files, only the files that were not there before
+   * are moved out, so the user's own files stay; a folder that could not be read beforehand
+   * cannot be told apart, so nothing is moved and the import goes to manual review.
+   */
+  private async quarantineExtractedFiles(
+    destDir: string,
+    downloadId: string,
+    game: { title: string; userId?: string | null },
+    scan: ScanResult,
+    libraryRoot: string,
+    before: FileSnapshot | null
+  ): Promise<void> {
+    if (!before) {
+      await this.quarantineDownload(downloadId, game, destDir, scan, libraryRoot);
+      return;
+    }
+    if (!before.complete) throw new Error("Destination could not be read before extraction");
+    const after = await this.snapshotFiles(destDir);
+    if (after && !after.complete) throw new Error("Destination could not be read after extraction");
+    // A file at a known path with a changed size or time was overwritten by the import. One at
+    // a new path that is a file already there (moved by sorting extras) is not the import's.
+    const beforeSignatures = new Set(before.files.values());
+    const added = [...(after?.files ?? new Map<string, string>())]
+      .filter(([rel, signature]) =>
+        before.files.has(rel)
+          ? before.files.get(rel) !== signature
+          : !beforeSignatures.has(signature)
+      )
+      .map(([rel]) => rel);
+    const resolvedDest = path.resolve(destDir);
+    const resolvedStaging = path.resolve(
+      path.dirname(libraryRoot),
+      ".questarr-quarantine-staging",
+      // One folder per attempt, so files left by an earlier failed put-back are never cleared.
+      `${path.basename(downloadId)}-${Date.now()}`
+    );
+    // Both ends of every move stay inside their folder: the relative paths come from reading the
+    // disk, and a name that climbed out of it must never be moved.
+    const pairs = added.flatMap((rel) => {
+      const from = path.resolve(resolvedDest, rel);
+      const to = path.resolve(resolvedStaging, rel);
+      const fromRel = path.relative(resolvedDest, from);
+      const toRel = path.relative(resolvedStaging, to);
+      const inside = (r: string) =>
+        r !== "" && r !== ".." && !r.startsWith(".." + path.sep) && !path.isAbsolute(r);
+      return inside(fromRel) && inside(toRel) ? [{ from, to }] : [];
+    });
+    if (pairs.length !== added.length) throw new Error("Extracted path escaped its folder");
+    await fs.ensureDir(resolvedStaging);
+    const moved: typeof pairs = [];
+    // A put-back runs once: a second pass would find nothing left to restore and then delete the
+    // staging folder together with the files that could not be put back the first time.
+    let putBackAttempted = false;
+    const putBack = async () => {
+      putBackAttempted = true;
+      const results = await Promise.allSettled(
+        moved.splice(0).map(({ from, to }) => fs.move(to, from, { overwrite: true }))
+      );
+      const failures = results.filter((r) => r.status === "rejected").length;
+      if (failures > 0) {
+        logger.error(
+          { downloadId, failures, staging: resolvedStaging },
+          "[ImportManager] Could not put staged files back; they remain in staging"
+        );
+        throw new Error(
+          `${failures} extracted file(s) could not be put back and remain in ${resolvedStaging}`
+        );
+      }
+      await fs.remove(resolvedStaging).catch(() => undefined);
+    };
+    try {
+      // Every move settles before recovery, so a failure leaves a list of what really moved.
+      const results = await Promise.allSettled(
+        pairs.map(async (pair) => {
+          await fs.move(pair.from, pair.to, { overwrite: true });
+          moved.push(pair);
+        })
+      );
+      const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+      if (failed) throw failed.reason;
+      // The scan flagged something in the whole folder. When what the import added is clean, the
+      // detection is in a file that was already there: put the files back and hold the import. An
+      // incomplete rescan proves nothing, so those files are quarantined rather than put back.
+      const stagedScan = await this.securityScanService.scan(resolvedStaging);
+      if (!stagedScan.blocked && !stagedScan.incomplete) {
+        await putBack();
+        throw new Error("The detection is in a file that was already in the folder");
+      }
+    } catch (err) {
+      // A move or the rescan failed: whatever reached staging goes back where it came from.
+      if (!putBackAttempted) await putBack();
+      throw err;
+    }
+    await this.quarantineDownload(downloadId, game, resolvedStaging, scan, libraryRoot);
+  }
+
+  /**
    * Moves a scan-flagged download out of the downloader's directory and into an
    * isolated quarantine folder (a sibling of the library root, never inside it),
    * marks the download "quarantined" instead of importing it, and raises a
@@ -1450,19 +1670,43 @@ export class ImportManager {
         download,
         game,
         async () => {
-          const transferred = await this.transferWithUnpack(
-            plan,
-            config.transferMode,
-            archiveResolution,
-            game,
-            password,
-            // Already inside update/ or dlc/: nothing left to sort.
-            config.sortExtras && !plan.addonGameFolder
+          // Held across the probe, extraction and scan, like a confirmed import does: another
+          // game's import into the same folder, extracting or not, must not write into it in between,
+          // or a detection here would quarantine its files too.
+          const releaseDestination = await this.acquireDestinationLock(
+            await canonicalDestination(plan.proposedPath)
           );
-          // An update or DLC in a subfolder does not move the game's own entry.
-          return plan.addonGameFolder
-            ? { ...transferred, libraryEntry: game.libraryPath ?? plan.addonGameFolder }
-            : transferred;
+          try {
+            // Read now, after an upgrade has set the old version aside: whatever is at the
+            // destination before extraction is not the import's own, and is never quarantined.
+            const filesBefore = needsExtraction
+              ? await this.snapshotFiles(plan.proposedPath)
+              : null;
+            this.requireReadableSnapshot(filesBefore);
+            const transferred = await this.transferWithUnpack(
+              plan,
+              config.transferMode,
+              archiveResolution,
+              game,
+              password,
+              // Already inside update/ or dlc/: nothing left to sort.
+              config.sortExtras && !plan.addonGameFolder
+            );
+            if (needsExtraction) {
+              await this.scanExtractedOutput(
+                transferred,
+                downloadId,
+                game,
+                config.libraryRoot || "/data",
+                filesBefore
+              );
+            }
+            return plan.addonGameFolder
+              ? { ...transferred, libraryEntry: game.libraryPath ?? plan.addonGameFolder }
+              : transferred;
+          } finally {
+            releaseDestination();
+          }
         }
       );
       await this.reportLeftoverArchives(game, result.destDir, {
@@ -1471,6 +1715,7 @@ export class ImportManager {
       await this.autoDeleteIfConfigured(downloadId, download, game, config);
     } catch (err) {
       logger.error({ err, downloadId }, "[ImportManager] Import failed");
+      if (err instanceof ExtractedContentFlaggedError && err.quarantined) return;
       try {
         // Route to manual review instead of a terminal "error" status so the
         // download stays actionable — it surfaces under Pending Manual Imports
@@ -1898,6 +2143,10 @@ export class ImportManager {
             ) {
               planToExecute.destinationExists = true;
             }
+            const filesBefore = needsExtraction
+              ? await this.snapshotFiles(planToExecute.proposedPath)
+              : null;
+            this.requireReadableSnapshot(filesBefore);
             const transferred = await this.transferWithUnpack(
               planToExecute,
               transferMode,
@@ -1907,6 +2156,15 @@ export class ImportManager {
               config.sortExtras && !planToExecute.addonGameFolder,
               progress
             );
+            if (needsExtraction) {
+              await this.scanExtractedOutput(
+                transferred,
+                downloadId,
+                current,
+                config.libraryRoot || "/data",
+                filesBefore
+              );
+            }
             // An update or DLC in a subfolder does not move the game's own entry.
             return planToExecute.addonGameFolder
               ? {
@@ -1924,6 +2182,9 @@ export class ImportManager {
       });
     } catch (err) {
       logger.error({ err, downloadId }, "[ImportManager] confirmImport failed");
+      if (err instanceof ExtractedContentFlaggedError && err.quarantined) {
+        throw new Error(err.message, { cause: err });
+      }
       try {
         // Keep the download in manual review rather than a terminal "error"
         // status, so a failed retry attempt can itself be re-attempted.

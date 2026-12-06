@@ -127,6 +127,7 @@ export class RssService {
     rssLogger.debug(`Parsed ${feedContent.items.length} items from ${feed.name}`);
 
     const newIds: string[] = [];
+    const backfills: Promise<void>[] = [];
 
     for (const item of feedContent.items) {
       // 1. Normalize
@@ -137,7 +138,7 @@ export class RssService {
       const existing = await storage.getRssFeedItemByGuid(normalized.guid);
       if (existing) {
         await this.backfillLinks(feed, existing, item);
-        await this.backfillMagnet(existing, item);
+        backfills.push(this.backfillMagnet(existing, item));
         continue;
       }
 
@@ -162,6 +163,8 @@ export class RssService {
       const created = await storage.addRssFeedItem(newItem);
       newIds.push(String(created.id)); // Convert number ID to string
     }
+
+    await Promise.all(backfills);
 
     await storage.updateRssFeed(feed.id, {
       lastCheck: new Date(),

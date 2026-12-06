@@ -41,18 +41,25 @@ export function titleMatchesQuery(title: string, query: string): boolean {
   return words.every((word) => haystack.includes(` ${word} `) || haystack.includes(` ${word}`));
 }
 
+/** "Repack Size: 20.6 GB" (or "from 20.6 GB") in the post text, in bytes. */
+function parseRepackSize(content: string): number | undefined {
+  const text = content.replaceAll(/<[^>]+>/g, " ");
+  const at = text.search(/Repack Size:/i);
+  if (at === -1) return undefined;
+  // Only the few characters after the label: "from ~20.6 GB"
+  const match = /(\d[\d.,]*) ?(GB|MB)/i.exec(text.slice(at, at + 40));
+  const value = match?.[1] ? Number.parseFloat(match[1].replace(",", ".")) : Number.NaN;
+  if (!Number.isFinite(value)) return undefined;
+  const unit = match?.[2]?.toUpperCase() === "MB" ? 1024 ** 2 : 1024 ** 3;
+  return Math.round(value * unit);
+}
+
 function toSearchItem(item: Record<string, unknown>): SearchItem | null {
   const rawTitle = typeof item.title === "string" ? item.title.trim() : "";
   const magnet = extractMagnetLink(item);
   if (!rawTitle || !magnet || NON_REPACK_TITLE.test(rawTitle)) return null;
   const postUrl = typeof item.link === "string" ? item.link : FITGIRL_URL;
-  const sizeMatch = /Repack Size:\s*(?:from\s*)?~?([\d.,]+)\s*(GB|MB)/i.exec(
-    itemContentText(item).replaceAll(/<[^>]+>/g, " ")
-  );
-  const sizeValue = sizeMatch?.[1] ? Number.parseFloat(sizeMatch[1].replace(",", ".")) : Number.NaN;
-  const size = Number.isFinite(sizeValue)
-    ? Math.round(sizeValue * (sizeMatch?.[2]?.toUpperCase() === "MB" ? 1024 ** 2 : 1024 ** 3))
-    : undefined;
+  const size = parseRepackSize(itemContentText(item));
   const pubDate = typeof item.pubDate === "string" ? item.pubDate : new Date().toUTCString();
   return {
     // The title says it is a repack, which the release scoring reads as a trusted repacker

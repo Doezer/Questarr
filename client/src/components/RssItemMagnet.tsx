@@ -10,7 +10,7 @@ import { useToast } from "@/hooks/use-toast";
  * Sends the magnet link of a feed item (FitGirl publishes one per repack) to the torrent client.
  * When the item was matched to a game in the library, the download is tracked against it.
  */
-export default function RssItemMagnet({ item }: { item: RssFeedItem }) {
+export default function RssItemMagnet({ item }: Readonly<{ item: RssFeedItem }>) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const magnet = item.magnetLink;

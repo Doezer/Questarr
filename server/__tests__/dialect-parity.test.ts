@@ -29,6 +29,29 @@ describe.each(activeTestDialects())("storage behaviour on %s", (dialect) => {
     return storage().registerSetupUser({ username: "alice", passwordHash: "h" });
   }
 
+  describe("RSS item magnet links", () => {
+    it("stores and returns the magnet link of an item", async () => {
+      const feed = await storage().addRssFeed({
+        name: "M",
+        url: "https://m.example/feed",
+        type: "custom",
+        enabled: true,
+      });
+      const item = await storage().addRssFeedItem({
+        feedId: feed.id,
+        guid: "m1",
+        title: "Game",
+        link: "https://m.example/game",
+        magnetLink: "magnet:?xt=urn:btih:ABC&dn=Game",
+      });
+      expect(item.magnetLink).toBe("magnet:?xt=urn:btih:ABC&dn=Game");
+      const stored = await storage().getRssFeedItem(String(item.id));
+      expect(stored?.magnetLink).toBe("magnet:?xt=urn:btih:ABC&dn=Game");
+      await storage().updateRssFeedItem(String(item.id), { magnetLink: null });
+      expect((await storage().getRssFeedItem(String(item.id)))?.magnetLink).toBeNull();
+    });
+  });
+
   describe("transactional operations", () => {
     it("registerSetupUser creates the first user and refuses a second", async () => {
       const user = await seedUser();

@@ -1126,7 +1126,12 @@ async function findOrphanedLibraryPaths(
       const children = await fsExtra.readdir(platformPath);
       for (const child of children) {
         const childPath = path.resolve(path.join(platformPath, child));
-        if (!knownPaths.has(childPath)) orphaned.push({ path: childPath });
+        // A folder that only holds tracked games further down ("{Platform}/{Year}/{Title}") is
+        // not an orphan either.
+        const holdsKnownGame = [...knownPaths].some((known) =>
+          known.startsWith(childPath + path.sep)
+        );
+        if (!knownPaths.has(childPath) && !holdsKnownGame) orphaned.push({ path: childPath });
       }
     } catch (dirError) {
       routesLogger.warn(

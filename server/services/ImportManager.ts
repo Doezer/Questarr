@@ -99,9 +99,13 @@ class ExtractedContentFlaggedError extends Error {
   constructor(
     readonly scanResult: ScanResult,
     // True when the flagged files were already moved to quarantine and the download marked so.
-    readonly quarantined: boolean
+    readonly quarantined: boolean,
+    // Why quarantining failed (for example where unrestored files were left), shown in manual review.
+    recoveryNote?: string
   ) {
-    super(scanResult.reason ?? "Flagged by security scan");
+    super(
+      [scanResult.reason ?? "Flagged by security scan", recoveryNote].filter(Boolean).join(" — ")
+    );
   }
 }
 
@@ -1192,6 +1196,7 @@ export class ImportManager {
     const scan = await this.securityScanService.scan(result.destDir);
     if (scan.blocked) {
       let quarantined = false;
+      let recoveryNote: string | undefined;
       try {
         await this.quarantineExtractedFiles(
           result.destDir,
@@ -1204,8 +1209,9 @@ export class ImportManager {
         quarantined = true;
       } catch (err) {
         logger.error({ err, downloadId }, "[ImportManager] Could not quarantine extracted files");
+        recoveryNote = err instanceof Error ? err.message : String(err);
       }
-      throw new ExtractedContentFlaggedError(scan, quarantined);
+      throw new ExtractedContentFlaggedError(scan, quarantined, recoveryNote);
     }
     if (!scan.incomplete) return;
     logger.warn(

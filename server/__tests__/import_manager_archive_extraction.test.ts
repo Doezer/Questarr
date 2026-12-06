@@ -628,7 +628,7 @@ describe("ImportManager.reportLeftoverArchives", () => {
       expect(storage.updateGameDownloadStatus).toHaveBeenCalledWith(
         "dl-1",
         "manual_review_required",
-        expect.stringContaining("Win.Trojan FOUND")
+        expect.stringMatching(/Win\.Trojan FOUND.*already in the folder/)
       );
     });
 

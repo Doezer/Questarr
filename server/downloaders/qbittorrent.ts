@@ -83,7 +83,7 @@ const torrentActionGenerationByDownloader = new Map<string, TorrentActionGenerat
  * 500 whose *body* happens to mention "HTTP 404" from being read as a missing endpoint.
  */
 function isMissingEndpointError(error: unknown): boolean {
-  return error instanceof Error && /^HTTP 404:/.test(error.message);
+  return error instanceof Error && error.message.startsWith("HTTP 404:");
 }
 
 /**

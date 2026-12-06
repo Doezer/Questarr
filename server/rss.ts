@@ -5,6 +5,7 @@ import { logger } from "./logger.js";
 import { RssFeed, InsertRssFeedItem } from "../shared/schema.js";
 import { safeFetch } from "./ssrf.js";
 import { extractItemLinks } from "./ddl-feed.js";
+import { extractMagnetLink } from "./magnet.js";
 
 const rssLogger = logger.child({ module: "rss" });
 
@@ -109,6 +110,18 @@ export class RssService {
     if (links) await storage.updateRssFeedItem(String(existing.id), { links });
   }
 
+  /** Items stored before magnets were read: fill them in from the feed's current content. */
+  private async backfillMagnet(
+    feed: RssFeed,
+    existing: { id: number | string; feedId: string; magnetLink?: string | null },
+    item: unknown
+  ): Promise<void> {
+    // GUIDs are looked up across feeds: never fill in another feed's item
+    if (existing.feedId !== feed.id || existing.magnetLink != null) return;
+    const magnetLink = extractMagnetLink(item as Record<string, unknown>);
+    if (magnetLink) await storage.updateRssFeedItem(String(existing.id), { magnetLink });
+  }
+
   private async fetchFeed(feed: RssFeed) {
     rssLogger.debug(`Fetching feed: ${feed.name} (${feed.url})`);
 
@@ -123,38 +136,55 @@ export class RssService {
     rssLogger.debug(`Parsed ${feedContent.items.length} items from ${feed.name}`);
 
     const newIds: string[] = [];
+    const backfills: Promise<void>[] = [];
+    try {
+      for (const item of feedContent.items) {
+        // 1. Normalize
+        const normalized = this.normalizeItem(feed, item);
+        if (!normalized) continue;
 
-    for (const item of feedContent.items) {
-      // 1. Normalize
-      const normalized = this.normalizeItem(feed, item);
-      if (!normalized) continue;
+        // 2. Check if exists
+        const existing = await storage.getRssFeedItemByGuid(normalized.guid);
+        if (existing) {
+          await this.backfillLinks(feed, existing, item);
+          const backfill = this.backfillMagnet(feed, existing, item);
+          // Observed now so a failure cannot go unhandled while the loop still runs; the
+          // refresh fails on it once the loop is done.
+          backfill.catch(() => undefined);
+          backfills.push(backfill);
+          continue;
+        }
 
-      // 2. Check if exists
-      const existing = await storage.getRssFeedItemByGuid(normalized.guid);
-      if (existing) {
-        await this.backfillLinks(feed, existing, item);
-        continue;
+        // 3. Insert immediately without matching
+        const newItem: InsertRssFeedItem = {
+          feedId: feed.id,
+          guid: normalized.guid,
+          title: normalized.title,
+          link: normalized.link,
+          pubDate: normalized.pubDate,
+          sourceName: feed.name,
+          // Match asynchronously later
+          igdbGameId: null,
+          igdbGameName: null,
+          coverUrl: null,
+          magnetLink: extractMagnetLink(item as Record<string, unknown>),
+          links: feed.extractLinks
+            ? await extractItemLinks(item as Record<string, unknown>, feed.url)
+            : null,
+        };
+
+        const created = await storage.addRssFeedItem(newItem);
+        newIds.push(String(created.id)); // Convert number ID to string
       }
-
-      // 3. Insert immediately without matching
-      const newItem: InsertRssFeedItem = {
-        feedId: feed.id,
-        guid: normalized.guid,
-        title: normalized.title,
-        link: normalized.link,
-        pubDate: normalized.pubDate,
-        sourceName: feed.name,
-        // Match asynchronously later
-        igdbGameId: null,
-        igdbGameName: null,
-        coverUrl: null,
-        links: feed.extractLinks
-          ? await extractItemLinks(item as Record<string, unknown>, feed.url)
-          : null,
-      };
-
-      const created = await storage.addRssFeedItem(newItem);
-      newIds.push(String(created.id)); // Convert number ID to string
+      await Promise.all(backfills);
+    } finally {
+      // 4. Trigger background matching, also when a later item failed: inserted items would
+      // otherwise never be matched (the next refresh sees them as existing)
+      if (newIds.length > 0) {
+        this.processPendingItems(newIds).catch((err) => {
+          rssLogger.error({ err }, "Error in background item processing");
+        });
+      }
     }
 
     await storage.updateRssFeed(feed.id, {
@@ -162,13 +192,6 @@ export class RssService {
       status: "ok",
       errorMessage: null,
     });
-
-    // 4. Trigger background matching
-    if (newIds.length > 0) {
-      this.processPendingItems(newIds).catch((err) => {
-        rssLogger.error({ err }, "Error in background item processing");
-      });
-    }
   }
 
   private async processPendingItems(itemIds: string[]) {

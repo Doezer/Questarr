@@ -4,6 +4,7 @@ import { vi } from "vitest";
 // Set environment variables for testing
 process.env.NODE_ENV = "test";
 process.env.SQLITE_DB_PATH = ":memory:";
+process.env.FITGIRL_SEARCH = "false"; // never reach the real site from tests
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>();

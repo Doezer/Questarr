@@ -2316,6 +2316,7 @@ export class MemStorage implements IStorage {
       igdbGameName: item.igdbGameName ?? null,
       coverUrl: item.coverUrl ?? null,
       links: item.links ?? null,
+      magnetLink: item.magnetLink ?? null,
       pubDate: item.pubDate ?? null,
       sourceName: item.sourceName ?? null,
     };

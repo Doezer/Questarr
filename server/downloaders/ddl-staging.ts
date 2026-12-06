@@ -1,0 +1,165 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import type { DdlJob, Downloader, DownloadDetails, DownloadStatus } from "../../shared/schema.js";
+import { safeDdlFileName } from "../../shared/ddl-links.js";
+import {
+  finishStaging,
+  jobKey,
+  MAX_STAGING_ATTEMPTS,
+  resolveStagedPaths,
+  STAGING_MARKER,
+  stagingJobs,
+  type StagingJob,
+} from "./debrid-staging.js";
+import { getErrorMessage } from "./utils.js";
+
+// Direct-download (hoster link) jobs share one shape across debrid providers: a list of links,
+// fetched one part at a time into `<staging>/<job id>/`. Only how one part is obtained differs.
+
+/** One part of a link job, once the provider is ready to serve it. */
+export interface DdlPart {
+  filename: string;
+  size: number;
+  /** Copies the part to `target` (and updates the job's byte counters). */
+  save(target: string, dir: string): Promise<void>;
+}
+
+/** Fetches every part of a link job into staging and publishes completion at the end. */
+export async function stageDdlParts(input: {
+  ddl: DdlJob;
+  dir: string;
+  downloaderId: string;
+  job: StagingJob;
+  prepare: (link: string, index: number) => Promise<DdlPart>;
+}): Promise<void> {
+  const { ddl, dir, downloaderId, job, prepare } = input;
+  await fs.mkdir(dir, { recursive: true });
+  const names: string[] = [];
+  let totalBytes = 0;
+  job.partsDone = 0;
+
+  for (const [index, link] of ddl.links.entries()) {
+    job.abort.signal.throwIfAborted();
+    try {
+      const part = await prepare(link, index);
+      names.push(safeDdlFileName(part.filename, `part-${index + 1}`));
+      const segments = resolveStagedPaths(names).at(-1) ?? [];
+      const target = path.join(dir, ...segments);
+      if (!target.startsWith(dir + path.sep)) {
+        throw new Error(`Refusing to write outside the staging folder: ${target}`);
+      }
+      job.partBase = job.bytesDone;
+      job.partSize = part.size;
+      job.bytesTotal = Math.max(job.bytesTotal, job.bytesDone + part.size);
+      await part.save(target, dir);
+      totalBytes += part.size;
+    } catch (error) {
+      if (job.abort.signal.aborted) throw error;
+      throw new Error(`Part ${index + 1}/${ddl.links.length}: ${getErrorMessage(error)}`, {
+        cause: error,
+      });
+    }
+    job.partsDone = index + 1;
+  }
+
+  job.abort.signal.throwIfAborted();
+  await finishStaging(dir, downloaderId, ddl.id, {
+    jobId: ddl.id,
+    bytes: totalBytes,
+    parts: ddl.links.length,
+    // Kept for the extraction step: multi-part archives are often passworded.
+    archivePassword: ddl.password ?? undefined,
+  });
+}
+
+async function readMarker(dir: string): Promise<{ bytes?: number } | null> {
+  try {
+    return JSON.parse(await fs.readFile(path.join(dir, STAGING_MARKER), "utf8")) as {
+      bytes?: number;
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Status of a link job: completed once staged, otherwise the state of the local copy. */
+export async function ddlJobStatus(input: {
+  downloader: Downloader;
+  ddl: DdlJob;
+  dir: string;
+  tracked: boolean;
+  start: () => StagingJob;
+}): Promise<DownloadStatus> {
+  const { downloader, ddl, dir, tracked, start } = input;
+  const base = {
+    id: ddl.id,
+    name: ddl.title,
+    downloadType: "torrent" as const,
+    category: downloader.category ?? undefined,
+  };
+  const marker = await readMarker(dir);
+  if (marker) {
+    return {
+      ...base,
+      status: "completed",
+      progress: 100,
+      size: marker.bytes,
+      downloaded: marker.bytes,
+    };
+  }
+  // A job nothing tracks any more (its game download was removed, or an import moved the staged
+  // folder away) is never fetched again by a mere status poll.
+  if (!tracked && !stagingJobs.has(jobKey(downloader.id, ddl.id))) {
+    return { ...base, status: "paused", progress: 0 };
+  }
+  const job = start();
+  if (job.state === "failed" && job.attempts >= MAX_STAGING_ATTEMPTS) {
+    return { ...base, status: "error", progress: 0, error: job.error ?? "Download failed" };
+  }
+  const partFraction =
+    job.partSize && job.partSize > 0
+      ? Math.min(1, (job.bytesDone - (job.partBase ?? 0)) / job.partSize)
+      : 0;
+  const elapsed = Math.max(1, (Date.now() - job.startedAt) / 1000);
+  return {
+    ...base,
+    status: "downloading",
+    progress: Math.min(
+      99,
+      Math.floor((((job.partsDone ?? 0) + partFraction) / ddl.links.length) * 100)
+    ),
+    size: job.bytesTotal || undefined,
+    downloaded: job.bytesDone,
+    downloadSpeed: Math.round(job.bytesDone / elapsed),
+  };
+}
+
+/** Details of a link job: the staged files once it is complete. */
+export async function ddlJobDetails(
+  status: DownloadStatus,
+  ddl: DdlJob,
+  dir: string
+): Promise<DownloadDetails> {
+  const staged = status.status === "completed";
+  const entries = staged ? await fs.readdir(dir, { withFileTypes: true }).catch(() => []) : [];
+  const files = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || entry.name.startsWith(".questarr-")) continue;
+    const stat = await fs.stat(path.join(dir, entry.name)).catch(() => null);
+    files.push({
+      name: entry.name,
+      size: stat?.size ?? 0,
+      progress: 100,
+      priority: "normal" as const,
+      wanted: true,
+    });
+  }
+  return {
+    ...status,
+    addedDate: ddl.createdAt?.toISOString(),
+    downloadDir: staged ? dir : undefined,
+    files,
+    filesSupport: "supported",
+    trackers: [],
+  };
+}

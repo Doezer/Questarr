@@ -3,7 +3,8 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isLinkOnlyDownloader } from "../../shared/downloader-types.js";
 import type { Downloader, DownloadStatus, DownloadDetails, DdlJob } from "../../shared/schema.js";
-import { DDL_MAX_LINKS, safeDdlFileName } from "../../shared/ddl-links.js";
+import { DDL_MAX_LINKS } from "../../shared/ddl-links.js";
+import { ddlJobDetails, ddlJobStatus, stageDdlParts } from "./ddl-staging.js";
 import { isDdlJobId, type DdlLinkCheck } from "./realdebrid.js";
 import { downloadersLogger } from "../logger.js";
 import { safeFetch } from "../ssrf.js";
@@ -24,11 +25,7 @@ import {
   copyRemoteFile,
   finishStaging,
   hasStagingMarker,
-  jobKey,
-  MAX_STAGING_ATTEMPTS,
-  STAGING_MARKER,
   STAGING_TIMEOUT_MS,
-  stagingJobs,
   removeWithCleanup,
   resolveStagedPaths,
   resolveStagingDir,
@@ -488,16 +485,13 @@ export class TorBoxClient implements DownloaderClient {
     throw new Error("TorBox did not finish the download in time");
   }
 
-  private async stageLinks(ddl: DdlJob, job: StagingJob): Promise<void> {
-    const dir = this.stagingDir(ddl.id);
-    await fs.mkdir(dir, { recursive: true });
-    const names: string[] = [];
-    let totalBytes = 0;
-    job.partsDone = 0;
-
-    for (const [index, link] of ddl.links.entries()) {
-      job.abort.signal.throwIfAborted();
-      try {
+  private stageLinks(ddl: DdlJob, job: StagingJob): Promise<void> {
+    return stageDdlParts({
+      ddl,
+      dir: this.stagingDir(ddl.id),
+      downloaderId: this.downloader.id,
+      job,
+      prepare: async (link) => {
         const created = await this.call<{ webdownload_id?: number }>("/webdl/createwebdownload", {
           method: "POST",
           body: this.form({ link, as_queued: "false" }),
@@ -508,10 +502,7 @@ export class TorBoxClient implements DownloaderClient {
         }
         const item = await this.waitForWebDownload(created.webdownload_id, job.abort.signal);
         const file = item.files?.[0];
-        const query: Record<string, string> = {
-          token: this.apiKey(),
-          web_id: String(item.id),
-        };
+        const query: Record<string, string> = { token: this.apiKey(), web_id: String(item.id) };
         if ((item.files?.length ?? 0) === 1 && file) query.file_id = String(file.id);
         else query.zip_link = "true";
         const url = await this.call<string>("/webdl/requestdl", undefined, {
@@ -522,111 +513,27 @@ export class TorBoxClient implements DownloaderClient {
           throw new Error("TorBox returned no download link");
         }
         const size = file?.size ?? item.size ?? 0;
-        names.push(
-          safeDdlFileName(file?.short_name ?? file?.name ?? item.name ?? "", `part-${index + 1}`)
-        );
-        const segments = resolveStagedPaths(names, "TorBox").at(-1) ?? [];
-        const target = path.join(dir, ...segments);
-        if (!target.startsWith(dir + path.sep)) {
-          throw new Error(`Refusing to write outside the staging folder: ${target}`);
-        }
-        job.partBase = job.bytesDone;
-        job.partSize = size;
-        job.bytesTotal = Math.max(job.bytesTotal, job.bytesDone + size);
-        await copyRemoteFile({ url, size, label: "TorBox" }, target, dir, job);
-        totalBytes += size;
-      } catch (error) {
-        if (job.abort.signal.aborted) throw error;
-        throw new Error(`Part ${index + 1}/${ddl.links.length}: ${getErrorMessage(error)}`, {
-          cause: error,
-        });
-      }
-      job.partsDone = index + 1;
-    }
-
-    job.abort.signal.throwIfAborted();
-    await finishStaging(dir, this.downloader.id, ddl.id, {
-      jobId: ddl.id,
-      bytes: totalBytes,
-      parts: ddl.links.length,
-      archivePassword: ddl.password ?? undefined,
+        return {
+          filename: file?.short_name ?? file?.name ?? item.name ?? "",
+          size,
+          save: (target, dir) => copyRemoteFile({ url, size, label: "TorBox" }, target, dir, job),
+        };
+      },
     });
   }
 
-  private async readMarker(id: string): Promise<{ bytes?: number } | null> {
-    try {
-      const raw = await fs.readFile(path.join(this.stagingDir(id), STAGING_MARKER), "utf8");
-      return JSON.parse(raw) as { bytes?: number };
-    } catch {
-      return null;
-    }
-  }
-
-  private async ddlStatus(ddl: DdlJob, tracked = true): Promise<DownloadStatus> {
-    const base = {
-      id: ddl.id,
-      name: ddl.title,
-      downloadType: "torrent" as const,
-      category: this.downloader.category ?? undefined,
-    };
-    const marker = await this.readMarker(ddl.id);
-    if (marker) {
-      return {
-        ...base,
-        status: "completed",
-        progress: 100,
-        size: marker.bytes,
-        downloaded: marker.bytes,
-      };
-    }
-    if (!tracked && !stagingJobs.has(jobKey(this.downloader.id, ddl.id))) {
-      return { ...base, status: "paused", progress: 0 };
-    }
-    const job = this.startDdlJob(ddl);
-    if (job.state === "failed" && job.attempts >= MAX_STAGING_ATTEMPTS) {
-      return { ...base, status: "error", progress: 0, error: job.error ?? "Download failed" };
-    }
-    const total = ddl.links.length;
-    const partFraction =
-      job.partSize && job.partSize > 0
-        ? Math.min(1, (job.bytesDone - (job.partBase ?? 0)) / job.partSize)
-        : 0;
-    const elapsed = Math.max(1, (Date.now() - job.startedAt) / 1000);
-    return {
-      ...base,
-      status: "downloading",
-      progress: Math.min(99, Math.floor((((job.partsDone ?? 0) + partFraction) / total) * 100)),
-      size: job.bytesTotal || undefined,
-      downloaded: job.bytesDone,
-      downloadSpeed: Math.round(job.bytesDone / elapsed),
-    };
+  private ddlStatus(ddl: DdlJob, tracked = true): Promise<DownloadStatus> {
+    return ddlJobStatus({
+      downloader: this.downloader,
+      ddl,
+      dir: this.stagingDir(ddl.id),
+      tracked,
+      start: () => this.startDdlJob(ddl),
+    });
   }
 
   private async ddlDetails(ddl: DdlJob, tracked = true): Promise<DownloadDetails> {
-    const status = await this.ddlStatus(ddl, tracked);
-    const staged = status.status === "completed";
-    const dir = this.stagingDir(ddl.id);
-    const entries = staged ? await fs.readdir(dir, { withFileTypes: true }).catch(() => []) : [];
-    const files = [];
-    for (const entry of entries) {
-      if (!entry.isFile() || entry.name.startsWith(".questarr-")) continue;
-      const stat = await fs.stat(path.join(dir, entry.name)).catch(() => null);
-      files.push({
-        name: entry.name,
-        size: stat?.size ?? 0,
-        progress: 100,
-        priority: "normal" as const,
-        wanted: true,
-      });
-    }
-    return {
-      ...status,
-      addedDate: ddl.createdAt?.toISOString(),
-      downloadDir: staged ? dir : undefined,
-      files,
-      filesSupport: "supported",
-      trackers: [],
-    };
+    return ddlJobDetails(await this.ddlStatus(ddl, tracked), ddl, this.stagingDir(ddl.id));
   }
 
   private async getDdlJob(id: string): Promise<DdlJob | null> {

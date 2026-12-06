@@ -49,6 +49,11 @@ export default function RssItemMagnet({ item }: Readonly<{ item: RssFeedItem }>)
       }
       toast({ title: "Sent to your torrent client", description: item.title });
       queryClient.invalidateQueries({ queryKey: ["/api/downloads"] });
+      // A tracked download changes the game's status and download history
+      queryClient.invalidateQueries({
+        predicate: (query) =>
+          typeof query.queryKey[0] === "string" && query.queryKey[0].startsWith("/api/games"),
+      });
     },
     onError: (error: Error) => {
       toast({ title: "Download failed", description: error.message, variant: "destructive" });

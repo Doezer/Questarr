@@ -1152,8 +1152,13 @@ async function findOrphanedLibraryPaths(
     // A pattern without {Platform}/ puts game folders straight under the root, so a root folder
     // is only a container when it holds a tracked game; otherwise it is an orphan itself.
     if (knownPaths.has(rootDirPath)) continue;
-    if (holdsKnownGame(rootDirPath)) await scan(rootDirPath, 3);
-    else orphaned.push({ path: rootDirPath });
+    if (holdsKnownGame(rootDirPath)) {
+      await scan(rootDirPath, 3);
+      continue;
+    }
+    // Leftover empty folders (e.g. an emptied platform folder) are not orphaned games.
+    const entries = await fsExtra.readdir(rootDirPath).catch(() => [] as string[]);
+    if (entries.length > 0) orphaned.push({ path: rootDirPath });
   }
   return orphaned;
 }

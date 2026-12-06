@@ -1,6 +1,5 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import type { Downloader, DownloadStatus, DownloadDetails, DdlJob } from "../../shared/schema.js";
 import { DDL_MAX_LINKS } from "../../shared/ddl-links.js";
 import { downloadersLogger } from "../logger.js";
@@ -41,7 +40,13 @@ import {
   trackedDownloadIds,
   type StagingJob,
 } from "./debrid-staging.js";
-import { ddlJobDetails, ddlJobStatus, stageDdlParts } from "./ddl-staging.js";
+import {
+  ddlJobDetails,
+  ddlJobStatus,
+  registerDdlJob,
+  stageDdlParts,
+  type AddLinksInput,
+} from "./ddl-staging.js";
 
 // Existing importers (and tests) read the marker from here.
 export { STAGING_MARKER };
@@ -465,33 +470,14 @@ export class RealDebridClient implements DownloaderClient {
   }
 
   /** Registers a job for these links and starts fetching them. */
-  async addLinks(input: {
-    gameId: string;
-    title: string;
-    links: string[];
-    password?: string | null | undefined;
-  }): Promise<DownloadResult> {
-    try {
-      this.stagingRoot();
-      if (input.links.length === 0) return { success: false, message: "No links to download" };
-      if (input.links.length > DDL_MAX_LINKS) {
-        return { success: false, message: `Too many links; the limit is ${DDL_MAX_LINKS}` };
-      }
-      const { storage } = await import("../storage.js");
-      const id = `ddl${randomUUID().replace(/-/g, "")}`;
-      const job = await storage.addDdlJob({
-        id,
-        downloaderId: this.downloader.id,
-        gameId: input.gameId,
-        title: input.title,
-        links: input.links,
-        password: input.password || null,
-      });
-      this.startJob(id, 0, (staging) => this.stageLinks(job, staging));
-      return { success: true, message: "Links sent to Real-Debrid", id };
-    } catch (error) {
-      return { success: false, message: getErrorMessage(error) };
-    }
+  addLinks(input: AddLinksInput): Promise<DownloadResult> {
+    return registerDdlJob(this.downloader, input, {
+      label: "Real-Debrid",
+      precheck: () => {
+        this.stagingRoot();
+      },
+      start: (job) => void this.startJob(job.id, 0, (staging) => this.stageLinks(job, staging)),
+    });
   }
 
   private stageLinks(ddl: DdlJob, job: StagingJob): Promise<void> {

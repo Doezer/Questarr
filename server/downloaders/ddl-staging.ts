@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { DdlJob, Downloader, DownloadDetails, DownloadStatus } from "../../shared/schema.js";
-import { safeDdlFileName } from "../../shared/ddl-links.js";
+import { DDL_MAX_LINKS, safeDdlFileName } from "../../shared/ddl-links.js";
 import {
   finishStaging,
   jobKey,
@@ -11,6 +12,7 @@ import {
   stagingJobs,
   type StagingJob,
 } from "./debrid-staging.js";
+import type { DownloadResult } from "./types.js";
 import { getErrorMessage } from "./utils.js";
 
 // Direct-download (hoster link) jobs share one shape across debrid providers: a list of links,
@@ -162,4 +164,40 @@ export async function ddlJobDetails(
     filesSupport: "supported",
     trackers: [],
   };
+}
+
+export interface AddLinksInput {
+  gameId: string;
+  title: string;
+  links: string[];
+  password?: string | null | undefined;
+}
+
+/** Stores a link job and starts it; the same for every provider. */
+export async function registerDdlJob(
+  downloader: Downloader,
+  input: AddLinksInput,
+  options: { label: string; start: (job: DdlJob) => void; precheck?: () => void }
+): Promise<DownloadResult> {
+  try {
+    options.precheck?.();
+    if (input.links.length === 0) return { success: false, message: "No links to download" };
+    if (input.links.length > DDL_MAX_LINKS) {
+      return { success: false, message: `Too many links; the limit is ${DDL_MAX_LINKS}` };
+    }
+    const { storage } = await import("../storage.js");
+    const id = `ddl${randomUUID().replace(/-/g, "")}`;
+    const job = await storage.addDdlJob({
+      id,
+      downloaderId: downloader.id,
+      gameId: input.gameId,
+      title: input.title,
+      links: input.links,
+      password: input.password || null,
+    });
+    options.start(job);
+    return { success: true, message: `Links sent to ${options.label}`, id };
+  } catch (error) {
+    return { success: false, message: getErrorMessage(error) };
+  }
 }

@@ -1,10 +1,15 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import { isLinkOnlyDownloader } from "../../shared/downloader-types.js";
 import type { Downloader, DownloadStatus, DownloadDetails, DdlJob } from "../../shared/schema.js";
 import { DDL_MAX_LINKS } from "../../shared/ddl-links.js";
-import { ddlJobDetails, ddlJobStatus, stageDdlParts } from "./ddl-staging.js";
+import {
+  ddlJobDetails,
+  ddlJobStatus,
+  registerDdlJob,
+  stageDdlParts,
+  type AddLinksInput,
+} from "./ddl-staging.js";
 import { isDdlJobId, type DdlLinkCheck } from "./realdebrid.js";
 import { downloadersLogger } from "../logger.js";
 import { safeFetch } from "../ssrf.js";
@@ -418,39 +423,17 @@ export class TorBoxClient implements DownloaderClient {
   }
 
   /** Registers a job for these links and starts fetching them through TorBox. */
-  async addLinks(input: {
-    gameId: string;
-    title: string;
-    links: string[];
-    password?: string | null | undefined;
-  }): Promise<DownloadResult> {
-    try {
-      if (this.linkOnly) {
-        return {
-          success: false,
-          message: "TorBox is in link-only mode: it cannot fetch hoster links",
-        };
-      }
-      this.stagingRoot();
-      if (input.links.length === 0) return { success: false, message: "No links to download" };
-      if (input.links.length > DDL_MAX_LINKS) {
-        return { success: false, message: `Too many links; the limit is ${DDL_MAX_LINKS}` };
-      }
-      const { storage } = await import("../storage.js");
-      const id = `ddl${randomUUID().replace(/-/g, "")}`;
-      const job = await storage.addDdlJob({
-        id,
-        downloaderId: this.downloader.id,
-        gameId: input.gameId,
-        title: input.title,
-        links: input.links,
-        password: input.password || null,
-      });
-      this.startDdlJob(job);
-      return { success: true, message: "Links sent to TorBox", id };
-    } catch (error) {
-      return { success: false, message: getErrorMessage(error) };
-    }
+  addLinks(input: AddLinksInput): Promise<DownloadResult> {
+    return registerDdlJob(this.downloader, input, {
+      label: "TorBox",
+      precheck: () => {
+        if (this.linkOnly) {
+          throw new Error("TorBox is in link-only mode: it cannot fetch hoster links");
+        }
+        this.stagingRoot();
+      },
+      start: (job) => void this.startDdlJob(job),
+    });
   }
 
   private startDdlJob(ddl: DdlJob): StagingJob {

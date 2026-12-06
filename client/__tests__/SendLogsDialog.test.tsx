@@ -106,6 +106,7 @@ describe("SendLogsDialog", () => {
           title: "Support log vunknown - test",
           labels: ["trigger:manual"],
           signature: "sig-1",
+          duplicateKey: "key-1",
           note: options.note.trim(),
         };
       }
@@ -146,7 +147,7 @@ describe("SendLogsDialog", () => {
       })
     );
     expect(buildGitHubIssueUrlMock).toHaveBeenCalledWith("ABCD", "unknown", 123);
-    expect(recordSentReportMock).toHaveBeenCalledWith("sig-1", "ABCD", currentDate.getTime());
+    expect(recordSentReportMock).toHaveBeenCalledWith("key-1", "ABCD", currentDate.getTime());
 
     fireEvent.click(screen.getByRole("button", { name: "Copy support code" }));
     await waitFor(() => {

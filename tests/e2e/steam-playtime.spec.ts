@@ -42,7 +42,7 @@ test("turns the Steam play-time sync on and runs it from the settings", async ({
 
   await page.goto("/settings?tab=integrations");
   await openSettingsSection(page, "Connections");
-  const panel = page.getByRole("region", { name: "Steam play time" });
+  const panel = page.getByRole("region", { name: "Steam play time", exact: true });
   const toggle = panel.getByRole("switch", { name: "Sync Steam play time" });
   await expect(toggle).toBeEnabled();
   await expect(toggle).not.toBeChecked();

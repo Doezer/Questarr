@@ -1,3 +1,5 @@
+import { RefreshCw } from "lucide-react";
+import { SettingsCard } from "@/components/ui/settings-card";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -68,15 +70,12 @@ export function PlayniteSyncStatus() {
   const sources = Object.entries(data?.syncedStatuses ?? {}).sort(([a], [b]) => a.localeCompare(b));
 
   return (
-    <section className="space-y-3 border-t pt-4" aria-labelledby="playnite-sync-title">
-      <h3 id="playnite-sync-title" className="font-medium">
-        Playnite sync
-      </h3>
-      <p className="text-sm text-muted-foreground">
-        What the Playnite extension last sent. Statuses it wrote show their store on the game page;
-        a playing, shelved or completed status you set yourself is never overwritten by a sync.
-      </p>
-
+    <SettingsCard
+      id="playnite-sync"
+      icon={RefreshCw}
+      title="Playnite sync"
+      description="What the Playnite extension last sent. Statuses it wrote show their store on the game page; a playing, shelved or completed status you set yourself is never overwritten by a sync."
+    >
       {isError && (
         <p role="alert" className="text-sm text-destructive">
           Could not load the Playnite sync state.
@@ -120,6 +119,6 @@ export function PlayniteSyncStatus() {
           </p>
         </>
       )}
-    </section>
+    </SettingsCard>
   );
 }

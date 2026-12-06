@@ -52,6 +52,17 @@ describe.each(activeTestDialects())("storage behaviour on %s", (dialect) => {
     });
   });
 
+  describe("RSS feeds", () => {
+    it("addRssFeeds stores several feeds in one statement", async () => {
+      const feeds = await storage().addRssFeeds([
+        { name: "A", url: "https://a.example/feed", type: "preset", enabled: true },
+        { name: "B", url: "https://b.example/feed", type: "preset", enabled: true },
+      ]);
+      expect(feeds.map((f) => f.name).sort()).toEqual(["A", "B"]);
+      expect(await storage().addRssFeeds([])).toEqual([]);
+    });
+  });
+
   describe("transactional operations", () => {
     it("registerSetupUser creates the first user and refuses a second", async () => {
       const user = await seedUser();

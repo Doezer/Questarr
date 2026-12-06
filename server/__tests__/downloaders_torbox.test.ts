@@ -112,6 +112,129 @@ describe("TorBoxClient", () => {
     expect((init.body as FormData).get("as_queued")).toBe("false");
   });
 
+  it("sends the cached-only and seed options", async () => {
+    safeFetchMock.mockResolvedValueOnce(reply({ torrent_id: 7 }));
+    const downloader = createDownloader({
+      settings: JSON.stringify({ fetchMode: "local", cachedOnly: true, seedMode: "never" }),
+    });
+    await new TorBoxClient(downloader).addDownload({ url: MAGNET, title: "Game" });
+    const body = (safeFetchMock.mock.calls[0] as [string, RequestInit])[1].body as FormData;
+    expect(body.get("add_only_if_cached")).toBe("true");
+    expect(body.get("seed")).toBe("3");
+  });
+
+  it("sends neither option by default", async () => {
+    safeFetchMock.mockResolvedValueOnce(reply({ torrent_id: 7 }));
+    await new TorBoxClient(createDownloader()).addDownload({ url: MAGNET, title: "Game" });
+    const body = (safeFetchMock.mock.calls[0] as [string, RequestInit])[1].body as FormData;
+    expect(body.has("add_only_if_cached")).toBe(false);
+    expect(body.has("seed")).toBe(false);
+  });
+
+  it("explains a cached-only refusal in plain words", async () => {
+    safeFetchMock.mockResolvedValueOnce(failure("DOWNLOAD_NOT_CACHED", "raw text", 404));
+    const result = await new TorBoxClient(createDownloader()).addDownload({
+      url: MAGNET,
+      title: "Game",
+    });
+    expect(result.success).toBe(false);
+    expect(result.message).toMatch(/not cached/);
+  });
+
+  it("names the active limit and the size limit", async () => {
+    safeFetchMock.mockImplementation(async () => failure("ACTIVE_LIMIT", "raw", 429));
+    const r1 = await new TorBoxClient(createDownloader()).addDownload({ url: MAGNET, title: "G" });
+    expect(r1.message).toMatch(/active download limit/);
+    safeFetchMock.mockResolvedValueOnce(failure("DOWNLOAD_TOO_LARGE", "raw"));
+    const r2 = await new TorBoxClient(createDownloader()).addDownload({ url: MAGNET, title: "G" });
+    expect(r2.message).toMatch(/larger than your TorBox plan/);
+  });
+
+  describe("private torrents", () => {
+    const torrentFile = (isPrivate: boolean) =>
+      Buffer.from(
+        `d4:infod6:lengthi5e4:name1:a12:piece lengthi16384e6:pieces20:${"x".repeat(20)}${
+          isPrivate ? "7:privatei1e" : ""
+        }ee`
+      );
+    const fileResponse = (isPrivate: boolean) =>
+      new Response(torrentFile(isPrivate), { status: 200 });
+
+    it("refuses a private .torrent by default", async () => {
+      const fetchSpy = vi
+        .spyOn(await import("../downloaders/utils.js"), "fetchWithMagnetDetection")
+        .mockResolvedValue({ response: fileResponse(true) });
+      const result = await new TorBoxClient(createDownloader()).addDownload({
+        url: "https://indexer.example/t.torrent",
+        title: "G",
+      });
+      expect(result.success).toBe(false);
+      expect(result.message).toMatch(/private tracker/);
+      expect(safeFetchMock).not.toHaveBeenCalled();
+      fetchSpy.mockRestore();
+    });
+
+    it("still refuses a private .torrent that parse-torrent cannot read", async () => {
+      const fetchSpy = vi
+        .spyOn(await import("../downloaders/utils.js"), "fetchWithMagnetDetection")
+        .mockResolvedValue({
+          response: new Response(Buffer.from("d4:infod4:name1:a7:privatei1eee"), { status: 200 }),
+        });
+      const result = await new TorBoxClient(createDownloader()).addDownload({
+        url: "https://indexer.example/t.torrent",
+        title: "G",
+      });
+      expect(result.success).toBe(false);
+      expect(result.message).toMatch(/private tracker/);
+      fetchSpy.mockRestore();
+    });
+
+    it("refuses an unreadable .torrent without the private marker", async () => {
+      const fetchSpy = vi
+        .spyOn(await import("../downloaders/utils.js"), "fetchWithMagnetDetection")
+        .mockResolvedValue({
+          response: new Response(Buffer.from("d4:infod4:name1:aee"), { status: 200 }),
+        });
+      const result = await new TorBoxClient(createDownloader()).addDownload({
+        url: "https://indexer.example/t.torrent",
+        title: "G",
+      });
+      expect(result.success).toBe(false);
+      expect(result.message).toMatch(/Could not read/);
+      expect(safeFetchMock).not.toHaveBeenCalled();
+      fetchSpy.mockRestore();
+    });
+
+    it("sends a private .torrent when explicitly allowed", async () => {
+      const fetchSpy = vi
+        .spyOn(await import("../downloaders/utils.js"), "fetchWithMagnetDetection")
+        .mockResolvedValue({ response: fileResponse(true) });
+      safeFetchMock.mockResolvedValueOnce(reply({ torrent_id: 7 }));
+      const downloader = createDownloader({
+        settings: JSON.stringify({ fetchMode: "local", allowPrivate: true }),
+      });
+      const result = await new TorBoxClient(downloader).addDownload({
+        url: "https://indexer.example/t.torrent",
+        title: "G",
+      });
+      expect(result.success).toBe(true);
+      fetchSpy.mockRestore();
+    });
+
+    it("sends a public .torrent", async () => {
+      const fetchSpy = vi
+        .spyOn(await import("../downloaders/utils.js"), "fetchWithMagnetDetection")
+        .mockResolvedValue({ response: fileResponse(false) });
+      safeFetchMock.mockResolvedValueOnce(reply({ torrent_id: 7 }));
+      const result = await new TorBoxClient(createDownloader()).addDownload({
+        url: "https://indexer.example/t.torrent",
+        title: "G",
+      });
+      expect(result.success).toBe(true);
+      fetchSpy.mockRestore();
+    });
+  });
+
   it("reports a queued torrent as not started", async () => {
     safeFetchMock.mockResolvedValueOnce(reply({ queued_id: 3 }));
     const result = await new TorBoxClient(createDownloader()).addDownload({
@@ -123,7 +246,7 @@ describe("TorBoxClient", () => {
   });
 
   it("surfaces TorBox's own error text", async () => {
-    safeFetchMock.mockResolvedValueOnce(failure("ACTIVE_LIMIT", "You have too many downloads"));
+    safeFetchMock.mockResolvedValueOnce(failure("DIFF_ISSUE", "You have too many downloads"));
     const result = await new TorBoxClient(createDownloader()).addDownload({
       url: MAGNET,
       title: "Game",

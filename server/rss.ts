@@ -21,6 +21,11 @@ interface IgdbCacheEntry {
 const igdbCache = new Map<string, IgdbCacheEntry>();
 const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
 
+const DEFAULT_RSS_FEEDS = [
+  { name: "Fitgirl Repacks", url: "https://fitgirl-repacks.site/feed/" },
+  { name: "DODI Repacks", url: "https://dodi-repacks.site/feed/" },
+];
+
 export class RssService {
   private parser: Parser;
 
@@ -32,13 +37,15 @@ export class RssService {
     const feeds = await storage.getAllRssFeeds();
     if (feeds.length === 0) {
       rssLogger.info("Seeding default RSS feeds...");
-      await storage.addRssFeed({
-        name: "Fitgirl Repacks",
-        url: "https://fitgirl-repacks.site/feed/",
-        type: "preset",
-        enabled: true,
-        mapping: { titleField: "title", linkField: "link" },
-      });
+      // One statement: a failure cannot leave only one of the defaults behind
+      await storage.addRssFeeds(
+        DEFAULT_RSS_FEEDS.map((preset) => ({
+          ...preset,
+          type: "preset",
+          enabled: true,
+          mapping: { titleField: "title", linkField: "link" },
+        }))
+      );
     }
   }
 
@@ -282,6 +289,11 @@ export class RssService {
 
     // Remove "FitGirl Repack" etc.
     name = name.replace(/FitGirl Repack/i, "");
+    // DODI titles start with a post number ("880- Cyberpunk 2077 ...") and end with "[DODI Repack]"
+    // Only DODI numbers its posts: a leading number on other feeds can be part of the game name
+    if (/DODI Repack/i.test(name)) {
+      name = name.replace(/^\s*\d+\s*-\s+/, "").replace(/DODI Repack/i, "");
+    }
 
     // Split by common separators like " v1.0", " - ", " (2024)"
     const separators = [
@@ -301,7 +313,10 @@ export class RssService {
       }
     }
 
-    return name.trim();
+    // The version splitter can leave a dangling "(" or "[" behind
+    let end = name.length;
+    while (end > 0 && " \t\n([-–".includes(name.charAt(end - 1))) end--;
+    return name.slice(0, end).trim();
   }
 }
 

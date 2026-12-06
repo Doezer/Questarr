@@ -1,6 +1,9 @@
 name: Installer smoke test
 
 on:
+  push:
+    branches: [claude/project-thread-dmem4z]
+    paths: [.github/workflows/installer-smoke.yml]
   workflow_dispatch:
     inputs:
       tag:

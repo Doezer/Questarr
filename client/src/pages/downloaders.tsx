@@ -38,7 +38,12 @@ import {
 import { useForm, type UseFormReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { insertDownloaderSchema, type Downloader, type InsertDownloader } from "@shared/schema";
-import { getTorBoxFetchMode, isUsenetDownloaderType } from "@shared/downloader-types";
+import {
+  getTorBoxFetchMode,
+  getTorBoxOptions,
+  isUsenetDownloaderType,
+  type TorBoxSeedMode,
+} from "@shared/downloader-types";
 import { parseJsonObject } from "@shared/json-object-utils";
 import { useToast } from "@/hooks/use-toast";
 import { getDownloadTypeColor } from "@/lib/downloads-utils";
@@ -561,6 +566,12 @@ export default function DownloadersPage() {
   const isTorBox = form.watch("type") === "torbox";
   const isCloud = isRealDebrid || isTorBox;
   const settingsValue = form.watch("settings");
+  const torBoxOptions = getTorBoxOptions(settingsValue);
+  const setTorBoxSetting = (key: string, value: unknown) =>
+    form.setValue(
+      "settings",
+      JSON.stringify({ ...parseJsonObject(form.getValues("settings")), [key]: value })
+    );
   const torBoxLinkOnly = isTorBox && getTorBoxFetchMode(settingsValue) === "linkOnly";
 
   const onSubmit = (data: InsertDownloader) => {
@@ -1285,6 +1296,65 @@ export default function DownloadersPage() {
                       }
                       data-testid="switch-torbox-fetch-mode"
                     />
+                  </div>
+                )}
+                {isTorBox && (
+                  <div className="space-y-3 rounded-lg border p-3">
+                    <div className="flex flex-row items-center justify-between gap-3">
+                      <div className="space-y-0.5">
+                        <Label htmlFor="torbox-cached-only" className="text-sm">
+                          Cached torrents only
+                        </Label>
+                        <p className="text-xs text-muted-foreground">
+                          Refuse torrents TorBox does not already have, instead of letting it fetch
+                          them from peers.
+                        </p>
+                      </div>
+                      <Switch
+                        id="torbox-cached-only"
+                        checked={torBoxOptions.cachedOnly}
+                        onCheckedChange={(checked) => setTorBoxSetting("cachedOnly", checked)}
+                        data-testid="switch-torbox-cached-only"
+                      />
+                    </div>
+                    <div className="flex flex-row items-center justify-between gap-3">
+                      <div className="space-y-0.5">
+                        <Label htmlFor="torbox-allow-private" className="text-sm">
+                          Allow private tracker torrents
+                        </Label>
+                        <p className="text-xs text-muted-foreground">
+                          Off by default: a private torrent sent to TorBox can get your tracker
+                          account banned.
+                        </p>
+                      </div>
+                      <Switch
+                        id="torbox-allow-private"
+                        checked={torBoxOptions.allowPrivate}
+                        onCheckedChange={(checked) => setTorBoxSetting("allowPrivate", checked)}
+                        data-testid="switch-torbox-allow-private"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="torbox-seed-mode" className="text-sm">
+                        Seeding
+                      </Label>
+                      <Select
+                        value={torBoxOptions.seedMode}
+                        onValueChange={(value) =>
+                          setTorBoxSetting("seedMode", value as TorBoxSeedMode)
+                        }
+                      >
+                        <SelectTrigger id="torbox-seed-mode" data-testid="select-torbox-seed-mode">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="default">Account default</SelectItem>
+                          <SelectItem value="auto">Auto</SelectItem>
+                          <SelectItem value="seed">Always seed</SelectItem>
+                          <SelectItem value="never">Never seed</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
                 )}
                 {!isUsenetDownloader(form.watch("type")) && !torBoxLinkOnly && (

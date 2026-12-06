@@ -23,7 +23,14 @@ interface PreviewSample {
   fullPath: string;
 }
 
-const PRESETS = ["{Title}", "{Title} ({Year})", "{Title} ({Year}) [{Group}]", "{TitleThe}"];
+const PRESETS = [
+  "{Platform}/{Title} ({Region})",
+  "{Platform}/{Title}",
+  "{Platform}/{Title} ({Year})",
+  "{Platform}/{Title} ({Year}) [{Group}]",
+  "{Platform}/{TitleThe}",
+  "{Title} ({Year})",
+];
 
 const INSTANT_SAMPLE = {
   title: "The Example Quest",
@@ -87,8 +94,9 @@ export function NamingPatternEditor({ value, onChange }: NamingPatternEditorProp
           onChange={(e) => onChange(e.target.value)}
         />
         <p id="rename-pattern-help" className="text-xs text-muted-foreground">
-          Names the game&apos;s folder (or its file, for single-file releases) inside the platform
-          folder. Slashes are not allowed.
+          The game&apos;s path inside the library root. Use / to separate folders; the last part
+          names the game&apos;s folder (or its file, for single-file releases). Nothing is added
+          automatically: start with {"{Platform}"}/ to group games by platform.
         </p>
         <div id="rename-pattern-errors" aria-live="polite">
           {validation.errors.map((message) => (

@@ -1120,6 +1120,8 @@ async function findOrphanedLibraryPaths(
 
   for (const platformDir of platformDirs) {
     const platformPath = path.join(resolvedRoot, platformDir);
+    // A pattern without {Platform}/ puts game folders straight under the root.
+    if (knownPaths.has(path.resolve(platformPath))) continue;
     try {
       const children = await fsExtra.readdir(platformPath);
       for (const child of children) {

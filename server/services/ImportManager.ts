@@ -1547,7 +1547,7 @@ export class ImportManager {
         return {
           title: game.title,
           leafName,
-          fullPath: path.join(libraryRoot, platformDir, leafName),
+          fullPath: path.join(libraryRoot, leafName),
         };
       })
     );
@@ -1588,7 +1588,6 @@ export class ImportManager {
     );
     const fallbackProposedPath = path.join(
       libraryRoot,
-      platformDir,
       resolveLibraryLeafName(game, config, platformDir, download.downloadTitle)
     );
 

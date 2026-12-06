@@ -1410,7 +1410,7 @@ describe("Import And Mapping Helpers", () => {
     expect(importConfig).toEqual({
       enablePostProcessing: false,
       autoUnpack: false,
-      renamePattern: "{Title} ({Region})",
+      renamePattern: "{Platform}/{Title} ({Region})",
       overwriteExisting: false,
       transferMode: "hardlink",
       importPlatformIds: [],

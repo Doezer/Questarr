@@ -63,7 +63,7 @@ describe("library transfer", () => {
     storageMock.getGame.mockResolvedValue(game);
     storageMock.getImportConfig.mockResolvedValue({
       libraryRoot: library,
-      renamePattern: "{Title}",
+      renamePattern: "{Platform}/{Title}",
       overwriteExisting: false,
       sortExtras: false,
     });
@@ -103,7 +103,7 @@ describe("library transfer", () => {
     await fs.symlink(gameDir, link);
     storageMock.getImportConfig.mockResolvedValue({
       libraryRoot: link,
-      renamePattern: "{Title}",
+      renamePattern: "{Platform}/{Title}",
       overwriteExisting: false,
       sortExtras: true,
     });
@@ -165,7 +165,7 @@ describe("library transfer", () => {
   it("refuses to overwrite an existing destination even with overwriteExisting on", async () => {
     storageMock.getImportConfig.mockResolvedValue({
       libraryRoot: library,
-      renamePattern: "{Title}",
+      renamePattern: "{Platform}/{Title}",
       overwriteExisting: true,
       sortExtras: false,
     });
@@ -217,7 +217,7 @@ describe("library transfer", () => {
     storageMock.getAllRootFolders.mockResolvedValue([{ id: "rf1", path: tmp }]);
     storageMock.getImportConfig.mockResolvedValue({
       libraryRoot: external,
-      renamePattern: "{Title}",
+      renamePattern: "{Platform}/{Title}",
       overwriteExisting: false,
       sortExtras: false,
     });

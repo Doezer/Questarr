@@ -88,13 +88,19 @@ export const ARCHIVE_PASSWORD_REQUIRED_PREFIX = "ARCHIVE_PASSWORD_REQUIRED:";
 /** Thrown when a confirmation is the first to learn the security scan was incomplete. */
 export class IncompleteScanError extends Error {}
 
-/** Thrown when the files an import extracted are flagged by the security scan. */
-/** Files in a folder as relative path -> size and time, so changes can be told apart later. */
+/** Files in a folder as relative path -> size, times and inode, so changes can be told apart later. */
 interface FileSnapshot {
   files: Map<string, string>;
   complete: boolean;
 }
 
+/** What survives a rename: size, modified time and inode, without the change time. */
+function fileIdentity(signature: string): string {
+  const [size, mtime, , ino] = signature.split(":");
+  return `${size}:${mtime}:${ino}`;
+}
+
+/** Thrown when the files an import extracted are flagged by the security scan. */
 class ExtractedContentFlaggedError extends Error {
   constructor(
     readonly scanResult: ScanResult,
@@ -1247,14 +1253,15 @@ export class ImportManager {
     }
     if (!before.complete) throw new Error("Destination could not be read before extraction");
     const after = await this.snapshotFiles(destDir);
-    // A file that was there and is gone was moved by the import (sorting extras): what now sits
-    // at new paths cannot be told from the import's own, so nothing is moved.
-    if ([...before.files.keys()].some((rel) => !after?.files.has(rel))) {
-      throw new Error("Existing files moved during extraction");
-    }
-    // A file at a known path with a changed size or time was overwritten by the import.
+    // A file at a known path with a changed size or time was overwritten by the import. One at
+    // a new path that is a file already there (moved by sorting extras) is not the import's.
+    const beforeIdentities = new Set([...before.files.values()].map(fileIdentity));
     const added = [...(after?.files ?? new Map<string, string>())]
-      .filter(([rel, signature]) => before.files.get(rel) !== signature)
+      .filter(([rel, signature]) =>
+        before.files.has(rel)
+          ? before.files.get(rel) !== signature
+          : !beforeIdentities.has(fileIdentity(signature))
+      )
       .map(([rel]) => rel);
     const resolvedDest = path.resolve(destDir);
     const resolvedStaging = path.resolve(

@@ -15,7 +15,7 @@ export default function RssItemMagnet({ item }: Readonly<{ item: RssFeedItem }>)
   const queryClient = useQueryClient();
   const magnet = item.magnetLink;
 
-  const { data: games = [] } = useQuery<Game[]>({
+  const gamesQuery = useQuery<Game[]>({
     queryKey: ["/api/games"],
     enabled: !!magnet,
   });
@@ -26,7 +26,14 @@ export default function RssItemMagnet({ item }: Readonly<{ item: RssFeedItem }>)
 
   const sendMutation = useMutation({
     mutationFn: async () => {
-      const game = item.igdbGameId ? games.find((g) => g.igdbId === item.igdbGameId) : undefined;
+      // A matched item is tracked against its library game: wait for the games to be known
+      // (the query is retried here when it failed) rather than sending it untracked.
+      let game: Game | undefined;
+      if (item.igdbGameId) {
+        const loaded = gamesQuery.data ?? (await gamesQuery.refetch()).data;
+        if (!loaded) throw new Error("Could not load your library, try again");
+        game = loaded.find((g) => g.igdbId === item.igdbGameId);
+      }
       const response = await apiRequest("POST", "/api/downloads", {
         url: magnet,
         title: item.title,

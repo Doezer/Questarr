@@ -136,57 +136,56 @@ export class RssService {
     rssLogger.debug(`Parsed ${feedContent.items.length} items from ${feed.name}`);
 
     const newIds: string[] = [];
-    const backfills: Promise<void>[] = [];
+    try {
+      for (const item of feedContent.items) {
+        // 1. Normalize
+        const normalized = this.normalizeItem(feed, item);
+        if (!normalized) continue;
 
-    for (const item of feedContent.items) {
-      // 1. Normalize
-      const normalized = this.normalizeItem(feed, item);
-      if (!normalized) continue;
+        // 2. Check if exists
+        const existing = await storage.getRssFeedItemByGuid(normalized.guid);
+        if (existing) {
+          await this.backfillLinks(feed, existing, item);
+          await this.backfillMagnet(feed, existing, item);
+          continue;
+        }
 
-      // 2. Check if exists
-      const existing = await storage.getRssFeedItemByGuid(normalized.guid);
-      if (existing) {
-        await this.backfillLinks(feed, existing, item);
-        backfills.push(this.backfillMagnet(feed, existing, item));
-        continue;
+        // 3. Insert immediately without matching
+        const newItem: InsertRssFeedItem = {
+          feedId: feed.id,
+          guid: normalized.guid,
+          title: normalized.title,
+          link: normalized.link,
+          pubDate: normalized.pubDate,
+          sourceName: feed.name,
+          // Match asynchronously later
+          igdbGameId: null,
+          igdbGameName: null,
+          coverUrl: null,
+          magnetLink: extractMagnetLink(item as Record<string, unknown>),
+          links: feed.extractLinks
+            ? await extractItemLinks(item as Record<string, unknown>, feed.url)
+            : null,
+        };
+
+        const created = await storage.addRssFeedItem(newItem);
+        newIds.push(String(created.id)); // Convert number ID to string
       }
-
-      // 3. Insert immediately without matching
-      const newItem: InsertRssFeedItem = {
-        feedId: feed.id,
-        guid: normalized.guid,
-        title: normalized.title,
-        link: normalized.link,
-        pubDate: normalized.pubDate,
-        sourceName: feed.name,
-        // Match asynchronously later
-        igdbGameId: null,
-        igdbGameName: null,
-        coverUrl: null,
-        magnetLink: extractMagnetLink(item as Record<string, unknown>),
-        links: feed.extractLinks
-          ? await extractItemLinks(item as Record<string, unknown>, feed.url)
-          : null,
-      };
-
-      const created = await storage.addRssFeedItem(newItem);
-      newIds.push(String(created.id)); // Convert number ID to string
+    } finally {
+      // 4. Trigger background matching, also when a later item failed: inserted items would
+      // otherwise never be matched (the next refresh sees them as existing)
+      if (newIds.length > 0) {
+        this.processPendingItems(newIds).catch((err) => {
+          rssLogger.error({ err }, "Error in background item processing");
+        });
+      }
     }
-
-    await Promise.all(backfills);
 
     await storage.updateRssFeed(feed.id, {
       lastCheck: new Date(),
       status: "ok",
       errorMessage: null,
     });
-
-    // 4. Trigger background matching
-    if (newIds.length > 0) {
-      this.processPendingItems(newIds).catch((err) => {
-        rssLogger.error({ err }, "Error in background item processing");
-      });
-    }
   }
 
   private async processPendingItems(itemIds: string[]) {

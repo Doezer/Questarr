@@ -27,7 +27,7 @@ const normalize = (text: string) =>
     .toLowerCase()
     .normalize("NFKD")
     .replaceAll(/[̀-ͯ]/g, "")
-    .replaceAll(/[^a-z0-9]+/g, " ")
+    .replaceAll(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
 /**
@@ -99,6 +99,8 @@ function toSearchItem(item: Record<string, unknown>): SearchItem | null {
   };
 }
 
+const inFlight = new Map<string, Promise<SearchItem[] | null>>();
+
 /** Remembers an answer (or a failure), dropping the oldest entry once the cache is full. */
 function remember(key: string, items: SearchItem[] | null): void {
   cache.delete(key);
@@ -117,6 +119,15 @@ export async function searchFitGirl(query: string): Promise<SearchItem[] | null>
   if (cached && Date.now() - cached.at < (cached.items ? CACHE_TTL_MS : FAILURE_TTL_MS)) {
     return cached.items;
   }
+  // Overlapping searches for the same query share one request
+  const pending = inFlight.get(key);
+  if (pending) return pending;
+  const request = fetchRepacks(key, query).finally(() => inFlight.delete(key));
+  inFlight.set(key, request);
+  return request;
+}
+
+async function fetchRepacks(key: string, query: string): Promise<SearchItem[] | null> {
   try {
     const url = `${FITGIRL_URL}?s=${encodeURIComponent(query.trim())}&feed=rss2`;
     const response = await safeFetch(url, { timeoutMs: TIMEOUT_MS });
@@ -141,4 +152,5 @@ export async function searchFitGirl(query: string): Promise<SearchItem[] | null>
 /** For tests. */
 export function clearFitGirlCache(): void {
   cache.clear();
+  inFlight.clear();
 }

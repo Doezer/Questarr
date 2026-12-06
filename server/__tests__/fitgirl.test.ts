@@ -40,6 +40,8 @@ describe("titleMatchesQuery", () => {
     expect(titleMatchesQuery("Hades II – v1.0", "hades ii")).toBe(true);
     expect(titleMatchesQuery("God of War III Remastered", "hades")).toBe(false);
     expect(titleMatchesQuery("Warhammer 40,000: Space Marine", "war")).toBe(false);
+    expect(titleMatchesQuery("大神 Okami", "大神")).toBe(true);
+    expect(titleMatchesQuery("Hades", "Hades 大神")).toBe(false);
     expect(titleMatchesQuery("Dishonored: Death of the Outsider", "death of outsider")).toBe(true);
   });
 });
@@ -73,6 +75,13 @@ describe("searchFitGirl", () => {
     reply(feed(post("Hades", `<p>Repack Size: from ~20.6 GB</p><a href="${MAGNET}">m</a>`)));
     const items = await searchFitGirl("hades");
     expect(items?.[0]?.size).toBe(Math.round(20.6 * 1024 ** 3));
+  });
+
+  it("shares one request between overlapping searches", async () => {
+    reply(feed(post("Hades", `<a href="${MAGNET}">m</a>`)));
+    const [a, b] = await Promise.all([searchFitGirl("hades"), searchFitGirl("hades")]);
+    expect(a).toEqual(b);
+    expect(mocks.safeFetch).toHaveBeenCalledTimes(1);
   });
 
   it("skips a post without a magnet", async () => {

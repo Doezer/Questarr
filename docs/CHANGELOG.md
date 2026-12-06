@@ -78,6 +78,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **Send Logs**: sending the same support report again, when it contains no errors, is now detected as a duplicate instead of creating a second issue (#1513).
 - **Newznab results no longer share one limit across indexers**: with several Newznab indexers the 50-result limit and the offset were applied again to the merged list, so a busy indexer could push older releases from the others out of the results and the Search page's infinite scroll could skip results. Each indexer now keeps its own results and the page advances by the page size (#1504, closes #1461).
 - **SABnzbd jobs no longer count as complete while still in the queue**: a job at 100% that was still unpacking or post-processing went to Pending Manual Imports with "no remote path". Queue progress now stays below 100% until SABnzbd moves the job to history, and the `Verifying`, `Checking` and `QuickCheck` statuses show as repairing, `Moving` and `Running` as unpacking (#1503, closes #1458).
 - **SABnzbd auto-delete after import**: deleting a finished job that already left the queue removes its history entry when you keep the files, and a completed job whose files stay on disk is no longer reported as removed, so the auto-delete warning is shown (#1462, closes #1460, @pacwestnobody).

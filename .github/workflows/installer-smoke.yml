@@ -44,7 +44,7 @@ jobs:
           set -euo pipefail
           tag="${INPUT_TAG}"
           if [ -z "${tag}" ]; then
-            tag=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30" --jq '[.[] | select(.draft | not) | select([.assets[].name | select(test("-(linux|macos)-(x64|arm64)\\.tar\\.gz(\\.sha256)?$"))] | length == 8)][0].tag_name // empty')
+            tag=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30" --jq '[.[] | select(.draft | not) | [.assets[].name] as $n | select(all("linux-x64", "linux-arm64", "macos-x64", "macos-arm64"; . as $p | any($n[]; test("-" + $p + "\\.tar\\.gz$")) and any($n[]; test("-" + $p + "\\.tar\\.gz\\.sha256$"))))][0].tag_name // empty')
             if [ -z "${tag}" ]; then
               echo "::error::No recent release carries all four archives with checksums; run the Release archives workflow first"
               exit 1

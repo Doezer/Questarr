@@ -57,4 +57,16 @@ describe("search with the FitGirl source", () => {
     expect(fitgirl.searchFitGirl).not.toHaveBeenCalled();
     expect(result.errors).toEqual(["No indexers configured"]);
   });
+
+  it("skips FitGirl when the category filter excludes PC games", async () => {
+    const result = await searchAllIndexers({ query: "hades", category: ["1000"] });
+    expect(fitgirl.searchFitGirl).not.toHaveBeenCalled();
+    expect(result.items).toEqual([]);
+  });
+
+  it("keeps FitGirl for PC category filters", async () => {
+    fitgirl.searchFitGirl.mockResolvedValue([repack]);
+    const result = await searchAllIndexers({ query: "hades", category: ["4000"] });
+    expect(result.items).toEqual([repack]);
+  });
 });

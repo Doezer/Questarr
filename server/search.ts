@@ -127,7 +127,9 @@ async function searchIndexersOnce(
 ): Promise<AggregatedSearchResults> {
   const enabledIndexers = await storage.getEnabledIndexers();
   // FitGirl is a built-in source: a search with no indexer at all still looks there
-  const withFitGirl = isFitGirlSearchEnabled() && !!options.query;
+  // FitGirl results are PC (4000) repacks: skip them when the caller filters on other categories
+  const wantsPc = !options.category?.length || options.category.some((c) => c.startsWith("4"));
+  const withFitGirl = isFitGirlSearchEnabled() && !!options.query && wantsPc;
 
   if (enabledIndexers.length === 0 && !withFitGirl) {
     return { items: [], total: 0, offset: options.offset || 0, errors: ["No indexers configured"] };

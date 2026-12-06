@@ -20,6 +20,7 @@ const getDownloadingMock = vi.fn();
 vi.mock("../storage.js", () => ({
   storage: {
     getDownloadingGameDownloads: (...args: unknown[]) => getDownloadingMock(...args),
+    getDdlJobsByDownloader: async () => [],
   },
 }));
 

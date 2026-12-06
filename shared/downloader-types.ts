@@ -46,6 +46,15 @@ export function isLinkOnlyDownloader(downloader: {
   return downloader.type === "torbox" && getTorBoxFetchMode(downloader.settings) === "linkOnly";
 }
 
+/** Whether a downloader can fetch file-hoster (direct-download) links and stage them locally. */
+export function canFetchHosterLinks(downloader: {
+  type: string;
+  settings?: string | null | undefined;
+}): boolean {
+  if (downloader.type === "realdebrid") return true;
+  return downloader.type === "torbox" && !isLinkOnlyDownloader(downloader);
+}
+
 export type TorBoxSeedMode = "default" | "auto" | "seed" | "never";
 
 export const TORBOX_SEED_MODES: readonly TorBoxSeedMode[] = ["default", "auto", "seed", "never"];

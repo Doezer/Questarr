@@ -1,8 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import type { Downloader, DownloadStatus, DownloadDetails, DdlJob } from "../../shared/schema.js";
-import { DDL_MAX_LINKS, safeDdlFileName } from "../../shared/ddl-links.js";
+import { DDL_MAX_LINKS } from "../../shared/ddl-links.js";
 import { downloadersLogger } from "../logger.js";
 import { safeFetch } from "../ssrf.js";
 import {
@@ -26,24 +25,28 @@ import {
 } from "./utils.js";
 
 import {
-  MAX_STAGING_ATTEMPTS,
   STAGING_MARKER,
   beginStagingJob,
   copyRemoteFile,
   finishStaging,
   hasStagingMarker,
-  jobKey,
   removeWithCleanup,
   resolveStagedPaths,
   resolveStagingDir,
   retryOnRateLimit,
   sleep,
   stagingFreeSpace,
-  stagingJobs,
   stagedStatus,
   trackedDownloadIds,
   type StagingJob,
 } from "./debrid-staging.js";
+import {
+  ddlJobDetails,
+  ddlJobStatus,
+  registerDdlJob,
+  stageDdlParts,
+  type AddLinksInput,
+} from "./ddl-staging.js";
 
 // Existing importers (and tests) read the marker from here.
 export { STAGING_MARKER };
@@ -467,159 +470,50 @@ export class RealDebridClient implements DownloaderClient {
   }
 
   /** Registers a job for these links and starts fetching them. */
-  async addLinks(input: {
-    gameId: string;
-    title: string;
-    links: string[];
-    password?: string | null | undefined;
-  }): Promise<DownloadResult> {
-    try {
-      this.stagingRoot();
-      if (input.links.length === 0) return { success: false, message: "No links to download" };
-      if (input.links.length > DDL_MAX_LINKS) {
-        return { success: false, message: `Too many links; the limit is ${DDL_MAX_LINKS}` };
-      }
-      const { storage } = await import("../storage.js");
-      const id = `ddl${randomUUID().replace(/-/g, "")}`;
-      const job = await storage.addDdlJob({
-        id,
-        downloaderId: this.downloader.id,
-        gameId: input.gameId,
-        title: input.title,
-        links: input.links,
-        password: input.password || null,
-      });
-      this.startJob(id, 0, (staging) => this.stageLinks(job, staging));
-      return { success: true, message: "Links sent to Real-Debrid", id };
-    } catch (error) {
-      return { success: false, message: getErrorMessage(error) };
-    }
+  addLinks(input: AddLinksInput): Promise<DownloadResult> {
+    return registerDdlJob(this.downloader, input, {
+      label: "Real-Debrid",
+      precheck: () => {
+        this.stagingRoot();
+      },
+      start: (job) => void this.startJob(job.id, 0, (staging) => this.stageLinks(job, staging)),
+    });
   }
 
-  private async stageLinks(ddl: DdlJob, job: StagingJob): Promise<void> {
-    const dir = this.stagingDir(ddl.id);
-    await fs.mkdir(dir, { recursive: true });
-    const names: string[] = [];
-    let totalBytes = 0;
-    job.partsDone = 0;
-
-    for (const [index, link] of ddl.links.entries()) {
-      job.abort.signal.throwIfAborted();
-      let unrestricted: UnrestrictedLink;
-      try {
-        unrestricted = await this.json<UnrestrictedLink>(
+  private stageLinks(ddl: DdlJob, job: StagingJob): Promise<void> {
+    return stageDdlParts({
+      ddl,
+      dir: this.stagingDir(ddl.id),
+      downloaderId: this.downloader.id,
+      job,
+      prepare: async (link) => {
+        const unrestricted = await this.json<UnrestrictedLink>(
           "/unrestrict/link",
           this.form({ link }),
           job.abort.signal,
           { paced: true }
         );
-      } catch (error) {
-        if (job.abort.signal.aborted) throw error;
-        throw new Error(`Part ${index + 1}/${ddl.links.length}: ${getErrorMessage(error)}`, {
-          cause: error,
-        });
-      }
-      names.push(safeDdlFileName(unrestricted.filename, `part-${index + 1}`));
-      const segments = resolveStagedPaths(names).at(-1) ?? [];
-      const target = path.join(dir, ...segments);
-      if (!target.startsWith(dir + path.sep)) {
-        throw new Error(`Refusing to write outside the staging folder: ${target}`);
-      }
-      job.partBase = job.bytesDone;
-      job.partSize = unrestricted.filesize;
-      job.bytesTotal = Math.max(job.bytesTotal, job.bytesDone + unrestricted.filesize);
-      await this.downloadFile(unrestricted, target, dir, job);
-      job.partsDone = index + 1;
-      totalBytes += unrestricted.filesize;
-    }
-
-    job.abort.signal.throwIfAborted();
-    await finishStaging(dir, this.downloader.id, ddl.id, {
-      jobId: ddl.id,
-      bytes: totalBytes,
-      parts: ddl.links.length,
-      // Kept for the extraction step: multi-part archives are often passworded.
-      archivePassword: ddl.password ?? undefined,
+        return {
+          filename: unrestricted.filename,
+          size: unrestricted.filesize,
+          save: (target, dir) => this.downloadFile(unrestricted, target, dir, job),
+        };
+      },
     });
   }
 
-  private async readMarker(id: string): Promise<{ bytes?: number } | null> {
-    try {
-      const raw = await fs.readFile(path.join(this.stagingDir(id), STAGING_MARKER), "utf8");
-      return JSON.parse(raw) as { bytes?: number };
-    } catch {
-      return null;
-    }
-  }
-
-  private async ddlStatus(ddl: DdlJob, tracked = true): Promise<DownloadStatus> {
-    const base = {
-      id: ddl.id,
-      name: ddl.title,
-      downloadType: "torrent" as const,
-      category: this.downloader.category ?? undefined,
-    };
-    const marker = await this.readMarker(ddl.id);
-    if (marker) {
-      return {
-        ...base,
-        status: "completed",
-        progress: 100,
-        size: marker.bytes,
-        downloaded: marker.bytes,
-      };
-    }
-    // As for torrents, a job nothing tracks any more (its game download was removed, or an import
-    // moved the staged folder away) is never fetched again by a mere status poll.
-    if (!tracked && !stagingJobs.has(jobKey(this.downloader.id, ddl.id))) {
-      return { ...base, status: "paused", progress: 0 };
-    }
-    const job = this.startJob(ddl.id, 0, (staging) => this.stageLinks(ddl, staging));
-    if (job.state === "failed" && job.attempts >= MAX_STAGING_ATTEMPTS) {
-      return { ...base, status: "error", progress: 0, error: job.error ?? "Download failed" };
-    }
-    const total = ddl.links.length;
-    const partFraction =
-      job.partSize && job.partSize > 0
-        ? Math.min(1, (job.bytesDone - (job.partBase ?? 0)) / job.partSize)
-        : 0;
-    const elapsed = Math.max(1, (Date.now() - job.startedAt) / 1000);
-    const speed = job.bytesDone / elapsed;
-    return {
-      ...base,
-      status: "downloading",
-      progress: Math.min(99, Math.floor((((job.partsDone ?? 0) + partFraction) / total) * 100)),
-      size: job.bytesTotal || undefined,
-      downloaded: job.bytesDone,
-      downloadSpeed: Math.round(speed),
-    };
+  private ddlStatus(ddl: DdlJob, tracked = true): Promise<DownloadStatus> {
+    return ddlJobStatus({
+      downloader: this.downloader,
+      ddl,
+      dir: this.stagingDir(ddl.id),
+      tracked,
+      start: () => this.startJob(ddl.id, 0, (staging) => this.stageLinks(ddl, staging)),
+    });
   }
 
   private async ddlDetails(ddl: DdlJob, tracked = true): Promise<DownloadDetails> {
-    const status = await this.ddlStatus(ddl, tracked);
-    const staged = status.status === "completed";
-    const dir = this.stagingDir(ddl.id);
-    const entries = staged ? await fs.readdir(dir, { withFileTypes: true }).catch(() => []) : [];
-    const files = [];
-    for (const entry of entries) {
-      if (!entry.isFile() || entry.name.startsWith(".questarr-")) continue;
-      const stat = await fs.stat(path.join(dir, entry.name)).catch(() => null);
-      files.push({
-        name: entry.name,
-        size: stat?.size ?? 0,
-        progress: 100,
-        priority: "normal" as const,
-        wanted: true,
-      });
-    }
-    return {
-      ...status,
-      addedDate: ddl.createdAt?.toISOString(),
-      downloadDir: staged ? dir : undefined,
-      files,
-      filesSupport: "supported",
-      trackers: [],
-    };
+    return ddlJobDetails(await this.ddlStatus(ddl, tracked), ddl, this.stagingDir(ddl.id));
   }
 
   // -- DownloaderClient ---------------------------------------------------

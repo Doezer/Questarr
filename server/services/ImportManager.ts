@@ -1277,9 +1277,10 @@ export class ImportManager {
     await fs.emptyDir(resolvedStaging);
     await Promise.all(pairs.map(({ from, to }) => fs.move(from, to, { overwrite: true })));
     // The scan flagged something in the whole folder. When what the import added is clean, the
-    // detection is in a file that was already there: put the files back and hold the import.
+    // detection is in a file that was already there: put the files back and hold the import. An
+    // incomplete rescan proves nothing, so those files are quarantined rather than put back.
     const stagedScan = await this.securityScanService.scan(resolvedStaging);
-    if (!stagedScan.blocked) {
+    if (!stagedScan.blocked && !stagedScan.incomplete) {
       await Promise.all(pairs.map(({ from, to }) => fs.move(to, from, { overwrite: true })));
       throw new Error("The detection is in a file that was already in the folder");
     }

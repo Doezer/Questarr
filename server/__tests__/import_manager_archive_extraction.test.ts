@@ -632,6 +632,22 @@ describe("ImportManager.reportLeftoverArchives", () => {
       );
     });
 
+    it("quarantines the added files when their own rescan is incomplete", async () => {
+      const scan = vi
+        .fn()
+        .mockResolvedValueOnce({ blocked: false })
+        .mockResolvedValueOnce({ blocked: true, source: "clamav", reason: "Win.Trojan FOUND" })
+        .mockResolvedValueOnce({ blocked: false, incomplete: true, reason: "clamd down" });
+      const { destDir, storage } = await importWithScan(scan, "saves.dat");
+
+      expect(await fs.pathExists(path.join(destDir, "game.exe"))).toBe(false);
+      expect(storage.updateGameDownloadStatus).toHaveBeenCalledWith(
+        "dl-1",
+        "quarantined",
+        "Win.Trojan FOUND"
+      );
+    });
+
     it("still quarantines when the destination folder existed but was empty", async () => {
       const scan = vi
         .fn()

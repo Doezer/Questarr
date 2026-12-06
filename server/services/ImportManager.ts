@@ -783,6 +783,15 @@ export class ImportManager {
     return this.acquireKeyedLock(this.gameImportQueues, gameId);
   }
 
+  /** Extracting into a folder whose contents cannot all be read could not be undone safely. */
+  private requireReadableSnapshot(snapshot: FileSnapshot | null): void {
+    if (snapshot && !snapshot.complete) {
+      throw new Error(
+        "Could not read every file already in the destination folder, so nothing was extracted into it"
+      );
+    }
+  }
+
   /**
    * The files a folder holds, as paths relative to it, or null when it is absent or empty. A
    * folder that cannot be read comes back as incomplete, so nothing is moved out of it by mistake.
@@ -1673,6 +1682,7 @@ export class ImportManager {
             const filesBefore = needsExtraction
               ? await this.snapshotFiles(plan.proposedPath)
               : null;
+            this.requireReadableSnapshot(filesBefore);
             const transferred = await this.transferWithUnpack(
               plan,
               config.transferMode,
@@ -2136,6 +2146,7 @@ export class ImportManager {
             const filesBefore = needsExtraction
               ? await this.snapshotFiles(planToExecute.proposedPath)
               : null;
+            this.requireReadableSnapshot(filesBefore);
             const transferred = await this.transferWithUnpack(
               planToExecute,
               transferMode,

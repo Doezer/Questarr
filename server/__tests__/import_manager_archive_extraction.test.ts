@@ -632,6 +632,27 @@ describe("ImportManager.reportLeftoverArchives", () => {
       );
     });
 
+    it("does not extract into a folder it cannot fully read", async () => {
+      const realStat = fs.stat.bind(fs);
+      const spy = vi.spyOn(fs, "stat").mockImplementation((async (p: string, ...rest: never[]) => {
+        if (String(p).endsWith("saves.dat")) throw new Error("EACCES");
+        return (realStat as (...a: unknown[]) => unknown)(p, ...rest);
+      }) as never);
+      try {
+        const scan = vi.fn().mockResolvedValue({ blocked: false });
+        const { storage, destDir } = await importWithScan(scan, "saves.dat");
+
+        expect(await fs.pathExists(path.join(destDir, "game.exe"))).toBe(false);
+        expect(storage.updateGameDownloadStatus).toHaveBeenCalledWith(
+          "dl-1",
+          "manual_review_required",
+          expect.stringContaining("Could not read every file")
+        );
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     it("keeps staged files and names their folder when they cannot be put back", async () => {
       const realMove = fs.move.bind(fs);
       const spy = vi.spyOn(fs, "move").mockImplementation((async (

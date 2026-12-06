@@ -598,6 +598,44 @@ describe("ImportManager.reportLeftoverArchives", () => {
       );
     });
 
+    it("still quarantines when the destination folder existed but was empty", async () => {
+      const scan = vi
+        .fn()
+        .mockResolvedValueOnce({ blocked: false })
+        .mockResolvedValueOnce({ blocked: true, source: "clamav", reason: "Win.Trojan FOUND" });
+      const libraryRoot = tempDir();
+      await fs.ensureDir(path.join(libraryRoot, "PC", "My Game"));
+      const downloadsRoot = tempDir();
+      const sourceDir = path.join(downloadsRoot, "Game-Release");
+      await fs.ensureDir(sourceDir);
+      await fs.writeFile(path.join(sourceDir, "game.part1.rar"), "part1-bytes");
+
+      const { archiveService } = makeArchiveService({ extractResult: { "game.exe": "exe-bytes" } });
+      const storage = makeStorage();
+      storage.getImportConfig.mockResolvedValue(
+        makeImportConfig({
+          autoUnpack: true,
+          overwriteExisting: true,
+          transferMode: "move",
+          libraryRoot,
+        })
+      );
+      const manager = new ImportManager(
+        storage as never, // NOSONAR
+        pathService as never, // NOSONAR
+        platformService as never, // NOSONAR
+        archiveService,
+        { scan } as never // NOSONAR
+      );
+      await manager.processImport("dl-1", sourceDir);
+
+      expect(storage.updateGameDownloadStatus).toHaveBeenCalledWith(
+        "dl-1",
+        "quarantined",
+        "Win.Trojan FOUND"
+      );
+    });
+
     it("still imports and warns when the extracted files could not all be scanned", async () => {
       const scan = vi
         .fn()

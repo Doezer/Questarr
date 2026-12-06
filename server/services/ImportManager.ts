@@ -773,6 +773,18 @@ export class ImportManager {
     return this.acquireKeyedLock(this.gameImportQueues, gameId);
   }
 
+  /**
+   * Whether a folder already has entries. An absent or empty folder holds nothing of anyone's;
+   * one that cannot be read is treated as held, so nothing is moved out of it by mistake.
+   */
+  private async hasPreExistingContents(dir: string): Promise<boolean> {
+    try {
+      return (await fs.readdir(dir)).length > 0;
+    } catch (err) {
+      return (err as NodeJS.ErrnoException).code !== "ENOENT";
+    }
+  }
+
   /** Same as acquireGameLock for a destination folder, so two games never race into one folder. */
   async acquireDestinationLock(destination: string): Promise<() => void> {
     return this.acquireKeyedLock(this.destinationImportQueues, destination);
@@ -1512,31 +1524,41 @@ export class ImportManager {
         download,
         game,
         async () => {
-          // Read now, after an upgrade has set the old version aside: whatever is at the
-          // destination before extraction is not the import's own, and is never quarantined.
-          const destinationHeldFiles = needsExtraction && (await fs.pathExists(plan.proposedPath));
-          const transferred = await this.transferWithUnpack(
-            plan,
-            config.transferMode,
-            archiveResolution,
-            game,
-            password,
-            // Already inside update/ or dlc/: nothing left to sort.
-            config.sortExtras && !plan.addonGameFolder
-          );
-          if (needsExtraction) {
-            await this.scanExtractedOutput(
-              transferred,
-              downloadId,
+          // Held across the probe, extraction and scan, like a confirmed import does: another
+          // game's import into the same folder must not write into it in between, or a
+          // detection here would quarantine its files too.
+          const releaseDestination = needsExtraction
+            ? await this.acquireDestinationLock(await canonicalDestination(plan.proposedPath))
+            : undefined;
+          try {
+            // Read now, after an upgrade has set the old version aside: whatever is at the
+            // destination before extraction is not the import's own, and is never quarantined.
+            const destinationHeldFiles =
+              needsExtraction && (await this.hasPreExistingContents(plan.proposedPath));
+            const transferred = await this.transferWithUnpack(
+              plan,
+              config.transferMode,
+              archiveResolution,
               game,
-              config.libraryRoot || "/data",
-              destinationHeldFiles
+              password,
+              // Already inside update/ or dlc/: nothing left to sort.
+              config.sortExtras && !plan.addonGameFolder
             );
+            if (needsExtraction) {
+              await this.scanExtractedOutput(
+                transferred,
+                downloadId,
+                game,
+                config.libraryRoot || "/data",
+                destinationHeldFiles
+              );
+            }
+            return plan.addonGameFolder
+              ? { ...transferred, libraryEntry: game.libraryPath ?? plan.addonGameFolder }
+              : transferred;
+          } finally {
+            releaseDestination?.();
           }
-          // An update or DLC in a subfolder does not move the game's own entry.
-          return plan.addonGameFolder
-            ? { ...transferred, libraryEntry: game.libraryPath ?? plan.addonGameFolder }
-            : transferred;
         }
       );
       await this.reportLeftoverArchives(game, result.destDir, {
@@ -1974,7 +1996,7 @@ export class ImportManager {
               planToExecute.destinationExists = true;
             }
             const destinationHeldFiles =
-              needsExtraction && (await fs.pathExists(planToExecute.proposedPath));
+              needsExtraction && (await this.hasPreExistingContents(planToExecute.proposedPath));
             const transferred = await this.transferWithUnpack(
               planToExecute,
               transferMode,

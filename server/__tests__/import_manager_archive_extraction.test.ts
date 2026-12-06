@@ -515,4 +515,149 @@ describe("ImportManager.reportLeftoverArchives", () => {
 
     expect(storage.addNotification).not.toHaveBeenCalled();
   });
+
+  describe("scan of the extracted files", () => {
+    async function importWithScan(scan: ReturnType<typeof vi.fn>, existingFile?: string) {
+      const libraryRoot = tempDir();
+      const downloadsRoot = tempDir();
+      if (existingFile) {
+        await fs.outputFile(path.join(libraryRoot, "PC", "My Game", existingFile), "old");
+      }
+      const sourceDir = path.join(downloadsRoot, "Game-Release");
+      await fs.ensureDir(sourceDir);
+      await fs.writeFile(path.join(sourceDir, "game.part1.rar"), "part1-bytes");
+      await fs.writeFile(path.join(sourceDir, "game.part2.rar"), "part2-bytes");
+
+      const { archiveService } = makeArchiveService({ extractResult: { "game.exe": "exe-bytes" } });
+      const storage = makeStorage();
+      storage.getImportConfig.mockResolvedValue(
+        makeImportConfig({
+          autoUnpack: true,
+          overwriteExisting: true,
+          transferMode: "move",
+          libraryRoot,
+        })
+      );
+      const manager = new ImportManager(
+        storage as never, // NOSONAR
+        pathService as never, // NOSONAR
+        platformService as never, // NOSONAR
+        archiveService,
+        { scan } as never // NOSONAR
+      );
+      await manager.processImport("dl-1", sourceDir);
+      return { sourceDir, storage, destDir: path.join(libraryRoot, "PC", "My Game") };
+    }
+
+    it("scans the extracted folder after extraction, not only the archive", async () => {
+      const scan = vi.fn().mockResolvedValue({ blocked: false });
+      const { destDir, storage } = await importWithScan(scan);
+
+      expect(scan).toHaveBeenCalledTimes(2);
+      expect(scan).toHaveBeenLastCalledWith(destDir);
+      expect(storage.updateGameDownloadStatus).toHaveBeenCalledWith("dl-1", "imported", null);
+    });
+
+    it("quarantines the extracted folder when ClamAV flags what the archive held", async () => {
+      const scan = vi
+        .fn()
+        .mockResolvedValueOnce({ blocked: false })
+        .mockResolvedValueOnce({ blocked: true, source: "clamav", reason: "Win.Trojan FOUND" });
+      const { destDir, storage } = await importWithScan(scan);
+
+      expect(storage.updateGameDownloadStatus).toHaveBeenCalledWith(
+        "dl-1",
+        "quarantined",
+        "Win.Trojan FOUND"
+      );
+      expect(await fs.pathExists(path.join(destDir, "game.exe"))).toBe(false);
+      expect(storage.updateGameDownloadStatus).not.toHaveBeenCalledWith(
+        "dl-1",
+        "imported",
+        expect.anything()
+      );
+    });
+
+    it("quarantines only the extracted files from a folder that already held files", async () => {
+      const scan = vi
+        .fn()
+        .mockResolvedValueOnce({ blocked: false })
+        .mockResolvedValueOnce({ blocked: true, source: "clamav", reason: "Win.Trojan FOUND" });
+      const { destDir, storage } = await importWithScan(scan, "saves.dat");
+
+      expect(await fs.pathExists(path.join(destDir, "saves.dat"))).toBe(true);
+      expect(await fs.pathExists(path.join(destDir, "game.exe"))).toBe(false);
+      expect(storage.updateGameDownloadStatus).toHaveBeenCalledWith(
+        "dl-1",
+        "quarantined",
+        "Win.Trojan FOUND"
+      );
+    });
+
+    it("quarantines an extracted file that overwrote one already in the folder", async () => {
+      const scan = vi
+        .fn()
+        .mockResolvedValueOnce({ blocked: false })
+        .mockResolvedValueOnce({ blocked: true, source: "clamav", reason: "Win.Trojan FOUND" });
+      const { destDir, storage } = await importWithScan(scan, "game.exe");
+
+      expect(await fs.pathExists(path.join(destDir, "game.exe"))).toBe(false);
+      expect(storage.updateGameDownloadStatus).toHaveBeenCalledWith(
+        "dl-1",
+        "quarantined",
+        "Win.Trojan FOUND"
+      );
+    });
+
+    it("still quarantines when the destination folder existed but was empty", async () => {
+      const scan = vi
+        .fn()
+        .mockResolvedValueOnce({ blocked: false })
+        .mockResolvedValueOnce({ blocked: true, source: "clamav", reason: "Win.Trojan FOUND" });
+      const libraryRoot = tempDir();
+      await fs.ensureDir(path.join(libraryRoot, "PC", "My Game"));
+      const downloadsRoot = tempDir();
+      const sourceDir = path.join(downloadsRoot, "Game-Release");
+      await fs.ensureDir(sourceDir);
+      await fs.writeFile(path.join(sourceDir, "game.part1.rar"), "part1-bytes");
+
+      const { archiveService } = makeArchiveService({ extractResult: { "game.exe": "exe-bytes" } });
+      const storage = makeStorage();
+      storage.getImportConfig.mockResolvedValue(
+        makeImportConfig({
+          autoUnpack: true,
+          overwriteExisting: true,
+          transferMode: "move",
+          libraryRoot,
+        })
+      );
+      const manager = new ImportManager(
+        storage as never, // NOSONAR
+        pathService as never, // NOSONAR
+        platformService as never, // NOSONAR
+        archiveService,
+        { scan } as never // NOSONAR
+      );
+      await manager.processImport("dl-1", sourceDir);
+
+      expect(storage.updateGameDownloadStatus).toHaveBeenCalledWith(
+        "dl-1",
+        "quarantined",
+        "Win.Trojan FOUND"
+      );
+    });
+
+    it("still imports and warns when the extracted files could not all be scanned", async () => {
+      const scan = vi
+        .fn()
+        .mockResolvedValueOnce({ blocked: false })
+        .mockResolvedValueOnce({ blocked: false, incomplete: true, reason: "1 file too large" });
+      const { storage } = await importWithScan(scan);
+
+      expect(storage.updateGameDownloadStatus).toHaveBeenCalledWith("dl-1", "imported", null);
+      expect(storage.addNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Extracted files were not fully scanned" })
+      );
+    });
+  });
 });

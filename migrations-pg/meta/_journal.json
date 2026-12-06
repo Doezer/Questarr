@@ -260,6 +260,13 @@
       "when": 1796563190637,
       "tag": "0036_rss_magnet_link",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796580190038,
+      "tag": "0037_explicit_platform_pattern",
+      "breakpoints": true
     }
   ]
 }

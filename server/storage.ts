@@ -176,6 +176,7 @@ import {
 } from "./db/transactional-ops.js";
 import { categorizeDownload } from "../shared/download-categorizer.js";
 import { canAutoWriteVersion } from "../shared/version-utils.js";
+import { DEFAULT_NAMING_PATTERN } from "../shared/naming.js";
 import { firstOrThrow, stripUndefined } from "./object-utils.js";
 import {
   encryptCredential,
@@ -228,7 +229,7 @@ function buildImportConfigFromSettings(
   const parsed = importConfigSchema.safeParse({
     enablePostProcessing: settings?.enablePostProcessing ?? false,
     autoUnpack: settings?.autoUnpack ?? false,
-    renamePattern: settings?.renamePattern ?? "{Title} ({Region})",
+    renamePattern: settings?.renamePattern ?? DEFAULT_NAMING_PATTERN,
     overwriteExisting: settings?.overwriteExisting ?? false,
     transferMode: settings?.transferMode ?? "hardlink",
     importPlatformIds: settings?.importPlatformIds ?? [],
@@ -247,7 +248,7 @@ function buildImportConfigFromSettings(
   return {
     enablePostProcessing: settings?.enablePostProcessing ?? false,
     autoUnpack: settings?.autoUnpack ?? false,
-    renamePattern: settings?.renamePattern ?? "{Title} ({Region})",
+    renamePattern: settings?.renamePattern ?? DEFAULT_NAMING_PATTERN,
     overwriteExisting: settings?.overwriteExisting ?? false,
     transferMode: "hardlink",
     importPlatformIds: settings?.importPlatformIds ?? [],
@@ -2368,7 +2369,7 @@ export class MemStorage implements IStorage {
       // Import Engine Defaults
       enablePostProcessing: insertSettings.enablePostProcessing ?? false,
       autoUnpack: insertSettings.autoUnpack ?? false,
-      renamePattern: insertSettings.renamePattern ?? "{Title} ({Region})",
+      renamePattern: insertSettings.renamePattern ?? DEFAULT_NAMING_PATTERN,
       overwriteExisting: insertSettings.overwriteExisting ?? false,
       transferMode: insertSettings.transferMode ?? "hardlink",
       importPlatformIds: insertSettings.importPlatformIds ?? [],

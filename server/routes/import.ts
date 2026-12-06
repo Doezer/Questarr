@@ -26,7 +26,7 @@ import fs from "fs-extra";
 import { randomUUID } from "node:crypto";
 import type { Stats } from "node:fs";
 import { extractHostnameFromUrl } from "../url-utils.js";
-import { validatePattern } from "../../shared/naming.js";
+import { MAX_PATTERN_LENGTH, validatePattern } from "../../shared/naming.js";
 
 export const importRouter = Router();
 
@@ -50,7 +50,7 @@ const importConfigPatchSchema = z
     renamePattern: z
       .string()
       .min(1)
-      .max(200)
+      .max(MAX_PATTERN_LENGTH)
       .superRefine((value, ctx) => {
         for (const message of validatePattern(value).errors) {
           ctx.addIssue({ code: "custom", message });
@@ -336,7 +336,9 @@ importRouter.get("/config", async (_req, res) => {
   }
 });
 
-const namingPreviewSchema = z.object({ pattern: z.string().min(1).max(200) }).strict();
+const namingPreviewSchema = z
+  .object({ pattern: z.string().min(1).max(MAX_PATTERN_LENGTH) })
+  .strict();
 
 importRouter.post("/naming/preview", async (req, res) => {
   try {

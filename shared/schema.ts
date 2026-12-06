@@ -80,7 +80,7 @@ export const userSettings = sqliteTable("user_settings", {
     .notNull()
     .default(false),
   autoUnpack: integer("auto_unpack", { mode: "boolean" }).notNull().default(false),
-  renamePattern: text("rename_pattern").notNull().default("{Title} ({Region})"),
+  renamePattern: text("rename_pattern").notNull().default("{Platform}/{Title} ({Region})"),
   overwriteExisting: integer("overwrite_existing", { mode: "boolean" }).notNull().default(false),
   transferMode: text("transfer_mode").notNull().default("hardlink"),
   importPlatformIds: text("import_platform_ids", { mode: "json" }).$type<number[]>().default([]),

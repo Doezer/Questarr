@@ -3,9 +3,11 @@ import { parseReleaseMetadata } from "./title-utils.js";
 /**
  * Naming templates for imported games ("{Title} ({Year})").
  *
- * The template names the leaf of the library path (a folder, or the file of a single-file
- * release); the platform folder stays outside it. Pure and dependency-free so the server
- * (import planning) and the client (live preview) render exactly the same names.
+ * The template is the path of a game under the library root: "/" separates folders and the last
+ * segment names the game's folder (or the file of a single-file release). Nothing is added
+ * implicitly, so the platform folder only exists when the pattern says "{Platform}/...". Pure and
+ * dependency-free so the server (import planning) and the client (live preview) render exactly
+ * the same names.
  *
  * Design inspired by Mikurunazume/Gamearr (shared/naming-engine.ts, GPL-3.0), rewritten for
  * Questarr: illegal characters are replaced by "_" like before, the length cap counts UTF-8
@@ -31,7 +33,7 @@ export const NAMING_TOKEN_HELP: Record<NamingToken, string> = {
   Title: "Game title",
   TitleThe: 'Title with a leading "The" moved to the end',
   Year: "Release year",
-  Platform: "Platform name, as used for the platform folder",
+  Platform: "Platform folder name (use it as {Platform}/... to group games by platform)",
   Version: "Version parsed from the release name",
   Group: "Release group parsed from the release name",
   Source: "Store or DRM parsed from the release name (GOG, Steam, ...)",
@@ -40,7 +42,13 @@ export const NAMING_TOKEN_HELP: Record<NamingToken, string> = {
   Region: "Always empty for now (reserved)",
 };
 
-export const DEFAULT_NAMING_PATTERN = "{Title} ({Region})";
+export const DEFAULT_NAMING_PATTERN = "{Platform}/{Title} ({Region})";
+
+/** Longest folder path a pattern may produce under the library root. */
+export const MAX_PATTERN_SEGMENTS = 4;
+
+/** Longest pattern accepted (the old 200 plus room for the "{Platform}/" a migration prefixes). */
+export const MAX_PATTERN_LENGTH = 256;
 
 export const MAX_NAME_BYTES = 200;
 
@@ -71,8 +79,19 @@ export function validatePattern(pattern: string): PatternValidation {
   if (!pattern.trim()) errors.push("The pattern is empty");
   // eslint-disable-next-line no-control-regex
   if (/[\x00-\x1f]/.test(pattern)) errors.push("Control characters are not allowed");
-  if (/[/\\]/.test(pattern)) errors.push("Slashes are not allowed: the pattern names one folder");
+  if (pattern.includes("\\")) errors.push('Use "/" to separate folders, not "\\"');
   if (pattern.includes("..")) errors.push('".." is not allowed');
+  if (pattern.trim()) {
+    const segments = pattern.split("/");
+    if (segments.length > MAX_PATTERN_SEGMENTS) {
+      errors.push(`At most ${MAX_PATTERN_SEGMENTS} folder levels are allowed`);
+    }
+    if (pattern.startsWith("/")) errors.push("The pattern must be relative: no leading slash");
+    else if (pattern.endsWith("/")) errors.push("The pattern must end with the game's name");
+    else if (segments.some((segment) => segment.trim() === "")) {
+      errors.push("Empty folder names are not allowed");
+    }
+  }
 
   let depth = 0;
   let balanced = true;
@@ -197,9 +216,21 @@ export function fallbackName(ctx: NamingContext): string {
   return finalizeName(sanitizeValue(ctx.title)) || "Unknown";
 }
 
+/**
+ * Renders a pattern to a path relative to the library root, segments joined with "/". A folder
+ * segment that renders to nothing is dropped; an empty last segment falls back to the game's
+ * title. Every segment is sanitized on its own, so the result cannot contain "..", an absolute
+ * path or a separator that did not come from the pattern itself.
+ */
 export function renderNameOrFallback(pattern: string, ctx: NamingContext): string {
-  if (!validatePattern(pattern).ok) return fallbackName(ctx);
-  return renderName(pattern, ctx) || fallbackName(ctx);
+  // An unusable pattern keeps the layout the importer always had: platform folder, then title.
+  if (!validatePattern(pattern).ok) {
+    return [renderName("{Platform}", ctx), fallbackName(ctx)].filter(Boolean).join("/");
+  }
+  const segments = pattern.split("/");
+  const last = segments.pop() ?? "";
+  const folders = segments.map((segment) => renderName(segment, ctx)).filter(Boolean);
+  return [...folders, renderName(last, ctx) || fallbackName(ctx)].join("/");
 }
 
 /**

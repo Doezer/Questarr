@@ -577,7 +577,7 @@ describe("ImportStrategies", () => {
       await fs.writeFile(single, "exe");
       const strategy = new PCImportStrategy();
       const game = makeGame({ title: "My Game", releaseDate: "2019-03-02" });
-      const config = makeImportConfig({ renamePattern: "{Title} ({Year}) [{Group}]" });
+      const config = makeImportConfig({ renamePattern: "{Platform}/{Title} ({Year}) [{Group}]" });
       const lib = path.join(root, "library");
 
       const dirPlan = await strategy.planImport(folder, game, lib, config, "PC", {
@@ -605,7 +605,10 @@ describe("ImportStrategies", () => {
       const strategy = new PCImportStrategy();
       const game = makeGame({ title: "My Game" });
       const lib = path.join(root, "library");
-      const config = makeImportConfig({ renamePattern: "{Title}", folderForSingleFiles: true });
+      const config = makeImportConfig({
+        renamePattern: "{Platform}/{Title}",
+        folderForSingleFiles: true,
+      });
 
       const filePlan = await strategy.planImport(single, game, lib, config, "Switch");
       expect(filePlan.proposedPath).toBe(path.join(lib, "Switch", "My Game", "My Game.nsp"));
@@ -654,7 +657,10 @@ describe("ImportStrategies", () => {
       await fs.ensureDir(path.join(lib, "Switch"));
       await fs.symlink(outside, path.join(lib, "Switch", "My Game"));
       const strategy = new PCImportStrategy();
-      const config = makeImportConfig({ renamePattern: "{Title}", folderForSingleFiles: true });
+      const config = makeImportConfig({
+        renamePattern: "{Platform}/{Title}",
+        folderForSingleFiles: true,
+      });
 
       const plan = await strategy.planImport(
         single,
@@ -676,7 +682,7 @@ describe("ImportStrategies", () => {
         folder,
         makeGame({ title: "My Game" }),
         lib,
-        makeImportConfig({ renamePattern: "{Title} [{Group}] {Source} {Version}" }),
+        makeImportConfig({ renamePattern: "{Platform}/{Title} [{Group}] {Source} {Version}" }),
         "PC",
         { downloadTitle: "My.Game-..\\..\\x" }
       );
@@ -1907,7 +1913,7 @@ describe("ImportStrategies", () => {
         source,
         makeGame({ title: "Game", libraryPath: base }),
         lib,
-        { ...on, renamePattern: "{Title} {Version}" },
+        { ...on, renamePattern: "{Platform}/{Title} {Version}" },
         "win",
         { releaseCategory: "update", downloadTitle: "Game.Update.v1.1-GRP" }
       );

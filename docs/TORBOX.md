@@ -19,6 +19,21 @@ its staging code.
    room for the files. Each torrent is copied into `<staging>/<torrent id>/`.
 5. Press **Test connection**, then save.
 
+## Options
+
+Set these in the downloader's edit dialog (stored in the downloader's settings):
+
+- **Cached torrents only**: sends `add_only_if_cached`, so TorBox refuses a torrent it would have
+  to fetch from peers. The refusal is shown as a clear message in Questarr.
+- **Allow private tracker torrents** (off by default): Questarr reads the `private` flag of the
+  `.torrent` file it fetched and refuses to send a private torrent to TorBox, because that can get
+  your tracker account banned. Magnet links carry no such flag and cannot be checked.
+- **Seeding**: account default, auto, always seed or never seed (TorBox's `seed` 1, 2 or 3).
+
+Questarr downloads the `.torrent` file itself and uploads it, so TorBox never sees your indexer or
+Prowlarr URL. Common TorBox errors (not cached, active download limit, torrent too large for the
+plan) are shown in plain words.
+
 ## How it behaves
 
 - A torrent shows as downloading while TorBox fetches it (first half of the progress bar), then

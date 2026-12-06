@@ -1,6 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { isLinkOnlyDownloader } from "../../shared/downloader-types.js";
+import parseTorrent from "parse-torrent";
+import {
+  getTorBoxOptions,
+  isLinkOnlyDownloader,
+  TORBOX_SEED_VALUES,
+} from "../../shared/downloader-types.js";
 import type { Downloader, DownloadStatus, DownloadDetails } from "../../shared/schema.js";
 import { downloadersLogger } from "../logger.js";
 import { safeFetch } from "../ssrf.js";
@@ -72,6 +77,15 @@ interface TorBoxReply<T = unknown> {
   body: TorBoxEnvelope<T> | null;
 }
 
+/** Plain-language text for the TorBox error codes a user can act on. */
+const NAMED_ERRORS: Record<string, string> = {
+  DOWNLOAD_NOT_CACHED:
+    'This torrent is not cached on TorBox and "cached torrents only" is on. Turn it off to let TorBox fetch it from peers.',
+  ACTIVE_LIMIT:
+    "TorBox's active download limit is reached. Wait for a download to finish or upgrade the plan.",
+  DOWNLOAD_TOO_LARGE: "This torrent is larger than your TorBox plan allows.",
+};
+
 const nextRequestSlot = new Map<string, number>();
 
 const NOT_FOUND = /not.?found|no.?torrent|no.?item/i;
@@ -138,16 +152,20 @@ export class TorBoxClient implements DownloaderClient {
       maxRetries: MAX_RATE_LIMIT_RETRIES,
     });
 
-    if (response.status === 401 || response.status === 403) {
-      await response.body?.cancel().catch(() => undefined);
-      throw new Error("TorBox rejected the API key. Check it in the downloader settings.");
-    }
     const text = await response.text().catch(() => "");
     let body: TorBoxEnvelope<T> | null;
     try {
       body = text ? (JSON.parse(text) as TorBoxEnvelope<T>) : null;
     } catch {
       body = null;
+    }
+    // A 403 can also be a plan restriction (e.g. private torrents): only auth codes mean a bad key.
+    const authCodes = ["NO_AUTH", "BAD_TOKEN", "AUTH_ERROR"];
+    if (
+      (response.status === 401 || response.status === 403) &&
+      (!body?.error || authCodes.includes(String(body.error)))
+    ) {
+      throw new Error("TorBox rejected the API key. Check it in the downloader settings.");
     }
     if (response.status >= 500 || (!response.ok && body === null)) {
       throw new Error(`TorBox request failed (HTTP ${response.status})`);
@@ -167,6 +185,8 @@ export class TorBoxClient implements DownloaderClient {
   }
 
   private describeFailure(reply: TorBoxReply): string {
+    const named = NAMED_ERRORS[String(reply.body?.error ?? "")];
+    if (named) return `TorBox: ${named}`;
     const detail = reply.body?.detail || reply.body?.error;
     return `TorBox: ${detail ? String(detail).slice(0, 200) : `request failed (HTTP ${reply.status})`}`;
   }
@@ -362,7 +382,11 @@ export class TorBoxClient implements DownloaderClient {
   async addDownload(request: DownloadRequest): Promise<DownloadResult> {
     try {
       if (!this.linkOnly) this.stagingRoot();
+      const options = getTorBoxOptions(this.downloader.settings);
       const fields: Record<string, string> = { as_queued: "false" };
+      if (options.cachedOnly) fields.add_only_if_cached = "true";
+      if (options.seedMode !== "default")
+        fields.seed = String(TORBOX_SEED_VALUES[options.seedMode]);
       let body: FormData;
 
       if (request.url.startsWith("magnet:")) {
@@ -372,10 +396,19 @@ export class TorBoxClient implements DownloaderClient {
         if (fetched.magnetLink) {
           body = this.form({ ...fields, magnet: fetched.magnetLink });
         } else if (fetched.response?.ok) {
+          // Questarr fetches the file itself, so TorBox never sees the indexer or proxy URL.
+          const bytes = Buffer.from(await fetched.response.arrayBuffer());
+          if (!options.allowPrivate && (await this.isPrivateTorrent(bytes))) {
+            return {
+              success: false,
+              message:
+                'This torrent comes from a private tracker and was not sent to TorBox. Enable "Allow private tracker torrents" in the downloader settings to send it anyway (this can get your tracker account banned).',
+            };
+          }
           body = this.form(fields);
           body.set(
             "file",
-            new Blob([await fetched.response.arrayBuffer()], { type: "application/x-bittorrent" }),
+            new Blob([bytes], { type: "application/x-bittorrent" }),
             "release.torrent"
           );
         } else {
@@ -399,6 +432,16 @@ export class TorBoxClient implements DownloaderClient {
       return { success: true, message: "Added to TorBox", id: String(data.torrent_id) };
     } catch (error) {
       return { success: false, message: getErrorMessage(error) };
+    }
+  }
+
+  /** Whether the .torrent file carries the private flag. An unreadable file counts as public. */
+  private async isPrivateTorrent(bytes: Buffer): Promise<boolean> {
+    try {
+      const parsed = await parseTorrent(bytes);
+      return (parsed as { private?: boolean }).private === true;
+    } catch {
+      return false;
     }
   }
 

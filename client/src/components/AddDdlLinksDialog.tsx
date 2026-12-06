@@ -22,6 +22,7 @@ interface LinkCheck {
   link: string;
   supported: boolean;
   host?: string;
+  provider?: { id: string; type: string; name: string };
   filename?: string;
   filesize?: number;
   error?: string;
@@ -61,6 +62,7 @@ export default function AddDdlLinksDialog({
   const [password, setPassword] = useState("");
   const [container, setContainer] = useState<File | null>(null);
   const [checks, setChecks] = useState<LinkCheck[] | null>(null);
+  const [split, setSplit] = useState(false);
 
   const pastedCount = useMemo(() => extractHosterLinks(text).length, [text]);
   const hasInput = pastedCount > 0 || container !== null;
@@ -74,9 +76,12 @@ export default function AddDdlLinksDialog({
   const checkMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", `/api/games/${game.id}/ddl/check`, await buildBody());
-      return (await res.json()) as { links: LinkCheck[] };
+      return (await res.json()) as { links: LinkCheck[]; split?: boolean };
     },
-    onSuccess: (data) => setChecks(data.links),
+    onSuccess: (data) => {
+      setChecks(data.links);
+      setSplit(data.split === true);
+    },
     onError: (error: Error) =>
       toast({
         title: "Could not check the links",
@@ -88,19 +93,35 @@ export default function AddDdlLinksDialog({
   const sendMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", `/api/games/${game.id}/ddl/links`, await buildBody());
-      return (await res.json()) as { links: number };
+      return (await res.json()) as {
+        links: number;
+        jobs?: Array<{ provider: string; links: number }>;
+        failures?: string[];
+        failedLinks?: string[];
+      };
     },
     onSuccess: (data) => {
+      const providers = [...new Set((data.jobs ?? []).map((job) => job.provider))];
       toast({
-        title: "Links sent to Real-Debrid",
-        description: `${data.links} link${data.links === 1 ? "" : "s"} are being downloaded.`,
+        title: providers.length > 0 ? `Links sent to ${providers.join(" and ")}` : "Links sent",
+        description: data.failures?.length
+          ? `Some links could not be sent: ${data.failures.join("; ")}`
+          : `${data.links} link${data.links === 1 ? "" : "s"} are being downloaded.`,
+        ...(data.failures?.length ? { variant: "destructive" as const } : {}),
       });
       void queryClient.invalidateQueries({ queryKey: ["/api/downloads"] });
       void queryClient.invalidateQueries({ queryKey: ["/api/games"] });
+      setChecks(null);
+      setSplit(false);
+      if (data.failedLinks?.length) {
+        // Keep only what did not start (and the password), so a retry never repeats the rest.
+        setText(data.failedLinks.join("\n"));
+        setContainer(null);
+        return;
+      }
       setText("");
       setPassword("");
       setContainer(null);
-      setChecks(null);
       onOpenChange(false);
     },
     onError: (error: Error) =>
@@ -119,8 +140,9 @@ export default function AddDdlLinksDialog({
         <DialogHeader>
           <DialogTitle>Add download links</DialogTitle>
           <DialogDescription>
-            Paste the file-hoster links for {game.title}, or attach a DLC container. Real-Debrid
-            fetches them, then Questarr imports the files.
+            Paste the file-hoster links for {game.title}, or attach a DLC container. Your debrid
+            services fetch them, each link going to the first one that supports its host, then
+            Questarr imports the files. DLC containers need a Real-Debrid downloader.
           </DialogDescription>
         </DialogHeader>
 
@@ -184,6 +206,12 @@ export default function AddDdlLinksDialog({
             />
           </div>
 
+          {split && (
+            <p className="text-xs text-amber-500" role="status">
+              These links are split across several services. Multi-part archives split this way are
+              staged separately and may need a manual import.
+            </p>
+          )}
           {checks && (
             <ul className="max-h-48 space-y-1 overflow-y-auto rounded-md border p-2 text-sm">
               {checks.map((check) => (
@@ -202,6 +230,9 @@ export default function AddDdlLinksDialog({
                   <span className="min-w-0 break-all">
                     {check.filename ?? check.link}
                     {check.filesize ? ` (${formatSize(check.filesize)})` : ""}
+                    {check.provider ? (
+                      <span className="text-muted-foreground"> via {check.provider.name}</span>
+                    ) : null}
                     {check.error ? (
                       <span className="text-destructive"> - {check.error}</span>
                     ) : null}
@@ -236,7 +267,7 @@ export default function AddDdlLinksDialog({
             ) : (
               <Link2 className="h-4 w-4" />
             )}
-            Send to Real-Debrid
+            Send links
           </Button>
         </DialogFooter>
       </DialogContent>

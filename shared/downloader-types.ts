@@ -45,3 +45,12 @@ export function isLinkOnlyDownloader(downloader: {
 }): boolean {
   return downloader.type === "torbox" && getTorBoxFetchMode(downloader.settings) === "linkOnly";
 }
+
+/** Whether a downloader can fetch file-hoster (direct-download) links and stage them locally. */
+export function canFetchHosterLinks(downloader: {
+  type: string;
+  settings?: string | null | undefined;
+}): boolean {
+  if (downloader.type === "realdebrid") return true;
+  return downloader.type === "torbox" && !isLinkOnlyDownloader(downloader);
+}

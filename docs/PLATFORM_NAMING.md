@@ -1,19 +1,20 @@
 # Platform Naming and Rename Patterns
 
-Questarr places downloaded games under a platform folder inside your **Library
-Root**. The **Rename Pattern** in **Settings → Import** names the game folder or,
-for a single-file import, the file beneath that platform folder.
+The **Rename Pattern** in **Settings → Import** is the path of a game under your
+**Library Root**. `/` separates folders and the last part names the game folder
+or, for a single-file import, the file. Nothing is added implicitly: the
+platform folder only exists when the pattern contains `{Platform}/`, as the
+default does.
 
-For example, with `/games` as the Library Root and `{Title} ({Year})` as the
-pattern, a PC game might be imported to:
+For example, with `/games` as the Library Root and `{Platform}/{Title} ({Year})`
+as the pattern, a PC game might be imported to:
 
 ```text
 /games/PC/Example Game (2024)/
 ```
 
-The platform folder is chosen separately from the rename pattern. Adding
-`{Platform}` to a pattern repeats that folder's name in the game name; it does
-not change the platform folder itself. Importing existing games through
+With `{Title} ({Year})` as the pattern there is no platform folder and the same
+game goes to `/games/Example Game (2024)/`. Importing existing games through
 **Library → Library Import** does not rename or move their files.
 
 See [Library Import](LIBRARY_IMPORT.md) for transfer modes, path mappings, and
@@ -107,29 +108,32 @@ sanitization.
 | `{SteamAppId}` | The game's Steam App ID.                                                        |
 | `{Region}`     | Reserved; currently always empty.                                               |
 
-The default pattern is `{Title} ({Region})`. Because Region is currently empty,
-this normally produces just the title.
+The default pattern is `{Platform}/{Title} ({Region})`. Because Region is currently
+empty, the game part normally renders as just the title.
 
 ### Examples
 
 Assuming a game named **The Example Quest**, released in **2024**, with platform
 folder **PC**, IGDB ID **12345**, and a release title containing `GOG`:
 
-| Pattern                   | Result                      |
-| ------------------------- | --------------------------- |
-| `{Title}`                 | `The Example Quest`         |
-| `{Title} ({Year})`        | `The Example Quest (2024)`  |
-| `{TitleThe} [{Platform}]` | `Example Quest, The [PC]`   |
-| `{Title} [{IgdbId}]`      | `The Example Quest [12345]` |
-| `{Title} - {Source}`      | `The Example Quest - GOG`   |
-| `{Title} ({Region})`      | `The Example Quest`         |
+| Pattern                         | Result                      |
+| ------------------------------- | --------------------------- |
+| `{Title}`                       | `The Example Quest`         |
+| `{Title} ({Year})`              | `The Example Quest (2024)`  |
+| `{TitleThe} [{Platform}]`       | `Example Quest, The [PC]`   |
+| `{Title} [{IgdbId}]`            | `The Example Quest [12345]` |
+| `{Title} - {Source}`            | `The Example Quest - GOG`   |
+| `{Platform}/{Title}`            | `PC/The Example Quest`      |
+| `{Platform}/{Title} ({Region})` | `PC/The Example Quest`      |
 
 ### Missing values and filename rules
 
 - Missing metadata renders empty. Brackets containing only empty tokens and
   orphan separators at the beginning or end are removed.
-- A pattern names one path segment. Slashes, `..`, unknown tokens, control
-  characters, and unbalanced or nested braces are rejected.
+- A pattern is a path of up to 4 `/`-separated parts, the game name included
+  (at most 256 characters). Backslashes, `..`, empty, leading, trailing or
+  doubled slashes, unknown tokens, control characters, and unbalanced or nested
+  braces are rejected. Each part is cleaned up on its own.
 - Filename characters such as `:`, `?`, and `*` are replaced with underscores.
   Trailing spaces and dots are removed, Windows reserved names are prefixed
   with `_`, and the name is limited to 200 UTF-8 bytes.

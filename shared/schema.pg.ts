@@ -688,6 +688,7 @@ export const rssFeedItems = pgTable("rss_feed_items", {
   igdbGameName: text("igdb_game_name"),
   coverUrl: text("cover_url"),
   links: jsonb("links").$type<string[]>(),
+  magnetLink: text("magnet_link"),
   createdAt: timestampMs("created_at").default(sql`(EXTRACT(EPOCH FROM now()) * 1000)::bigint`),
 });
 

@@ -6,6 +6,7 @@ import { RssFeedItem } from "@shared/schema";
 import { Button } from "@/components/ui/button";
 import { safeUrl } from "@/lib/utils";
 import RssItemLinks from "./RssItemLinks";
+import RssItemMagnet from "./RssItemMagnet";
 
 interface CompactRssFeedItemProps {
   item: RssFeedItem;
@@ -65,6 +66,7 @@ const CompactRssFeedItem = ({ item }: CompactRssFeedItemProps) => {
 
       {/* Actions */}
       <div className="flex items-center gap-2 self-center">
+        <RssItemMagnet item={item} />
         <RssItemLinks item={item} />
         <Button variant="outline" size="sm" className="h-8 gap-2" asChild>
           <a

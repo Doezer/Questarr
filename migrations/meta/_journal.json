@@ -516,8 +516,15 @@
     {
       "idx": 72,
       "version": "6",
+      "when": 1796563189897,
+      "tag": "0072_rss_magnet_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "6",
       "when": 1796580189240,
-      "tag": "0072_explicit_platform_pattern",
+      "tag": "0073_explicit_platform_pattern",
       "breakpoints": true
     }
   ]

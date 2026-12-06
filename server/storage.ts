@@ -562,6 +562,8 @@ export interface IStorage {
   getAllRssFeeds(): Promise<RssFeed[]>;
   getRssFeed(id: string): Promise<RssFeed | undefined>;
   addRssFeed(feed: InsertRssFeed): Promise<RssFeed>;
+  /** Adds several feeds in one statement: either all of them are stored or none. */
+  addRssFeeds(feeds: InsertRssFeed[]): Promise<RssFeed[]>;
   updateRssFeed(id: string, updates: Partial<RssFeed>): Promise<RssFeed | undefined>;
   removeRssFeed(id: string): Promise<boolean>;
   getRssFeedItem(id: string): Promise<RssFeedItem | undefined>;
@@ -2273,6 +2275,10 @@ export class MemStorage implements IStorage {
     return newFeed;
   }
 
+  async addRssFeeds(feeds: InsertRssFeed[]): Promise<RssFeed[]> {
+    return Promise.all(feeds.map((feed) => this.addRssFeed(feed)));
+  }
+
   async updateRssFeed(id: string, updates: Partial<RssFeed>): Promise<RssFeed | undefined> {
     const feed = this.rssFeeds.get(id);
     if (!feed) return undefined;
@@ -2311,6 +2317,7 @@ export class MemStorage implements IStorage {
       igdbGameName: item.igdbGameName ?? null,
       coverUrl: item.coverUrl ?? null,
       links: item.links ?? null,
+      magnetLink: item.magnetLink ?? null,
       pubDate: item.pubDate ?? null,
       sourceName: item.sourceName ?? null,
     };
@@ -5078,6 +5085,15 @@ export class DatabaseStorage implements IStorage {
       .values({ ...feed, id })
       .returning();
     return firstOrThrow(rows);
+  }
+
+  async addRssFeeds(feeds: InsertRssFeed[]): Promise<RssFeed[]> {
+    if (feeds.length === 0) return [];
+    // One INSERT statement is atomic on both dialects
+    return db
+      .insert(rssFeeds)
+      .values(feeds.map((feed) => ({ ...feed, id: randomUUID() })))
+      .returning();
   }
 
   async updateRssFeed(id: string, updates: Partial<RssFeed>): Promise<RssFeed | undefined> {

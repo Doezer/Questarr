@@ -800,7 +800,10 @@ export class ImportManager {
           if (entry.isDirectory()) await walk(full);
           else {
             const stat = await fs.stat(full).catch(() => null);
-            files.set(path.relative(dir, full), stat ? `${stat.size}:${stat.mtimeMs}` : "?");
+            files.set(
+              path.relative(dir, full),
+              stat ? `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}` : "?"
+            );
           }
         })
       );
@@ -1253,18 +1256,34 @@ export class ImportManager {
     const added = [...(after?.files ?? new Map<string, string>())]
       .filter(([rel, signature]) => before.files.get(rel) !== signature)
       .map(([rel]) => rel);
-    const staging = path.join(
+    const resolvedDest = path.resolve(destDir);
+    const resolvedStaging = path.resolve(
       path.dirname(libraryRoot),
       ".questarr-quarantine-staging",
-      downloadId
+      path.basename(downloadId)
     );
-    await fs.emptyDir(staging);
-    await Promise.all(
-      added.map((rel) =>
-        fs.move(path.join(destDir, rel), path.join(staging, rel), { overwrite: true })
-      )
-    );
-    await this.quarantineDownload(downloadId, game, staging, scan, libraryRoot);
+    // Both ends of every move stay inside their folder: the relative paths come from reading the
+    // disk, and a name that climbed out of it must never be moved.
+    const pairs = added.flatMap((rel) => {
+      const from = path.resolve(resolvedDest, rel);
+      const to = path.resolve(resolvedStaging, rel);
+      const fromRel = path.relative(resolvedDest, from);
+      const toRel = path.relative(resolvedStaging, to);
+      const inside = (r: string) =>
+        r !== "" && r !== ".." && !r.startsWith(".." + path.sep) && !path.isAbsolute(r);
+      return inside(fromRel) && inside(toRel) ? [{ from, to }] : [];
+    });
+    if (pairs.length !== added.length) throw new Error("Extracted path escaped its folder");
+    await fs.emptyDir(resolvedStaging);
+    await Promise.all(pairs.map(({ from, to }) => fs.move(from, to, { overwrite: true })));
+    // The scan flagged something in the whole folder. When what the import added is clean, the
+    // detection is in a file that was already there: put the files back and hold the import.
+    const stagedScan = await this.securityScanService.scan(resolvedStaging);
+    if (!stagedScan.blocked) {
+      await Promise.all(pairs.map(({ from, to }) => fs.move(to, from, { overwrite: true })));
+      throw new Error("The detection is in a file that was already in the folder");
+    }
+    await this.quarantineDownload(downloadId, game, resolvedStaging, scan, libraryRoot);
   }
 
   /**

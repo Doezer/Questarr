@@ -582,6 +582,7 @@ describe("ImportManager.reportLeftoverArchives", () => {
       const scan = vi
         .fn()
         .mockResolvedValueOnce({ blocked: false })
+        .mockResolvedValueOnce({ blocked: true, source: "clamav", reason: "Win.Trojan FOUND" })
         .mockResolvedValueOnce({ blocked: true, source: "clamav", reason: "Win.Trojan FOUND" });
       const { destDir, storage } = await importWithScan(scan, "saves.dat");
 
@@ -598,6 +599,7 @@ describe("ImportManager.reportLeftoverArchives", () => {
       const scan = vi
         .fn()
         .mockResolvedValueOnce({ blocked: false })
+        .mockResolvedValueOnce({ blocked: true, source: "clamav", reason: "Win.Trojan FOUND" })
         .mockResolvedValueOnce({ blocked: true, source: "clamav", reason: "Win.Trojan FOUND" });
       const { destDir, storage } = await importWithScan(scan, "game.exe");
 
@@ -606,6 +608,27 @@ describe("ImportManager.reportLeftoverArchives", () => {
         "dl-1",
         "quarantined",
         "Win.Trojan FOUND"
+      );
+    });
+
+    it("holds the import and keeps every file when the detection is in a file that was already there", async () => {
+      const scan = vi
+        .fn()
+        .mockResolvedValueOnce({ blocked: false })
+        .mockResolvedValueOnce({ blocked: true, source: "clamav", reason: "Win.Trojan FOUND" })
+        .mockResolvedValueOnce({ blocked: false });
+      const { destDir, storage } = await importWithScan(scan, "saves.dat");
+
+      expect(await fs.pathExists(path.join(destDir, "saves.dat"))).toBe(true);
+      expect(storage.updateGameDownloadStatus).not.toHaveBeenCalledWith(
+        "dl-1",
+        "quarantined",
+        expect.anything()
+      );
+      expect(storage.updateGameDownloadStatus).toHaveBeenCalledWith(
+        "dl-1",
+        "manual_review_required",
+        expect.stringContaining("Win.Trojan FOUND")
       );
     });
 

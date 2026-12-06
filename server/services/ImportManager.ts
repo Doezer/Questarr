@@ -88,16 +88,10 @@ export const ARCHIVE_PASSWORD_REQUIRED_PREFIX = "ARCHIVE_PASSWORD_REQUIRED:";
 /** Thrown when a confirmation is the first to learn the security scan was incomplete. */
 export class IncompleteScanError extends Error {}
 
-/** Files in a folder as relative path -> size, times and inode, so changes can be told apart later. */
+/** Files in a folder as relative path -> size, modified time and inode, so changes can be told apart later. */
 interface FileSnapshot {
   files: Map<string, string>;
   complete: boolean;
-}
-
-/** What survives a rename: size, modified time and inode, without the change time. */
-function fileIdentity(signature: string): string {
-  const [size, mtime, , ino] = signature.split(":");
-  return `${size}:${mtime}:${ino}`;
 }
 
 /** Thrown when the files an import extracted are flagged by the security scan. */
@@ -806,9 +800,10 @@ export class ImportManager {
           if (entry.isDirectory()) await walk(full);
           else {
             const stat = await fs.stat(full).catch(() => null);
+            if (!stat) complete = false;
             files.set(
               path.relative(dir, full),
-              stat ? `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}` : "?"
+              stat ? `${stat.size}:${stat.mtimeMs}:${stat.ino}` : "?"
             );
           }
         })
@@ -1253,14 +1248,15 @@ export class ImportManager {
     }
     if (!before.complete) throw new Error("Destination could not be read before extraction");
     const after = await this.snapshotFiles(destDir);
+    if (after && !after.complete) throw new Error("Destination could not be read after extraction");
     // A file at a known path with a changed size or time was overwritten by the import. One at
     // a new path that is a file already there (moved by sorting extras) is not the import's.
-    const beforeIdentities = new Set([...before.files.values()].map(fileIdentity));
+    const beforeSignatures = new Set(before.files.values());
     const added = [...(after?.files ?? new Map<string, string>())]
       .filter(([rel, signature]) =>
         before.files.has(rel)
           ? before.files.get(rel) !== signature
-          : !beforeIdentities.has(fileIdentity(signature))
+          : !beforeSignatures.has(signature)
       )
       .map(([rel]) => rel);
     const resolvedDest = path.resolve(destDir);
@@ -1282,14 +1278,31 @@ export class ImportManager {
     });
     if (pairs.length !== added.length) throw new Error("Extracted path escaped its folder");
     await fs.emptyDir(resolvedStaging);
-    await Promise.all(pairs.map(({ from, to }) => fs.move(from, to, { overwrite: true })));
-    // The scan flagged something in the whole folder. When what the import added is clean, the
-    // detection is in a file that was already there: put the files back and hold the import. An
-    // incomplete rescan proves nothing, so those files are quarantined rather than put back.
-    const stagedScan = await this.securityScanService.scan(resolvedStaging);
-    if (!stagedScan.blocked && !stagedScan.incomplete) {
-      await Promise.all(pairs.map(({ from, to }) => fs.move(to, from, { overwrite: true })));
-      throw new Error("The detection is in a file that was already in the folder");
+    const moved: typeof pairs = [];
+    const putBack = () =>
+      Promise.allSettled(moved.map(({ from, to }) => fs.move(to, from, { overwrite: true })));
+    try {
+      // Every move settles before recovery, so a failure leaves a list of what really moved.
+      const results = await Promise.allSettled(
+        pairs.map(async (pair) => {
+          await fs.move(pair.from, pair.to, { overwrite: true });
+          moved.push(pair);
+        })
+      );
+      const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+      if (failed) throw failed.reason;
+      // The scan flagged something in the whole folder. When what the import added is clean, the
+      // detection is in a file that was already there: put the files back and hold the import. An
+      // incomplete rescan proves nothing, so those files are quarantined rather than put back.
+      const stagedScan = await this.securityScanService.scan(resolvedStaging);
+      if (!stagedScan.blocked && !stagedScan.incomplete) {
+        await putBack();
+        throw new Error("The detection is in a file that was already in the folder");
+      }
+    } catch (err) {
+      // A move or the rescan failed: whatever reached staging goes back where it came from.
+      await putBack();
+      throw err;
     }
     await this.quarantineDownload(downloadId, game, resolvedStaging, scan, libraryRoot);
   }

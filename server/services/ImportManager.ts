@@ -1279,8 +1279,18 @@ export class ImportManager {
     if (pairs.length !== added.length) throw new Error("Extracted path escaped its folder");
     await fs.emptyDir(resolvedStaging);
     const moved: typeof pairs = [];
-    const putBack = () =>
-      Promise.allSettled(moved.map(({ from, to }) => fs.move(to, from, { overwrite: true })));
+    const putBack = async () => {
+      const results = await Promise.allSettled(
+        moved.splice(0).map(({ from, to }) => fs.move(to, from, { overwrite: true }))
+      );
+      const failures = results.filter((r) => r.status === "rejected").length;
+      if (failures > 0) {
+        logger.error(
+          { downloadId, failures, staging: resolvedStaging },
+          "[ImportManager] Could not put staged files back; they remain in staging"
+        );
+      }
+    };
     try {
       // Every move settles before recovery, so a failure leaves a list of what really moved.
       const results = await Promise.allSettled(

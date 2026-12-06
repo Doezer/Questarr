@@ -1,0 +1,106 @@
+name: Installer smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag whose archives to test (default: the latest release, pre-releases included)"
+        required: false
+        type: string
+  schedule:
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            arch: x64
+            runner: ubuntu-22.04
+          - os: linux
+            arch: arm64
+            runner: ubuntu-22.04-arm
+          - os: macos
+            arch: arm64
+            runner: macos-15
+          - os: macos
+            arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - name: Download and verify the archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          TARGET_OS: ${{ matrix.os }}
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG}"
+          if [ -z "${tag}" ]; then
+            tag=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30" --jq '[.[] | select(.draft | not) | [.assets[].name] as $n | select(all("linux-x64", "linux-arm64", "macos-x64", "macos-arm64"; . as $p | any($n[]; test("-" + $p + "\\.tar\\.gz$")) and any($n[]; test("-" + $p + "\\.tar\\.gz\\.sha256$"))))][0].tag_name // empty')
+            if [ -z "${tag}" ]; then
+              echo "::error::No recent release carries all four archives with checksums; run the Release archives workflow first"
+              exit 1
+            fi
+          fi
+          echo "Testing ${tag}"
+          mkdir -p "${RUNNER_TEMP}/dl"
+          gh release download "${tag}" --repo "${GITHUB_REPOSITORY}" --dir "${RUNNER_TEMP}/dl" \
+            --pattern "questarr-*-${TARGET_OS}-${TARGET_ARCH}.tar.gz*"
+          cd "${RUNNER_TEMP}/dl"
+          if command -v sha256sum >/dev/null; then sha256sum -c ./*.sha256; else shasum -a 256 -c ./*.sha256; fi
+          tar -xzf ./*.tar.gz
+
+      - name: Install (Linux, systemd)
+        if: matrix.os == 'linux'
+        run: |
+          cd "${RUNNER_TEMP}/dl/questarr"
+          sudo ./install.sh
+
+      - name: Install (macOS, launchd)
+        if: matrix.os == 'macos'
+        run: |
+          cd "${RUNNER_TEMP}/dl/questarr"
+          ./install.sh
+
+      - name: Wait for the web interface
+        run: |
+          for i in $(seq 1 90); do
+            if curl -fsS -o /dev/null http://127.0.0.1:5000/; then
+              echo "Questarr answered after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Questarr did not answer within 90s"
+          if [ "${{ matrix.os }}" = "linux" ]; then
+            sudo journalctl -u questarr --no-pager | tail -n 100
+          else
+            tail -n 100 "${HOME}/Library/Logs/Questarr/questarr.log" || true
+          fi
+          exit 1
+
+      - name: Upgrade in place (run the installer again)
+        run: |
+          cd "${RUNNER_TEMP}/dl/questarr"
+          if [ "${{ matrix.os }}" = "linux" ]; then sudo ./install.sh; else ./install.sh; fi
+          for i in $(seq 1 90); do
+            curl -fsS -o /dev/null http://127.0.0.1:5000/ && exit 0
+            sleep 1
+          done
+          echo "Questarr did not answer after the re-install"
+          exit 1
+
+      - name: Uninstall (macOS)
+        if: matrix.os == 'macos'
+        run: |
+          cd "${RUNNER_TEMP}/dl/questarr"
+          ./uninstall.sh
+          test ! -f "${HOME}/Library/LaunchAgents/app.questarr.plist"

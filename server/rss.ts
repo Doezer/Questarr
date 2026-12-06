@@ -136,6 +136,7 @@ export class RssService {
     rssLogger.debug(`Parsed ${feedContent.items.length} items from ${feed.name}`);
 
     const newIds: string[] = [];
+    const backfills: Promise<void>[] = [];
     try {
       for (const item of feedContent.items) {
         // 1. Normalize
@@ -146,7 +147,11 @@ export class RssService {
         const existing = await storage.getRssFeedItemByGuid(normalized.guid);
         if (existing) {
           await this.backfillLinks(feed, existing, item);
-          await this.backfillMagnet(feed, existing, item);
+          const backfill = this.backfillMagnet(feed, existing, item);
+          // Observed now so a failure cannot go unhandled while the loop still runs; the
+          // refresh fails on it once the loop is done.
+          backfill.catch(() => undefined);
+          backfills.push(backfill);
           continue;
         }
 
@@ -171,6 +176,7 @@ export class RssService {
         const created = await storage.addRssFeedItem(newItem);
         newIds.push(String(created.id)); // Convert number ID to string
       }
+      await Promise.all(backfills);
     } finally {
       // 4. Trigger background matching, also when a later item failed: inserted items would
       // otherwise never be matched (the next refresh sees them as existing)

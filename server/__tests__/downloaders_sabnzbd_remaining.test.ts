@@ -1310,6 +1310,29 @@ describe("sabnzbd remaining regression coverage", () => {
     });
   });
 
+  it("does not report a queued job as removed when the full active scan returns a full page", async () => {
+    const client = new SABnzbdClient(createDownloader());
+    const fetchWithFallbackSpy = spyOnFetchWithFallback(client);
+    const id = "SABnzbd_nzo_pp_full_page";
+    const fullPage = Array.from({ length: 1000 }, (_, i) =>
+      historySlot(`SABnzbd_nzo_other_${i}`, "Completed", { storage: "" })
+    );
+
+    fetchWithFallbackSpy
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: false }) } as Response)
+      .mockResolvedValueOnce(historyResponse([historySlot(id, "Queued", { storage: "" })]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: true }) } as Response)
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce(historyResponse(fullPage))
+      .mockResolvedValueOnce(historyResponse([]))
+      .mockResolvedValueOnce(historyResponse([]));
+
+    await expect(client.removeDownload(id, true)).resolves.toEqual({
+      success: false,
+      message: "SABnzbd accepted the delete, but the job's state could not be confirmed.",
+    });
+  });
+
   it("does not report a queued job as removed when active history has no slots list", async () => {
     const client = new SABnzbdClient(createDownloader());
     const fetchWithFallbackSpy = spyOnFetchWithFallback(client);

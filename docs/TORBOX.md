@@ -33,17 +33,21 @@ any other download, as described below. A downloader without an explicit choice 
 
 ## How it behaves
 
-- A torrent shows as downloading while TorBox fetches it (first half of the progress bar), then
-  while the files are copied locally (second half). It is reported as completed only once every
-  file is on disk, so nothing is imported half-copied.
+- A torrent shows as downloading while TorBox fetches it. It is reported as completed once TorBox
+  has the files; in link-only mode that is the end of it, and nothing is copied or imported.
+  With **Fetch files to this server** on, the second half of the progress bar is the local copy,
+  and the download completes only once every file is on disk, so nothing is imported half-copied.
 - Magnet links and `.torrent` URLs are both supported. If TorBox would only queue the torrent
   (active download limit), the add is reported as failed instead of waiting silently.
-- Only torrents Questarr added are copied. Other torrents in your TorBox account are left alone.
+- Only torrents Questarr added are tracked. Other torrents in your TorBox account are left alone.
 - Pause and resume are not available.
-- After a successful import with "auto delete" enabled, the torrent is removed from TorBox and the
-  staged copy is deleted. Otherwise the staged folder stays until you remove the download.
-- A failed copy is retried with a growing delay; after five attempts the download shows an error.
-- Download links are requested file by file when the copy starts, so they never expire unused.
+- With **Fetch files to this server** on: after a successful import with "auto delete" enabled, the
+  torrent is removed from TorBox and the staged copy is deleted. Otherwise the staged folder stays
+  until you remove the download.
+- With **Fetch files to this server** on: a failed copy is retried with a growing delay; after five
+  attempts the download shows an error.
+- With **Fetch files to this server** on: download links are requested file by file when the copy
+  starts, so they never expire unused.
 
 ## Not included
 

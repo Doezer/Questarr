@@ -92,13 +92,17 @@ export default function AddDdlLinksDialog({
       return (await res.json()) as {
         links: number;
         jobs?: Array<{ provider: string; links: number }>;
+        failures?: string[];
       };
     },
     onSuccess: (data) => {
       const providers = [...new Set((data.jobs ?? []).map((job) => job.provider))];
       toast({
         title: providers.length > 0 ? `Links sent to ${providers.join(" and ")}` : "Links sent",
-        description: `${data.links} link${data.links === 1 ? "" : "s"} are being downloaded.`,
+        description: data.failures?.length
+          ? `Some links could not be sent: ${data.failures.join("; ")}`
+          : `${data.links} link${data.links === 1 ? "" : "s"} are being downloaded.`,
+        ...(data.failures?.length ? { variant: "destructive" as const } : {}),
       });
       void queryClient.invalidateQueries({ queryKey: ["/api/downloads"] });
       void queryClient.invalidateQueries({ queryKey: ["/api/games"] });

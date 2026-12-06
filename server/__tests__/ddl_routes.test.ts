@@ -160,6 +160,7 @@ describe("direct-download routes", () => {
       id: "ddlabc",
       links: 2,
       jobs: [{ downloaderId: "rd-1", provider: "Real-Debrid", links: 2, id: "ddlabc" }],
+      failures: [],
     });
     expect(client.addLinks).toHaveBeenCalledWith({
       gameId: "g1",
@@ -253,14 +254,28 @@ describe("direct-download routes", () => {
       expect(storage.addGameDownload).toHaveBeenCalledTimes(2);
     });
 
-    it("names the provider that failed", async () => {
+    it("still tracks the jobs that started when another provider fails", async () => {
       client.addLinks.mockResolvedValue({ success: true, id: "ddlrd", message: "ok" });
       tbClient.addLinks.mockResolvedValue({ success: false, message: "quota" });
       const res = await request(makeApp())
         .post("/api/games/g1/ddl/links")
         .send({ links: `${A}\n${B}` })
+        .expect(200);
+      expect(res.body.failures).toEqual(["TorBox: quota"]);
+      expect(res.body.jobs).toHaveLength(1);
+      expect(storage.addGameDownload).toHaveBeenCalledTimes(1);
+      expect(storage.updateGameStatus).toHaveBeenCalled();
+    });
+
+    it("reports a 502 naming every provider when none could start", async () => {
+      client.addLinks.mockResolvedValue({ success: false, message: "down" });
+      tbClient.addLinks.mockResolvedValue({ success: false, message: "quota" });
+      const res = await request(makeApp())
+        .post("/api/games/g1/ddl/links")
+        .send({ links: `${A}\n${B}` })
         .expect(502);
-      expect(res.body.error).toBe("TorBox: quota");
+      expect(res.body.error).toBe("Real-Debrid: down; TorBox: quota");
+      expect(storage.updateGameStatus).not.toHaveBeenCalled();
     });
 
     it("skips a TorBox downloader in link-only mode", async () => {

@@ -198,6 +198,7 @@ ddlRouter.post("/links", sensitiveEndpointLimiter, async (req, res) => {
       groups.set(downloader.id, group);
     }
 
+    const failures: string[] = [];
     const jobs: Array<{ downloaderId: string; provider: string; links: number; id: string }> = [];
     for (const { downloader, links } of groups.values()) {
       const result = await clientFor(downloader).addLinks({
@@ -207,8 +208,9 @@ ddlRouter.post("/links", sensitiveEndpointLimiter, async (req, res) => {
         password: prepared.data.archivePassword,
       });
       if (!result.success || !result.id) {
-        // Earlier jobs are already running and tracked; report which provider failed.
-        return res.status(502).json({ error: `${providerName(downloader)}: ${result.message}` });
+        // Keep going: other providers' jobs must still start and be tracked.
+        failures.push(`${providerName(downloader)}: ${result.message}`);
+        continue;
       }
       await storage.addGameDownload({
         gameId: game.id,
@@ -225,9 +227,16 @@ ddlRouter.post("/links", sensitiveEndpointLimiter, async (req, res) => {
         id: result.id,
       });
     }
+    if (jobs.length === 0) return res.status(502).json({ error: failures.join("; ") });
     await storage.updateGameStatus(game.id, { status: "downloading" }, { preserveCurated: true });
     await storage.updateGameSearchResultsAvailable(game.id, false);
-    return res.json({ success: true, id: jobs[0]?.id, links: prepared.links.length, jobs });
+    return res.json({
+      success: true,
+      id: jobs[0]?.id,
+      links: prepared.links.length,
+      jobs,
+      failures,
+    });
   } catch (error) {
     logger.error({ error }, "error adding direct-download links");
     return res.status(502).json({ error: "Could not send the links to the debrid service" });

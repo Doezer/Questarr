@@ -128,7 +128,8 @@ async function searchIndexersOnce(
   const enabledIndexers = await storage.getEnabledIndexers();
   // FitGirl is a built-in source: a search with no indexer at all still looks there
   // FitGirl results are PC (4000) repacks: skip them when the caller filters on other categories
-  const wantsPc = !options.category?.length || options.category.includes("4000");
+  const wantsPc =
+    !options.category?.length || options.category.some((c) => c === "4000" || c === "4050");
   const withFitGirl = isFitGirlSearchEnabled() && !!options.query && wantsPc;
 
   if (enabledIndexers.length === 0 && !withFitGirl) {

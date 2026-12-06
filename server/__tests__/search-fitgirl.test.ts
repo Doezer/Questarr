@@ -69,6 +69,12 @@ describe("search with the FitGirl source", () => {
     expect(fitgirl.searchFitGirl).not.toHaveBeenCalled();
   });
 
+  it("keeps FitGirl for the PC games category", async () => {
+    fitgirl.searchFitGirl.mockResolvedValue([repack]);
+    const result = await searchAllIndexers({ query: "hades", category: ["4050"] });
+    expect(result.items).toEqual([repack]);
+  });
+
   it("keeps FitGirl for PC category filters", async () => {
     fitgirl.searchFitGirl.mockResolvedValue([repack]);
     const result = await searchAllIndexers({ query: "hades", category: ["4000"] });

@@ -36,14 +36,16 @@ export class RssService {
     const feeds = await storage.getAllRssFeeds();
     if (feeds.length === 0) {
       rssLogger.info("Seeding default RSS feeds...");
-      for (const preset of DEFAULT_RSS_FEEDS) {
-        await storage.addRssFeed({
-          ...preset,
-          type: "preset",
-          enabled: true,
-          mapping: { titleField: "title", linkField: "link" },
-        });
-      }
+      await Promise.all(
+        DEFAULT_RSS_FEEDS.map((preset) =>
+          storage.addRssFeed({
+            ...preset,
+            type: "preset",
+            enabled: true,
+            mapping: { titleField: "title", linkField: "link" },
+          })
+        )
+      );
     }
   }
 
@@ -294,7 +296,9 @@ export class RssService {
     }
 
     // The version splitter can leave a dangling "(" or "[" behind
-    return name.replace(/[\s([\-–]+$/, "").trim();
+    let end = name.length;
+    while (end > 0 && " \t\n([-–".includes(name.charAt(end - 1))) end--;
+    return name.slice(0, end).trim();
   }
 }
 

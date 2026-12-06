@@ -1527,7 +1527,7 @@ export class ImportManager {
               downloadId,
               game,
               config.libraryRoot || "/data",
-              plan.destinationExists
+              plan.destinationExists && !replacement?.samePath
             );
           }
           // An update or DLC in a subfolder does not move the game's own entry.
@@ -1985,7 +1985,7 @@ export class ImportManager {
                 downloadId,
                 current,
                 config.libraryRoot || "/data",
-                planToExecute.destinationExists
+                planToExecute.destinationExists && !replacement?.samePath
               );
             }
             // An update or DLC in a subfolder does not move the game's own entry.

@@ -40,7 +40,8 @@ describe("RssService", () => {
   it("seeds the FitGirl and DODI feeds on a fresh install", async () => {
     vi.mocked(storage.getAllRssFeeds).mockResolvedValue([]);
     await rssService.initialize();
-    const urls = vi.mocked(storage.addRssFeed).mock.calls.map(([f]) => f.url);
+    expect(storage.addRssFeeds).toHaveBeenCalledTimes(1);
+    const urls = vi.mocked(storage.addRssFeeds).mock.calls[0]![0].map((f) => f.url);
     expect(urls).toEqual(["https://fitgirl-repacks.site/feed/", "https://dodi-repacks.site/feed/"]);
   });
 
@@ -50,10 +51,12 @@ describe("RssService", () => {
     await svc.matchGame(
       "880- Cyberpunk 2077: Ultimate Edition (v2.5 HotFix + All DLCs + MULTi19) (From 67.7 GB) [DODI Repack]"
     );
+    await svc.matchGame("1942 - Complete Edition [FitGirl Repack]");
     await svc.matchGame("2367- Thief The Dark Project Remastered (v1.0 + MULTi9) [DODI Repack]");
     const queries = vi.mocked(igdbClient.searchGames).mock.calls.map(([q]) => q);
     expect(queries).toEqual([
       "Cyberpunk 2077: Ultimate Edition",
+      "1942", // a number that is the game's name outside DODI feeds
       "Thief The Dark Project Remastered",
     ]);
   });

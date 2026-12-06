@@ -36,15 +36,14 @@ export class RssService {
     const feeds = await storage.getAllRssFeeds();
     if (feeds.length === 0) {
       rssLogger.info("Seeding default RSS feeds...");
-      await Promise.all(
-        DEFAULT_RSS_FEEDS.map((preset) =>
-          storage.addRssFeed({
-            ...preset,
-            type: "preset",
-            enabled: true,
-            mapping: { titleField: "title", linkField: "link" },
-          })
-        )
+      // One statement: a failure cannot leave only one of the defaults behind
+      await storage.addRssFeeds(
+        DEFAULT_RSS_FEEDS.map((preset) => ({
+          ...preset,
+          type: "preset",
+          enabled: true,
+          mapping: { titleField: "title", linkField: "link" },
+        }))
       );
     }
   }
@@ -275,7 +274,10 @@ export class RssService {
     // Remove "FitGirl Repack" etc.
     name = name.replace(/FitGirl Repack/i, "");
     // DODI titles start with a post number ("880- Cyberpunk 2077 ...") and end with "[DODI Repack]"
-    name = name.replace(/^\s*\d+\s*-\s+/, "").replace(/DODI Repack/i, "");
+    // Only DODI numbers its posts: a leading number on other feeds can be part of the game name
+    if (/DODI Repack/i.test(name)) {
+      name = name.replace(/^\s*\d+\s*-\s+/, "").replace(/DODI Repack/i, "");
+    }
 
     // Split by common separators like " v1.0", " - ", " (2024)"
     const separators = [

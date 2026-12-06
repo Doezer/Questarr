@@ -109,6 +109,7 @@ import {
   type UpgradePolicy,
 } from "@shared/schema";
 import { resolveTargetPlatform } from "@shared/title-utils";
+import { canFetchHosterLinks } from "@shared/downloader-types";
 import { type XrelGameStatus } from "@shared/xrel-types";
 import StatusBadge from "./StatusBadge";
 import { SyncedStatusNote } from "./SyncedStatusNote";
@@ -557,11 +558,11 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const [selectedScreenshotIndex, setSelectedScreenshotIndex] = useState<number | null>(null);
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [ddlOpen, setDdlOpen] = useState(false);
-  // Pasting direct links needs a Real-Debrid downloader to hand them to.
+  // Pasting direct links needs a debrid downloader (Real-Debrid, or TorBox copying locally).
   const { data: enabledDownloaders } = useQuery<Downloader[]>({
     queryKey: ["/api/downloaders/enabled"],
   });
-  const hasRealDebrid = enabledDownloaders?.some((d) => d.type === "realdebrid") ?? false;
+  const hasDebrid = enabledDownloaders?.some(canFetchHosterLinks) ?? false;
   const [isSummaryExpanded, setIsSummaryExpanded] = useState(false);
   const [targetPlatformValue, setTargetPlatformValue] = useState("default");
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
@@ -1196,7 +1197,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                     <Download className="h-4 w-4" />
                     Download
                   </Button>
-                  {hasRealDebrid && (
+                  {hasDebrid && (
                     <Button
                       variant="secondary"
                       className="h-10 flex-1 gap-2 sm:h-9 sm:flex-none"

@@ -28,6 +28,16 @@ vi.mock("../downloaders/realdebrid.js", () => ({
     addLinks = client.addLinks;
   },
 }));
+const tbClient = {
+  checkLinks: vi.fn(),
+  addLinks: vi.fn(),
+};
+vi.mock("../downloaders/torbox.js", () => ({
+  TorBoxClient: class {
+    checkLinks = tbClient.checkLinks;
+    addLinks = tbClient.addLinks;
+  },
+}));
 vi.mock("../logger.js", () => {
   const l = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   return { logger: l, routesLogger: l };
@@ -116,7 +126,13 @@ describe("direct-download routes", () => {
       .send({ links: "see https://a.example/x and https://a.example/x" })
       .expect(200);
     expect(client.expandLinks).toHaveBeenCalledWith(["https://a.example/x"], undefined);
-    expect(res.body.links).toEqual([{ link: "https://a.example/x", supported: true }]);
+    expect(res.body.links).toEqual([
+      {
+        link: "https://a.example/x",
+        supported: true,
+        provider: { id: "rd-1", type: "realdebrid", name: "Real-Debrid" },
+      },
+    ]);
   });
 
   it("passes a container file to the client", async () => {
@@ -139,7 +155,12 @@ describe("direct-download routes", () => {
         title: "Custom",
       })
       .expect(200);
-    expect(res.body).toEqual({ success: true, id: "ddlabc", links: 2 });
+    expect(res.body).toEqual({
+      success: true,
+      id: "ddlabc",
+      links: 2,
+      jobs: [{ downloaderId: "rd-1", provider: "Real-Debrid", links: 2, id: "ddlabc" }],
+    });
     expect(client.addLinks).toHaveBeenCalledWith({
       gameId: "g1",
       title: "Custom",
@@ -174,5 +195,94 @@ describe("direct-download routes", () => {
       .post("/api/games/g1/ddl/check")
       .send({ links: "https://a.example/x" })
       .expect(502);
+  });
+
+  describe("with Real-Debrid and TorBox", () => {
+    const TB = {
+      id: "tb-1",
+      type: "torbox",
+      enabled: true,
+      priority: 2,
+      settings: JSON.stringify({ fetchMode: "local" }),
+    };
+    const A = "https://rapidgator.example/a";
+    const B = "https://other.example/b";
+
+    beforeEach(() => {
+      vi.mocked(storage.getEnabledDownloaders).mockResolvedValue([RD, TB] as never);
+      client.checkLinks.mockImplementation(async (links: string[]) =>
+        links.map((link) =>
+          link === A
+            ? { link, supported: true }
+            : { link, supported: false, error: "Host not supported by Real-Debrid" }
+        )
+      );
+      tbClient.checkLinks.mockImplementation(async (links: string[]) =>
+        links.map((link) => ({ link, supported: link === B, error: "no" }))
+      );
+    });
+
+    it("assigns each link to the first provider that supports its host", async () => {
+      const res = await request(makeApp())
+        .post("/api/games/g1/ddl/check")
+        .send({ links: `${A}\n${B}\nhttps://nobody.example/c` })
+        .expect(200);
+      expect(res.body.links.map((l: { provider?: { name: string } }) => l.provider?.name)).toEqual([
+        "Real-Debrid",
+        "TorBox",
+        undefined,
+      ]);
+      expect(res.body.links[2]).toMatchObject({ supported: false });
+      // Only what Real-Debrid refused is asked of TorBox.
+      expect(tbClient.checkLinks).toHaveBeenCalledWith([B, "https://nobody.example/c"]);
+    });
+
+    it("starts one job per provider and tracks each against the game", async () => {
+      client.addLinks.mockResolvedValue({ success: true, id: "ddlrd", message: "ok" });
+      tbClient.addLinks.mockResolvedValue({ success: true, id: "ddltb", message: "ok" });
+      const res = await request(makeApp())
+        .post("/api/games/g1/ddl/links")
+        .send({ links: `${A}\n${B}` })
+        .expect(200);
+      expect(res.body.jobs).toEqual([
+        { downloaderId: "rd-1", provider: "Real-Debrid", links: 1, id: "ddlrd" },
+        { downloaderId: "tb-1", provider: "TorBox", links: 1, id: "ddltb" },
+      ]);
+      expect(client.addLinks).toHaveBeenCalledWith(expect.objectContaining({ links: [A] }));
+      expect(tbClient.addLinks).toHaveBeenCalledWith(expect.objectContaining({ links: [B] }));
+      expect(storage.addGameDownload).toHaveBeenCalledTimes(2);
+    });
+
+    it("names the provider that failed", async () => {
+      client.addLinks.mockResolvedValue({ success: true, id: "ddlrd", message: "ok" });
+      tbClient.addLinks.mockResolvedValue({ success: false, message: "quota" });
+      const res = await request(makeApp())
+        .post("/api/games/g1/ddl/links")
+        .send({ links: `${A}\n${B}` })
+        .expect(502);
+      expect(res.body.error).toBe("TorBox: quota");
+    });
+
+    it("skips a TorBox downloader in link-only mode", async () => {
+      vi.mocked(storage.getEnabledDownloaders).mockResolvedValue([
+        RD,
+        { ...TB, settings: null },
+      ] as never);
+      client.addLinks.mockResolvedValue({ success: true, id: "ddlrd", message: "ok" });
+      await request(makeApp())
+        .post("/api/games/g1/ddl/links")
+        .send({ links: `${A}\n${B}` })
+        .expect(200);
+      expect(tbClient.addLinks).not.toHaveBeenCalled();
+      expect(client.addLinks).toHaveBeenCalledWith(expect.objectContaining({ links: [A, B] }));
+    });
+
+    it("refuses a container when only TorBox is configured", async () => {
+      vi.mocked(storage.getEnabledDownloaders).mockResolvedValue([TB] as never);
+      await request(makeApp())
+        .post("/api/games/g1/ddl/check")
+        .send({ containerBase64: Buffer.from("DLC").toString("base64") })
+        .expect(400);
+    });
   });
 });

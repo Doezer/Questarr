@@ -22,6 +22,7 @@ interface LinkCheck {
   link: string;
   supported: boolean;
   host?: string;
+  provider?: { id: string; type: string; name: string };
   filename?: string;
   filesize?: number;
   error?: string;
@@ -88,11 +89,15 @@ export default function AddDdlLinksDialog({
   const sendMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", `/api/games/${game.id}/ddl/links`, await buildBody());
-      return (await res.json()) as { links: number };
+      return (await res.json()) as {
+        links: number;
+        jobs?: Array<{ provider: string; links: number }>;
+      };
     },
     onSuccess: (data) => {
+      const providers = [...new Set((data.jobs ?? []).map((job) => job.provider))];
       toast({
-        title: "Links sent to Real-Debrid",
+        title: providers.length > 0 ? `Links sent to ${providers.join(" and ")}` : "Links sent",
         description: `${data.links} link${data.links === 1 ? "" : "s"} are being downloaded.`,
       });
       void queryClient.invalidateQueries({ queryKey: ["/api/downloads"] });
@@ -119,8 +124,9 @@ export default function AddDdlLinksDialog({
         <DialogHeader>
           <DialogTitle>Add download links</DialogTitle>
           <DialogDescription>
-            Paste the file-hoster links for {game.title}, or attach a DLC container. Real-Debrid
-            fetches them, then Questarr imports the files.
+            Paste the file-hoster links for {game.title}, or attach a DLC container. Your debrid
+            services fetch them, each link going to the first one that supports its host, then
+            Questarr imports the files.
           </DialogDescription>
         </DialogHeader>
 
@@ -202,6 +208,9 @@ export default function AddDdlLinksDialog({
                   <span className="min-w-0 break-all">
                     {check.filename ?? check.link}
                     {check.filesize ? ` (${formatSize(check.filesize)})` : ""}
+                    {check.provider ? (
+                      <span className="text-muted-foreground"> via {check.provider.name}</span>
+                    ) : null}
                     {check.error ? (
                       <span className="text-destructive"> - {check.error}</span>
                     ) : null}
@@ -236,7 +245,7 @@ export default function AddDdlLinksDialog({
             ) : (
               <Link2 className="h-4 w-4" />
             )}
-            Send to Real-Debrid
+            Send links
           </Button>
         </DialogFooter>
       </DialogContent>

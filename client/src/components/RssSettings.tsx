@@ -143,7 +143,7 @@ export default function RssSettings() {
                 onCheckedChange={setNewFeedLinks}
               />
               <Label htmlFor="new-feed-links" className="text-sm font-normal">
-                Items carry file-hoster download links (send them to Real-Debrid)
+                Items carry file-hoster download links (send them to your debrid service)
               </Label>
             </div>
           </div>

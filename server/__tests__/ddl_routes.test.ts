@@ -161,6 +161,7 @@ describe("direct-download routes", () => {
       links: 2,
       jobs: [{ downloaderId: "rd-1", provider: "Real-Debrid", links: 2, id: "ddlabc" }],
       failures: [],
+      failedLinks: [],
     });
     expect(client.addLinks).toHaveBeenCalledWith({
       gameId: "g1",
@@ -234,6 +235,7 @@ describe("direct-download routes", () => {
         undefined,
       ]);
       expect(res.body.links[2]).toMatchObject({ supported: false });
+      expect(res.body.split).toBe(true);
       // Only what Real-Debrid refused is asked of TorBox.
       expect(tbClient.checkLinks).toHaveBeenCalledWith([B, "https://nobody.example/c"]);
     });
@@ -262,6 +264,7 @@ describe("direct-download routes", () => {
         .send({ links: `${A}\n${B}` })
         .expect(200);
       expect(res.body.failures).toEqual(["TorBox: quota"]);
+      expect(res.body.failedLinks).toEqual([B]);
       expect(res.body.jobs).toHaveLength(1);
       expect(storage.addGameDownload).toHaveBeenCalledTimes(1);
       expect(storage.updateGameStatus).toHaveBeenCalled();
@@ -290,6 +293,12 @@ describe("direct-download routes", () => {
         .expect(200);
       expect(tbClient.addLinks).not.toHaveBeenCalled();
       expect(client.addLinks).toHaveBeenCalledWith(expect.objectContaining({ links: [A, B] }));
+    });
+
+    it("rejects more links than the limit even without Real-Debrid", async () => {
+      vi.mocked(storage.getEnabledDownloaders).mockResolvedValue([TB] as never);
+      const links = Array.from({ length: 501 }, (_, i) => `https://host.example/${i}`).join("\n");
+      await request(makeApp()).post("/api/games/g1/ddl/check").send({ links }).expect(400);
     });
 
     it("refuses a container when only TorBox is configured", async () => {

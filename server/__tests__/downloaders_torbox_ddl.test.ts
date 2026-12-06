@@ -177,6 +177,43 @@ describe("TorBox direct links", () => {
     await expect(fs.stat(path.join(stagingRoot, added.id!, STAGING_MARKER))).rejects.toThrow();
   });
 
+  it("takes a multi-file web download as a zip of unknown size", async () => {
+    FILES["https://host.example/multi"] = { id: 13, name: "pack", body: "ZIPDATA!!" };
+    mockTorBox({});
+    const base = safeFetchMock.getMockImplementation()!;
+    safeFetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (new URL(url).pathname.endsWith("/webdl/mylist") && url.includes("id=13")) {
+        return envelope({
+          id: 13,
+          name: "pack",
+          size: 3,
+          download_state: "cached",
+          download_finished: true,
+          download_present: true,
+          files: [
+            { id: 1, name: "a.bin", size: 1 },
+            { id: 2, name: "b.bin", size: 2 },
+          ],
+        });
+      }
+      return base(url, init);
+    });
+    const client = new TorBoxClient(createDownloader());
+    const added = await client.addLinks({
+      gameId: "g1",
+      title: "T",
+      links: ["https://host.example/multi"],
+    });
+    await waitFor(async () => {
+      const s = await client.getDownloadStatus(added.id!);
+      return s?.status === "completed" ? s : null;
+    });
+    expect(await fs.readFile(path.join(stagingRoot, added.id!, "pack.zip"), "utf8")).toBe(
+      "ZIPDATA!!"
+    );
+    delete FILES["https://host.example/multi"];
+  });
+
   it("checks links against TorBox's hoster list", async () => {
     mockTorBox();
     const checks = await new TorBoxClient(createDownloader()).checkLinks([

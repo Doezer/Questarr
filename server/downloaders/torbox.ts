@@ -475,11 +475,14 @@ export class TorBoxClient implements DownloaderClient {
       downloaderId: this.downloader.id,
       job,
       prepare: async (link) => {
-        const created = await this.call<{ webdownload_id?: number }>("/webdl/createwebdownload", {
-          method: "POST",
-          body: this.form({ link, as_queued: "false" }),
-          signal: job.abort.signal,
-        } as RequestInit);
+        const created = await this.call<{ webdownload_id?: number }>(
+          "/webdl/createwebdownload",
+          {
+            method: "POST",
+            body: this.form({ link, as_queued: "false" }),
+          } as RequestInit,
+          { signal: job.abort.signal }
+        );
         if (created?.webdownload_id === undefined) {
           throw new Error("TorBox queued the link instead of starting it (active download limit)");
         }
@@ -495,9 +498,13 @@ export class TorBoxClient implements DownloaderClient {
         if (typeof url !== "string" || url.length === 0) {
           throw new Error("TorBox returned no download link");
         }
-        const size = file?.size ?? item.size ?? 0;
+        // Several files come back as one zip of unknown size: no size check, an archive name.
+        const singleFile = (item.files?.length ?? 0) === 1 ? file : undefined;
+        const size = singleFile ? (singleFile.size ?? item.size ?? 0) : 0;
         return {
-          filename: file?.short_name ?? file?.name ?? item.name ?? "",
+          filename: singleFile
+            ? (singleFile.short_name ?? singleFile.name ?? item.name ?? "")
+            : `${item.name ?? item.id}.zip`,
           size,
           save: (target, dir) => copyRemoteFile({ url, size, label: "TorBox" }, target, dir, job),
         };

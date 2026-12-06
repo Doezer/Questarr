@@ -154,6 +154,12 @@ async function prepare(req: { body: unknown }, res: Response) {
   const links = expander
     ? await new RealDebridClient(expander).expandLinks(pasted, container)
     : pasted;
+  if (links.length > DDL_MAX_LINKS) {
+    res
+      .status(400)
+      .json({ error: `Too many links (${links.length}); the limit is ${DDL_MAX_LINKS}` });
+    return null;
+  }
   if (links.length === 0) {
     res.status(400).json({ error: "No links found" });
     return null;
@@ -167,9 +173,12 @@ ddlRouter.post("/check", sensitiveEndpointLimiter, async (req, res) => {
     if (!(await resolveGame(req, res))) return;
     const prepared = await prepare(req, res);
     if (!prepared) return;
+    const assigned = await assignLinks(prepared.providers, prepared.links, { forceCheck: true });
     return res.json({
-      links: await assignLinks(prepared.providers, prepared.links, { forceCheck: true }),
+      links: assigned,
       limit: DDL_MAX_LINKS,
+      // Links of one archive set sent to different services cannot be extracted together.
+      split: new Set(assigned.map((l) => l.provider?.id).filter(Boolean)).size > 1,
     });
   } catch (error) {
     logger.error({ error }, "error checking direct-download links");
@@ -199,6 +208,7 @@ ddlRouter.post("/links", sensitiveEndpointLimiter, async (req, res) => {
     }
 
     const failures: string[] = [];
+    const failedLinks: string[] = [];
     const jobs: Array<{ downloaderId: string; provider: string; links: number; id: string }> = [];
     for (const { downloader, links } of groups.values()) {
       const result = await clientFor(downloader).addLinks({
@@ -210,6 +220,7 @@ ddlRouter.post("/links", sensitiveEndpointLimiter, async (req, res) => {
       if (!result.success || !result.id) {
         // Keep going: other providers' jobs must still start and be tracked.
         failures.push(`${providerName(downloader)}: ${result.message}`);
+        failedLinks.push(...links);
         continue;
       }
       await storage.addGameDownload({
@@ -236,6 +247,8 @@ ddlRouter.post("/links", sensitiveEndpointLimiter, async (req, res) => {
       links: prepared.links.length,
       jobs,
       failures,
+      // Links whose job did not start, so a retry never repeats the ones that did.
+      failedLinks,
     });
   } catch (error) {
     logger.error({ error }, "error adding direct-download links");

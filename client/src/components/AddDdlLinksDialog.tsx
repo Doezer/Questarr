@@ -62,6 +62,7 @@ export default function AddDdlLinksDialog({
   const [password, setPassword] = useState("");
   const [container, setContainer] = useState<File | null>(null);
   const [checks, setChecks] = useState<LinkCheck[] | null>(null);
+  const [split, setSplit] = useState(false);
 
   const pastedCount = useMemo(() => extractHosterLinks(text).length, [text]);
   const hasInput = pastedCount > 0 || container !== null;
@@ -75,9 +76,12 @@ export default function AddDdlLinksDialog({
   const checkMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", `/api/games/${game.id}/ddl/check`, await buildBody());
-      return (await res.json()) as { links: LinkCheck[] };
+      return (await res.json()) as { links: LinkCheck[]; split?: boolean };
     },
-    onSuccess: (data) => setChecks(data.links),
+    onSuccess: (data) => {
+      setChecks(data.links);
+      setSplit(data.split === true);
+    },
     onError: (error: Error) =>
       toast({
         title: "Could not check the links",
@@ -93,6 +97,7 @@ export default function AddDdlLinksDialog({
         links: number;
         jobs?: Array<{ provider: string; links: number }>;
         failures?: string[];
+        failedLinks?: string[];
       };
     },
     onSuccess: (data) => {
@@ -106,10 +111,17 @@ export default function AddDdlLinksDialog({
       });
       void queryClient.invalidateQueries({ queryKey: ["/api/downloads"] });
       void queryClient.invalidateQueries({ queryKey: ["/api/games"] });
+      setChecks(null);
+      setSplit(false);
+      if (data.failedLinks?.length) {
+        // Keep only what did not start (and the password), so a retry never repeats the rest.
+        setText(data.failedLinks.join("\n"));
+        setContainer(null);
+        return;
+      }
       setText("");
       setPassword("");
       setContainer(null);
-      setChecks(null);
       onOpenChange(false);
     },
     onError: (error: Error) =>
@@ -130,7 +142,7 @@ export default function AddDdlLinksDialog({
           <DialogDescription>
             Paste the file-hoster links for {game.title}, or attach a DLC container. Your debrid
             services fetch them, each link going to the first one that supports its host, then
-            Questarr imports the files.
+            Questarr imports the files. DLC containers need a Real-Debrid downloader.
           </DialogDescription>
         </DialogHeader>
 
@@ -194,6 +206,12 @@ export default function AddDdlLinksDialog({
             />
           </div>
 
+          {split && (
+            <p className="text-xs text-amber-500" role="status">
+              These links are split across several services. Multi-part archives split this way are
+              staged separately and may need a manual import.
+            </p>
+          )}
           {checks && (
             <ul className="max-h-48 space-y-1 overflow-y-auto rounded-md border p-2 text-sm">
               {checks.map((check) => (

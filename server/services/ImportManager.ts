@@ -89,6 +89,12 @@ export const ARCHIVE_PASSWORD_REQUIRED_PREFIX = "ARCHIVE_PASSWORD_REQUIRED:";
 export class IncompleteScanError extends Error {}
 
 /** Thrown when the files an import extracted are flagged by the security scan. */
+/** Files in a folder as relative path -> size and time, so changes can be told apart later. */
+interface FileSnapshot {
+  files: Map<string, string>;
+  complete: boolean;
+}
+
 class ExtractedContentFlaggedError extends Error {
   constructor(
     readonly scanResult: ScanResult,
@@ -777,10 +783,8 @@ export class ImportManager {
    * The files a folder holds, as paths relative to it, or null when it is absent or empty. A
    * folder that cannot be read comes back as incomplete, so nothing is moved out of it by mistake.
    */
-  private async snapshotFiles(
-    dir: string
-  ): Promise<{ files: Set<string>; complete: boolean } | null> {
-    const files = new Set<string>();
+  private async snapshotFiles(dir: string): Promise<FileSnapshot | null> {
+    const files = new Map<string, string>();
     let complete = true;
     const walk = async (current: string): Promise<void> => {
       let entries: import("node:fs").Dirent[];
@@ -794,7 +798,10 @@ export class ImportManager {
         entries.map(async (entry) => {
           const full = path.join(current, entry.name);
           if (entry.isDirectory()) await walk(full);
-          else files.add(path.relative(dir, full));
+          else {
+            const stat = await fs.stat(full).catch(() => null);
+            files.set(path.relative(dir, full), stat ? `${stat.size}:${stat.mtimeMs}` : "?");
+          }
         })
       );
     };
@@ -1176,7 +1183,7 @@ export class ImportManager {
     downloadId: string,
     game: { title: string; userId?: string | null },
     libraryRoot: string,
-    before: { files: Set<string>; complete: boolean } | null
+    before: FileSnapshot | null
   ): Promise<void> {
     const scan = await this.securityScanService.scan(result.destDir);
     if (scan.blocked) {
@@ -1229,7 +1236,7 @@ export class ImportManager {
     game: { title: string; userId?: string | null },
     scan: ScanResult,
     libraryRoot: string,
-    before: { files: Set<string>; complete: boolean } | null
+    before: FileSnapshot | null
   ): Promise<void> {
     if (!before) {
       await this.quarantineDownload(downloadId, game, destDir, scan, libraryRoot);
@@ -1237,7 +1244,15 @@ export class ImportManager {
     }
     if (!before.complete) throw new Error("Destination could not be read before extraction");
     const after = await this.snapshotFiles(destDir);
-    const added = [...(after?.files ?? [])].filter((rel) => !before.files.has(rel));
+    // A file that was there and is gone was moved by the import (sorting extras): what now sits
+    // at new paths cannot be told from the import's own, so nothing is moved.
+    if ([...before.files.keys()].some((rel) => !after?.files.has(rel))) {
+      throw new Error("Existing files moved during extraction");
+    }
+    // A file at a known path with a changed size or time was overwritten by the import.
+    const added = [...(after?.files ?? new Map<string, string>())]
+      .filter(([rel, signature]) => before.files.get(rel) !== signature)
+      .map(([rel]) => rel);
     const staging = path.join(
       path.dirname(libraryRoot),
       ".questarr-quarantine-staging",

@@ -594,6 +594,21 @@ describe("ImportManager.reportLeftoverArchives", () => {
       );
     });
 
+    it("quarantines an extracted file that overwrote one already in the folder", async () => {
+      const scan = vi
+        .fn()
+        .mockResolvedValueOnce({ blocked: false })
+        .mockResolvedValueOnce({ blocked: true, source: "clamav", reason: "Win.Trojan FOUND" });
+      const { destDir, storage } = await importWithScan(scan, "game.exe");
+
+      expect(await fs.pathExists(path.join(destDir, "game.exe"))).toBe(false);
+      expect(storage.updateGameDownloadStatus).toHaveBeenCalledWith(
+        "dl-1",
+        "quarantined",
+        "Win.Trojan FOUND"
+      );
+    });
+
     it("still quarantines when the destination folder existed but was empty", async () => {
       const scan = vi
         .fn()

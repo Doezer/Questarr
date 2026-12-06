@@ -1525,11 +1525,11 @@ export class ImportManager {
         game,
         async () => {
           // Held across the probe, extraction and scan, like a confirmed import does: another
-          // game's import into the same folder must not write into it in between, or a
-          // detection here would quarantine its files too.
-          const releaseDestination = needsExtraction
-            ? await this.acquireDestinationLock(await canonicalDestination(plan.proposedPath))
-            : undefined;
+          // game's import into the same folder, extracting or not, must not write into it in between,
+          // or a detection here would quarantine its files too.
+          const releaseDestination = await this.acquireDestinationLock(
+            await canonicalDestination(plan.proposedPath)
+          );
           try {
             // Read now, after an upgrade has set the old version aside: whatever is at the
             // destination before extraction is not the import's own, and is never quarantined.
@@ -1557,7 +1557,7 @@ export class ImportManager {
               ? { ...transferred, libraryEntry: game.libraryPath ?? plan.addonGameFolder }
               : transferred;
           } finally {
-            releaseDestination?.();
+            releaseDestination();
           }
         }
       );

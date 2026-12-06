@@ -69,6 +69,12 @@ describe("searchFitGirl", () => {
     });
   });
 
+  it("reads sizes written with an approximation marker", async () => {
+    reply(feed(post("Hades", `<p>Repack Size: from ~20.6 GB</p><a href="${MAGNET}">m</a>`)));
+    const items = await searchFitGirl("hades");
+    expect(items?.[0]?.size).toBe(Math.round(20.6 * 1024 ** 3));
+  });
+
   it("skips a post without a magnet", async () => {
     reply(feed(post("Hades", "<p>no mirrors yet</p>")));
     expect(await searchFitGirl("hades")).toEqual([]);

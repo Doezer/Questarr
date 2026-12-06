@@ -67,7 +67,9 @@ function parseRepackSize(content: string): number | undefined {
     .filter(Boolean);
   const unitAt = words.findIndex((word) => ["GB", "MB"].includes(word.toUpperCase()));
   const value =
-    unitAt > 0 ? Number.parseFloat((words[unitAt - 1] ?? "").replace(",", ".")) : Number.NaN;
+    unitAt > 0
+      ? Number.parseFloat((words[unitAt - 1] ?? "").replaceAll(/[^\d.,]/g, "").replace(",", "."))
+      : Number.NaN;
   if (!Number.isFinite(value)) return undefined;
   const unit = words[unitAt]?.toUpperCase() === "MB" ? 1024 ** 2 : 1024 ** 3;
   return Math.round(value * unit);

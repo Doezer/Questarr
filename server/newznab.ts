@@ -240,6 +240,26 @@ class NewznabClient {
    *
    * @throws When URL validation, the request, or response parsing fails.
    */
+  private applyCategoryFilter(
+    results: NewznabResult[],
+    params: NewznabSearchParams,
+    indexer: Indexer
+  ): NewznabResult[] {
+    if (!params.category || params.category.length === 0) return results;
+    const filteredResults = filterByRequestedCategories(results, params.category);
+    if (filteredResults.length < results.length) {
+      routesLogger.info(
+        {
+          indexer: indexer.name,
+          filtered: results.length - filteredResults.length,
+          remaining: filteredResults.length,
+        },
+        "filtered newznab results by category"
+      );
+    }
+    return filteredResults;
+  }
+
   async search(
     indexer: Indexer,
     params: NewznabSearchParams,
@@ -295,7 +315,7 @@ class NewznabClient {
 
       const data = parser.parse(xmlText);
 
-      let results = parseRssItems(data, indexer);
+      const results = parseRssItems(data, indexer);
 
       routesLogger.info(
         { indexer: indexer.name, count: results.length },
@@ -303,22 +323,7 @@ class NewznabClient {
       );
 
       // Filter results by category if specific categories were requested
-      if (params.category && params.category.length > 0) {
-        const initialCount = results.length;
-        results = filterByRequestedCategories(results, params.category);
-        if (results.length < initialCount) {
-          routesLogger.info(
-            {
-              indexer: indexer.name,
-              filtered: initialCount - results.length,
-              remaining: results.length,
-            },
-            "filtered newznab results by category"
-          );
-        }
-      }
-
-      return results;
+      return this.applyCategoryFilter(results, params, indexer);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       const errorDetails = {

@@ -1553,10 +1553,7 @@ export class QBittorrentClient implements DownloaderClient {
   ): Promise<Response> {
     const url = this.getBaseUrl() + path;
 
-    let requestBody: BodyInit | undefined;
-    if (method !== "GET" && body !== undefined) {
-      requestBody = typeof body === "string" ? body : new Uint8Array(body);
-    }
+    const requestBody = toRequestBody(method, body);
 
     const headers: Record<string, string> = {
       "User-Agent": "Questarr/1.0",
@@ -1579,14 +1576,7 @@ export class QBittorrentClient implements DownloaderClient {
 
     // Once authenticated, every request replays the session cookie -- require the
     // resolved URL to stay HTTPS through any redirect whenever it started out HTTPS.
-    let response = await safeFetch(url, {
-      method,
-      headers,
-      ...(requestBody !== undefined ? { body: requestBody } : {}),
-      signal: AbortSignal.timeout(30000),
-      requireHttps: isHttpsUrl(url),
-    });
-    await logDownloaderDebugResponse("qBittorrent", method, url, response);
+    let response = await sendRequest(method, url, headers, requestBody);
 
     if (response.status === 403 || response.status === 401) {
       // Session expired or unauthorized, re-authenticate
@@ -1600,14 +1590,7 @@ export class QBittorrentClient implements DownloaderClient {
         retryHeaders["Cookie"] = this.cookie;
       }
 
-      response = await safeFetch(url, {
-        method,
-        headers: retryHeaders,
-        ...(requestBody !== undefined ? { body: requestBody } : {}),
-        signal: AbortSignal.timeout(30000),
-        requireHttps: isHttpsUrl(url),
-      });
-      await logDownloaderDebugResponse("qBittorrent", method, url, response);
+      response = await sendRequest(method, url, retryHeaders, requestBody);
 
       if (!response.ok && response.status !== 409) {
         const errorText = await response.text().catch(() => "No error details available");
@@ -1626,4 +1609,26 @@ export class QBittorrentClient implements DownloaderClient {
 
     return response;
   }
+}
+
+function toRequestBody(method: string, body?: string | Buffer): BodyInit | undefined {
+  if (method === "GET" || body === undefined) return undefined;
+  return typeof body === "string" ? body : new Uint8Array(body);
+}
+
+async function sendRequest(
+  method: string,
+  url: string,
+  headers: Record<string, string>,
+  requestBody: BodyInit | undefined
+): Promise<Response> {
+  const response = await safeFetch(url, {
+    method,
+    headers,
+    ...(requestBody !== undefined ? { body: requestBody } : {}),
+    signal: AbortSignal.timeout(30000),
+    requireHttps: isHttpsUrl(url),
+  });
+  await logDownloaderDebugResponse("qBittorrent", method, url, response);
+  return response;
 }

@@ -476,7 +476,9 @@ export class RealDebridClient implements DownloaderClient {
       precheck: () => {
         this.stagingRoot();
       },
-      start: (job) => void this.startJob(job.id, 0, (staging) => this.stageLinks(job, staging)),
+      start: (job) => {
+        this.startJob(job.id, 0, (staging) => this.stageLinks(job, staging));
+      },
     });
   }
 

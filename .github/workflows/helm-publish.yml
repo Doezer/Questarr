@@ -68,7 +68,13 @@ jobs:
           set -euo pipefail
           owner_lc=$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')
           ref="oci://ghcr.io/${owner_lc}/charts"
-          image="ghcr.io/${owner_lc}/questarr:v${APP_VERSION#v}"
+          # The default image comes from the chart's own values, not the workflow owner's namespace.
+          image_repo=$(helm show values charts/questarr | sed -n '/^image:/,/^[^ ]/{s/^  repository: *//p}' | head -n1)
+          if [ -z "${image_repo}" ]; then
+            echo "::error::Could not read image.repository from charts/questarr/values.yaml"
+            exit 1
+          fi
+          image="${image_repo}:v${APP_VERSION#v}"
           # Only a "not found" answer from the registry means the version is free to publish. Any
           # other failure (network, outage, rate limit, auth) must fail the job rather than risk
           # overwriting a released chart version.

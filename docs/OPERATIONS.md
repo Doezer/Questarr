@@ -61,7 +61,7 @@ deployment workflow, and publication remain maintainer actions.
 
 ## Helm chart publication
 
-`helm-publish.yml` publishes the chart to GHCR when `charts/**` changes on `main`, but only if the chart's default image (`ghcr.io/doezer/questarr:v<appVersion>`) already exists. For a stable release the bump PR usually merges before `deploy.yml` has built that image: the job then skips the chart with a warning. After `deploy.yml` finishes, re-run **Helm chart publish** from the Actions tab (`workflow_dispatch`) to publish it.
+`helm-publish.yml` publishes the chart to GHCR when `charts/**` changes on `main`, but only if the chart's default image (`ghcr.io/doezer/questarr:v<appVersion>`) already exists. For a stable release the bump PR usually merges before `deploy.yml` has built that image: the job then skips the chart with a warning. If the image is absent, run **Deploy Web App** from the release commit with the matching `tag` input (for example `v1.7.0`; the input is optional, so leaving it empty does not publish that tag). After the image is published, re-run **Helm chart publish** from the Actions tab (`workflow_dispatch`) to publish the chart.
 
 ## Screenshots in stable releases
 

@@ -230,7 +230,7 @@ describe("ImportManager: replacing the installed version", () => {
         makeImportConfig({
           libraryRoot,
           transferMode: "copy",
-          renamePattern: "{Title}",
+          renamePattern: "{Platform}/{Title}",
           ...configOverrides,
         })
       ),
@@ -321,7 +321,7 @@ describe("ImportManager: replacing the installed version", () => {
   it("side by side: cleans up the old folder after importing to a versioned one", async () => {
     const { manager, storage } = setup({
       upgradeReplaceMode: "delete",
-      renamePattern: "{Title} {Version}",
+      renamePattern: "{Platform}/{Title} {Version}",
     });
 
     await manager.processImport("dl-1", path.join(downloads, RELEASE));
@@ -396,7 +396,7 @@ describe("ImportManager: replacing the installed version", () => {
   it("keeps the game on its previous folder when recording a side by side import fails", async () => {
     const { manager, storage } = setup({
       upgradeReplaceMode: "delete",
-      renamePattern: "{Title} {Version}",
+      renamePattern: "{Platform}/{Title} {Version}",
     });
     storage.getGame.mockResolvedValue({ ...(await storage.getGame("g1")), status: "wanted" });
     storage.updateGameStatus.mockRejectedValue(new Error("database is locked"));
@@ -480,7 +480,7 @@ describe("ImportManager: replacing the installed version", () => {
   it("plans a queued import on the folder the previous import left", async () => {
     const { manager, storage } = setup({
       upgradeReplaceMode: "delete",
-      renamePattern: "{Title} {Version}",
+      renamePattern: "{Platform}/{Title} {Version}",
     });
     const OTHER = "My.Game.v3.0-GRP";
     await writeTree(path.join(downloads, OTHER), { "game.exe": "v3" });

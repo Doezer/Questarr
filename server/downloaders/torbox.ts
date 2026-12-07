@@ -1,7 +1,21 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { isLinkOnlyDownloader } from "../../shared/downloader-types.js";
-import type { Downloader, DownloadStatus, DownloadDetails } from "../../shared/schema.js";
+import parseTorrent from "parse-torrent";
+import {
+  getTorBoxOptions,
+  isLinkOnlyDownloader,
+  TORBOX_SEED_VALUES,
+} from "../../shared/downloader-types.js";
+import type { Downloader, DownloadStatus, DownloadDetails, DdlJob } from "../../shared/schema.js";
+import { DDL_MAX_LINKS } from "../../shared/ddl-links.js";
+import {
+  ddlJobDetails,
+  ddlJobStatus,
+  registerDdlJob,
+  stageDdlParts,
+  type AddLinksInput,
+} from "./ddl-staging.js";
+import { isDdlJobId, type DdlLinkCheck } from "./realdebrid.js";
 import { downloadersLogger } from "../logger.js";
 import { safeFetch } from "../ssrf.js";
 import type {
@@ -21,6 +35,7 @@ import {
   copyRemoteFile,
   finishStaging,
   hasStagingMarker,
+  STAGING_TIMEOUT_MS,
   removeWithCleanup,
   resolveStagedPaths,
   resolveStagingDir,
@@ -39,6 +54,33 @@ const REQUEST_SPACING_MS = IS_TEST ? 0 : 250;
 const RATE_LIMIT_BACKOFF_MS = IS_TEST ? 1 : 2_000;
 const MAX_RATE_LIMIT_RETRIES = 3;
 const LIST_PAGE_SIZE = 1000;
+const DDL_POLL_MS = IS_TEST ? 1 : 5_000;
+const HOSTERS_TTL_MS = 60 * 60 * 1000;
+/** Staging folders are TorBox's integer torrent ids, or "ddl" + 32 hex for a link job. */
+const STAGING_ID = /^(?:[0-9]+|ddl[a-f0-9]{32})$/;
+
+/** A web download (hoster link) as `webdl/mylist` returns it (only the fields used here). */
+interface TorBoxWebDownload {
+  id: number;
+  name?: string;
+  size?: number;
+  progress?: number;
+  download_state?: string;
+  download_finished?: boolean;
+  download_present?: boolean;
+  files?: Array<{ id: number; name: string; short_name?: string; size: number }>;
+}
+
+/** One entry of `webdl/hosters`. */
+interface TorBoxHoster {
+  name?: string;
+  domains?: string[];
+  status?: boolean;
+  note?: string | null;
+  regex?: string;
+}
+
+const hosterCache = new Map<string, { at: number; hosters: TorBoxHoster[] }>();
 
 /** A TorBox torrent as `torrents/mylist` returns it (only the fields used here). */
 interface TorBoxTorrent {
@@ -71,6 +113,15 @@ interface TorBoxReply<T = unknown> {
   status: number;
   body: TorBoxEnvelope<T> | null;
 }
+
+/** Plain-language text for the TorBox error codes a user can act on. */
+const NAMED_ERRORS: Record<string, string> = {
+  DOWNLOAD_NOT_CACHED:
+    'This torrent is not cached on TorBox and "cached torrents only" is on. Turn it off to let TorBox fetch it from peers.',
+  ACTIVE_LIMIT:
+    "TorBox's active download limit is reached. Wait for a download to finish or upgrade the plan.",
+  DOWNLOAD_TOO_LARGE: "This torrent is larger than your TorBox plan allows.",
+};
 
 const nextRequestSlot = new Map<string, number>();
 
@@ -138,16 +189,20 @@ export class TorBoxClient implements DownloaderClient {
       maxRetries: MAX_RATE_LIMIT_RETRIES,
     });
 
-    if (response.status === 401 || response.status === 403) {
-      await response.body?.cancel().catch(() => undefined);
-      throw new Error("TorBox rejected the API key. Check it in the downloader settings.");
-    }
     const text = await response.text().catch(() => "");
     let body: TorBoxEnvelope<T> | null;
     try {
       body = text ? (JSON.parse(text) as TorBoxEnvelope<T>) : null;
     } catch {
       body = null;
+    }
+    // A 403 can also be a plan restriction (e.g. private torrents): only auth codes mean a bad key.
+    const authCodes = ["NO_AUTH", "BAD_TOKEN", "AUTH_ERROR"];
+    if (
+      (response.status === 401 || response.status === 403) &&
+      (!body?.error || authCodes.includes(String(body.error)))
+    ) {
+      throw new Error("TorBox rejected the API key. Check it in the downloader settings.");
     }
     if (response.status >= 500 || (!response.ok && body === null)) {
       throw new Error(`TorBox request failed (HTTP ${response.status})`);
@@ -167,6 +222,8 @@ export class TorBoxClient implements DownloaderClient {
   }
 
   private describeFailure(reply: TorBoxReply): string {
+    const named = NAMED_ERRORS[String(reply.body?.error ?? "")];
+    if (named) return `TorBox: ${named}`;
     const detail = reply.body?.detail || reply.body?.error;
     return `TorBox: ${detail ? String(detail).slice(0, 200) : `request failed (HTTP ${reply.status})`}`;
   }
@@ -216,7 +273,7 @@ export class TorBoxClient implements DownloaderClient {
 
   private stagingDir(torrentId: string): string {
     // TorBox ids are plain integers; anything else is never a staging folder.
-    return resolveStagingDir(this.stagingRoot(), torrentId, /^[0-9]+$/, "TorBox");
+    return resolveStagingDir(this.stagingRoot(), torrentId, STAGING_ID, "TorBox");
   }
 
   private async isStaged(torrentId: string): Promise<boolean> {
@@ -339,6 +396,162 @@ export class TorBoxClient implements DownloaderClient {
     });
   }
 
+  // -- Direct-download (hoster) links ---------------------------------------
+
+  /** TorBox's hoster list, cached for an hour. */
+  private async hosters(): Promise<TorBoxHoster[]> {
+    const cached = hosterCache.get(this.downloader.id);
+    if (cached && Date.now() - cached.at < HOSTERS_TTL_MS) return cached.hosters;
+    const data = await this.call<TorBoxHoster[] | null>("/webdl/hosters");
+    const hosters = Array.isArray(data) ? data : [];
+    hosterCache.set(this.downloader.id, { at: Date.now(), hosters });
+    return hosters;
+  }
+
+  /** Whether TorBox can take each link right now, judged from its hoster list (no download). */
+  async checkLinks(links: string[]): Promise<DdlLinkCheck[]> {
+    let hosters: TorBoxHoster[];
+    try {
+      hosters = await this.hosters();
+    } catch (error) {
+      return links.map((link) => ({ link, supported: false, error: getErrorMessage(error) }));
+    }
+    return links.slice(0, DDL_MAX_LINKS).map((link) => {
+      let hostname = "";
+      try {
+        hostname = new URL(link).hostname.toLowerCase();
+      } catch {
+        return { link, supported: false, error: "Not a valid link" };
+      }
+      const hoster = hosters.find((h) =>
+        (h.domains ?? []).some(
+          (d) => hostname === d.toLowerCase() || hostname.endsWith(`.${d.toLowerCase()}`)
+        )
+      );
+      if (!hoster)
+        return { link, supported: false, host: hostname, error: "Host not supported by TorBox" };
+      if (hoster.status === false) {
+        return {
+          link,
+          supported: false,
+          host: hoster.name ?? hostname,
+          error: `${hoster.name ?? hostname} is unavailable on TorBox right now`,
+        };
+      }
+      return { link, supported: true, host: hoster.name ?? hostname };
+    });
+  }
+
+  /** Registers a job for these links and starts fetching them through TorBox. */
+  addLinks(input: AddLinksInput): Promise<DownloadResult> {
+    return registerDdlJob(this.downloader, input, {
+      label: "TorBox",
+      precheck: () => {
+        if (this.linkOnly) {
+          throw new Error("TorBox is in link-only mode: it cannot fetch hoster links");
+        }
+        this.stagingRoot();
+      },
+      start: (job) => void this.startDdlJob(job),
+    });
+  }
+
+  private startDdlJob(ddl: DdlJob): StagingJob {
+    return beginStagingJob({
+      downloaderId: this.downloader.id,
+      id: ddl.id,
+      bytesTotal: 0,
+      run: (job) => this.stageLinks(ddl, job),
+      label: "TorBox",
+    });
+  }
+
+  /** Waits until TorBox holds the finished web download, then returns it. */
+  private async waitForWebDownload(webId: number, signal: AbortSignal): Promise<TorBoxWebDownload> {
+    const deadline = Date.now() + STAGING_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      signal.throwIfAborted();
+      const data = await this.call<TorBoxWebDownload | TorBoxWebDownload[] | null>(
+        "/webdl/mylist",
+        undefined,
+        { query: { id: String(webId), bypass_cache: "true" }, signal }
+      );
+      const item = Array.isArray(data) ? data[0] : data;
+      if (!item) throw new Error("TorBox no longer lists this download");
+      const state = (item.download_state ?? "").toLowerCase();
+      if (/^(error|failed)/.test(state) || state === "expired") {
+        throw new Error(`TorBox reported status "${item.download_state}"`);
+      }
+      if (item.download_finished === true && item.download_present !== false) return item;
+      await sleep(DDL_POLL_MS, signal);
+    }
+    throw new Error("TorBox did not finish the download in time");
+  }
+
+  private stageLinks(ddl: DdlJob, job: StagingJob): Promise<void> {
+    return stageDdlParts({
+      ddl,
+      dir: this.stagingDir(ddl.id),
+      downloaderId: this.downloader.id,
+      job,
+      prepare: async (link) => {
+        const created = await this.call<{ webdownload_id?: number }>(
+          "/webdl/createwebdownload",
+          {
+            method: "POST",
+            body: this.form({ link, as_queued: "false" }),
+          } as RequestInit,
+          { signal: job.abort.signal }
+        );
+        if (created?.webdownload_id === undefined) {
+          throw new Error("TorBox queued the link instead of starting it (active download limit)");
+        }
+        const item = await this.waitForWebDownload(created.webdownload_id, job.abort.signal);
+        const file = item.files?.[0];
+        const query: Record<string, string> = { token: this.apiKey(), web_id: String(item.id) };
+        if ((item.files?.length ?? 0) === 1 && file) query.file_id = String(file.id);
+        else query.zip_link = "true";
+        const url = await this.call<string>("/webdl/requestdl", undefined, {
+          query,
+          signal: job.abort.signal,
+        });
+        if (typeof url !== "string" || url.length === 0) {
+          throw new Error("TorBox returned no download link");
+        }
+        // Several files come back as one zip of unknown size: no size check, an archive name.
+        const singleFile = (item.files?.length ?? 0) === 1 ? file : undefined;
+        const size = singleFile ? (singleFile.size ?? item.size ?? 0) : 0;
+        return {
+          filename: singleFile
+            ? (singleFile.short_name ?? singleFile.name ?? item.name ?? "")
+            : `${item.name ?? item.id}.zip`,
+          size,
+          save: (target, dir) => copyRemoteFile({ url, size, label: "TorBox" }, target, dir, job),
+        };
+      },
+    });
+  }
+
+  private ddlStatus(ddl: DdlJob, tracked = true): Promise<DownloadStatus> {
+    return ddlJobStatus({
+      downloader: this.downloader,
+      ddl,
+      dir: this.stagingDir(ddl.id),
+      tracked,
+      start: () => this.startDdlJob(ddl),
+    });
+  }
+
+  private async ddlDetails(ddl: DdlJob, tracked = true): Promise<DownloadDetails> {
+    return ddlJobDetails(await this.ddlStatus(ddl, tracked), ddl, this.stagingDir(ddl.id));
+  }
+
+  private async getDdlJob(id: string): Promise<DdlJob | null> {
+    const { storage } = await import("../storage.js");
+    const ddl = await storage.getDdlJob(id);
+    return ddl && ddl.downloaderId === this.downloader.id ? ddl : null;
+  }
+
   // -- DownloaderClient ---------------------------------------------------
 
   async testConnection(): Promise<DownloaderActionResult> {
@@ -359,32 +572,56 @@ export class TorBoxClient implements DownloaderClient {
     );
   }
 
+  /** The multipart body for createtorrent, or a refusal message when the torrent must not be sent. */
+  private async buildAddBody(
+    url: string,
+    options: ReturnType<typeof getTorBoxOptions>
+  ): Promise<{ body: FormData } | { refusal: string }> {
+    const fields: Record<string, string> = { as_queued: "false" };
+    if (options.cachedOnly) fields.add_only_if_cached = "true";
+    if (options.seedMode !== "default") fields.seed = String(TORBOX_SEED_VALUES[options.seedMode]);
+
+    if (url.startsWith("magnet:")) return { body: this.form({ ...fields, magnet: url }) };
+
+    const fetched = await fetchWithMagnetDetection(url);
+    if (fetched.magnetLink) return { body: this.form({ ...fields, magnet: fetched.magnetLink }) };
+    if (!fetched.response?.ok) {
+      return {
+        refusal: `Could not fetch the torrent file (HTTP ${fetched.response?.status ?? "?"})`,
+      };
+    }
+
+    // Questarr fetches the file itself, so TorBox never sees the indexer or proxy URL.
+    const bytes = Buffer.from(await fetched.response.arrayBuffer());
+    if (!options.allowPrivate) {
+      const isPrivate = await this.inspectPrivateFlag(bytes);
+      if (isPrivate === null) {
+        return {
+          refusal:
+            'Could not read the .torrent file to check whether it comes from a private tracker, so it was not sent to TorBox. Enable "Allow private tracker torrents" to send it anyway.',
+        };
+      }
+      if (isPrivate) {
+        return {
+          refusal:
+            'This torrent comes from a private tracker and was not sent to TorBox. Enable "Allow private tracker torrents" in the downloader settings to send it anyway (this can get your tracker account banned).',
+        };
+      }
+    }
+    const body = this.form(fields);
+    body.set("file", new Blob([bytes], { type: "application/x-bittorrent" }), "release.torrent");
+    return { body };
+  }
+
   async addDownload(request: DownloadRequest): Promise<DownloadResult> {
     try {
       if (!this.linkOnly) this.stagingRoot();
-      const fields: Record<string, string> = { as_queued: "false" };
-      let body: FormData;
-
-      if (request.url.startsWith("magnet:")) {
-        body = this.form({ ...fields, magnet: request.url });
-      } else {
-        const fetched = await fetchWithMagnetDetection(request.url);
-        if (fetched.magnetLink) {
-          body = this.form({ ...fields, magnet: fetched.magnetLink });
-        } else if (fetched.response?.ok) {
-          body = this.form(fields);
-          body.set(
-            "file",
-            new Blob([await fetched.response.arrayBuffer()], { type: "application/x-bittorrent" }),
-            "release.torrent"
-          );
-        } else {
-          return {
-            success: false,
-            message: `Could not fetch the torrent file (HTTP ${fetched.response?.status ?? "?"})`,
-          };
-        }
-      }
+      const built = await this.buildAddBody(
+        request.url,
+        getTorBoxOptions(this.downloader.settings)
+      );
+      if ("refusal" in built) return { success: false, message: built.refusal };
+      const { body } = built;
 
       const data = await this.call<{ torrent_id?: number; queued_id?: number }>(
         "/torrents/createtorrent",
@@ -399,6 +636,19 @@ export class TorBoxClient implements DownloaderClient {
       return { success: true, message: "Added to TorBox", id: String(data.torrent_id) };
     } catch (error) {
       return { success: false, message: getErrorMessage(error) };
+    }
+  }
+
+  /**
+   * Whether the .torrent file carries the private flag, or `null` when it cannot be read. The guard
+   * refuses unreadable files too (fail closed). A raw `7:privatei1e` marker still counts as private.
+   */
+  private async inspectPrivateFlag(bytes: Buffer): Promise<boolean | null> {
+    try {
+      const parsed = await parseTorrent(bytes);
+      return (parsed as { private?: boolean }).private === true;
+    } catch {
+      return bytes.includes("7:privatei1e") ? true : null;
     }
   }
 
@@ -426,6 +676,10 @@ export class TorBoxClient implements DownloaderClient {
     options?: { throwOnError?: boolean }
   ): Promise<DownloadStatus | null> {
     try {
+      if (isDdlJobId(id)) {
+        const ddl = await this.getDdlJob(id);
+        return ddl ? await this.ddlStatus(ddl, await this.isTracked(id)) : null;
+      }
       const torrent = await this.fetchTorrent(id);
       if (!torrent) return null;
       return await this.toStatus(torrent, await this.isTracked(String(torrent.id)));
@@ -437,6 +691,10 @@ export class TorBoxClient implements DownloaderClient {
   }
 
   async getDownloadDetails(id: string): Promise<DownloadDetails | null> {
+    if (isDdlJobId(id)) {
+      const ddl = await this.getDdlJob(id);
+      return ddl ? this.ddlDetails(ddl, await this.isTracked(id)) : null;
+    }
     const torrent = await this.fetchTorrent(id);
     if (!torrent) return null;
     const status = await this.toStatus(torrent, await this.isTracked(String(torrent.id)));
@@ -469,9 +727,14 @@ export class TorBoxClient implements DownloaderClient {
     try {
       const torrents = await this.listTorrents();
       const tracked = await this.trackedTorrentIds();
-      return await Promise.all(
-        torrents.map((torrent) => this.toStatus(torrent, tracked.has(String(torrent.id))))
-      );
+      const { storage } = await import("../storage.js");
+      const ddlJobs = await storage.getDdlJobsByDownloader(this.downloader.id);
+      return [
+        ...(await Promise.all(
+          torrents.map((torrent) => this.toStatus(torrent, tracked.has(String(torrent.id))))
+        )),
+        ...(await Promise.all(ddlJobs.map((ddl) => this.ddlStatus(ddl, tracked.has(ddl.id))))),
+      ];
     } catch (error) {
       if (options?.throwOnError) throw error;
       downloadersLogger.warn({ error }, "TorBox download list failed");
@@ -516,6 +779,15 @@ export class TorBoxClient implements DownloaderClient {
 
   removeDownload(id: string, deleteFiles = false): Promise<DownloaderActionResult> {
     return removeWithCleanup(this.downloader.id, id, async () => {
+      if (isDdlJobId(id)) {
+        // Link jobs keep no state on TorBox that Questarr needs to clean up.
+        const { storage } = await import("../storage.js");
+        await storage.deleteDdlJob(id);
+        if (deleteFiles && this.downloader.downloadPath?.trim()) {
+          await fs.rm(this.stagingDir(id), { recursive: true, force: true });
+        }
+        return;
+      }
       if (!/^[0-9]+$/.test(id)) throw new Error("Invalid TorBox torrent id");
       const reply = await this.request("/torrents/controltorrent", {
         method: "POST",

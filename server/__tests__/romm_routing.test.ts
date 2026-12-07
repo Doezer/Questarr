@@ -127,14 +127,14 @@ describe("RomM platform folders in the naming preview", () => {
     );
 
     rommMock.isRommPlatformFoldersEnabled.mockResolvedValue(true);
-    const withRomm = await manager.previewNaming("{Title}", "u1");
+    const withRomm = await manager.previewNaming("{Platform}/{Title}", "u1");
     expect(withRomm[0]?.fullPath).toBe(path.normalize("/roms/snes/Some Game"));
     expect(withRomm.at(-1)?.fullPath).toBe(
       path.normalize("/roms/win/The Example Quest_ Remastered")
     );
 
     rommMock.isRommPlatformFoldersEnabled.mockResolvedValue(false);
-    const withoutRomm = await manager.previewNaming("{Title}", "u1");
+    const withoutRomm = await manager.previewNaming("{Platform}/{Title}", "u1");
     expect(withoutRomm[0]?.fullPath).toBe(path.normalize("/roms/SNES/Some Game"));
   });
 });

@@ -58,7 +58,7 @@ export function makeImportConfig(overrides: Partial<ImportConfig> = {}): ImportC
   return {
     enablePostProcessing: true,
     autoUnpack: false,
-    renamePattern: "{Title}",
+    renamePattern: "{Platform}/{Title}",
     overwriteExisting: false,
     transferMode: "move",
     importPlatformIds: [],

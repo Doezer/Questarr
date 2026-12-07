@@ -45,7 +45,10 @@ export interface ScanResult {
   /**
    * Set (with blocked false) when a scanner could not examine every file. Nothing
    * was detected, but the download isn't known to be clean either, so it needs
-   * the user's review before it is imported.
+   * the user's review before it is imported. The one exception is the scan of the
+   * files an import has just extracted: by then the files are already in the library, so
+   * holding would leave them there and a confirmation would import them twice. That scan
+   * finishes the import and raises a warning notification instead.
    */
   incomplete?: boolean;
   source?: ScanVerdictSource;

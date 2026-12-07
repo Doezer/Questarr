@@ -126,7 +126,7 @@ export const userSettings = pgTable("user_settings", {
   // Import Engine Settings
   enablePostProcessing: boolean("enable_post_processing").notNull().default(false),
   autoUnpack: boolean("auto_unpack").notNull().default(false),
-  renamePattern: text("rename_pattern").notNull().default("{Title} ({Region})"),
+  renamePattern: text("rename_pattern").notNull().default("{Platform}/{Title} ({Region})"),
   overwriteExisting: boolean("overwrite_existing").notNull().default(false),
   transferMode: text("transfer_mode").notNull().default("hardlink"),
   importPlatformIds: jsonb("import_platform_ids").$type<number[]>().default([]),
@@ -688,6 +688,7 @@ export const rssFeedItems = pgTable("rss_feed_items", {
   igdbGameName: text("igdb_game_name"),
   coverUrl: text("cover_url"),
   links: jsonb("links").$type<string[]>(),
+  magnetLink: text("magnet_link"),
   createdAt: timestampMs("created_at").default(sql`(EXTRACT(EPOCH FROM now()) * 1000)::bigint`),
 });
 

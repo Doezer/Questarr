@@ -1646,7 +1646,10 @@ describe("API Routes - Extended Coverage", () => {
           return [{ name: "PC", isDirectory: () => true }] as never;
         }
         if (dirPath === platformPath) {
-          return ["Known Game", "Orphan Folder"] as never;
+          return ["Known Game", "Orphan Folder"].map((name) => ({
+            name,
+            isDirectory: () => true,
+          })) as never;
         }
         return [] as never;
       });

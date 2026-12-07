@@ -17,19 +17,22 @@ In Docker, mount both locations and use their paths inside the container.
 | Auto-Unpack Archives              | Extract ZIP, RAR, and 7z downloads for import. Password-protected archives require manual input.                                                                                                                                                                                                                                                                                 |
 | Overwrite Existing Files          | Allow replacement of existing destination files. Keep disabled to protect existing files.                                                                                                                                                                                                                                                                                        |
 | Previous version after an upgrade | What happens to a game's files already in the library when a new full release of it is imported: kept (default), moved to `.questarr-replaced` in the library root, or deleted. The old version is only touched after a successful import.                                                                                                                                       |
-| Folder for single-file releases   | Put a release that is a single file in its own folder named like the game, inside the platform folder, so every game has a folder. On by default; switch it off to keep the file directly in the platform folder.                                                                                                                                                                |
+| Folder for single-file releases   | Put a release that is a single file in its own folder named like the game, next to where the pattern places it, so every game has a folder. On by default; switch it off to keep the file directly in the folder the pattern names.                                                                                                                                              |
 | Updates and DLC in subfolders     | Put a release recognized as an update or DLC in `update/` or `dlc/` inside the game's folder, the layout RomM reads. A pack that also contains the base game stays in the game folder, and games already imported are not moved. A second update joins the existing folder without replacing a file, except with auto-unpack on, where it waits for your review. Off by default. |
 | Auto-delete source after import   | After a successful copy or move import, remove the download from the client and delete source files.                                                                                                                                                                                                                                                                             |
 | Sort add-on files into subfolders | Organize detected DLC, updates, and extras in `dlc/`, `update/`, and `extra/` for directory imports.                                                                                                                                                                                                                                                                             |
-| Naming Pattern                    | Names the game folder, or the file of a single-file release, inside the platform folder. See [Naming pattern](#naming-pattern).                                                                                                                                                                                                                                                  |
+| Naming Pattern                    | Sets the path of the game folder, or the file of a single-file release, under the library root (include `{Platform}/` for a platform folder). See [Naming pattern](#naming-pattern).                                                                                                                                                                                             |
 | Platform Filter                   | Use **Settings → General → Platforms** to limit eligible platforms; an empty list allows all platforms.                                                                                                                                                                                                                                                                          |
 
 ### Naming pattern
 
-The **Naming Pattern** controls the name of each imported game inside its
-platform folder: `<Library Root>/<Platform>/<name>`. Directory releases get a
-folder with that name. Single-file releases get a file with that name plus the
-original extension. The platform folder itself is not part of the pattern.
+The **Naming Pattern** is the path of each imported game under the Library
+Root: `<Library Root>/<pattern>`. Folders are separated with `/`, and the last
+part names the game. Directory releases get a folder with that name.
+Single-file releases get a file with that name plus the original extension.
+Nothing is added implicitly: a platform folder only exists when the pattern
+contains `{Platform}/`, as the default does (`{Platform}/{Title} ({Region})`
+gives `<Library Root>/PC/Example Game`).
 
 See [Platform Naming and Rename Patterns](PLATFORM_NAMING.md) for the complete
 platform key and folder list, all rename-pattern tokens, and examples.
@@ -62,17 +65,22 @@ Questarr cleans up the rendered name before using it:
 - Names are capped at 200 bytes (UTF-8) and trailing dots and spaces are removed.
 - If nothing usable remains, Questarr falls back to the sanitized game title.
 
-The default pattern stays `{Title} ({Region})`. Because `{Region}` is always
-empty, it renders as the plain title, and existing configurations keep their
-current pattern.
+The default pattern is `{Platform}/{Title} ({Region})`. Because `{Region}` is
+always empty, the last part renders as the plain title. Installs that used the
+old implicit platform folder were migrated by prefixing `{Platform}/` to their
+pattern, so their imports land in the same folders as before. A pattern can
+have up to 4 parts in total, the game name included, and up to 256 characters.
 
 In **Settings → Import**, the pattern editor offers:
 
 - **Token chips** that insert a token at the cursor.
-- **Presets**: `{Title}`, `{Title} ({Year})`, `{Title} ({Year}) [{Group}]`, and
-  `{TitleThe}`.
-- **Inline validation**. Unknown tokens, slashes, `..`, control characters,
-  empty patterns, and unbalanced braces show an error and disable **Save**.
+- **Presets**: `{Platform}/{Title} ({Region})`, `{Platform}/{Title}`,
+  `{Platform}/{Title} ({Year})`, `{Platform}/{Title} ({Year}) [{Group}]`,
+  `{Platform}/{TitleThe}`, and the flat `{Title} ({Year})` without a platform
+  folder.
+- **Inline validation**. Unknown tokens, backslashes, `..`, empty, leading,
+  trailing or doubled slashes, control characters, more than 4 parts, empty
+  patterns, and unbalanced braces show an error and disable **Save**.
 - **Live preview** of a sample game, followed by the full destination paths for
   up to five games from your library and a sample release.
 
@@ -89,7 +97,10 @@ refer to the same mounted files.
 The **Security** subtab optionally enables VirusTotal hash checks and/or ClamAV
 scanning before unpacking or transferring files. Configure each provider and use
 its connection test. A detection quarantines the download and produces a Security
-Alert instead of importing it. See [SECRETS.md](SECRETS.md) for archive limits and
+Alert instead of importing it. After an archive is extracted, the extracted folder is scanned
+too, because ClamAV cannot look inside RAR volumes split across files: a detection moves the
+extracted folder to quarantine, and an incomplete scan completes the import with a warning
+notification. See [SECRETS.md](SECRETS.md) for archive limits and
 credential handling.
 
 ## RomM integration

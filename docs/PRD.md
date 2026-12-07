@@ -81,7 +81,10 @@ A user who wants to automate ROM downloads for retro gaming, feeding tools like 
 - Manual review for failed or ambiguous imports, archive passwords, and orphaned
   downloads; import history records task results.
 - Optional VirusTotal and ClamAV checks quarantine detected files before import;
-  incomplete ClamAV scans wait for informed manual review.
+  incomplete ClamAV scans wait for informed manual review. The files an archive
+  import extracted are scanned too: a detection quarantines them, while an
+  incomplete scan finishes the import with a warning, since the files are already in
+  the library by then.
 - Playing, Shelved, and Completed statuses survive download and import updates.
 
 ### Notifications and administration

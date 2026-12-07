@@ -8,6 +8,10 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **FitGirl magnets and search**: RSS items now keep the first magnet link of their post and show a **Magnet** button that sends it to your torrent downloader, linked to the matched game. FitGirl is also a built-in search source next to the indexers: manual and automatic searches return its repacks with their magnet link, even with no indexer configured. Set `FITGIRL_SEARCH=false` to turn the search off (Questarr-mgmt#136, #1515). See [RSS feeds](RSS.md#magnet-links) and [Indexers](INDEXERS.md#fitgirl-search).
+- **DODI Repacks feed**: fresh installs get the DODI Repacks RSS feed next to FitGirl, and repack titles like `880- Game (v1.2) [DODI Repack]` now lose the post number and the tag before the game search (Questarr-mgmt#133, #1509).
+- **TorBox hoster links and per-link provider choice**: **Add download links** and the RSS **links** button now work with a TorBox downloader that fetches files to this server. With several debrid downloaders enabled, each link goes to the first one (by priority) that supports its host, and the dialog shows which provider will take each link (Questarr-mgmt#109, #1512). See [TorBox](TORBOX.md#direct-download-links).
+- **TorBox options**: the TorBox downloader can send **Cached torrents only**, choose a **Seeding** mode (account default, auto, always or never) and refuses private tracker torrents unless **Allow private tracker torrents** is on, since that can get a tracker account banned. Common TorBox errors (not cached, active download limit, torrent too large) are shown in plain words (Questarr-mgmt#134, #1511). See [TorBox](TORBOX.md#options).
 - **macOS tarball**: tagged releases now attach `questarr-<version>-macos-arm64.tar.gz` and `questarr-<version>-macos-x64.tar.gz` (with SHA-256 files). They bundle Node.js; `install.sh` installs Questarr for the current user (no sudo) in `~/Library/Application Support/Questarr` as a launchd agent that starts at login and listens on `localhost:5000`, and `uninstall.sh` removes it while keeping your data. The archives are not signed or notarized (Homebrew tap to follow), and the new release job has not run on a real tag yet.
 - **Linux tarball**: tagged releases now attach `questarr-<version>-linux-x64.tar.gz` and `questarr-<version>-linux-arm64.tar.gz` (with SHA-256 files). They bundle Node.js and a `questarr` systemd service installed by the included `install.sh`, for hosts that run Linux without Docker. See the README (Questarr-mgmt#108).
 - **PlayStation and Xbox achievements** (Questarr-mgmt#78): **Settings → Connections** has two new cards next to RetroAchievements. **PlayStation** reads the trophies of your account from a saved NPSSO token (an unofficial sign-in that Sony can change), **Xbox** reads your achievements through an OpenXBL key. Both match a game by title and platform, sync every 12 hours or on demand, show progress on the cards and in Stats, and notify on new unlocks. The secrets are stored encrypted and never returned.
@@ -71,6 +75,8 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **Explicit platform folder in naming patterns**: the **Naming Pattern** is now the full path under the library root and nothing is added for you. The default is `{Platform}/{Title} ({Region})`, `/` is allowed (up to 4 levels, each part sanitized), and a pattern without `{Platform}/` puts games directly under the root. Existing installs keep their paths: saved patterns get `{Platform}/` in front automatically (#1502, #1517). See [Library import](LIBRARY_IMPORT.md#naming-pattern).
+- **Extracted files are scanned**: after an archive import, ClamAV also scans the extracted folder, since it cannot look inside split RAR volumes. A detection quarantines the folder and raises a Security Alert; an incomplete scan completes the import with a warning notification (#1473, #1510).
 - **Help for fresh installs**: the login page links to the password reset steps, the message shown after too many sign-in attempts points to them too, and searching without IGDB credentials logs one warning a minute instead of one per request (Questarr-mgmt#126).
 - **Collapsible backlog quests panel**: the Backlog quests card on **Stats** and **Playing** can be collapsed to a single line (done count and backlog progress) and is more compact; the choice is remembered per page (#1498).
 - **Bigger touch targets on phones**: the Downloads page controls, the header notification bell and the setup prompt now have 40 px touch targets on phones (#1463).
@@ -142,7 +148,7 @@ Inventory from `scripts/cve-report.mjs` / `scripts/cwe-report.mjs` against OSV.d
 
 ### Dependencies
 
-- Dependency updates: #1297, #1298, #1299, #1313, #1319, #1321, #1328, #1329, #1330, #1327, #1332, #1333, #1334, #1465, #1467, #1468, #1472, #1475.
+- Dependency updates: #1297, #1298, #1299, #1313, #1319, #1321, #1328, #1329, #1330, #1327, #1332, #1333, #1334, #1465, #1467, #1468, #1472, #1475, #1514.
 
 ## [1.6.0] - 2026-10-31
 

@@ -37,6 +37,63 @@ describe("RssService", () => {
     rssService = new RssService();
   });
 
+  it("stores the magnet link of an item and fills it in on items stored before", async () => {
+    const feed = { id: "f1", name: "FitGirl", url: "http://x/feed", enabled: true, type: "preset" };
+    vi.mocked(storage.getAllRssFeeds).mockResolvedValue([
+      feed,
+    ] as unknown as import("../../shared/schema").RssFeed[]);
+    const html = '<a href="magnet:?xt=urn:btih:ABC&#038;dn=G">m</a>';
+    mocks.parseString.mockResolvedValue({
+      items: [
+        { title: "New", link: "http://x/new", guid: "new", "content:encoded": html },
+        { title: "Old", link: "http://x/old", guid: "old", "content:encoded": html },
+      ],
+    });
+    vi.mocked(storage.getRssFeedItemByGuid).mockImplementation(async (guid: string) =>
+      guid === "old"
+        ? ({
+            id: "old-id",
+            feedId: "f1",
+            magnetLink: null,
+          } as unknown as import("../../shared/schema").RssFeedItem)
+        : undefined
+    );
+    vi.mocked(storage.addRssFeedItem).mockResolvedValue({ id: "n1" } as never);
+
+    await rssService.refreshFeeds();
+
+    expect(storage.addRssFeedItem).toHaveBeenCalledWith(
+      expect.objectContaining({ guid: "new", magnetLink: "magnet:?xt=urn:btih:ABC&dn=G" })
+    );
+    expect(storage.updateRssFeedItem).toHaveBeenCalledWith("old-id", {
+      magnetLink: "magnet:?xt=urn:btih:ABC&dn=G",
+    });
+  });
+
+  it("seeds the FitGirl and DODI feeds on a fresh install", async () => {
+    vi.mocked(storage.getAllRssFeeds).mockResolvedValue([]);
+    await rssService.initialize();
+    expect(storage.addRssFeeds).toHaveBeenCalledTimes(1);
+    const urls = vi.mocked(storage.addRssFeeds).mock.calls[0]![0].map((f) => f.url);
+    expect(urls).toEqual(["https://fitgirl-repacks.site/feed/", "https://dodi-repacks.site/feed/"]);
+  });
+
+  it("strips the DODI post number and tag before the IGDB lookup", async () => {
+    vi.mocked(igdbClient.searchGames).mockResolvedValue([]);
+    const svc = rssService as unknown as { matchGame(t: string): Promise<unknown> };
+    await svc.matchGame(
+      "880- Cyberpunk 2077: Ultimate Edition (v2.5 HotFix + All DLCs + MULTi19) (From 67.7 GB) [DODI Repack]"
+    );
+    await svc.matchGame("1942 - Complete Edition [FitGirl Repack]");
+    await svc.matchGame("2367- Thief The Dark Project Remastered (v1.0 + MULTi9) [DODI Repack]");
+    const queries = vi.mocked(igdbClient.searchGames).mock.calls.map(([q]) => q);
+    expect(queries).toEqual([
+      "Cyberpunk 2077: Ultimate Edition",
+      "1942", // a number that is the game's name outside DODI feeds
+      "Thief The Dark Project Remastered",
+    ]);
+  });
+
   it("should refresh feeds and store new items", async () => {
     const mockFeed = {
       id: "feed-1",

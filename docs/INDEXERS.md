@@ -3,6 +3,14 @@
 Open **Indexers** to add a Torznab, Newznab, or G4U indexer, or choose
 **Sync from Prowlarr** to import indexers from your existing Prowlarr instance.
 
+## FitGirl search
+
+FitGirl is a built-in search source next to your indexers. Manual and automatic searches also query
+FitGirl's own site search and return its repacks with their magnet link, tagged `[FitGirl Repack]`
+so release scoring treats them as a trusted repacker. It works with no indexer configured, results
+are cached for an hour, and an unreachable site is reported in the search errors instead of
+failing the search. Set `FITGIRL_SEARCH=false` to turn it off.
+
 ## Sync from Prowlarr
 
 1. Enter the Prowlarr URL and API key.

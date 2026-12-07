@@ -163,7 +163,10 @@ describe("ImportManager - planConfirmImport", () => {
       platforms: [],
     });
     storage.getImportConfig.mockResolvedValue(
-      makeImportConfig({ libraryRoot: "/games", renamePattern: "{Title} ({Year}) [{Group}]" })
+      makeImportConfig({
+        libraryRoot: "/games",
+        renamePattern: "{Platform}/{Title} ({Year}) [{Group}]",
+      })
     );
     storage.getDownloader.mockResolvedValue(undefined);
 

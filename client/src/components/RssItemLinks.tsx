@@ -2,13 +2,14 @@ import { lazy, Suspense, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import type { Downloader, Game, RssFeedItem } from "@shared/schema";
+import { canFetchHosterLinks } from "@shared/downloader-types";
 import { Button } from "@/components/ui/button";
 
 const AddDdlLinksDialog = lazy(() => import("./AddDdlLinksDialog"));
 
 /**
- * Hands the hoster links found in a direct-download feed item to Real-Debrid, for the game the
- * item was matched to. That game must be in the library and Real-Debrid must be set up.
+ * Hands the hoster links found in a direct-download feed item to a debrid service, for the game
+ * the item was matched to. That game must be in the library and a debrid downloader must be set up.
  */
 export default function RssItemLinks({ item }: { item: RssFeedItem }) {
   const [open, setOpen] = useState(false);
@@ -26,9 +27,9 @@ export default function RssItemLinks({ item }: { item: RssFeedItem }) {
   if (links.length === 0) return null;
 
   const game = item.igdbGameId ? games.find((g) => g.igdbId === item.igdbGameId) : undefined;
-  const hasRealDebrid = downloaders.some((d) => d.type === "realdebrid");
-  const reason = !hasRealDebrid
-    ? "Add a Real-Debrid downloader first"
+  const hasDebrid = downloaders.some(canFetchHosterLinks);
+  const reason = !hasDebrid
+    ? "Add a Real-Debrid or TorBox (local copy) downloader first"
     : !game
       ? "Add the matched game to your library first"
       : undefined;
@@ -48,7 +49,7 @@ export default function RssItemLinks({ item }: { item: RssFeedItem }) {
         onClick={() => {
           if (!reason) setOpen(true);
         }}
-        aria-label={`Send ${links.length} download links for ${item.title} to Real-Debrid`}
+        aria-label={`Send ${links.length} download links for ${item.title} to your debrid service`}
         data-testid={`button-rss-links-${item.id}`}
       >
         <Download className="h-4 w-4" aria-hidden="true" />

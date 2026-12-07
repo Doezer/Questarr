@@ -93,7 +93,11 @@ const COMBINED_PACK_PATTERNS = [
   /\b(?:game|base)[\s._-]*\+/i,
 ];
 
-/** Name of the library leaf (folder, or file of a single-file release) for a game. */
+/**
+ * Path of a game under the library root, "/"-separated, rendered from the naming pattern. Its
+ * last segment is the game's folder (or the file of a single-file release); any platform folder
+ * comes from a {Platform} token in the pattern, never implicitly.
+ */
 export function resolveLibraryLeafName(
   game: Game,
   config: Pick<ImportConfig, "renamePattern">,
@@ -773,10 +777,9 @@ export async function reorganizeBySortExtras(destDir: string): Promise<void> {
 async function resolveAddonGameFolder(
   game: Game,
   targetRoot: string,
-  platformDir: string | undefined,
   cleanTitle: string
 ): Promise<string> {
-  const fallback = path.join(targetRoot, platformDir ?? "PC", cleanTitle);
+  const fallback = path.join(targetRoot, cleanTitle);
   if (!game.libraryPath) return fallback;
   const existing = path.resolve(game.libraryPath);
   const relativeToRoot = path.relative(targetRoot, existing);
@@ -794,7 +797,6 @@ interface PcDestinationParts {
   sourcePath: string;
   wrapInFolder: boolean;
   targetRoot: string;
-  platformDir: string | undefined;
   cleanTitle: string;
   ext: string;
 }
@@ -807,8 +809,8 @@ function computePcDestination(p: PcDestinationParts): string {
       : path.join(p.gameFolder, p.addonSubfolder, path.basename(p.sourcePath));
   }
   return p.wrapInFolder
-    ? path.join(p.gameFolder, p.cleanTitle + p.ext)
-    : path.join(p.targetRoot, p.platformDir ?? "PC", p.cleanTitle + p.ext);
+    ? path.join(p.gameFolder, path.posix.basename(p.cleanTitle) + p.ext)
+    : path.join(p.targetRoot, p.cleanTitle + p.ext);
 }
 
 export class PCImportStrategy implements ImportStrategy {
@@ -852,8 +854,8 @@ export class PCImportStrategy implements ImportStrategy {
     // An update goes next to the base game already in the library, whatever the new release's
     // own name says (a "{Title} {Version}" pattern would otherwise start a new folder).
     const gameFolder = addonSubfolder
-      ? await resolveAddonGameFolder(game, targetRoot, platformDir, cleanTitle)
-      : path.join(targetRoot, platformDir ?? "PC", cleanTitle);
+      ? await resolveAddonGameFolder(game, targetRoot, cleanTitle)
+      : path.join(targetRoot, cleanTitle);
     const isDirectorySource = stats.isDirectory() || !!options?.treatAsDirectory;
     const destination = computePcDestination({
       addonSubfolder,
@@ -862,7 +864,6 @@ export class PCImportStrategy implements ImportStrategy {
       sourcePath,
       wrapInFolder,
       targetRoot,
-      platformDir,
       cleanTitle,
       ext,
     });

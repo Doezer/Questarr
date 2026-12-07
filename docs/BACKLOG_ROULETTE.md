@@ -89,5 +89,5 @@ Completing quests unlocks medals (Sprinter, Backlog Slayer, Retro Explorer,
 Regular for five quests). The card also shows how much of the month's backlog
 you have cleared.
 
-Turn the quests, medals and backlog progress off in **Settings → Backlog
-quests**.
+Turn the quests, medals and backlog progress off in **Settings → General →
+Backlog quests**.

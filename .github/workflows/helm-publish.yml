@@ -82,10 +82,16 @@ jobs:
           # The chart's default image tag is v<appVersion>. Publishing before that image exists would
           # let new installs and upgrades select an image that cannot be pulled, so skip until it
           # exists: re-run this workflow (workflow_dispatch) once "Deploy Web App" has built it.
-          if ! docker buildx imagetools inspect "${image}" >/dev/null 2>&1; then
-            echo "::warning::Image ${image} is not published yet; chart ${CHART_VERSION} will be published when this workflow is re-run after the image is built."
-            echo "Skipped chart ${CHART_VERSION}: image ${image} not found." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+          # Only a "not found" answer means the image is missing; any other failure (network, outage,
+          # rate limit, auth) fails the job instead of silently skipping the chart.
+          if ! img_out=$(docker buildx imagetools inspect "${image}" 2>&1); then
+            if grep -qiE 'not found|manifest unknown|name unknown' <<<"$img_out"; then
+              echo "::warning::Image ${image} is not published yet; chart ${CHART_VERSION} will be published when this workflow is re-run after the image is built."
+              echo "Skipped chart ${CHART_VERSION}: image ${image} not found." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "::error::Could not check for image ${image}: ${img_out}"
+            exit 1
           fi
           helm package charts/questarr --destination dist-chart
           helm push "dist-chart/${CHART_NAME}-${CHART_VERSION}.tgz" "${ref}"

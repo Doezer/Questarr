@@ -1850,70 +1850,7 @@ async function runDownloadStatusCheck() {
           // assuming success, so the game isn't silently marked "owned" with nothing
           // actually downloaded.
           downloadMissCount.delete(download.id);
-
-          // Fetch game info for better logging and notification
-          const game = await storage.getGame(download.gameId);
-          const gameTitle = game ? game.title : download.downloadTitle;
-
-          igdbLogger.warn(
-            {
-              gameId: download.gameId,
-              downloadId: download.id,
-              downloadTitle: download.downloadTitle,
-              gameTitle,
-              downloadHash: download.downloadHash,
-            },
-            "Download not found in downloader - marking as failed. " +
-              "This could indicate the download failed and was removed by the downloader " +
-              "or a cleanup script, or was manually removed."
-          );
-
-          const missedSettings = await storage.getUserSettings(game?.userId ?? "");
-          const missedPrefs = resolvePrefs(missedSettings);
-
-          // Leave the game status alone while a sibling download is still in progress, as
-          // on the async tag-resolution failure path above.
-          const willResetGame = await shouldResetGameAfterFailure(download, game);
-
-          const missedErrorMessage = willResetGame
-            ? "Download disappeared from the downloader before completing. It may have " +
-              'failed and been automatically removed; the game was reset to "wanted" so ' +
-              "it can be re-searched. If it actually finished, you may need to import it manually."
-            : "Download disappeared from the downloader before completing. It may have " +
-              "failed and been automatically removed. If it actually finished, you may need " +
-              "to import it manually.";
-
-          await storage.updateGameDownloadStatus(download.id, "failed", missedErrorMessage);
-          notifyUser("downloadUpdate", download.gameId);
-          emitDownloadFailed(download, game, missedErrorMessage);
-
-          await replayAfterMainFailure(storage, download);
-          if (willResetGame) {
-            await applyFailureStatus(storage, download, game);
-          }
-
-          if (missedPrefs.downloadFailed.inApp || missedPrefs.downloadFailed.apprise) {
-            const notification = await storage.addNotification({
-              type: "error",
-              title: "Download Failed",
-              message: `Download for "${gameTitle}" disappeared from the download client before completing and has been marked as failed. If it actually finished, you may need to import it manually.`,
-              link: `modal:game:${download.gameId}`,
-              userId: game?.userId ?? undefined,
-            });
-            if (missedPrefs.downloadFailed.inApp)
-              notifyUser("notification", notification, notification.userId);
-            if (missedPrefs.downloadFailed.apprise) void appriseClient.send(notification);
-          }
-
-          igdbLogger.info(
-            { gameId: download.gameId, gameTitle, resetGameToWanted: willResetGame },
-            willResetGame
-              ? "Marked download as failed and reset game status to 'wanted' after it " +
-                  "disappeared from the downloader"
-              : "Marked download as failed after it disappeared from the downloader " +
-                  "(game status left unchanged — an active sibling download or an " +
-                  "already-non-owned status)"
-          );
+          await failDisappearedDownload(download);
         }
       }
     } catch (error) {
@@ -1923,6 +1860,76 @@ async function runDownloadStatusCheck() {
       }
     }
   }
+}
+
+/**
+ * Fails a download that vanished from its client before completing, resets the game to
+ * "wanted" unless a sibling download is still on its way, and notifies the user.
+ */
+async function failDisappearedDownload(download: GameDownload): Promise<void> {
+  // Fetch game info for better logging and notification
+  const game = await storage.getGame(download.gameId);
+  const gameTitle = game ? game.title : download.downloadTitle;
+
+  igdbLogger.warn(
+    {
+      gameId: download.gameId,
+      downloadId: download.id,
+      downloadTitle: download.downloadTitle,
+      gameTitle,
+      downloadHash: download.downloadHash,
+    },
+    "Download not found in downloader - marking as failed. " +
+      "This could indicate the download failed and was removed by the downloader " +
+      "or a cleanup script, or was manually removed."
+  );
+
+  const missedSettings = await storage.getUserSettings(game?.userId ?? "");
+  const missedPrefs = resolvePrefs(missedSettings);
+
+  // Leave the game status alone while a sibling download is still in progress, as
+  // on the async tag-resolution failure path above.
+  const willResetGame = await shouldResetGameAfterFailure(download, game);
+
+  const missedErrorMessage = willResetGame
+    ? "Download disappeared from the downloader before completing. It may have " +
+      'failed and been automatically removed; the game was reset to "wanted" so ' +
+      "it can be re-searched. If it actually finished, you may need to import it manually."
+    : "Download disappeared from the downloader before completing. It may have " +
+      "failed and been automatically removed. If it actually finished, you may need " +
+      "to import it manually.";
+
+  await storage.updateGameDownloadStatus(download.id, "failed", missedErrorMessage);
+  notifyUser("downloadUpdate", download.gameId);
+  emitDownloadFailed(download, game, missedErrorMessage);
+
+  await replayAfterMainFailure(storage, download);
+  if (willResetGame) {
+    await applyFailureStatus(storage, download, game);
+  }
+
+  if (missedPrefs.downloadFailed.inApp || missedPrefs.downloadFailed.apprise) {
+    const notification = await storage.addNotification({
+      type: "error",
+      title: "Download Failed",
+      message: `Download for "${gameTitle}" disappeared from the download client before completing and has been marked as failed. If it actually finished, you may need to import it manually.`,
+      link: `modal:game:${download.gameId}`,
+      userId: game?.userId ?? undefined,
+    });
+    if (missedPrefs.downloadFailed.inApp)
+      notifyUser("notification", notification, notification.userId);
+    if (missedPrefs.downloadFailed.apprise) void appriseClient.send(notification);
+  }
+
+  igdbLogger.info(
+    { gameId: download.gameId, gameTitle, resetGameToWanted: willResetGame },
+    willResetGame
+      ? "Marked download as failed and reset game status to 'wanted' after it " +
+          "disappeared from the downloader"
+      : "Marked download as failed after it disappeared from the downloader " +
+          "(game status left unchanged — an active sibling download or an " +
+          "already-non-owned status)"
+  );
 }
 
 /**

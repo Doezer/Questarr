@@ -59,6 +59,10 @@ If that occurs, attach the executable and checksum from the workflow artifact
 to the matching draft release before publishing. Tagging, dispatching the
 deployment workflow, and publication remain maintainer actions.
 
+## Helm chart publication
+
+`helm-publish.yml` publishes the chart to GHCR when `charts/**` changes on `main`, but only if the chart's default image (`ghcr.io/doezer/questarr:v<appVersion>`) already exists. For a stable release the bump PR usually merges before `deploy.yml` has built that image: the job then skips the chart with a warning. After `deploy.yml` finishes, re-run **Helm chart publish** from the Actions tab (`workflow_dispatch`) to publish it.
+
 ## Screenshots in stable releases
 
 When a `vX.Y.Z` tag is pushed, `release.yml` runs `scripts/release-screenshots.mjs` between the previous stable tag (weekly `-dev.` tags are skipped) and the new one. It reads the body of every pull request merged in between and appends a **Screenshots** gallery to the draft release notes: one block per pull request that has inline Markdown or HTML images, reference-style images being ignored (links of the form `github.com/…/blob/<sha>/…` are rewritten to commit-pinned `raw.githubusercontent.com` URLs, which survive the removal of the PNGs from the branch; other links, such as GitHub attachments, are kept as they are), then a collapsed list of the pull requests without any.

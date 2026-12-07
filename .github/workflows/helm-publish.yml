@@ -14,11 +14,6 @@ on:
       - "charts/**"
       - ".github/workflows/helm-publish.yml"
   workflow_dispatch:
-  # Retry once an image build finishes: a chart whose default image was not yet published is skipped
-  # by the push run and published here.
-  workflow_run:
-    workflows: ["Deploy Web App"]
-    types: [completed]
 
 permissions:
   contents: read
@@ -29,7 +24,6 @@ concurrency:
 
 jobs:
   publish:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -86,10 +80,10 @@ jobs:
             exit 1
           fi
           # The chart's default image tag is v<appVersion>. Publishing before that image exists would
-          # let new installs and upgrades select an image that cannot be pulled, so wait for it: the
-          # "Deploy Web App" workflow_run trigger re-runs this job once the image is built.
+          # let new installs and upgrades select an image that cannot be pulled, so skip until it
+          # exists: re-run this workflow (workflow_dispatch) once "Deploy Web App" has built it.
           if ! docker buildx imagetools inspect "${image}" >/dev/null 2>&1; then
-            echo "::warning::Image ${image} is not published yet; chart ${CHART_VERSION} will be published after the next successful Deploy Web App run."
+            echo "::warning::Image ${image} is not published yet; chart ${CHART_VERSION} will be published when this workflow is re-run after the image is built."
             echo "Skipped chart ${CHART_VERSION}: image ${image} not found." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi

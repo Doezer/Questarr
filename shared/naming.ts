@@ -73,6 +73,31 @@ const TOKEN_LOOKUP = new Map<string, NamingToken>(NAMING_TOKENS.map((t) => [t.to
 const EMPTY = "";
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 
+function validateSegments(pattern: string): string[] {
+  const errors: string[] = [];
+  const segments = pattern.split("/");
+  if (segments.length > MAX_PATTERN_SEGMENTS) {
+    errors.push(`At most ${MAX_PATTERN_SEGMENTS} folder levels are allowed`);
+  }
+  if (pattern.startsWith("/")) errors.push("The pattern must be relative: no leading slash");
+  else if (pattern.endsWith("/")) errors.push("The pattern must end with the game's name");
+  else if (segments.some((segment) => segment.trim() === "")) {
+    errors.push("Empty folder names are not allowed");
+  }
+  return errors;
+}
+
+function hasBalancedBraces(pattern: string): boolean {
+  let depth = 0;
+  let balanced = true;
+  for (const ch of pattern) {
+    if (ch === "{") depth++;
+    else if (ch === "}") depth--;
+    if (depth < 0 || depth > 1) balanced = false;
+  }
+  return depth === 0 && balanced;
+}
+
 export function validatePattern(pattern: string): PatternValidation {
   const errors: string[] = [];
   const tokens: string[] = [];
@@ -81,26 +106,8 @@ export function validatePattern(pattern: string): PatternValidation {
   if (/[\x00-\x1f]/.test(pattern)) errors.push("Control characters are not allowed");
   if (pattern.includes("\\")) errors.push('Use "/" to separate folders, not "\\"');
   if (pattern.includes("..")) errors.push('".." is not allowed');
-  if (pattern.trim()) {
-    const segments = pattern.split("/");
-    if (segments.length > MAX_PATTERN_SEGMENTS) {
-      errors.push(`At most ${MAX_PATTERN_SEGMENTS} folder levels are allowed`);
-    }
-    if (pattern.startsWith("/")) errors.push("The pattern must be relative: no leading slash");
-    else if (pattern.endsWith("/")) errors.push("The pattern must end with the game's name");
-    else if (segments.some((segment) => segment.trim() === "")) {
-      errors.push("Empty folder names are not allowed");
-    }
-  }
-
-  let depth = 0;
-  let balanced = true;
-  for (const ch of pattern) {
-    if (ch === "{") depth++;
-    else if (ch === "}") depth--;
-    if (depth < 0 || depth > 1) balanced = false;
-  }
-  if (depth !== 0 || !balanced) errors.push("Unbalanced braces");
+  if (pattern.trim()) errors.push(...validateSegments(pattern));
+  if (!hasBalancedBraces(pattern)) errors.push("Unbalanced braces");
 
   for (const match of pattern.matchAll(/\{([^{}]*)\}/g)) {
     const name = match[1] ?? "";

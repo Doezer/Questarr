@@ -452,7 +452,9 @@ export class TorBoxClient implements DownloaderClient {
         }
         this.stagingRoot();
       },
-      start: (job) => void this.startDdlJob(job),
+      start: (job) => {
+        this.startDdlJob(job);
+      },
     });
   }
 

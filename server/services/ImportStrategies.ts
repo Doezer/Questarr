@@ -166,6 +166,10 @@ interface WalkOptions {
   skipExtractStaging?: boolean;
 }
 
+function isSkippedStagingDir(name: string, rel: string, options: WalkOptions): boolean {
+  return Boolean(options.skipExtractStaging) && !rel && name.startsWith(EXTRACT_STAGING_PREFIX);
+}
+
 async function walkRelative(rootPath: string, options: WalkOptions = {}): Promise<string[]> {
   const stats = await fs.stat(rootPath);
   if (!stats.isDirectory()) return [path.basename(rootPath)];
@@ -179,13 +183,10 @@ async function walkRelative(rootPath: string, options: WalkOptions = {}): Promis
     const entries = await fs.readdir(current, { withFileTypes: true });
     for (const entry of entries) {
       const entryRel = rel ? path.join(rel, entry.name) : entry.name;
-      if (entry.isDirectory()) {
-        if (options.skipExtractStaging && !rel && entry.name.startsWith(EXTRACT_STAGING_PREFIX)) {
-          continue;
-        }
-        stack.push(entryRel);
-      } else {
+      if (!entry.isDirectory()) {
         collected.push(entryRel);
+      } else if (!isSkippedStagingDir(entry.name, rel, options)) {
+        stack.push(entryRel);
       }
     }
   }

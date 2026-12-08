@@ -62,10 +62,10 @@ pure chance:
 - **Genre** and **Platform** narrow the pool further.
 - **Only installed games** keeps only games already installed.
 
-**Not now** snoozes the shown game so it stays out of the next draws for a
-while; the snooze is kept in this browser. **Bring them back** clears all
-snoozes. A skipped game is not offered again until the pool runs dry or you close and reopen
-the dialog, which starts with no skipped games.
+**Not now** snoozes the shown game for 7 days so it stays out of the next draws; the
+snooze is kept in this browser and survives closing the dialog. **Bring them back** clears
+all snoozes. A game you only pass over with **Roll again** is not offered again until the pool
+runs dry or you close and reopen the dialog, which starts with no passed-over games.
 
 ## Backlog quests
 

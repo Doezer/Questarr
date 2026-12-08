@@ -17,7 +17,7 @@ original source. Disabled feeds do not participate in refreshes.
 Every item keeps the first magnet link found in its content (the FitGirl feed carries one or two
 per repack). An item that has one shows a **Magnet** button that sends it to your torrent
 downloader, linked to the matched library game when there is one. The button is disabled until a
-torrent downloader is set up. Items stored before the upgrade get their magnet on the next refresh, as long as they are still in the feed.
+torrent downloader is set up. Items stored before the upgrade get their magnet on the next refresh, as long as they are still in the feed. Only magnet links that start with the info-hash (`magnet:?xt=urn:btih:…`) are picked up.
 
 ## Direct-download feeds
 

@@ -77,7 +77,7 @@ A video game management application inspired by the -Arr apps (Sonarr, Radarr, P
 - Sync indexers from [Prowlarr](docs/INDEXERS.md).
 - G4u.to: the site offers an API to VIP members, which can be used in Questarr.
 - FitGirl is built in as a search source (repacks come with their magnet link), and the FitGirl and DODI Repacks [RSS feeds](docs/RSS.md) are added on fresh installs.
-- Real-Debrid and TorBox also take file-hoster links (**Add download links**), see [Real-Debrid](docs/REAL-DEBRID.md#direct-download-links) and [TorBox](docs/TORBOX.md#direct-download-links).
+- Real-Debrid and TorBox also take file-hoster links (**Add download links**; TorBox needs **Fetch files to this server** turned on for this), see [Real-Debrid](docs/REAL-DEBRID.md#direct-download-links) and [TorBox](docs/TORBOX.md#direct-download-links).
 
 | Indexers                   | Downloaders                                                                                                                                                                 |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

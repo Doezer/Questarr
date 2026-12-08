@@ -60,7 +60,7 @@ With more than one debrid downloader enabled, each link goes to the first one (b
 priority) that supports its host (Real-Debrid via its link check, TorBox via its hoster list), and
 the check result shows which provider will take each link. A link no service supports goes to the
 first provider, which reports its own error. If a link fails at download time, Questarr does not
-retry it with another provider. Folder links and DLC containers still need Real-Debrid.
+retry it with another provider. Folder links and DLC, CCF and RSDF containers still need Real-Debrid.
 
 ## How it behaves
 
@@ -73,8 +73,9 @@ retry it with another provider. Folder links and DLC containers still need Real-
 - Only torrents Questarr added are tracked. Other torrents in your TorBox account are left alone.
 - Pause and resume are not available.
 - With **Fetch files to this server** on: after a successful import with "auto delete" enabled, the
-  torrent is removed from TorBox and the staged copy is deleted. Otherwise the staged folder stays
-  until you remove the download.
+  torrent is removed from TorBox and the staged copy is deleted. This only applies to the Copy and
+  Move transfer modes, not Hardlink. Otherwise the staged folder stays until you choose
+  **Remove & Delete Files** on the download (**Remove Download** keeps it).
 - With **Fetch files to this server** on: a failed copy is retried with a growing delay; after five
   attempts the download shows an error.
 - With **Fetch files to this server** on: download links are requested file by file when the copy

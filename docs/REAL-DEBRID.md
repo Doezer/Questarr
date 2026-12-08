@@ -33,7 +33,7 @@ Real-Debrid can also fetch file-hoster links, not only torrents. On a game, open
 
 - Paste the links, one per line or a whole post (forum text and BBCode are fine): Questarr keeps the http(s) links, drops the duplicates and the trailing punctuation.
 - Or attach a DLC, CCF or RSDF container file.
-- Up to 500 links per job. Real-Debrid fetches them, then Questarr copies the files to the staging folder and imports them like a torrent.
+- Up to 500 links per submission, counted across all providers. Real-Debrid fetches them, then Questarr copies the files to the staging folder and imports them like a torrent.
 - With several debrid downloaders enabled, each link goes to the first one (by downloader priority) that supports its host; links are grouped into one job per provider. See [TorBox](TORBOX.md#direct-download-links).
 - Folder links and DLC containers still need Real-Debrid.
 

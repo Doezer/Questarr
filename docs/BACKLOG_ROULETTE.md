@@ -56,13 +56,16 @@ pure chance:
   **Highest rated**. The favoured games are drawn more often; the others can
   still come up.
 - **Mood**: **Any mood**, **Relaxing**, **Short and sweet** or **Co-op**, based on
-  the genres, themes and modes stored on each game.
+  the genres, themes and modes stored on each game. **Short and sweet** instead uses
+  the completion-time estimate: games with no known estimate and games over five
+  hours are left out, so it can come up empty.
 - **Genre** and **Platform** narrow the pool further.
 - **Only installed games** keeps only games already installed.
 
 **Not now** snoozes the shown game so it stays out of the next draws for a
 while; the snooze is kept in this browser. **Bring them back** clears all
-snoozes. A skipped game is not offered again until the pool runs dry.
+snoozes. A skipped game is not offered again until the pool runs dry or you close and reopen
+the dialog, which starts with no skipped games.
 
 ## Backlog quests
 
@@ -72,7 +75,7 @@ history) and on **Playing**.
 
 | Quest                | Period | Goal                                                            |
 | -------------------- | ------ | --------------------------------------------------------------- |
-| **Weekend Sprint**   | Week   | Finish a game of under 6 hours from your backlog.               |
+| **Weekend Sprint**   | Week   | Finish the one short game (6 hours or less) picked for you.     |
 | **Backlog Cleanup**  | Week   | Finish any game from your backlog.                              |
 | **Backlog Slayer**   | Month  | Play or finish 3 games added more than a year before the month. |
 | **Retro Explorer**   | Month  | Play or finish a game released before 2005.                     |
@@ -80,8 +83,10 @@ history) and on **Playing**.
 
 Each period gets up to two quests, picked in a stable order so reloading the
 page does not change them. Progress follows your status changes and play
-sessions; only finishing a game that was in your backlog counts. A quest ends as
-**Completed**, or **Missed** once its period is over, and stays in the history.
+sessions. Finishing a backlog game counts for the finishing quests (Weekend Sprint only
+counts its own game); for **Backlog Slayer** and **Retro Explorer**, playing an eligible
+backlog game is enough, without finishing it. A quest ends as
+**Completed**, or **Missed** once its period is over, and stays in the history (the latest 30 past quests).
 
 The card can be collapsed to one line showing how many quests are done and your
 backlog progress; Questarr remembers the choice for each page.

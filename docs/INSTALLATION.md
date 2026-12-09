@@ -59,15 +59,15 @@ To import finished downloads into your library, also mount the folder your downl
 
 ### Use PostgreSQL instead of SQLite
 
-SQLite needs no setup. To use Postgres, start the bundled compose file. It is not part of the quick start above, so download [`docker-compose.postgres.yml`](https://github.com/Doezer/Questarr/blob/main/docker-compose.postgres.yml) into a new folder (or clone the repository and work from its root), then run these commands in that folder. On a first start, make sure `POSTGRES_PASSWORD` is not exported in your shell (run `unset POSTGRES_PASSWORD`): Compose would use that value instead of the one in `.env`, and the database would start with a password that is not saved. If you already started this stack with an exported password, do not unset it yet: put that exact value in `.env` as `POSTGRES_PASSWORD=...` first, because the existing database keeps its original password. Use the same value in every later `docker compose` command.
+SQLite needs no setup. To use Postgres, start the bundled compose file. It is not part of the quick start above, so download [`docker-compose.postgres.yml`](https://github.com/Doezer/Questarr/blob/main/docker-compose.postgres.yml) into a new folder (or clone the repository and work from its root), then run these commands in that folder. On a first start, make sure `POSTGRES_PASSWORD` is not exported in your shell (run `unset POSTGRES_PASSWORD`): Compose would use that value instead of the one in `.env`, and the database would start with a password that is not saved. If you already started this stack with an exported password, do not unset it yet: run `touch .env && chmod 600 .env`, then put that exact value in `.env` as `POSTGRES_PASSWORD=...`, because the existing database keeps its original password. Use the same value in every later `docker compose` command.
 
 ```bash
-touch .env && chmod 600 .env
-[ -s .env ] && [ -n "$(tail -c1 .env)" ] && echo >> .env
-grep -q '^POSTGRES_PASSWORD=' .env 2>/dev/null || {
+touch .env && chmod 600 .env &&
+{ [ -s .env ] && [ -n "$(tail -c1 .env)" ] && echo >> .env; true; } &&
+{ grep -q '^POSTGRES_PASSWORD=' .env || {
   pw=$(openssl rand -hex 32) && [ -n "$pw" ] && echo "POSTGRES_PASSWORD=$pw" >> .env
-}
-grep -q '^POSTGRES_PASSWORD=.' .env || { echo "No password was saved: install openssl or add POSTGRES_PASSWORD to .env yourself." >&2; false; }
+}; } &&
+{ grep -q '^POSTGRES_PASSWORD=.' .env || { echo "No password was saved: install openssl or add POSTGRES_PASSWORD to .env yourself." >&2; false; }; } &&
 docker compose -f docker-compose.postgres.yml up -d
 ```
 

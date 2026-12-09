@@ -65,7 +65,7 @@ SQLite needs no setup. To use Postgres, start the bundled compose file. It is no
 touch .env && chmod 600 .env &&
 { [ -s .env ] && [ -n "$(tail -c1 .env)" ] && echo >> .env; true; } &&
 { grep -q '^POSTGRES_PASSWORD=' .env || {
-  pw=$(openssl rand -hex 32) && [ -n "$pw" ] && echo "POSTGRES_PASSWORD=$pw" >> .env
+  pw=$(openssl rand -hex 32) && [ -n "$pw" ] && echo "POSTGRES_PASSWORD=$pw" >> .env; true
 }; } &&
 { grep -q '^POSTGRES_PASSWORD=.' .env || { echo "No password was saved: install openssl or add POSTGRES_PASSWORD to .env yourself." >&2; false; }; } &&
 docker compose -f docker-compose.postgres.yml up -d

@@ -59,7 +59,7 @@ To import finished downloads into your library, also mount the folder your downl
 
 ### Use PostgreSQL instead of SQLite
 
-SQLite needs no setup. To use Postgres, start the bundled compose file. It is not part of the quick start above, so download [`docker-compose.postgres.yml`](https://github.com/Doezer/Questarr/blob/main/docker-compose.postgres.yml) into a new folder (or clone the repository and work from its root), then run these commands in that folder:
+SQLite needs no setup. To use Postgres, start the bundled compose file. It is not part of the quick start above, so download [`docker-compose.postgres.yml`](https://github.com/Doezer/Questarr/blob/main/docker-compose.postgres.yml) into a new folder (or clone the repository and work from its root), then run these commands in that folder. First make sure `POSTGRES_PASSWORD` is not exported in your shell (run `unset POSTGRES_PASSWORD`): Compose would use that value instead of the one in `.env`, and the database would start with a password that is not saved. Use the same value in every later `docker compose` command.
 
 ```bash
 [ -s .env ] && [ -n "$(tail -c1 .env)" ] && echo >> .env
@@ -71,7 +71,7 @@ chmod 600 .env
 docker compose -f docker-compose.postgres.yml up -d
 ```
 
-The password is created once and saved in `.env` next to the compose file, which Compose reads at every start (running the commands again keeps the saved password). Keep that file (and back it up securely). If `POSTGRES_PASSWORD` is exported in your shell, Compose uses that value instead of the one in `.env`, so run `unset POSTGRES_PASSWORD` before you start (or make sure `.env` holds the same value) and use the same value in every later `docker compose` command.
+The password is created once and saved in `.env` next to the compose file, which Compose reads at every start (running the commands again keeps the saved password). Keep that file (and back it up securely).
 
 #### Move an existing SQLite library to PostgreSQL
 

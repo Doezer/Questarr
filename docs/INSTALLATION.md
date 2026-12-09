@@ -62,12 +62,13 @@ To import finished downloads into your library, also mount the folder your downl
 SQLite needs no setup. To use Postgres, start the bundled compose file:
 
 ```bash
-echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)" > .env
+grep -q '^POSTGRES_PASSWORD=' .env 2>/dev/null || \
+  echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)" >> .env
 chmod 600 .env
 docker compose -f docker-compose.postgres.yml up -d
 ```
 
-The password is saved in `.env` next to the compose file, which Compose reads at every start. Keep that file (and back it up securely). Switching an existing SQLite install does not move your data; run `scripts/sqlite-to-pg.ts` to bring your library across. See [Database](DATABASE.md).
+The password is created once and saved in `.env` next to the compose file, which Compose reads at every start (running the commands again keeps the saved password). Keep that file (and back it up securely). Switching an existing SQLite install does not move your data; run `scripts/sqlite-to-pg.ts` to bring your library across. See [Database](DATABASE.md).
 
 ### Update
 
@@ -76,7 +77,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Your data is kept. If you started with the single `docker run` command, pull the image, remove the container and run the same command again with the same `-v ./data:/app/data` mount:
+If you use PostgreSQL, add `-f docker-compose.postgres.yml` to both commands. Your data is kept. If you started with the single `docker run` command, pull the image, remove the container and run the same command again with the same `-v ./data:/app/data` mount:
 
 ```bash
 docker pull ghcr.io/doezer/questarr:latest

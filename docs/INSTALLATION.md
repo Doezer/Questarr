@@ -69,7 +69,18 @@ chmod 600 .env
 docker compose -f docker-compose.postgres.yml up -d
 ```
 
-The password is created once and saved in `.env` next to the compose file, which Compose reads at every start (running the commands again keeps the saved password). Keep that file (and back it up securely). Switching an existing SQLite install does not move your data. To bring it across, temporarily add `ports: ["127.0.0.1:5432:5432"]` to the `db` service, run `docker compose -f docker-compose.postgres.yml up -d db` to recreate it with that port, then follow the migration steps in [Database](DATABASE.md) (skip `createdb`, Compose already created the database) with `postgres://questarr:<your saved POSTGRES_PASSWORD>@localhost:5432/questarr` in place of the example connection string (afterwards remove the extra port and run the same `up -d db` command again).
+The password is created once and saved in `.env` next to the compose file, which Compose reads at every start (running the commands again keeps the saved password). Keep that file (and back it up securely).
+
+#### Move an existing SQLite library to PostgreSQL
+
+Switching does not move your data by itself. The copy needs the repository source and Node.js (the migration script is not in the Docker image), so do it from a clone:
+
+1. Stop your SQLite Questarr (`docker compose down`) and keep `./data/sqlite.db` as it is. It is only read, never changed, so it stays a working fallback.
+2. Clone the repository, run `npm ci` in it, and start **only the database**, not the app. Starting the app first fills the new database with its default data, and the copy refuses a database that is not empty. Add the `.env` password as above, add `ports: ["127.0.0.1:5432:5432"]` to the `db` service of `docker-compose.postgres.yml`, then run `docker compose -f docker-compose.postgres.yml up -d db`.
+3. Follow the migration steps in [Database](DATABASE.md), skipping `createdb` (Compose already created the database) and the last "start Questarr" step. Use `postgres://questarr:<your saved POSTGRES_PASSWORD>@localhost:5432/questarr` as the connection string and your SQLite file as the source.
+4. Remove the extra `ports` line, then start everything: `docker compose -f docker-compose.postgres.yml up -d`. This recreates the database without the open port and starts the app on PostgreSQL.
+
+If the app already ran on the new database before you copied, the copy will refuse to run. When that database holds nothing you want to keep, stop the stack and remove its empty volume (`docker compose -f docker-compose.postgres.yml down -v`) before starting again from step 2. If it already holds a library you use, do not delete it: ask for help first.
 
 ### Update
 

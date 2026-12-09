@@ -71,7 +71,7 @@ chmod 600 .env
 docker compose -f docker-compose.postgres.yml up -d
 ```
 
-The password is created once and saved in `.env` next to the compose file, which Compose reads at every start (running the commands again keeps the saved password). Keep that file (and back it up securely).
+The password is created once and saved in `.env` next to the compose file, which Compose reads at every start (running the commands again keeps the saved password). Keep that file (and back it up securely). If `POSTGRES_PASSWORD` is exported in your shell, Compose uses that value instead of the one in `.env`, so run `unset POSTGRES_PASSWORD` before you start (or make sure `.env` holds the same value) and use the same value in every later `docker compose` command.
 
 #### Move an existing SQLite library to PostgreSQL
 

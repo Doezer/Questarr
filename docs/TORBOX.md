@@ -26,7 +26,7 @@ Set these in the downloader's edit dialog:
 - **Allow private tracker torrents** (off by default): Questarr refuses to send a private torrent to TorBox, because that can get your tracker account banned. It can only check `.torrent` files; magnet links carry no such flag.
 - **Seeding**: account default, auto, always or never.
 
-Questarr fetches the `.torrent` file itself and uploads it, so TorBox never sees your indexer or Prowlarr URL. Common TorBox errors (not cached, active download limit, torrent too large for your plan) are shown in plain words.
+For a `.torrent` link, Questarr fetches the file itself and uploads it, so TorBox does not see your indexer or Prowlarr URL. If that link redirects to a magnet, the magnet is sent to TorBox as it is, and it can contain tracker URLs. Common TorBox errors (not cached, active download limit, torrent too large for your plan) are shown in plain words.
 
 ## Direct-download links
 

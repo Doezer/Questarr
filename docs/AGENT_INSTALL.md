@@ -59,7 +59,7 @@ services:
   app:
     image: ghcr.io/doezer/questarr:latest
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000" # loopback only; see the rules below to change it
     environment:
       - PUID=1000
       - PGID=1000
@@ -76,9 +76,10 @@ services:
 
 Rules for the answers:
 
-- **Reverse proxy**: set `TRUST_PROXY=1` (a hop count, or the proxy's address or subnet) so rate limits see real client addresses. If the proxy and Questarr share a Docker network, drop the published port and let the proxy reach `app:5000`; otherwise publish the port on loopback only with `"127.0.0.1:5000:5000"`. Do not set `HOST=127.0.0.1` in a container: the app would then be unreachable through the published port (`HOST` is only for tarball installs). For a sub-path, set `QUESTARR_BASE_PATH` and follow [Reverse proxy](REVERSE_PROXY.md) (do not strip the prefix). Use the user's existing proxy syntax; do not install a second proxy.
+- **Who can reach it**: the template above only listens on this machine, so nothing is exposed by accident. If the user wants other devices on their network to reach Questarr, change the mapping to `"5000:5000"` after confirming the machine is not directly reachable from the internet.
+- **Reverse proxy**: set `TRUST_PROXY=1` (a hop count, or the proxy's address or subnet) so rate limits see real client addresses. If the proxy and Questarr share a Docker network, drop the published port and let the proxy reach `app:5000`; if the proxy runs on this machine, keep the loopback mapping; if it runs on another machine, publish the port on this machine's LAN address only (for example `"192.168.1.10:5000:5000"`) and make sure a firewall blocks other sources. Do not set `HOST=127.0.0.1` in a container: the app would then be unreachable through the published port (`HOST` is only for tarball installs). For a sub-path, set `QUESTARR_BASE_PATH` and follow [Reverse proxy](REVERSE_PROXY.md) (do not strip the prefix). Use the user's existing proxy syntax; do not install a second proxy.
 - **Download clients in Docker**: put Questarr on the same network as the client so `http://<client-name>:<port>` works, or use the host address. Questarr must see the same files as the client: mount the same host folder at `/data` and, in the app, add a **Settings → Path Mappings** entry with **Local Path** `/data` and **Remote Path** set to the path the client reports for that root.
-- **Postgres**: use the repository's `docker-compose.postgres.yml` and follow [Database](DATABASE.md). Keep the generated password; it is needed at every restart.
+- **Postgres**: use the repository's `docker-compose.postgres.yml` and follow [Database](DATABASE.md). Save the generated password in a `.env` file next to the compose file (`chmod 600`), as described in [Install Questarr](INSTALLATION.md#use-postgresql-instead-of-sqlite); it is needed at every restart.
 - **Secrets**: leave `JWT_SECRET` and `CREDENTIALS_ENCRYPTION_KEY` unset. Questarr generates them and stores them in the data folder. Never put the data folder in a public repository.
 - The data folder must be writable by `PUID`/`PGID`.
 
@@ -88,8 +89,8 @@ Other environment variables are listed in [`.env.example`](https://github.com/Do
 
 After the user approves the plan:
 
-1. Create the folders and files, then run `docker compose up -d`.
-2. Wait for the container to be healthy: `curl -fsS http://localhost:5000/api/health` must answer HTTP 200 (use the chosen port and base path). If it does not, read `docker compose logs app` and fix the cause; the usual ones are an unwritable data folder (fix the ownership) and a port already in use.
+1. For Docker Compose: create the folders and files, then run `docker compose up -d`. For any other method (tarball, Windows installer, Proxmox, Unraid...), follow that method's section in [Install Questarr](INSTALLATION.md) instead, and use its own service, log and update commands in place of the Compose ones below.
+2. Wait for it to be healthy. With a published port, `curl -fsS http://localhost:5000/api/health` must answer HTTP 200 (use the chosen port and base path). With no published port (a proxy on the same Docker network), run `docker compose exec app node -e "require('http').get('http://localhost:5000/api/health', r => process.exit(r.statusCode === 200 ? 0 : 1))"` or check `docker compose ps` for a healthy state. If it fails, read `docker compose logs app` and fix the cause; the usual ones are an unwritable data folder (fix the ownership) and a port already in use.
 3. If a reverse proxy is involved, open the public address and check that the login page loads and that real-time updates work (the proxy must forward WebSocket upgrades).
 
 ### Step 5: Finish with the user
@@ -100,6 +101,6 @@ Tell the user to open the address, create their admin account, and follow the se
 - indexers, either through Prowlarr or directly ([Indexers](INDEXERS.md));
 - adding their download client under **Downloaders** and testing the connection (add the path mapping from Step 3);
 - running **Diagnostics** (under System): it checks the library root, path mappings, indexers and download clients and explains each problem;
-- a backup plan for the data folder, or the built-in [Backups](BACKUPS.md) page.
+- a backup plan: the data folder, or the built-in [Backups](BACKUPS.md) page. With PostgreSQL the library lives in the `questarr-pgdata` volume, so back that up too (for example with `docker compose exec db pg_dump`) or rely on the Backups page.
 
-Finish by summarizing what you created (paths, ports, container name, how to update with `docker compose pull && docker compose up -d`) and anything left for the user to do.
+Finish by summarizing what you created (paths, ports, container name, how to update, for example `docker compose pull && docker compose up -d` for Compose) and anything left for the user to do.

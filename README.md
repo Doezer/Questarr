@@ -156,10 +156,10 @@ Configure indexers, downloaders, and application preferences.
 
 ## Release classification
 
-Indexers return a lot of look-alikes: the game, a day-one patch, a DLC, a crack-only folder, a demo, a soundtrack. Questarr tells them apart on your server with a small local model, before anything is downloaded. It needs no account or key, works offline and sends no release names anywhere.
+Indexers return a lot of look-alikes: the game, a day-one patch, a DLC, a crack-only folder, a demo, a soundtrack. Questarr tells them apart on your server with a small local model, before anything is downloaded. In `local` mode it needs no account or key, works offline and sends no release names anywhere.
 
-- Patches, DLC, demos, soundtracks and other extras are held for your review instead of being downloaded blindly.
-- An optional cloud model can double-check the cases the local model is unsure about. Choose the mode in **Settings → Release Scoring**: `hybrid` (default), `local` (nothing leaves your machine) or `cloud`.
+- Releases it classifies as patches, DLC, demos, soundtracks or other extras are held for your review instead of being downloaded blindly. A release it cannot classify goes through unless you choose to hold those too.
+- An optional cloud model can double-check the cases the local model is unsure about. Choose the mode in **Settings → Release Scoring**: `hybrid` (default), `local` (nothing leaves your machine) or `cloud`. With a TypeSafe key, `hybrid` sends release names the local model cannot settle to the cloud model.
 - You can verify the cases it was unsure about and export your labels. Nothing is retrained or shared unless you choose to share it.
 
 Details, environment variables and the dataset are in [Release classification](docs/RELEASE_CLASSIFICATION.md).

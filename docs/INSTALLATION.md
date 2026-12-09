@@ -62,10 +62,12 @@ To import finished downloads into your library, also mount the folder your downl
 SQLite needs no setup. To use Postgres, start the bundled compose file:
 
 ```bash
-POSTGRES_PASSWORD=$(openssl rand -hex 32) docker compose -f docker-compose.postgres.yml up -d
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)" > .env
+chmod 600 .env
+docker compose -f docker-compose.postgres.yml up -d
 ```
 
-Keep the password you pick: the same value is needed at every restart. Switching an existing SQLite install does not move your data; run `scripts/sqlite-to-pg.ts` to bring your library across. See [Database](DATABASE.md).
+The password is saved in `.env` next to the compose file, which Compose reads at every start. Keep that file (and back it up securely). Switching an existing SQLite install does not move your data; run `scripts/sqlite-to-pg.ts` to bring your library across. See [Database](DATABASE.md).
 
 ### Update
 
@@ -74,7 +76,15 @@ docker compose pull
 docker compose up -d
 ```
 
-Your data is kept. If you build from a clone of the repository instead (to try the latest commit), run `git pull`, then `docker compose build --no-cache` and `docker compose up -d`.
+Your data is kept. If you started with the single `docker run` command, pull the image, remove the container and run the same command again with the same `-v ./data:/app/data` mount:
+
+```bash
+docker pull ghcr.io/doezer/questarr:latest
+docker rm -f questarr
+docker run -d -p 5000:5000 -v ./data:/app/data --name questarr ghcr.io/doezer/questarr:latest
+```
+
+If you build from a clone of the repository instead (to try the latest commit), run `git pull`, then `docker compose build --no-cache` and `docker compose up -d`.
 
 ## Windows
 

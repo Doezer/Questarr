@@ -49,29 +49,17 @@ picker reachable in both Library and Playing.
 
 ## Weight the draw
 
-Open the extra options in the dialog to steer the draw instead of leaving it to
-pure chance:
+Open the extra options in the dialog to steer the draw instead of leaving it to pure chance:
 
-- **Favour**: **Pure chance** (default), **Oldest first**, **Quick wins** or
-  **Highest rated**. The favoured games are drawn more often; the others can
-  still come up.
-- **Mood**: **Any mood**, **Relaxing**, **Short and sweet** or **Co-op**, based on
-  the genres, themes and modes stored on each game. **Short and sweet** instead uses
-  the completion-time estimate: games with no known estimate and games over five
-  hours are left out, so it can come up empty.
-- **Genre** and **Platform** narrow the pool further.
-- **Only installed games** keeps only games already installed.
+- **Favour**: **Pure chance** (default), **Oldest first**, **Quick wins** or **Highest rated**. Favoured games come up more often, but the others can still be drawn.
+- **Mood**: **Any mood**, **Relaxing**, **Short and sweet** or **Co-op**, based on each game's genres, themes and modes. **Short and sweet** uses the completion-time estimate instead: games over five hours or with no estimate are left out, so it can come up empty.
+- **Genre**, **Platform** and **Only installed games** narrow the pool further.
 
-**Not now** snoozes the shown game for 7 days so it stays out of the next draws; the
-snooze is kept in this browser and survives closing the dialog. **Bring them back** clears
-all snoozes. A game you only pass over with **Roll again** is not offered again until the pool
-runs dry or you close and reopen the dialog, which starts with no passed-over games.
+**Not now** snoozes the shown game for 7 days (the snooze is kept in this browser), and **Bring them back** clears all snoozes. A game you pass over with **Roll again** is not offered again until the pool runs dry or you reopen the dialog.
 
 ## Backlog quests
 
-If you would rather be given a goal than draw one, Questarr offers a few quests
-each period from your owned and playing games. They show on **Stats** (with the
-history) and on **Playing**.
+If you would rather be handed a goal than draw one, Questarr offers a few quests each week and month, picked from your owned and playing games. They show on **Stats** (with their history) and on **Playing**.
 
 | Quest                | Period | Goal                                                            |
 | -------------------- | ------ | --------------------------------------------------------------- |
@@ -81,18 +69,6 @@ history) and on **Playing**.
 | **Retro Explorer**   | Month  | Play or finish a game released before 2005.                     |
 | **Monthly Finisher** | Month  | Finish 2 games from your backlog.                               |
 
-Each period gets up to two quests, picked in a stable order so reloading the
-page does not change them. Progress follows your status changes and play
-sessions. Finishing a backlog game counts for the finishing quests (Weekend Sprint only
-counts its own game); for **Backlog Slayer** and **Retro Explorer**, playing an eligible
-backlog game is enough, without finishing it. A quest ends as
-**Completed**, or **Missed** once its period is over, and stays in the history (the latest 30 past quests).
+Each period gets up to two quests, and reloading the page does not change them. Progress follows your status changes and play sessions. A quest ends as **Completed**, or as **Missed** once its period is over, and stays in the history (the latest 30). Completing quests earns medals (Sprinter, Backlog Slayer, Retro Explorer, and Regular for five quests), and the card shows how much of the month's backlog you have cleared. Collapse the card to a single line if you prefer.
 
-The card can be collapsed to one line showing how many quests are done and your
-backlog progress; Questarr remembers the choice for each page.
-Completing quests unlocks medals (Sprinter, Backlog Slayer, Retro Explorer,
-Regular for five quests). The card also shows how much of the month's backlog
-you have cleared.
-
-Turn the quests, medals and backlog progress off in **Settings → General →
-Backlog quests**.
+Turn the quests, medals and backlog progress off in **Settings → General → Backlog quests**.

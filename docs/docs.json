@@ -18,7 +18,7 @@
         "groups": [
           {
             "group": "Getting started",
-            "pages": ["QUICKSTART"]
+            "pages": ["QUICKSTART", "INSTALLATION", "AGENT_INSTALL"]
           },
           {
             "group": "Library",

@@ -1,0 +1,195 @@
+# Install Questarr
+
+Pick the method that matches your setup. Docker is the easiest and works everywhere. Prefer to let an AI agent do the work? See [Install with an AI agent](AGENT_INSTALL.md).
+
+Whatever you choose:
+
+- Questarr listens on port `5000` and stores everything (database, settings, encryption keys) in its data folder. Keep that folder across updates.
+- It uses SQLite by default. PostgreSQL is optional (see [Database](DATABASE.md)).
+- Docker images exist for `linux/amd64` and `linux/arm64`, so Questarr runs on a Raspberry Pi 4/5 with a 64-bit OS and on ARM NAS boxes. 32-bit ARM is not supported.
+- Once it runs, open `http://<host>:5000`, create your account and follow the [getting started guide](QUICKSTART.md).
+
+| Platform                                 | Method                      |
+| ---------------------------------------- | --------------------------- |
+| [Docker](#docker)                        | One command or Compose file |
+| [Windows](#windows)                      | Installer (`.exe`)          |
+| [Linux](#linux)                          | Tarball with systemd        |
+| [macOS](#macos)                          | Tarball with launchd        |
+| [Proxmox VE](#proxmox-ve)                | LXC container script        |
+| [Unraid](#unraid)                        | Community Applications      |
+| [ZimaOS](#zimaos)                        | Third-party store           |
+| [CasaOS](#casaos-legacy)                 | AppFile (legacy)            |
+| [Umbrel](#umbrel)                        | Community app store         |
+| [Cosmos Cloud](#cosmos-cloud)            | ServApp                     |
+| [Kubernetes](#kubernetes-helm)           | Helm chart                  |
+| [Home Assistant](#home-assistant-add-on) | Add-on                      |
+
+The home-server definitions all use the same image, ports and mounts. See [Home server apps](HOME_SERVER_APPS.md) for the details.
+
+## Docker
+
+Quickest start:
+
+```bash
+docker run -d -p 5000:5000 -v ./data:/app/data --name questarr ghcr.io/doezer/questarr:latest
+```
+
+With Docker Compose (the repository also has a ready-made [`docker-compose.yml`](https://github.com/Doezer/Questarr/blob/main/docker-compose.yml)):
+
+```yaml
+services:
+  app:
+    image: ghcr.io/doezer/questarr:latest
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - SQLITE_DB_PATH=/app/data/sqlite.db
+    restart: unless-stopped
+```
+
+```bash
+docker compose up -d
+```
+
+Then open `http://localhost:5000`.
+
+To import finished downloads into your library, also mount the folder your download client writes into (for example `/mnt/user/data:/data`) and add a matching entry under **Settings → Path Mappings**.
+
+### Use PostgreSQL instead of SQLite
+
+SQLite needs no setup. To use Postgres, start the bundled compose file:
+
+```bash
+POSTGRES_PASSWORD=$(openssl rand -hex 32) docker compose -f docker-compose.postgres.yml up -d
+```
+
+Keep the password you pick: the same value is needed at every restart. Switching an existing SQLite install does not move your data; run `scripts/sqlite-to-pg.ts` to bring your library across. See [Database](DATABASE.md).
+
+### Update
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+Your data is kept. If you build from a clone of the repository instead (to try the latest commit), run `git pull`, then `docker compose build --no-cache` and `docker compose up -d`.
+
+## Windows
+
+Download `QuestarrSetup-<version>-windows-x64.exe` from the [GitHub releases](https://github.com/Doezer/Questarr/releases) (use a release that has the installer attached, 1.5.0 or later) and run it. It installs Questarr as a Windows service and starts it. Open `http://localhost:5000` when it finishes.
+
+## Linux
+
+For any systemd-based Linux, with no Docker and no Node.js to install. Each release has `questarr-<version>-linux-x64.tar.gz` and `questarr-<version>-linux-arm64.tar.gz` (plus a `.sha256` file each) on the [releases page](https://github.com/Doezer/Questarr/releases). You need systemd and a recent distribution (glibc 2.35 or newer, for example Ubuntu 22.04 or Debian 12).
+
+```bash
+sha256sum -c questarr-<version>-linux-x64.tar.gz.sha256
+tar -xzf questarr-<version>-linux-x64.tar.gz
+cd questarr && sudo ./install.sh
+```
+
+The installer creates a `questarr` user, installs the app in `/opt/questarr`, writes `/opt/questarr/.env` once (port 5000, SQLite in `/opt/questarr/data`) and enables the `questarr` service. Open `http://<host>:5000`.
+
+- **Update**: extract the new archive and run `install.sh` again. Your `.env` and `data/` are kept.
+- **Logs**: `journalctl -u questarr -f`.
+- **Port or address**: set `QUESTARR_PORT` or `QUESTARR_HOST` when running `install.sh` the first time.
+- **Folders**: the service only writes to `/opt/questarr/data` by default. Your library and download folders (for example under `/mnt` or `/srv`) must be writable by the `questarr` user. Folders under `/home` are read-only for the service; to allow one, run `sudo systemctl edit questarr`, add `[Service]` and `ReadWritePaths=/path/to/library`, then `sudo systemctl restart questarr`.
+- **Optional tools**: install `7zip`, `unrar` and `apprise` on the host if you use archive extraction or notifications.
+
+## macOS
+
+No Docker and no Node.js to install. Each release has `questarr-<version>-macos-arm64.tar.gz` (Apple silicon) and `questarr-<version>-macos-x64.tar.gz` (Intel), plus a `.sha256` file each, on the [releases page](https://github.com/Doezer/Questarr/releases).
+
+```bash
+shasum -a 256 -c questarr-<version>-macos-arm64.tar.gz.sha256
+tar -xzf questarr-<version>-macos-arm64.tar.gz
+cd questarr && ./install.sh
+```
+
+The installer runs as your user (no `sudo`), keeps the app and its data in `~/Library/Application Support/Questarr` and starts a launchd agent at login. Open `http://localhost:5000`.
+
+- **Other devices**: run the installer with `QUESTARR_HOST=0.0.0.0` the first time, or edit `HOST` in the `.env`.
+- **Update**: extract the new archive and run `install.sh` again. Your `.env` and `data/` are kept.
+- **Logs**: `~/Library/Logs/Questarr/questarr.log`.
+- **Remove**: `./uninstall.sh` removes the agent and the app files. Your data stays.
+- **Gatekeeper**: the archives are not signed or notarized. `install.sh` clears the quarantine flag; if macOS still blocks `node`, run `xattr -dr com.apple.quarantine questarr`. macOS may ask once for access to folders such as Downloads or an external drive.
+
+## Proxmox VE
+
+Run this on your Proxmox host, as `root`. It creates an LXC container with Questarr running as a systemd service, with no Docker:
+
+```bash
+bash -c "$(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' https://raw.githubusercontent.com/Doezer/Questarr/main/scripts/proxmox/questarr-lxc.sh)"
+```
+
+The script picks a free container ID, downloads a Debian template if needed, builds Questarr and prints the URL. Every prompt has a default. Update later with `pct exec <ctid> -- update`. See [Proxmox](PROXMOX.md) for unattended installs, sizing and troubleshooting.
+
+## Unraid
+
+Questarr is in the **Apps** tab (Community Applications).
+
+1. Search for **Questarr** and click **Install**.
+2. Set the **Data Path** (default `/mnt/user/appdata/questarr`), **PUID**/**PGID** and ports (`5000` for HTTP, `9898` for HTTPS if you use it).
+3. Optional: set **Library Path** to the root your download clients write into (for example `/mnt/user/data`) so Questarr can move finished downloads into your library. It is mounted at `/data`, so add a mapping under **Settings → Path Mappings** with **Local Path** `/data` and **Remote Path** set to the path your download client reports for that root. Leave it blank if you import manually.
+4. Apply, then open `http://<unraid-host>:5000`.
+
+## ZimaOS
+
+1. Open the **App Store** and add a third-party store source (import a store link).
+2. Paste `https://cdn.jsdelivr.net/gh/Doezer/questarr-zimaos-store@gh-pages/store.json`.
+3. Open the new store, pick **Questarr** and click **Install**. The web interface is on port `5000`.
+4. Review the mounts. By default `/DATA/AppData/questarr` holds Questarr's data and `/DATA/Downloads` is mounted at `/data` so Questarr can import finished downloads. If you keep that second mount, add a matching entry under **Settings → Path Mappings**.
+
+The store lives in [Doezer/questarr-zimaos-store](https://github.com/Doezer/questarr-zimaos-store).
+
+## CasaOS (legacy)
+
+ZimaOS replaced CasaOS, so use the ZimaOS store above unless you still run CasaOS.
+
+1. Open the **App Store** and click **Custom Install**.
+2. Click the **import** icon (top right) and paste `https://raw.githubusercontent.com/Doezer/Questarr/main/casaos/docker-compose.yml`.
+3. Review the mounts (same defaults as ZimaOS), click **Install**, then open Questarr from the dashboard (port `5000`).
+
+## Umbrel
+
+1. In umbrelOS, open the **App Store**.
+2. Click the **⋮** menu (top right) → **Community App Stores**.
+3. Add `https://github.com/Doezer/Questarr`.
+4. Open the **Doezer** store, install **Questarr** (`doezer-questarr`) and open it from your dashboard (`http://umbrel.local:5000`).
+
+## Cosmos Cloud
+
+1. Open **Market Place → Custom Install** (or **Servapps → Add**).
+2. Paste `https://raw.githubusercontent.com/Doezer/Questarr/main/cosmos/questarr.cosmos-compose.json`.
+3. Fill in the form: **Data folder**, optional **Library folder** (the root your download client writes into, mounted at `/data`) and `PUID`/`PGID`.
+4. Install. Cosmos creates the route `questarr.<your-server-hostname>` and handles HTTPS for you.
+
+## Kubernetes (Helm)
+
+The chart lives in [`charts/questarr`](https://github.com/Doezer/Questarr/tree/main/charts/questarr) and is published on GitHub Container Registry (and listed on [Artifact Hub](https://artifacthub.io/packages/search?repo=questarr)):
+
+```bash
+helm install questarr oci://ghcr.io/doezer/charts/questarr --namespace questarr --create-namespace
+kubectl port-forward -n questarr svc/questarr 5000:5000
+```
+
+You can also install from a clone with `helm install questarr charts/questarr --namespace questarr --create-namespace`. Questarr keeps its state in one SQLite database on a ReadWriteOnce volume, so the chart never runs more than one replica. The [chart README](https://github.com/Doezer/Questarr/blob/main/charts/questarr/README.md) lists every option (persistence, media mounts, secrets, Ingress, subdirectory deployments).
+
+## Home Assistant add-on
+
+1. In Home Assistant, open **Settings → Add-ons → Add-on Store**.
+2. Click the menu (⋮) → **Repositories** and add `https://github.com/Doezer/Questarr`.
+3. Install the **Questarr** add-on and start it.
+4. Open `http://<home-assistant-host>:5000`.
+
+The add-on is `amd64` only.
+
+## Behind a reverse proxy
+
+To serve Questarr from a path such as `https://example.com/Questarr`, set `QUESTARR_BASE_PATH=/Questarr`. Behind any reverse proxy, also set `TRUST_PROXY=1` so rate limits see real client addresses. See [Reverse proxy](REVERSE_PROXY.md) for nginx, Traefik and Caddy.
+
+## Upgrading from v1.0 (PostgreSQL)
+
+Only for installs from before v1.1 that ran on PostgreSQL. The migration tooling now lives in the archived v1.4.2 release; follow [Migration](MIGRATION.md). Running Questarr on PostgreSQL as an option is a different feature, described in [Database](DATABASE.md).

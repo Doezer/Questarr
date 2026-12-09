@@ -97,12 +97,7 @@ refer to the same mounted files.
 The **Security** subtab optionally enables VirusTotal hash checks and/or ClamAV
 scanning before unpacking or transferring files. Configure each provider and use
 its connection test. A detection quarantines the download and produces a Security
-Alert instead of importing it. After an archive is extracted, the extracted folder is scanned
-too, because ClamAV cannot look inside RAR volumes split across files: a detection moves the
-extracted folder to quarantine (when the target folder already held a detected file and the
-newly extracted files are clean, those files are put back, the import goes to manual review
-and the file that was already there stays in the library), and an incomplete scan completes the import with a warning
-notification. See [SECRETS.md](SECRETS.md) for archive limits and
+Alert instead of importing it. The extracted folder is scanned too, because ClamAV cannot look inside RAR volumes split across files. A detection moves the extracted folder to quarantine (if the target folder already held the detected file and the new files are clean, they are put back and the import goes to manual review). An incomplete scan completes the import with a warning notification. See [SECRETS.md](SECRETS.md) for archive limits and
 credential handling.
 
 ## RomM integration
@@ -225,26 +220,15 @@ configuration does not delete the directory itself.
 
 ### Import a game into the library
 
-Games found in an external root folder stay where they are. To bring one into
-your Library Root, choose **Import into library** on **Library Import**, pick
-**Copy**, **Move** or **Hardlink**, and confirm. Questarr names the folder with
-your [naming pattern](#naming-pattern), transfers the files, then points the game
-at the new location. **Copy** is the safest option and keeps the originals.
-**Move** renames the files on the same disk; across disks it copies them, checks
-the copy, then tries to remove the originals. A leftover original is logged as
-a warning and does not fail the import. **Hardlink** copies when the source is on
-another disk, and also on the same disk when the filesystem refuses links; the preview does
-not warn about free space in Hardlink mode, so make sure there is room. The preview warns
-when the destination lacks free space in the other modes.
+Games found in an external root folder stay where they are. To bring one into your Library Root, choose **Import into library** on **Library Import**, pick **Copy**, **Move** or **Hardlink**, and confirm. Questarr names the folder with your [naming pattern](#naming-pattern), transfers the files, then points the game at the new location.
+
+- **Copy** is the safest and keeps the originals.
+- **Move** renames the files on the same disk. Across disks it copies, checks the copy, then removes the originals (a leftover original is logged as a warning and does not fail the import).
+- **Hardlink** copies instead when the source is on another disk or the filesystem refuses links. The preview does not warn about free space in this mode, so make sure there is room.
 
 ### Automatic rescan
 
-**Auto rescan** on **Library Import** rescans all enabled root folders every
-hour, 6 hours, 12 hours, day or week. It is off by default. A rescan only looks up
-new or unresolved folders on IGDB. The task is listed as **Library rescan** under
-**Activity → System Tasks**. Its last and next run are those of the scheduler check, which
-runs every 15 minutes and only scans when the interval you chose has passed, so a successful
-check does not mean a scan ran.
+**Auto rescan** on **Library Import** rescans all enabled root folders every hour, 6 hours, 12 hours, day or week. It is off by default, and a rescan only looks up new or unresolved folders on IGDB. The task is listed as **Library rescan** under **Activity → System Tasks**. That task checks every 15 minutes and only scans once your chosen interval has passed, so a successful check does not mean a scan ran.
 
 If a folder is inaccessible, check the mount and the service user's permissions,
 then use its health-recheck button. If IGDB search fails, the folder stays in

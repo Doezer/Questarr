@@ -5,11 +5,7 @@ Open **Indexers** to add a Torznab, Newznab, or G4U indexer, or choose
 
 ## FitGirl search
 
-FitGirl is a built-in search source next to your indexers. Manual and automatic searches also query
-FitGirl's own site search and return its repacks with their magnet link, tagged `[FitGirl Repack]`
-so release scoring treats them as a trusted repacker. It works with no indexer configured, results
-are cached for an hour, and an unreachable site is reported in the search errors instead of
-failing the search. Set `FITGIRL_SEARCH=false` to turn it off.
+FitGirl is a built-in search source next to your indexers. Searches also query FitGirl's own site and return its repacks with their magnet link, tagged `[FitGirl Repack]` so release scoring trusts them. It works with no indexer configured, results are cached for an hour, and an unreachable site shows up in the search errors without failing the search. Set `FITGIRL_SEARCH=false` to turn it off.
 
 ## Sync from Prowlarr
 
@@ -78,14 +74,7 @@ Indexers shared with Sonarr, Radarr or Prowlarr can be pushed into backoff (HTTP
 - A search the browser no longer waits for (you typed another letter or closed the dialog)
   stops its indexer requests, and a search still waiting in line is never sent.
 - Identical searches in flight at the same time share one request to each indexer.
-- Each indexer serves 2 searches at once per line; the others wait. Interactive searches and
-  auto-search have separate lines, so interactive searches do not starve auto-search, and an
-  indexer can receive up to 2 requests from each line at the same time.
+- Each indexer serves 2 searches at once per line; the others wait. Interactive searches and auto-search have separate lines, so one cannot starve the other, and an indexer can receive up to 2 requests from each line at the same time.
 - `SEARCH_MAX_CONCURRENT_PER_INDEXER` (1 to 10, default 2) changes the limit of each line.
-- `SEARCH_INDEXER_TIMEOUT_MS` (1000 to 300000, default 30000) changes the timeout of one
-  indexer request. Raise it for FlareSolverr-backed indexers.
-- An indexer's own **Request timeout** field (1 to 300 seconds, empty = the default above)
-  overrides that value for this indexer only.
-- An indexer that answers 429 Too Many Requests is not queried again until its `Retry-After`
-  delay has passed (up to 1 hour). Without that header the wait grows with each consecutive 429
-  (30 s, 1 min, 2 min... capped at 15 min). A successful answer ends the wait.
+- An indexer's own **Request timeout** field (1 to 300 seconds, empty = the default) overrides the timeout for that indexer only.
+- An indexer that answers 429 Too Many Requests is not queried again until its `Retry-After` delay has passed (up to 1 hour). Without that header the wait grows with each consecutive 429 (30 s, 1 min, 2 min... capped at 15 min). A successful answer ends the wait.

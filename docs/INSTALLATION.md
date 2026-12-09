@@ -85,7 +85,7 @@ docker rm -f questarr
 docker run -d -p 5000:5000 -v ./data:/app/data --name questarr ghcr.io/doezer/questarr:latest
 ```
 
-If you build from a clone of the repository instead (to try the latest commit), run `git pull`, then `docker compose build --no-cache` and `docker compose up -d`.
+If you build from a clone of the repository instead (to try the latest commit), run `git pull`, then `docker build --no-cache -t ghcr.io/doezer/questarr:latest .` and `docker compose up -d`. The Compose file only references the published image, so building and tagging it locally is what makes Compose run your clone.
 
 ## Windows
 

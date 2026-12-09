@@ -69,7 +69,7 @@ chmod 600 .env
 docker compose -f docker-compose.postgres.yml up -d
 ```
 
-The password is created once and saved in `.env` next to the compose file, which Compose reads at every start (running the commands again keeps the saved password). Keep that file (and back it up securely). Switching an existing SQLite install does not move your data. To bring it across, temporarily add `ports: ["127.0.0.1:5432:5432"]` to the `db` service, then follow the migration steps in [Database](DATABASE.md) with `postgres://questarr:<your saved POSTGRES_PASSWORD>@localhost:5432/questarr` in place of the example connection string (remove the extra port afterwards).
+The password is created once and saved in `.env` next to the compose file, which Compose reads at every start (running the commands again keeps the saved password). Keep that file (and back it up securely). Switching an existing SQLite install does not move your data. To bring it across, temporarily add `ports: ["127.0.0.1:5432:5432"]` to the `db` service, run `docker compose -f docker-compose.postgres.yml up -d db` to recreate it with that port, then follow the migration steps in [Database](DATABASE.md) (skip `createdb`, Compose already created the database) with `postgres://questarr:<your saved POSTGRES_PASSWORD>@localhost:5432/questarr` in place of the example connection string (afterwards remove the extra port and run the same `up -d db` command again).
 
 ### Update
 

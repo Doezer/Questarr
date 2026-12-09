@@ -62,13 +62,14 @@ To import finished downloads into your library, also mount the folder your downl
 SQLite needs no setup. To use Postgres, start the bundled compose file:
 
 ```bash
+[ -s .env ] && [ -n "$(tail -c1 .env)" ] && echo >> .env
 grep -q '^POSTGRES_PASSWORD=' .env 2>/dev/null || \
   echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)" >> .env
 chmod 600 .env
 docker compose -f docker-compose.postgres.yml up -d
 ```
 
-The password is created once and saved in `.env` next to the compose file, which Compose reads at every start (running the commands again keeps the saved password). Keep that file (and back it up securely). Switching an existing SQLite install does not move your data; run `scripts/sqlite-to-pg.ts` to bring your library across. See [Database](DATABASE.md).
+The password is created once and saved in `.env` next to the compose file, which Compose reads at every start (running the commands again keeps the saved password). Keep that file (and back it up securely). Switching an existing SQLite install does not move your data. To bring it across, temporarily add `ports: ["127.0.0.1:5432:5432"]` to the `db` service, then follow the migration steps in [Database](DATABASE.md) with `postgres://questarr:<your saved POSTGRES_PASSWORD>@localhost:5432/questarr` in place of the example connection string (remove the extra port afterwards).
 
 ### Update
 
@@ -85,7 +86,7 @@ docker rm -f questarr
 docker run -d -p 5000:5000 -v ./data:/app/data --name questarr ghcr.io/doezer/questarr:latest
 ```
 
-If you build from a clone of the repository instead (to try the latest commit), run `git pull`, then `docker build --no-cache -t ghcr.io/doezer/questarr:latest .` and `docker compose up -d`. The Compose file only references the published image, so building and tagging it locally is what makes Compose run your clone.
+If you build from a clone of the repository instead (to try the latest commit), run `git pull`, then `docker build --no-cache -t ghcr.io/doezer/questarr:latest .` and `docker compose up -d` (with `-f docker-compose.postgres.yml` if you use PostgreSQL). The Compose file only references the published image, so building and tagging it locally is what makes Compose run your clone.
 
 ## Windows
 

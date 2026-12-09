@@ -101,6 +101,6 @@ Tell the user to open the address, create their admin account, and follow the se
 - indexers, either through Prowlarr or directly ([Indexers](INDEXERS.md));
 - adding their download client under **Downloaders** and testing the connection (add the path mapping from Step 3);
 - running **Diagnostics** (under System): it checks the library root, path mappings, indexers and download clients and explains each problem;
-- a backup plan: the data folder, or the built-in [Backups](BACKUPS.md) page. With PostgreSQL the library lives in the `questarr-pgdata` volume, so back that up too (for example with `docker compose -f docker-compose.postgres.yml exec -T db pg_dump -U questarr -d questarr > questarr-backup.sql`) or rely on the Backups page.
+- a backup plan: the data folder, or the built-in [Backups](BACKUPS.md) page. With PostgreSQL the library lives in the `questarr-pgdata` volume, so back that up too (for example with `docker compose -f docker-compose.postgres.yml exec -T db pg_dump -U questarr -d questarr > questarr-backup.sql`, run after `umask 077` because the dump holds password hashes and secrets: keep it private) or rely on the Backups page.
 
 Finish by summarizing what you created (paths, ports, container name, how to update, for example `docker compose pull && docker compose up -d` for Compose) and anything left for the user to do.

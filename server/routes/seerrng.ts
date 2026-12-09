@@ -823,6 +823,65 @@ async function describeContent(userId: string, ledger: IntegrationRequest, game?
   };
 }
 
+interface DerivedRequestState {
+  status: RequestStatus;
+  error: string | null;
+  deliverable: boolean;
+}
+
+/** State of a live ledger entry whose game is not (or no longer) in the library. */
+function deriveStateWithoutGame(ledger: IntegrationRequest): DerivedRequestState {
+  // "accepted" is only legitimate while dispatch is still creating the game; a request that
+  // had reached "searching" and lost its game (deleted from the library) is retryable.
+  const lostGame = ledger.status === "searching";
+  const status: RequestStatus = ledger.status === "failed" || lostGame ? "failed" : "accepted";
+  let error: string | null = null;
+  if (lostGame) error = "The game was removed from the library.";
+  else if (ledger.status === "failed") error = ledger.errorMessage;
+  return { status, error, deliverable: false };
+}
+
+/** State of a live ledger entry derived from its game, downloads and registered files. */
+function deriveStateFromGame(
+  ledger: IntegrationRequest,
+  game: Game,
+  downloads: Awaited<ReturnType<typeof storage.getDownloadsByGameId>>,
+  deliverable: boolean
+): DerivedRequestState {
+  const latest = [...downloads].sort(
+    (a, b) => (b.addedAt?.getTime() ?? 0) - (a.addedAt?.getTime() ?? 0)
+  )[0];
+  const downloadStatus = latest?.status.toLowerCase() ?? "";
+  // A failure older than the last ledger update (a retry) must not mask the new attempt.
+  const failedBeforeRetry =
+    ledger.status === "searching" &&
+    !!latest?.addedAt &&
+    !!ledger.updatedAt &&
+    latest.addedAt.getTime() < ledger.updatedAt.getTime();
+  const activeDownload = downloads.some((download) =>
+    ACTIVE_DOWNLOAD_STATUSES.has(download.status.toLowerCase())
+  );
+  if (hasAddonFailure(ledger)) {
+    // Add-ons that never got queued must stay visible (and retryable) behind an owned base game.
+    return { status: "failed", error: ledger.errorMessage, deliverable };
+  }
+  if (deliverable || isAcquired(game)) return { status: "available", error: null, deliverable };
+  if (activeDownload) return { status: "downloading", error: null, deliverable };
+  if (IMPORTING_DOWNLOAD_STATUSES.has(downloadStatus)) {
+    return { status: "importing", error: null, deliverable };
+  }
+  if (
+    (FAILED_DOWNLOAD_STATUSES.has(downloadStatus) && !failedBeforeRetry) ||
+    ledger.status === "failed"
+  ) {
+    const error = latest?.errorMessage ?? ledger.errorMessage ?? "No usable release was found.";
+    return { status: "failed", error, deliverable };
+  }
+  if (game.status === "downloading") return { status: "downloading", error: null, deliverable };
+  const status: RequestStatus = game.status === "wanted" ? "searching" : "accepted";
+  return { status, error: null, deliverable };
+}
+
 /**
  * The request as SeerrNG sees it. Status is derived from the linked game, its
  * downloads and its registered files on every read, so it can never drift from
@@ -838,60 +897,19 @@ async function describeRequest(userId: string, ledger: IntegrationRequest) {
     ? { catalogProvider: "igdb" as const, catalogId: ledger.igdbId }
     : undefined;
 
-  let status: RequestStatus;
-  let error: string | null = null;
-  let deliverable = false;
-
+  let derived: DerivedRequestState;
   if (ledger.status === "cancelled") {
-    status = "cancelled";
+    derived = { status: "cancelled", error: null, deliverable: false };
   } else if (!game) {
-    // "accepted" is only legitimate while dispatch is still creating the game; a request that
-    // had reached "searching" and lost its game (deleted from the library) is retryable.
-    const lostGame = ledger.status === "searching";
-    status = ledger.status === "failed" || lostGame ? "failed" : "accepted";
-    if (lostGame) error = "The game was removed from the library.";
-    else if (ledger.status === "failed") error = ledger.errorMessage;
+    derived = deriveStateWithoutGame(ledger);
   } else {
     const [assets, downloads] = await Promise.all([
       listAssets(userId, game.id),
       storage.getDownloadsByGameId(game.id),
     ]);
-    deliverable = assets.length > 0;
-    const latest = [...downloads].sort(
-      (a, b) => (b.addedAt?.getTime() ?? 0) - (a.addedAt?.getTime() ?? 0)
-    )[0];
-    const downloadStatus = latest?.status.toLowerCase() ?? "";
-    // A failure older than the last ledger update (a retry) must not mask the new attempt.
-    const failedBeforeRetry =
-      ledger.status === "searching" &&
-      !!latest?.addedAt &&
-      !!ledger.updatedAt &&
-      latest.addedAt.getTime() < ledger.updatedAt.getTime();
-    const activeDownload = downloads.some((download) =>
-      ACTIVE_DOWNLOAD_STATUSES.has(download.status.toLowerCase())
-    );
-    if (hasAddonFailure(ledger)) {
-      // Add-ons that never got queued must stay visible (and retryable) behind an owned base game.
-      status = "failed";
-      error = ledger.errorMessage;
-    } else if (deliverable || isAcquired(game)) {
-      status = "available";
-    } else if (activeDownload) {
-      status = "downloading";
-    } else if (IMPORTING_DOWNLOAD_STATUSES.has(downloadStatus)) {
-      status = "importing";
-    } else if (
-      (FAILED_DOWNLOAD_STATUSES.has(downloadStatus) && !failedBeforeRetry) ||
-      ledger.status === "failed"
-    ) {
-      status = "failed";
-      error = latest?.errorMessage ?? ledger.errorMessage ?? "No usable release was found.";
-    } else if (game.status === "downloading") {
-      status = "downloading";
-    } else {
-      status = game.status === "wanted" ? "searching" : "accepted";
-    }
+    derived = deriveStateFromGame(ledger, game, downloads, assets.length > 0);
   }
+  const { status, error, deliverable } = derived;
 
   const content = await describeContent(userId, ledger, game);
 
@@ -1125,6 +1143,72 @@ async function resolveSelectedAddons(
   return { addons, unresolved: unresolved.length };
 }
 
+type SelectionResolution =
+  | { ok: true; target: { title: string; igdbId?: number | undefined }; addons: IGDBContentRef[] }
+  | { ok: false; status: 400 | 404; message: string };
+
+/**
+ * A selection is checked against what IGDB links to the base game: an edition becomes the
+ * game to acquire, add-ons are queued next to the base game.
+ */
+async function resolveSelectionTarget(
+  userId: string,
+  requested: { title: string; igdbId?: number | undefined },
+  selection: IntegrationRequestSelection | null
+): Promise<SelectionResolution> {
+  if (!selection) return { ok: true, target: requested, addons: [] };
+  if (!requested.igdbId) {
+    return { ok: false, status: 400, message: "A content selection needs an IGDB id." };
+  }
+  const { base, editions } = await igdbClient.getGameEditions(requested.igdbId);
+  if (!base) return { ok: false, status: 404, message: "No matching PC game was found." };
+  const flags = await getContentFilterFlags(userId);
+  if (selection.mode === "edition") {
+    const edition = editions.find(
+      (candidate) =>
+        candidate.id === selection.editionId &&
+        !isContentFiltered(igdbClient.contentFlags(candidate), flags)
+    );
+    if (!edition) {
+      return {
+        ok: false,
+        status: 400,
+        message: "The selected edition does not belong to the game.",
+      };
+    }
+    return { ok: true, target: { title: edition.name, igdbId: edition.id }, addons: [] };
+  }
+  const linked = new Map(linkedContent(base, flags).map((ref) => [ref.id, ref]));
+  const unknown = selection.addonIds.filter((id) => !linked.has(id));
+  if (unknown.length > 0) {
+    return { ok: false, status: 400, message: "A selected add-on does not belong to the game." };
+  }
+  return {
+    ok: true,
+    target: requested,
+    addons: selection.addonIds.map((id) => linked.get(id)!),
+  };
+}
+
+/** Whether a repeated externalRequestId carries the same payload as the stored request. */
+function isSameRequest(
+  ledger: IntegrationRequest,
+  incoming: {
+    title: string;
+    igdbId?: number | undefined;
+    variant: { operatingSystem: string; architecture: string };
+    selection: IntegrationRequestSelection | null;
+  }
+): boolean {
+  return (
+    ledger.title === incoming.title &&
+    ledger.operatingSystem === incoming.variant.operatingSystem &&
+    ledger.architecture === incoming.variant.architecture &&
+    (ledger.igdbId ?? null) === (incoming.igdbId ?? null) &&
+    JSON.stringify(storedSelection(ledger)) === JSON.stringify(incoming.selection)
+  );
+}
+
 seerrngRouter.post("/requests", scope, async (req: Request, res: Response) => {
   const parsed = createRequestSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -1146,12 +1230,7 @@ seerrngRouter.post("/requests", scope, async (req: Request, res: Response) => {
       });
 
       if (!created) {
-        const sameRequest =
-          ledger.title === title &&
-          ledger.operatingSystem === variant.operatingSystem &&
-          ledger.architecture === variant.architecture &&
-          (ledger.igdbId ?? null) === (igdbId ?? null) &&
-          JSON.stringify(storedSelection(ledger)) === JSON.stringify(selection);
+        const sameRequest = isSameRequest(ledger, { title, igdbId, variant, selection });
         if (!sameRequest) {
           return res
             .status(409)
@@ -1170,32 +1249,9 @@ seerrngRouter.post("/requests", scope, async (req: Request, res: Response) => {
 
       // A selection is checked against what IGDB links to the base game: an edition becomes the
       // game to acquire, add-ons are queued next to the base game.
-      let target = { title, igdbId };
-      let addons: IGDBContentRef[] = [];
-      if (selection) {
-        if (!igdbId) return rejectRequest(400, "A content selection needs an IGDB id.");
-        const { base, editions } = await igdbClient.getGameEditions(igdbId);
-        if (!base) return rejectRequest(404, "No matching PC game was found.");
-        if (selection.mode === "edition") {
-          const flags = await getContentFilterFlags(userId);
-          const edition = editions.find(
-            (candidate) =>
-              candidate.id === selection.editionId &&
-              !isContentFiltered(igdbClient.contentFlags(candidate), flags)
-          );
-          if (!edition)
-            return rejectRequest(400, "The selected edition does not belong to the game.");
-          target = { title: edition.name, igdbId: edition.id };
-        } else {
-          const flags = await getContentFilterFlags(userId);
-          const linked = new Map(linkedContent(base, flags).map((ref) => [ref.id, ref]));
-          const unknown = selection.addonIds.filter((id) => !linked.has(id));
-          if (unknown.length > 0) {
-            return rejectRequest(400, "A selected add-on does not belong to the game.");
-          }
-          addons = selection.addonIds.map((id) => linked.get(id)!);
-        }
-      }
+      const resolved = await resolveSelectionTarget(userId, { title, igdbId }, selection);
+      if (!resolved.ok) return rejectRequest(resolved.status, resolved.message);
+      const { target, addons } = resolved;
 
       // An exact IGDB id bypasses the catalog filters, and a title takes whatever ranks first:
       // refuse both when the game has no desktop release.
@@ -1349,6 +1405,75 @@ seerrngRouter.get("/requests/:externalRequestId", scope, async (req: Request, re
   }
 });
 
+/** Why a request in this state cannot be retried, or undefined when it can. */
+function retryBlockedMessage(status: RequestStatus): string | undefined {
+  if (status === "cancelled") return "Cancelled requests cannot be retried.";
+  if (status === "available") return "The game is already available.";
+  if (status === "downloading" || status === "importing") {
+    return "Another acquisition operation is already in progress.";
+  }
+  return undefined;
+}
+
+type RecreatedGame =
+  { ok: true; game: Game } | { ok: false; status: 404 | 400 | 409; message: string };
+
+/**
+ * The game was deleted (or never created): add it again from the ledger. An edition request
+ * acquires the edition, not the base game the ledger title and id name.
+ */
+async function recreateGameForRetry(
+  userId: string,
+  ledger: IntegrationRequest
+): Promise<RecreatedGame> {
+  const selection = storedSelection(ledger);
+  let target = { title: ledger.title, igdbId: ledger.igdbId };
+  if (selection?.mode === "edition") {
+    // The same check as on creation: a rejected selection must not be retried into
+    // acquiring an arbitrary IGDB game.
+    const { editions } = ledger.igdbId
+      ? await igdbClient.getGameEditions(ledger.igdbId)
+      : { editions: [] };
+    const flags = await getContentFilterFlags(userId);
+    const edition = editions.find(
+      (candidate) =>
+        candidate.id === selection.editionId &&
+        !isContentFiltered(igdbClient.contentFlags(candidate), flags)
+    );
+    if (!edition) {
+      return {
+        ok: false,
+        status: 400,
+        message: "The selected edition does not belong to the game.",
+      };
+    }
+    target = { title: edition.name, igdbId: edition.id };
+  }
+  const match = await resolveDesktopMatch(target.title, target.igdbId);
+  if (!match) return { ok: false, status: 404, message: "No matching PC game was found." };
+  const result = await quickAddGameByTitle(userId, target.title, {
+    status: "wanted",
+    source: "api",
+    ...(match.igdbId ? { igdbId: match.igdbId } : {}),
+    ...(ledger.operatingSystem ? { targetPlatform: TARGET_PLATFORMS[ledger.operatingSystem] } : {}),
+  });
+  if (result.outcome === "not_found") {
+    return { ok: false, status: 404, message: "No matching PC game was found." };
+  }
+  if (result.outcome === "duplicate") {
+    const attached = await attachExistingGame(
+      userId,
+      ledger.externalRequestId,
+      result.game,
+      ledger.operatingSystem ?? "windows"
+    );
+    if (!attached) {
+      return { ok: false, status: 409, message: "Game is already linked to another request." };
+    }
+  }
+  return { ok: true, game: result.game };
+}
+
 seerrngRouter.post(
   "/requests/:externalRequestId/retry",
   scope,
@@ -1357,72 +1482,16 @@ seerrngRouter.post(
     "Request could not be retried.",
     "SeerrNG software request retry failed",
     async ({ userId, ledger, current }, res) => {
-      if (current.status === "cancelled") {
-        return res.status(409).json({ error: "Cancelled requests cannot be retried." });
-      }
-      if (current.status === "available") {
-        return res.status(409).json({ error: "The game is already available." });
-      }
-      if (["downloading", "importing"].includes(current.status)) {
-        return res
-          .status(409)
-          .json({ error: "Another acquisition operation is already in progress." });
-      }
+      const blocked = retryBlockedMessage(current.status);
+      if (blocked) return res.status(409).json({ error: blocked });
 
       let game = await findGame(userId, ledger);
       // Only the add-on queue failed: the base game is left exactly as it is.
       const addonsOnly = game !== undefined && hasAddonFailure(ledger);
       if (!game) {
-        // The game was deleted (or never created): add it again from the ledger. An edition
-        // request acquires the edition, not the base game the ledger title and id name.
-        const selection = storedSelection(ledger);
-        let target = { title: ledger.title, igdbId: ledger.igdbId };
-        if (selection?.mode === "edition") {
-          // The same check as on creation: a rejected selection must not be retried into
-          // acquiring an arbitrary IGDB game.
-          const { editions } = ledger.igdbId
-            ? await igdbClient.getGameEditions(ledger.igdbId)
-            : { editions: [] };
-          const flags = await getContentFilterFlags(userId);
-          const edition = editions.find(
-            (candidate) =>
-              candidate.id === selection.editionId &&
-              !isContentFiltered(igdbClient.contentFlags(candidate), flags)
-          );
-          if (!edition) {
-            return res
-              .status(400)
-              .json({ error: "The selected edition does not belong to the game." });
-          }
-          target = { title: edition.name, igdbId: edition.id };
-        }
-        const match = await resolveDesktopMatch(target.title, target.igdbId);
-        if (!match) {
-          return res.status(404).json({ error: "No matching PC game was found." });
-        }
-        const result = await quickAddGameByTitle(userId, target.title, {
-          status: "wanted",
-          source: "api",
-          ...(match.igdbId ? { igdbId: match.igdbId } : {}),
-          ...(ledger.operatingSystem
-            ? { targetPlatform: TARGET_PLATFORMS[ledger.operatingSystem] }
-            : {}),
-        });
-        if (result.outcome === "not_found") {
-          return res.status(404).json({ error: "No matching PC game was found." });
-        }
-        game = result.game;
-        if (result.outcome === "duplicate") {
-          const attached = await attachExistingGame(
-            userId,
-            ledger.externalRequestId,
-            game,
-            ledger.operatingSystem ?? "windows"
-          );
-          if (!attached) {
-            return res.status(409).json({ error: "Game is already linked to another request." });
-          }
-        }
+        const recreated = await recreateGameForRetry(userId, ledger);
+        if (!recreated.ok) return res.status(recreated.status).json({ error: recreated.message });
+        game = recreated.game;
       }
       if (!addonsOnly) {
         // An already-acquired game found again (added manually since) keeps its state.
@@ -1448,12 +1517,13 @@ seerrngRouter.post(
   )
 );
 
-/** Add-ons this request queued stop being searched on cancel, unless they were acquired since. */
-async function shelvePendingAddons(userId: string, ledger: IntegrationRequest): Promise<void> {
-  const queued = queuedAddonIds(ledger);
-  if (queued.length === 0) return;
-  const library = await libraryByIgdbId(userId);
-  const toShelve: Game[] = [];
+/** Queued add-ons that are still wanted and not claimed or selected by another live request. */
+async function addonsToShelve(
+  userId: string,
+  ledger: IntegrationRequest,
+  queued: number[],
+  library: Map<number, Game>
+): Promise<Game[]> {
   const others = (await storage.getIntegrationRequests(userId)).filter(
     (r) => r.status !== "cancelled" && r.externalRequestId !== ledger.externalRequestId
   );
@@ -1463,20 +1533,27 @@ async function shelvePendingAddons(userId: string, ledger: IntegrationRequest): 
       const selection = storedSelection(r);
       return selection?.mode === "missing-selected" && selection.addonIds.includes(id);
     });
+  const toShelve: Game[] = [];
   for (const id of queued) {
     const addon = library.get(id);
     if (addon?.status !== "wanted" || selectedElsewhere(id)) continue;
     // Another live request may have claimed the same game since this one queued it.
     const holder = await storage.getIntegrationRequestByGameId(userId, addon.id);
-    if (
+    const heldByOther =
       holder &&
       holder.status !== "cancelled" &&
-      holder.externalRequestId !== ledger.externalRequestId
-    ) {
-      continue;
-    }
-    toShelve.push(addon);
+      holder.externalRequestId !== ledger.externalRequestId;
+    if (!heldByOther) toShelve.push(addon);
   }
+  return toShelve;
+}
+
+/** Add-ons this request queued stop being searched on cancel, unless they were acquired since. */
+async function shelvePendingAddons(userId: string, ledger: IntegrationRequest): Promise<void> {
+  const queued = queuedAddonIds(ledger);
+  if (queued.length === 0) return;
+  const library = await libraryByIgdbId(userId);
+  const toShelve = await addonsToShelve(userId, ledger, queued, library);
   if (toShelve.length === 0) return;
   // Remembered before the games change, so an interrupted cancellation still lets a later
   // request tell this shelving from a manual one.

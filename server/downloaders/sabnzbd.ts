@@ -97,6 +97,11 @@ interface SABnzbdHistory {
   }>;
 }
 
+interface HistoryLookupState {
+  sawCleanResponse: boolean;
+  lastError: unknown;
+}
+
 export class SABnzbdClient implements DownloaderClient {
   private downloader: Downloader;
 
@@ -575,63 +580,21 @@ export class SABnzbdClient implements DownloaderClient {
     // identical to "confirmed not in history", which is wrong: we simply
     // couldn't check. In that case, callers that asked for `throwOnError`
     // get the last error instead of a false "not found".
-    let sawCleanResponse = false;
-    let lastError: unknown;
+    const state: HistoryLookupState = { sawCleanResponse: false, lastError: undefined };
     let uncheckedBucket = false;
 
     for (const archive of [false, true]) {
       let bucketChecked = false;
+      // The filtered attempt falls through to the full scan of the same bucket.
       for (const useFilter of [true, false]) {
-        try {
-          const params: Record<string, string> = {
-            ...(useFilter ? { nzo_ids: id } : { limit: SABnzbdClient.HISTORY_FALLBACK_LIMIT }),
-            ...(archive ? { archive: "1" } : {}),
-          };
-          const url = this.getApiUrl("history", params);
-          downloadersLogger.debug({ id, useFilter, archive }, "SABnzbd: fetching history");
-          const response = await this.fetchWithFallback(url);
-          const data = await response.json();
-          sawCleanResponse = true;
-          const history: SABnzbdHistory = data.history;
-
-          if (!Array.isArray(history?.slots)) {
-            downloadersLogger.debug(
-              { id, useFilter, archive },
-              "SABnzbd: history response missing slots"
-            );
-            if (useFilter) continue;
-            break;
-          }
-
-          const item = history.slots.find((slot) => slot.nzo_id === id);
-          // The filter can miss a job, so only the full scan confirms absence,
-          // and only when it returned less than a full page.
-          if (!useFilter && history.slots.length < Number(SABnzbdClient.HISTORY_FALLBACK_LIMIT)) {
-            bucketChecked = true;
-          }
-          downloadersLogger.debug(
-            { id, useFilter, archive, slotCount: history.slots.length, found: !!item },
-            "SABnzbd: history result"
-          );
-
-          if (item) return item;
-          // If we used the nzo_ids filter and got no results, the filter may not be
-          // supported — retry with a full scan of this same archive bucket.
-          if (useFilter) continue;
-          break;
-        } catch (error) {
-          lastError = error;
-          downloadersLogger.error(
-            { error, id, useFilter, archive },
-            "Failed to get SABnzbd history"
-          );
-          if (useFilter) continue;
-          break;
-        }
+        const attempt = await this.attemptHistoryLookup(id, useFilter, archive, state);
+        if (attempt.item) return attempt.item;
+        if (attempt.bucketChecked) bucketChecked = true;
       }
       if (!bucketChecked) uncheckedBucket = true;
     }
 
+    const { sawCleanResponse, lastError } = state;
     if (options?.confirmAbsent && uncheckedBucket) {
       throw lastError ?? new Error("SABnzbd history could not be checked");
     }
@@ -639,6 +602,54 @@ export class SABnzbdClient implements DownloaderClient {
       throw lastError;
     }
     return null;
+  }
+
+  /**
+   * One history lookup. Records on `state` whether SABnzbd answered at all and the last error;
+   * `bucketChecked` is true only when a full scan returned less than a full page, which is the
+   * only result that confirms the job is absent from that bucket.
+   */
+  private async attemptHistoryLookup(
+    id: string,
+    useFilter: boolean,
+    archive: boolean,
+    state: HistoryLookupState
+  ): Promise<{ item?: SABnzbdHistory["slots"][number]; bucketChecked: boolean }> {
+    try {
+      const params: Record<string, string> = {
+        ...(useFilter ? { nzo_ids: id } : { limit: SABnzbdClient.HISTORY_FALLBACK_LIMIT }),
+        ...(archive ? { archive: "1" } : {}),
+      };
+      const url = this.getApiUrl("history", params);
+      downloadersLogger.debug({ id, useFilter, archive }, "SABnzbd: fetching history");
+      const response = await this.fetchWithFallback(url);
+      const data = await response.json();
+      state.sawCleanResponse = true;
+      const history: SABnzbdHistory = data.history;
+
+      if (!Array.isArray(history?.slots)) {
+        downloadersLogger.debug(
+          { id, useFilter, archive },
+          "SABnzbd: history response missing slots"
+        );
+        return { bucketChecked: false };
+      }
+
+      const item = history.slots.find((slot) => slot.nzo_id === id);
+      // The filter can miss a job, so only the full scan confirms absence,
+      // and only when it returned less than a full page.
+      const bucketChecked =
+        !useFilter && history.slots.length < Number(SABnzbdClient.HISTORY_FALLBACK_LIMIT);
+      downloadersLogger.debug(
+        { id, useFilter, archive, slotCount: history.slots.length, found: !!item },
+        "SABnzbd: history result"
+      );
+      return item ? { item, bucketChecked } : { bucketChecked };
+    } catch (error) {
+      state.lastError = error;
+      downloadersLogger.error({ error, id, useFilter, archive }, "Failed to get SABnzbd history");
+      return { bucketChecked: false };
+    }
   }
 
   private async getFromHistory(

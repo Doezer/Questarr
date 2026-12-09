@@ -178,84 +178,78 @@ export class TransmissionClient implements DownloaderClient {
     );
   }
 
+  /**
+   * Decides what Transmission receives: a magnet URI, the locally downloaded torrent as
+   * base64 `metainfo`, or the original URL when the local download fails.
+   */
+  private async resolveTorrentSource(
+    url: string
+  ): Promise<{ filename: string } | { metainfo: string } | { blocked: string }> {
+    // Magnet URIs have no hostname — isSafeUrl would always fail on them.
+    // The BitTorrent client handles tracker URL validation internally.
+    if (url.startsWith("magnet:")) return { filename: url };
+    // Check URL safety before attempting download or fallback
+    if (!(await isSafeUrl(url))) return { blocked: `Unsafe URL blocked: ${url}` };
+
+    // Download the torrent file locally; uses manual redirect-following to detect
+    // magnet link redirects that standard fetch cannot handle (HTTP → magnet: protocol change).
+    try {
+      downloadersLogger.debug({ url }, "Downloading file locally for Transmission");
+
+      let fetchResult = await fetchWithMagnetDetection(url);
+
+      // Some indexers reject the request when a &file= param is present — retry without it
+      if (!fetchResult.magnetLink && !fetchResult.response?.ok && url.includes("&file=")) {
+        const urlNoFile = url.split("&file=")[0] ?? url;
+        downloadersLogger.warn(
+          { original: url, fixed: urlNoFile },
+          "Retrying download without &file= parameter"
+        );
+        fetchResult = await fetchWithMagnetDetection(urlNoFile);
+      }
+
+      if (fetchResult.magnetLink) {
+        // Indexer redirected to a magnet URI — pass it directly to Transmission
+        downloadersLogger.info(
+          { magnetLink: fetchResult.magnetLink },
+          "Detected magnet redirect, passing to Transmission"
+        );
+        return { filename: fetchResult.magnetLink };
+      }
+      if (fetchResult.response?.ok) {
+        const buffer = Buffer.from(await fetchResult.response.arrayBuffer());
+        try {
+          const parsed = await parseTorrent(buffer);
+          if (parsed?.infoHash) {
+            downloadersLogger.debug({ hash: parsed.infoHash }, "Parsed download hash locally");
+          }
+        } catch {
+          // Ignore parse errors, Transmission might still accept it
+        }
+        // Transmission expects base64 encoded torrent file content in 'metainfo'
+        return { metainfo: buffer.toString("base64") };
+      }
+      // Fallback to passing URL directly if download fails
+      downloadersLogger.warn("Failed to download file locally, passing URL to Transmission");
+      return { filename: url };
+    } catch (error) {
+      downloadersLogger.error(
+        { err: error },
+        "Error downloading file, passing URL to Transmission"
+      );
+      return { filename: url };
+    }
+  }
+
   async addDownload(
     request: DownloadRequest
   ): Promise<{ success: boolean; id?: string; message: string }> {
     try {
       const args: TransmissionAddArguments = {};
 
-      // Check if it's a magnet link or a URL that needs downloading
-      const isMagnet = request.url.startsWith("magnet:");
-
-      if (isMagnet) {
-        // Magnet URIs have no hostname — isSafeUrl would always fail on them.
-        // The BitTorrent client handles tracker URL validation internally.
-        args.filename = request.url;
-      } else {
-        // Check URL safety before attempting download or fallback
-        if (!(await isSafeUrl(request.url))) {
-          return { success: false, message: `Unsafe URL blocked: ${request.url}` };
-        }
-
-        // Download the torrent file locally; uses manual redirect-following to detect
-        // magnet link redirects that standard fetch cannot handle (HTTP → magnet: protocol change).
-        try {
-          downloadersLogger.debug(
-            { url: request.url },
-            "Downloading file locally for Transmission"
-          );
-
-          let fetchResult = await fetchWithMagnetDetection(request.url);
-
-          // Some indexers reject the request when a &file= param is present — retry without it
-          if (
-            !fetchResult.magnetLink &&
-            !fetchResult.response?.ok &&
-            request.url.includes("&file=")
-          ) {
-            const urlNoFile = request.url.split("&file=")[0] ?? request.url;
-            downloadersLogger.warn(
-              { original: request.url, fixed: urlNoFile },
-              "Retrying download without &file= parameter"
-            );
-            fetchResult = await fetchWithMagnetDetection(urlNoFile);
-          }
-
-          if (fetchResult.magnetLink) {
-            // Indexer redirected to a magnet URI — pass it directly to Transmission
-            downloadersLogger.info(
-              { magnetLink: fetchResult.magnetLink },
-              "Detected magnet redirect, passing to Transmission"
-            );
-            args.filename = fetchResult.magnetLink;
-          } else if (fetchResult.response?.ok) {
-            const arrayBuffer = await fetchResult.response.arrayBuffer();
-            const buffer = Buffer.from(arrayBuffer);
-
-            try {
-              const parsed = await parseTorrent(buffer);
-              if (parsed && parsed.infoHash) {
-                downloadersLogger.debug({ hash: parsed.infoHash }, "Parsed download hash locally");
-              }
-            } catch {
-              // Ignore parse errors, Transmission might still accept it
-            }
-
-            // Transmission expects base64 encoded torrent file content in 'metainfo'
-            args.metainfo = buffer.toString("base64");
-          } else {
-            // Fallback to passing URL directly if download fails
-            downloadersLogger.warn("Failed to download file locally, passing URL to Transmission");
-            args.filename = request.url;
-          }
-        } catch (error) {
-          downloadersLogger.error(
-            { err: error },
-            "Error downloading file, passing URL to Transmission"
-          );
-          args.filename = request.url;
-        }
-      }
+      const source = await this.resolveTorrentSource(request.url);
+      if ("blocked" in source) return { success: false, message: source.blocked };
+      Object.assign(args, source);
 
       // Handle download path with category subdirectory
       let downloadPath = request.downloadPath || this.downloader.downloadPath;

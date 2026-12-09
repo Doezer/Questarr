@@ -443,6 +443,134 @@ export class TorznabClient {
   }
 
   /**
+   * Points a download link at the configured indexer URL. Invalid URLs and non-HTTP links are
+   * returned unchanged.
+   */
+  private rewriteLinkToIndexer(
+    link: string,
+    title: string,
+    indexerUrl: string,
+    indexer?: Indexer
+  ): string {
+    try {
+      const linkUrl = new URL(link);
+      // Only rewrite HTTP/HTTPS links
+      if (linkUrl.protocol !== "http:" && linkUrl.protocol !== "https:") return link;
+      const indexerUrlObj = new URL(indexerUrl);
+      // Compare origins, not just hosts: a link that differs from the configured
+      // URL only by scheme (Prowlarr behind TLS termination reflects http://) still
+      // needs normalizing onto the endpoint we were told to use.
+      // If the origin already matches (e.g. Prowlarr already returned its own proxy URL),
+      // leave the link unchanged.
+      if (linkUrl.origin === indexerUrlObj.origin) return link;
+
+      // Check if this is a Prowlarr indexer URL (pattern: /{numericId}/api).
+      // When Prowlarr returns a raw external download URL (e.g. from a Cloudflare-protected
+      // indexer), a naive host swap would produce an invalid path on Prowlarr. Instead,
+      // construct a proper Prowlarr download proxy URL so the request goes through
+      // Prowlarr — which has FlareSolverr configured to bypass Cloudflare.
+      const prowlarrMatch = /(?:^|\/)(\d+)\/api\/?$/i.exec(indexerUrlObj.pathname);
+      if (prowlarrMatch && indexer?.apiKey) {
+        return this.rewriteProwlarrLink(link, linkUrl, title, indexerUrlObj, indexer);
+      }
+      // Standard host rewrite for reverse-proxy / seedbox setups where the indexer
+      // returns its internal address but should be reached via the configured URL.
+      linkUrl.protocol = indexerUrlObj.protocol;
+      linkUrl.host = indexerUrlObj.host;
+      return linkUrl.toString();
+    } catch {
+      // Ignore invalid URLs or parsing errors
+      return link;
+    }
+  }
+
+  /** Rewrites a link for a Prowlarr indexer, wrapping external URLs in Prowlarr's proxy. */
+  private rewriteProwlarrLink(
+    link: string,
+    linkUrl: URL,
+    title: string,
+    indexerUrlObj: URL,
+    indexer: Indexer
+  ): string {
+    const expectedProxyPath = indexerUrlObj.pathname
+      .replace(/\/api\/?$/i, "/download")
+      .replace(/\/+$/, "");
+    const normalizedLinkPath = linkUrl.pathname.replace(/\/+$/, "");
+    const isProwlarrProxyUrl =
+      /\/download$/i.test(normalizedLinkPath) &&
+      linkUrl.searchParams.has("link") &&
+      normalizedLinkPath.toLowerCase() === expectedProxyPath.toLowerCase() &&
+      this.isSameProwlarrHost(linkUrl, indexerUrlObj);
+
+    if (isProwlarrProxyUrl) {
+      // Prowlarr already returned a proxy URL. Avoid double-wrapping when only
+      // the host form differs (localhost vs 127.0.0.1, a Docker service name vs
+      // the container IP it resolves to) by doing a host rewrite only.
+      if (!indexerAllowsApiKey(indexer)) {
+        linkUrl.searchParams.delete("apikey");
+      }
+      linkUrl.protocol = indexerUrlObj.protocol;
+      linkUrl.host = indexerUrlObj.host;
+      // Assigning `host` without a port leaves the previous port in place, which
+      // would keep Prowlarr's internal port on a reverse-proxied configured URL.
+      linkUrl.port = indexerUrlObj.port;
+      return linkUrl.toString();
+    }
+    const prowlarrUrl = new URL(`${indexerUrlObj.protocol}//${indexerUrlObj.host}`);
+    prowlarrUrl.pathname = indexerUrlObj.pathname.replace(/\/api\/?$/i, "/download");
+    prowlarrUrl.searchParams.set("file", title || "download");
+    prowlarrUrl.searchParams.set("link", Buffer.from(link).toString("base64"));
+    if (indexerAllowsApiKey(indexer)) {
+      prowlarrUrl.searchParams.set("apikey", indexer.apiKey);
+    }
+    return prowlarrUrl.toString();
+  }
+
+  /** Copies known Torznab attributes onto the item and returns the raw name/value map. */
+  private applyTorznabAttributes(
+    torznabItem: TorznabItem,
+    attributes: Array<Record<string, string | undefined>>
+  ) {
+    const parsedAttributes: { [key: string]: string } = {};
+    for (const attr of attributes) {
+      const name = attr["@_name"];
+      const value = attr["@_value"];
+      if (!name || !value) continue;
+      parsedAttributes[name] = value;
+      switch (name) {
+        case "size":
+          torznabItem.size = parseInt(value);
+          break;
+        case "seeders":
+          torznabItem.seeders = parseInt(value);
+          break;
+        case "grabs": {
+          const grabs = Number.parseInt(value, 10);
+          if (Number.isFinite(grabs)) torznabItem.grabs = grabs;
+          break;
+        }
+        case "peers":
+        case "leechers":
+          torznabItem.leechers = parseInt(value);
+          break;
+        case "downloadvolumefactor":
+          torznabItem.downloadVolumeFactor = parseFloat(value);
+          break;
+        case "uploadvolumefactor":
+          torznabItem.uploadVolumeFactor = parseFloat(value);
+          break;
+        case "category":
+          torznabItem.category = value;
+          break;
+        case "comments":
+          torznabItem.comments = value;
+          break;
+      }
+    }
+    return parsedAttributes;
+  }
+
+  /**
    * Normalizes one Torznab item and rewrites download links to the configured indexer.
    * Generated Prowlarr proxy URLs include the API key only when transport policy permits it.
    */
@@ -476,73 +604,12 @@ export class TorznabClient {
 
     // Rewrite link to use indexer's configured URL (fix for proxies/seedboxes)
     if (torznabItem.link && indexerUrl) {
-      try {
-        const linkUrl = new URL(torznabItem.link);
-        // Only rewrite HTTP/HTTPS links
-        if (linkUrl.protocol === "http:" || linkUrl.protocol === "https:") {
-          const indexerUrlObj = new URL(indexerUrl);
-
-          // Compare origins, not just hosts: a link that differs from the configured
-          // URL only by scheme (Prowlarr behind TLS termination reflects http://) still
-          // needs normalizing onto the endpoint we were told to use.
-          if (linkUrl.origin !== indexerUrlObj.origin) {
-            // Check if this is a Prowlarr indexer URL (pattern: /{numericId}/api).
-            // When Prowlarr returns a raw external download URL (e.g. from a Cloudflare-protected
-            // indexer), a naive host swap would produce an invalid path on Prowlarr. Instead,
-            // construct a proper Prowlarr download proxy URL so the request goes through
-            // Prowlarr — which has FlareSolverr configured to bypass Cloudflare.
-            const prowlarrMatch = /(?:^|\/)(\d+)\/api\/?$/i.exec(indexerUrlObj.pathname);
-            if (prowlarrMatch && indexer?.apiKey) {
-              const expectedProxyPath = indexerUrlObj.pathname
-                .replace(/\/api\/?$/i, "/download")
-                .replace(/\/+$/, "");
-              const normalizedLinkPath = linkUrl.pathname.replace(/\/+$/, "");
-              const isProwlarrProxyUrl =
-                /\/download$/i.test(normalizedLinkPath) &&
-                linkUrl.searchParams.has("link") &&
-                normalizedLinkPath.toLowerCase() === expectedProxyPath.toLowerCase() &&
-                this.isSameProwlarrHost(linkUrl, indexerUrlObj);
-
-              if (isProwlarrProxyUrl) {
-                // Prowlarr already returned a proxy URL. Avoid double-wrapping when only
-                // the host form differs (localhost vs 127.0.0.1, a Docker service name vs
-                // the container IP it resolves to) by doing a host rewrite only.
-                if (!indexerAllowsApiKey(indexer)) {
-                  linkUrl.searchParams.delete("apikey");
-                }
-                linkUrl.protocol = indexerUrlObj.protocol;
-                linkUrl.host = indexerUrlObj.host;
-                // Assigning `host` without a port leaves the previous port in place, which
-                // would keep Prowlarr's internal port on a reverse-proxied configured URL.
-                linkUrl.port = indexerUrlObj.port;
-                torznabItem.link = linkUrl.toString();
-              } else {
-                const prowlarrUrl = new URL(`${indexerUrlObj.protocol}//${indexerUrlObj.host}`);
-                prowlarrUrl.pathname = indexerUrlObj.pathname.replace(/\/api\/?$/i, "/download");
-                prowlarrUrl.searchParams.set("file", torznabItem.title || "download");
-                prowlarrUrl.searchParams.set(
-                  "link",
-                  Buffer.from(torznabItem.link).toString("base64")
-                );
-                if (indexerAllowsApiKey(indexer)) {
-                  prowlarrUrl.searchParams.set("apikey", indexer.apiKey);
-                }
-                torznabItem.link = prowlarrUrl.toString();
-              }
-            } else {
-              // Standard host rewrite for reverse-proxy / seedbox setups where the indexer
-              // returns its internal address but should be reached via the configured URL.
-              linkUrl.protocol = indexerUrlObj.protocol;
-              linkUrl.host = indexerUrlObj.host;
-              torznabItem.link = linkUrl.toString();
-            }
-          }
-          // If the origin already matches the configured indexer (e.g. Prowlarr already
-          // returned its own proxy URL), leave the link unchanged.
-        }
-      } catch {
-        // Ignore invalid URLs or parsing errors
-      }
+      torznabItem.link = this.rewriteLinkToIndexer(
+        torznabItem.link,
+        torznabItem.title,
+        indexerUrl,
+        indexer
+      );
     }
 
     // Parse Torznab attributes
@@ -551,48 +618,7 @@ export class TorznabClient {
         ? item["torznab:attr"]
         : [item["torznab:attr"]];
 
-      const parsedAttributes: { [key: string]: string } = {};
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      attributes.forEach((attr: any) => {
-        const name = attr["@_name"];
-        const value = attr["@_value"];
-        if (name && value) {
-          parsedAttributes[name] = value;
-
-          // Map common attributes
-          switch (name) {
-            case "size":
-              torznabItem.size = parseInt(value);
-              break;
-            case "seeders":
-              torznabItem.seeders = parseInt(value);
-              break;
-            case "grabs": {
-              const grabs = Number.parseInt(value, 10);
-              if (Number.isFinite(grabs)) torznabItem.grabs = grabs;
-              break;
-            }
-            case "peers":
-            case "leechers":
-              torznabItem.leechers = parseInt(value);
-              break;
-            case "downloadvolumefactor":
-              torznabItem.downloadVolumeFactor = parseFloat(value);
-              break;
-            case "uploadvolumefactor":
-              torznabItem.uploadVolumeFactor = parseFloat(value);
-              break;
-            case "category":
-              torznabItem.category = value;
-              break;
-            case "comments":
-              torznabItem.comments = value;
-              break;
-          }
-        }
-      });
-
+      const parsedAttributes = this.applyTorznabAttributes(torznabItem, attributes);
       torznabItem.attributes = parsedAttributes;
     }
 

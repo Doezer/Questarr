@@ -361,6 +361,37 @@ async function recordTransferFailure(
     .catch(() => undefined);
 }
 
+/** Reserves the destination for this transfer, rejecting conflicting or existing ones. */
+function reserveDestination(t: ResolvedTransfer): string {
+  const destination = path.resolve(t.plan.proposedPath);
+  if (reservedDestinations.has(destination)) {
+    throw new LibraryTransferError(
+      `Another transfer is already writing to ${t.plan.proposedPath}`,
+      409
+    );
+  }
+  reservedDestinations.add(destination);
+  return destination;
+}
+
+/** Marks the game as owned and points it at the verified copy, then lists its files. */
+async function recordPlacedGame(t: ResolvedTransfer, destDir: string): Promise<number> {
+  await storage.updateGame(t.game.id, { libraryPath: destDir });
+  if (t.game.status !== "owned" && !isUserCuratedGameStatus(t.game.status)) {
+    await storage.updateGameStatus(t.game.id, { status: "owned" }, { preserveCurated: true });
+  }
+  return replaceGameFilesFromPath(t.game.id, destDir, t.source);
+}
+
+/** Drops the source after a verified cross-filesystem move; a leftover is only a warning. */
+async function removeMovedSource(source: string): Promise<void> {
+  await fs
+    .remove(source)
+    .catch((error) =>
+      routesLogger.warn({ error, source }, "moved game but could not remove the source")
+    );
+}
+
 /**
  * Transfer one external game into the library root. Recorded as an import
  * task so it shows up in Import History.
@@ -378,15 +409,7 @@ export async function transferExternalGame(
   let reserved: string | null = null;
   try {
     const t = await resolveTransfer(gameId, userId);
-    const destination = path.resolve(t.plan.proposedPath);
-    if (reservedDestinations.has(destination)) {
-      throw new LibraryTransferError(
-        `Another transfer is already writing to ${t.plan.proposedPath}`,
-        409
-      );
-    }
-    reservedDestinations.add(destination);
-    reserved = destination;
+    reserved = reserveDestination(t);
     if (t.plan.needsReview) {
       throw new LibraryTransferError(
         `Destination already exists in the library: ${t.plan.proposedPath}`,
@@ -426,30 +449,14 @@ export async function transferExternalGame(
     const sourceUntouched = mode !== "move" || crossMove;
     await claimDestination(t.source, t.plan.proposedPath);
     const result = await executeWithCleanup(t, mode, crossMove, sourceUntouched);
-    if (crossMove) {
-      if (!(await verifyCopy(t.source, result.destDir))) {
-        await fs.remove(result.destDir).catch(() => undefined);
-        throw new Error("Copy verification failed; the source was left untouched");
-      }
+    if (crossMove && !(await verifyCopy(t.source, result.destDir))) {
+      await fs.remove(result.destDir).catch(() => undefined);
+      throw new Error("Copy verification failed; the source was left untouched");
     }
 
-    await storage.updateGame(t.game.id, { libraryPath: result.destDir });
-    if (t.game.status !== "owned" && !isUserCuratedGameStatus(t.game.status)) {
-      await storage.updateGameStatus(t.game.id, { status: "owned" }, { preserveCurated: true });
-    }
-    const filesPlaced = await replaceGameFilesFromPath(t.game.id, result.destDir, t.source);
+    const filesPlaced = await recordPlacedGame(t, result.destDir);
     // The game already points at the verified copy: only now drop the source.
-    if (crossMove) {
-      // The move itself succeeded: a leftover source is a warning, not a failed import.
-      await fs
-        .remove(t.source)
-        .catch((error) =>
-          routesLogger.warn(
-            { error, source: t.source },
-            "moved game but could not remove the source"
-          )
-        );
-    }
+    if (crossMove) await removeMovedSource(t.source);
 
     await storage.addImportTaskItem({
       taskId: task.id,

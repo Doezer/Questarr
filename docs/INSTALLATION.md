@@ -59,7 +59,7 @@ To import finished downloads into your library, also mount the folder your downl
 
 ### Use PostgreSQL instead of SQLite
 
-SQLite needs no setup. To use Postgres, start the bundled compose file:
+SQLite needs no setup. To use Postgres, start the bundled compose file. It is not part of the quick start above, so download [`docker-compose.postgres.yml`](https://github.com/Doezer/Questarr/blob/main/docker-compose.postgres.yml) into a new folder (or clone the repository and work from its root), then run these commands in that folder:
 
 ```bash
 [ -s .env ] && [ -n "$(tail -c1 .env)" ] && echo >> .env

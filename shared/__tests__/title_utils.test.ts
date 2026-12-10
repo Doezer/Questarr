@@ -21,7 +21,16 @@ import {
 describe("title-utils", () => {
   describe("parseReleaseMetadata download sizes", () => {
     it("does not read a size unit as the Game Boy platform", () => {
-      for (const size of ["25 GB", "25-GB", "25GB", "from 25 GB", "2.5 GB", "25 - GB"]) {
+      for (const size of [
+        "25 GB",
+        "25-GB",
+        "25GB",
+        "from 25 GB",
+        "2.5 GB",
+        "25 - GB",
+        "1024 GB",
+        "5 GiB",
+      ]) {
         expect(parseReleaseMetadata(`SomeGame [Repack - ${size}]`).platform).toBeUndefined();
       }
       expect(parseReleaseMetadata("Donkey.Kong.Land.2.GB-GROUP").platform).toBe("GB");

@@ -20,6 +20,11 @@ import {
 
 describe("title-utils", () => {
   describe("parseReleaseMetadata download sizes", () => {
+    it("keeps the GB tag after a dotted version", () => {
+      expect(parseReleaseMetadata("Game v1.2 GB-GROUP").platform).toBe("GB");
+      expect(parseReleaseMetadata("Game v1.2 25 GB").platform).toBeUndefined();
+    });
+
     it("does not read a size unit as the Game Boy platform", () => {
       for (const size of [
         "25 GB",
@@ -30,6 +35,7 @@ describe("title-utils", () => {
         "25 - GB",
         "1024 GB",
         "5 GiB",
+        "25 GB_GOG",
       ]) {
         expect(parseReleaseMetadata(`SomeGame [Repack - ${size}]`).platform).toBeUndefined();
       }

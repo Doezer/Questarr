@@ -78,7 +78,7 @@ const UPDATE_MARKER = new RegExp(
 // short digit groups directly after a "v<number>" token are joined, so a build id or a size
 // that follows ("v8 0 772884", "v1 5 GB") is left alone.
 const SPACED_VERSION = new RegExp(
-  String.raw`${NOT_PRECEDED_BY_ALNUM}(v\s?\d+(?:\.\d+)*)((?:[ _]\d{1,3}(?![a-z0-9]|[.,]\d)(?![\s_-]?[kmgt]b(?![a-z])))+)`,
+  String.raw`${NOT_PRECEDED_BY_ALNUM}(v\s?\d+(?:\.\d+)*)((?:[ _]\d{1,3}(?![a-z0-9]|[.,]\d)(?![\s_]*-?[\s_]*[kmgt]b(?![a-z])))+)`,
   "gi"
 );
 function joinSpacedVersions(name: string): string {

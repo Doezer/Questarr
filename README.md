@@ -53,11 +53,11 @@ A video game management application inspired by the -Arr apps (Sonarr, Radarr, P
 ## What Questarr does
 
 - **Track your backlog**: status, ratings, notes and a play journal for every game, plus collections, your own tags, [personal screenshots](docs/PERSONAL_SCREENSHOTS.md), [play time](docs/PLAY_TIME.md) with backlog burn-down, [Backlog roulette](docs/BACKLOG_ROULETTE.md) and weekly and monthly quests.
-- **Discover games**: browse IGDB, [RSS feeds](docs/RSS.md) (FitGirl and DODI included) and xREL.to, import your Steam wishlist and library, get **Recommended for You** picks, or find games already on disk with [Library Import](docs/LIBRARY_IMPORT.md).
-- **Find and download releases**: search your Torznab/Newznab indexers (or sync them from [Prowlarr](docs/INDEXERS.md)), score releases, auto-search until one appears, send it to your download client, and import the result into your library. Owned games can upgrade themselves when a newer version is released.
+- **Discover games**: browse IGDB, [RSS feeds](docs/RSS.md) (FitGirl and DODI included) and xREL.to, import your Steam wishlist and [library](docs/STEAM_LIBRARY.md), get [**Recommended for You**](docs/DISCOVER.md) picks, or find games already on disk with [Library Import](docs/LIBRARY_IMPORT.md).
+- **Find and download releases**: search your Torznab/Newznab indexers (or sync them from [Prowlarr](docs/INDEXERS.md)), score releases, auto-search until one appears, send it to your download client, and import the result into your library. Owned games can [upgrade themselves](docs/UPDATES.md) when a newer version is released.
 - **Use debrid services**: [Real-Debrid](docs/REAL-DEBRID.md) and [TorBox](docs/TORBOX.md) work as downloaders, and both accept file-hoster links.
 - **Skip the wrong files**: a [local model](#release-classification) tells the game from patches, DLC, demos and extras before anything downloads.
-- **Stay informed**: in-app and [Apprise](docs/NOTIFICATIONS.md) notifications, and signed [outbound webhooks](docs/WEBHOOKS.md) for your own automation.
+- **Stay informed**: in-app and [Apprise](docs/NOTIFICATIONS.md) notifications, and signed [outbound webhooks](docs/WEBHOOKS.md) for your own automation. A [setup wizard and Diagnostics page](docs/DIAGNOSTICS.md) help when something is misconfigured.
 - **Connect your accounts**: Steam, Playnite (Steam, GOG and Epic libraries), RomM, and achievements from Steam, RetroAchievements, PlayStation and Xbox. See the [Playnite extension](extensions/playnite-questarr/README.md).
 - **Keep it safe**: [security-first design](docs/SECURITY.md) ([OpenSSF certified](https://www.bestpractices.dev/projects/13450)), HTTPS support, encrypted credentials and built-in [backups](docs/BACKUPS.md).
 - **Use it on your phone**: a dark-first interface designed for mobile as well as desktop.

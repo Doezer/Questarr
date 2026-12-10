@@ -57,6 +57,10 @@ Then open `http://localhost:5000`.
 
 To import finished downloads into your library, also mount the folder your download client writes into (for example `/mnt/user/data:/data`) and add a matching entry under **Settings → Path Mappings**.
 
+### Run as a fixed user (TrueNAS Apps, Kubernetes, `--user`)
+
+Platforms that start the container as a fixed non-root user (TrueNAS Apps, Kubernetes `runAsUser`, `docker run --user 1000:1000`) work without extra steps. In that mode Questarr ignores `PUID` and `PGID`, and the platform must make the data folder writable by that user. Questarr checks that `/app/data` is writable at start and stops with a clear message when it is not.
+
 ### Use PostgreSQL instead of SQLite
 
 SQLite needs no setup. To use Postgres, start the bundled compose file. It is not part of the quick start above, so download [`docker-compose.postgres.yml`](https://github.com/Doezer/Questarr/blob/main/docker-compose.postgres.yml) into a new folder (or clone the repository and work from its root), then run these commands in that folder. On a first start, make sure `POSTGRES_PASSWORD` is not exported in your shell (run `unset POSTGRES_PASSWORD`): Compose would use that value instead of the one in `.env`, and the database would start with a password that is not saved. If you already started this stack with an exported password, do not unset it yet: run `touch .env && chmod 600 .env`, then put that exact value in `.env` as `POSTGRES_PASSWORD='your-password'` (keep the single quotes, so characters such as `$` are read literally; the password is also placed in a connection URL, so keep it URL-safe: an existing password made of letters, digits and characters such as `-` or `_` can stay as it is, but characters such as `/`, `@`, `:`, `%`, `#`, `?` or `&` make the app reject the URL), because the existing database keeps its original password. Use the same value in every later `docker compose` command.

@@ -18,15 +18,30 @@
         "groups": [
           {
             "group": "Getting started",
-            "pages": ["QUICKSTART", "INSTALLATION", "AGENT_INSTALL"]
+            "pages": ["QUICKSTART", "INSTALLATION", "AGENT_INSTALL", "DIAGNOSTICS"]
           },
           {
             "group": "Library",
-            "pages": ["LIBRARY_IMPORT", "PLATFORM_NAMING", "BACKLOG_ROULETTE", "PLAY_TIME"]
+            "pages": [
+              "LIBRARY_IMPORT",
+              "PLATFORM_NAMING",
+              "STEAM_LIBRARY",
+              "PERSONAL_SCREENSHOTS",
+              "UPDATES",
+              "BACKLOG_ROULETTE",
+              "PLAY_TIME"
+            ]
           },
           {
             "group": "Discovery & notifications",
-            "pages": ["INDEXERS", "RSS", "NOTIFICATIONS", "RELEASE_CLASSIFICATION"]
+            "pages": [
+              "DISCOVER",
+              "INDEXERS",
+              "RSS",
+              "NOTIFICATIONS",
+              "WEBHOOKS",
+              "RELEASE_CLASSIFICATION"
+            ]
           },
           {
             "group": "Deployment",

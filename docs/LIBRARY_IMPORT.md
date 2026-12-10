@@ -120,6 +120,10 @@ sent to the saved URL, so changing the URL means entering the token again.
 Questarr warns when the URL uses `http://`, because the token then travels
 unencrypted. The token is encrypted at rest and never returned by the API.
 
+### Fix games in the wrong platform folder
+
+If a game sits in a RomM platform folder that none of its platforms belongs to (for example a Switch 2 game in `win/`), **Settings → Import → RomM** lists it with its current and expected folder. Confirm the move and Questarr moves each game, updates its path and file records, and asks RomM to rescan. It never overwrites an existing destination folder and refuses links that lead outside your library. If the database update fails, the move is rolled back. This needs **RomM platform folders** to be on.
+
 ## How completed downloads are imported
 
 Questarr checks completed downloads, translates their paths, determines the

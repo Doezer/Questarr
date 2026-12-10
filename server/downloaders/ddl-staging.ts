@@ -123,12 +123,14 @@ async function reserveHosterTraffic(input: {
 }): Promise<number> {
   const { downloaderId, caps, cap, link, size, day } = input;
   const key = `${downloaderId}|${cap.host}`;
+  // In-flight bytes belong to the UTC day they were booked on.
+  const flightKey = `${key}|${day}`;
   return withCapLock(key, async () => {
     const { storage } = await import("../storage.js");
     const usage = await storage.getDdlHosterUsage(downloaderId, day);
     const room = hosterHasRoom(caps, usage, link, size);
     if (!room.ok) {
-      const consumed = Math.max(0, room.used - (inFlight.get(key) ?? 0));
+      const consumed = Math.max(0, room.used - (inFlight.get(flightKey) ?? 0));
       if (fitsHosterCap(room.cap, consumed, size)) {
         // Only transfers still running hold the traffic: look again soon.
         throw new HosterCapReachedError(
@@ -143,7 +145,7 @@ async function reserveHosterTraffic(input: {
     }
     if (size > 0) {
       await storage.addDdlHosterBytes(downloaderId, cap.host, day, size);
-      inFlight.set(key, (inFlight.get(key) ?? 0) + size);
+      inFlight.set(flightKey, (inFlight.get(flightKey) ?? 0) + size);
     }
     return size;
   });
@@ -195,7 +197,7 @@ export async function stageDdlParts(input: {
           day,
         });
       }
-      const capKey = cap ? `${downloaderId}|${cap.host}` : "";
+      const capKey = cap ? `${downloaderId}|${cap.host}|${day}` : "";
       try {
         await part.save(target, dir);
         if (reserved > 0) settleInFlight(capKey, reserved);

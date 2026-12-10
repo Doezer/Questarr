@@ -165,6 +165,9 @@ describe("spaced versions and major-number comparison", () => {
     expect(extractVersionFromReleaseName("Game_v1.2_25_GB_Repack")).toBe("v1.2");
     expect(extractVersionFromReleaseName("Game v1.2 25 - GB Repack")).toBe("v1.2");
     expect(extractVersionFromReleaseName("Game v1.2 5 GiB Repack")).toBe("v1.2");
+    expect(extractVersionFromReleaseName("Game v1 2 [FitGirl Repack]")).toBe("v1.2");
+    expect(extractVersionFromReleaseName("Game v1 2 (Build 123)")).toBe("v1.2");
+    expect(extractVersionFromReleaseName("Game v1 2 - GROUP")).toBe("v1.2");
     expect(extractVersionFromReleaseName("Game v1.2 2 DLCs Repack")).toBe("v1.2");
     expect(extractVersionFromReleaseName("Game v1.2 64-bit Repack")).toBe("v1.2");
   });

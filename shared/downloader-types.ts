@@ -8,6 +8,7 @@ export const TORRENT_DOWNLOADER_TYPES = [
   "deluge",
   "realdebrid",
   "torbox",
+  "alldebrid",
 ] as const;
 
 export function isUsenetDownloaderType(type: string): boolean {
@@ -51,7 +52,7 @@ export function canFetchHosterLinks(downloader: {
   type: string;
   settings?: string | null | undefined;
 }): boolean {
-  if (downloader.type === "realdebrid") return true;
+  if (downloader.type === "realdebrid" || downloader.type === "alldebrid") return true;
   return downloader.type === "torbox" && !isLinkOnlyDownloader(downloader);
 }
 
@@ -93,4 +94,69 @@ export function getTorBoxOptions(settingsJson: string | null | undefined): TorBo
     // Malformed settings fall back to the defaults.
   }
   return options;
+}
+
+// -- Per-hoster daily traffic caps ---------------------------------------------------------------
+
+const BYTES_PER_GB = 1024 ** 3;
+
+/** A daily traffic limit for one file hoster (a domain), in bytes. */
+export interface HosterCap {
+  host: string;
+  bytesPerDay: number;
+}
+
+/** A hoster domain as written by the user ("https://www.Rapidgator.net/" -> "rapidgator.net"). */
+export function normalizeHosterName(input: string): string {
+  let host = input.trim().toLowerCase();
+  host = host.replace(/^[a-z][a-z0-9+.-]*:\/\//, "");
+  host = host.split(/[/?#]/)[0] ?? "";
+  return host.replace(/^www\./, "").replace(/\.+$/, "");
+}
+
+/**
+ * Per-hoster daily traffic caps from a downloader's `settings` JSON (`hosterCaps`, a map of hoster
+ * domain to gigabytes per day). Entries that are not a positive number are ignored.
+ */
+export function getHosterCaps(settingsJson: string | null | undefined): HosterCap[] {
+  if (!settingsJson) return [];
+  try {
+    const parsed: unknown = JSON.parse(settingsJson);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return [];
+    const raw = (parsed as { hosterCaps?: unknown }).hosterCaps;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+    const caps: HosterCap[] = [];
+    for (const [name, gigabytes] of Object.entries(raw)) {
+      const host = normalizeHosterName(name);
+      if (host && typeof gigabytes === "number" && Number.isFinite(gigabytes) && gigabytes > 0) {
+        caps.push({ host, bytesPerDay: Math.round(gigabytes * BYTES_PER_GB) });
+      }
+    }
+    return caps;
+  } catch {
+    // Malformed settings mean no caps.
+    return [];
+  }
+}
+
+/** The cap that applies to a link's hostname (an exact domain or one of its subdomains). */
+export function findHosterCap(caps: HosterCap[], hostname: string): HosterCap | undefined {
+  const host = normalizeHosterName(hostname);
+  return caps.find((cap) => host === cap.host || host.endsWith(`.${cap.host}`));
+}
+
+/** Today's date in UTC (YYYY-MM-DD): the day a daily cap counts in. */
+export function capDay(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
+
+/** Whether a part of `size` bytes still fits in a cap that has `used` bytes used today. */
+export function fitsHosterCap(cap: HosterCap, used: number, size: number): boolean {
+  // The first part of a day always goes through, even one bigger than the whole cap.
+  return used === 0 || used + size <= cap.bytesPerDay;
+}
+
+export function formatGigabytes(bytes: number): string {
+  const value = bytes / BYTES_PER_GB;
+  return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)} GB`;
 }

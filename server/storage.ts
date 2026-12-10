@@ -137,6 +137,7 @@ import {
   quests,
   gameAchievementProgress,
   ddlJobs,
+  ddlHosterUsage,
   gameScreenshots,
   classificationCache,
   classificationCandidates,
@@ -437,6 +438,15 @@ export interface IStorage {
   getDdlJob(id: string): Promise<DdlJob | undefined>;
   getDdlJobsByDownloader(downloaderId: string): Promise<DdlJob[]>;
   deleteDdlJob(id: string): Promise<void>;
+  /** Adds fetched bytes to a downloader's tally for one hoster on one UTC day (YYYY-MM-DD). */
+  addDdlHosterBytes(
+    downloaderId: string,
+    hoster: string,
+    day: string,
+    bytes: number
+  ): Promise<void>;
+  /** Bytes fetched per hoster by a downloader on one UTC day. */
+  getDdlHosterUsage(downloaderId: string, day: string): Promise<Record<string, number>>;
   /** The user's running timer (a session with no end), if any. */
   getRunningPlaySession(userId: string): Promise<GamePlaySession | undefined>;
   addGamePlaySession(
@@ -815,6 +825,7 @@ export class MemStorage implements IStorage {
   private quests: Quest[];
   private achievementProgress: Map<string, GameAchievementProgress>;
   private ddlJobs = new Map<string, DdlJob>();
+  private ddlHosterUsage = new Map<string, number>();
   private gameScreenshots: Map<string, GameScreenshot>;
 
   constructor() {
@@ -1157,6 +1168,28 @@ export class MemStorage implements IStorage {
 
   async deleteDdlJob(id: string): Promise<void> {
     this.ddlJobs.delete(id);
+  }
+
+  async addDdlHosterBytes(
+    downloaderId: string,
+    hoster: string,
+    day: string,
+    bytes: number
+  ): Promise<void> {
+    const key = `${downloaderId}|${hoster}|${day}`;
+    this.ddlHosterUsage.set(key, (this.ddlHosterUsage.get(key) ?? 0) + bytes);
+  }
+
+  async getDdlHosterUsage(downloaderId: string, day: string): Promise<Record<string, number>> {
+    const usage: Record<string, number> = {};
+    const prefix = `${downloaderId}|`;
+    const suffix = `|${day}`;
+    for (const [key, bytes] of this.ddlHosterUsage) {
+      if (key.startsWith(prefix) && key.endsWith(suffix)) {
+        usage[key.slice(prefix.length, key.length - suffix.length)] = bytes;
+      }
+    }
+    return usage;
   }
 
   async updateGameStatus(
@@ -3724,6 +3757,34 @@ export class DatabaseStorage implements IStorage {
 
   async deleteDdlJob(id: string): Promise<void> {
     await db.delete(ddlJobs).where(eq(ddlJobs.id, id));
+  }
+
+  async addDdlHosterBytes(
+    downloaderId: string,
+    hoster: string,
+    day: string,
+    bytes: number
+  ): Promise<void> {
+    const amount = Math.max(0, Math.round(bytes));
+    await db
+      .insert(ddlHosterUsage)
+      .values({ id: `${downloaderId}|${hoster}|${day}`, downloaderId, hoster, day, bytes: amount })
+      .onConflictDoUpdate({
+        target: ddlHosterUsage.id,
+        set: { bytes: sql`${ddlHosterUsage.bytes} + ${amount}` },
+      });
+    // Earlier days are never read again: keep the table small.
+    await db
+      .delete(ddlHosterUsage)
+      .where(and(eq(ddlHosterUsage.downloaderId, downloaderId), lt(ddlHosterUsage.day, day)));
+  }
+
+  async getDdlHosterUsage(downloaderId: string, day: string): Promise<Record<string, number>> {
+    const rows = await db
+      .select()
+      .from(ddlHosterUsage)
+      .where(and(eq(ddlHosterUsage.downloaderId, downloaderId), eq(ddlHosterUsage.day, day)));
+    return Object.fromEntries(rows.map((row) => [row.hoster, row.bytes]));
   }
 
   async updateGameStatus(

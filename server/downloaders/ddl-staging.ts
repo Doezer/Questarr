@@ -4,7 +4,15 @@ import path from "node:path";
 import type { DdlJob, Downloader, DownloadDetails, DownloadStatus } from "../../shared/schema.js";
 import { DDL_MAX_LINKS, safeDdlFileName } from "../../shared/ddl-links.js";
 import {
+  capDay,
+  findHosterCap,
+  fitsHosterCap,
+  formatGigabytes,
+  type HosterCap,
+} from "../../shared/downloader-types.js";
+import {
   finishStaging,
+  HosterCapReachedError,
   jobKey,
   MAX_STAGING_ATTEMPTS,
   resolveStagedPaths,
@@ -26,6 +34,45 @@ export interface DdlPart {
   save(target: string, dir: string): Promise<void>;
 }
 
+/** The hostname of a link, or null when it is not a URL. */
+function linkHost(link: string): string | null {
+  try {
+    return new URL(link).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/** Midnight UTC after `now`: when a daily cap starts counting again. */
+const nextCapReset = (now = new Date()) =>
+  Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+
+/**
+ * Bytes already fetched today from each capped hoster, or an empty tally when nothing is capped.
+ */
+export async function hosterUsageToday(
+  downloaderId: string,
+  caps: HosterCap[]
+): Promise<Record<string, number>> {
+  if (caps.length === 0) return {};
+  const { storage } = await import("../storage.js");
+  return storage.getDdlHosterUsage(downloaderId, capDay());
+}
+
+/** Whether a link's hoster has room left today for `size` more bytes (true when it is uncapped). */
+export function hosterHasRoom(
+  caps: HosterCap[],
+  usage: Record<string, number>,
+  link: string,
+  size = 0
+): { ok: true } | { ok: false; host: string; used: number; cap: HosterCap } {
+  const host = linkHost(link);
+  const cap = host ? findHosterCap(caps, host) : undefined;
+  if (!host || !cap) return { ok: true };
+  const used = usage[cap.host] ?? 0;
+  return fitsHosterCap(cap, used, size) ? { ok: true } : { ok: false, host: cap.host, used, cap };
+}
+
 /** Fetches every part of a link job into staging and publishes completion at the end. */
 export async function stageDdlParts(input: {
   ddl: DdlJob;
@@ -33,8 +80,11 @@ export async function stageDdlParts(input: {
   downloaderId: string;
   job: StagingJob;
   prepare: (link: string, index: number) => Promise<DdlPart>;
+  /** Daily per-hoster traffic caps of the downloader (none by default). */
+  caps?: HosterCap[];
 }): Promise<void> {
   const { ddl, dir, downloaderId, job, prepare } = input;
+  const caps = input.caps ?? [];
   await fs.mkdir(dir, { recursive: true });
   const names: string[] = [];
   let totalBytes = 0;
@@ -53,10 +103,32 @@ export async function stageDdlParts(input: {
       job.partBase = job.bytesDone;
       job.partSize = part.size;
       job.bytesTotal = Math.max(job.bytesTotal, job.bytesDone + part.size);
+      const capped = caps.length > 0 && linkHost(link) !== null;
+      if (capped) {
+        const room = hosterHasRoom(
+          caps,
+          await hosterUsageToday(downloaderId, caps),
+          link,
+          part.size
+        );
+        if (!room.ok) {
+          throw new HosterCapReachedError(
+            `Daily cap for ${room.host} reached (${formatGigabytes(room.used)} of ${formatGigabytes(room.cap.bytesPerDay)} used today). Resumes after 00:00 UTC.`,
+            nextCapReset()
+          );
+        }
+      }
+      // A part already on disk (an earlier attempt) was counted then and costs no traffic now.
+      const alreadyThere = (await fs.stat(target).catch(() => null))?.size === part.size;
       await part.save(target, dir);
       totalBytes += part.size;
+      const cap = capped ? findHosterCap(caps, linkHost(link) ?? "") : undefined;
+      if (cap && !alreadyThere) {
+        const { storage } = await import("../storage.js");
+        await storage.addDdlHosterBytes(downloaderId, cap.host, capDay(), part.size);
+      }
     } catch (error) {
-      if (job.abort.signal.aborted) throw error;
+      if (job.abort.signal.aborted || error instanceof HosterCapReachedError) throw error;
       throw new Error(`Part ${index + 1}/${ddl.links.length}: ${getErrorMessage(error)}`, {
         cause: error,
       });
@@ -115,6 +187,9 @@ export async function ddlJobStatus(input: {
     return { ...base, status: "paused", progress: 0 };
   }
   const job = start();
+  if (job.state === "failed" && job.retryNotBefore !== undefined) {
+    return { ...base, status: "paused", progress: 0, error: job.error ?? "Daily cap reached" };
+  }
   if (job.state === "failed" && job.attempts >= MAX_STAGING_ATTEMPTS) {
     return { ...base, status: "error", progress: 0, error: job.error ?? "Download failed" };
   }

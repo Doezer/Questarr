@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import parseTorrent from "parse-torrent";
 import {
+  getHosterCaps,
   getTorBoxOptions,
   isLinkOnlyDownloader,
   TORBOX_SEED_VALUES,
@@ -493,6 +494,7 @@ export class TorBoxClient implements DownloaderClient {
   private stageLinks(ddl: DdlJob, job: StagingJob): Promise<void> {
     return stageDdlParts({
       ddl,
+      caps: getHosterCaps(this.downloader.settings),
       dir: this.stagingDir(ddl.id),
       downloaderId: this.downloader.id,
       job,

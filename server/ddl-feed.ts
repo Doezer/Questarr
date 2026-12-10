@@ -1,4 +1,4 @@
-import { extractHosterLinks } from "../shared/ddl-links.js";
+import { extractHosterLinks, HOSTER_TEXT_FIELDS } from "../shared/ddl-links.js";
 import { safeFetch } from "./ssrf.js";
 import { logger } from "./logger.js";
 
@@ -47,10 +47,13 @@ async function loadSupportedDomains(): Promise<string[] | null> {
 const hostMatches = (hostname: string, domain: string) =>
   hostname === domain || hostname.endsWith(`.${domain}`);
 
-/** The text fields of a parsed feed item that may carry hoster links. */
-function itemText(item: Record<string, unknown>): string {
-  return ["content:encoded", "content", "summary", "description", "contentSnippet"]
-    .map((key) => item[key])
+/** The text fields of a parsed feed item that may carry hoster links (or just `field`). */
+function itemText(item: Record<string, unknown>, field?: string): string {
+  if (field) {
+    const value = item[field];
+    return typeof value === "string" ? value : "";
+  }
+  return HOSTER_TEXT_FIELDS.map((key) => item[key])
     .filter((value): value is string => typeof value === "string")
     .join("\n");
 }
@@ -63,7 +66,8 @@ function itemText(item: Record<string, unknown>): string {
  */
 export async function extractItemLinks(
   item: Record<string, unknown>,
-  feedUrl: string
+  feedUrl: string,
+  linksField?: string
 ): Promise<string[] | null> {
   let blogHost: string | undefined;
   try {
@@ -71,7 +75,7 @@ export async function extractItemLinks(
   } catch {
     // not a URL: nothing to exclude
   }
-  const candidates = extractHosterLinks(itemText(item)).filter((link) => {
+  const candidates = extractHosterLinks(itemText(item, linksField || undefined)).filter((link) => {
     try {
       return new URL(link).hostname.toLowerCase() !== blogHost;
     } catch {

@@ -26,6 +26,8 @@ export interface StagingJob {
   attempts: number;
   failedAt?: number;
   error?: string;
+  /** Set when the job stopped on a daily cap: it is not tried again before this time (ms). */
+  retryNotBefore?: number;
   /** Direct-link jobs: parts fetched so far, and the byte count/size of the part in flight. */
   partsDone?: number;
   partBase?: number;
@@ -35,6 +37,17 @@ export interface StagingJob {
   abort: AbortController;
   /** Settles (never rejects) once the copy has stopped. */
   done: Promise<void>;
+}
+
+/** A part was held back because the hoster's daily traffic cap is used up; resumes at `retryAt`. */
+export class HosterCapReachedError extends Error {
+  constructor(
+    message: string,
+    readonly retryAt: number
+  ) {
+    super(message);
+    this.name = "HosterCapReachedError";
+  }
 }
 
 export const MAX_STAGING_ATTEMPTS = 5;
@@ -157,7 +170,9 @@ export function beginStagingJob(input: {
     const retryable =
       existing.state === "failed" &&
       existing.attempts < MAX_STAGING_ATTEMPTS &&
-      Date.now() - (existing.failedAt ?? 0) >= retryDelayMs(existing.attempts);
+      (existing.retryNotBefore !== undefined
+        ? Date.now() >= existing.retryNotBefore
+        : Date.now() - (existing.failedAt ?? 0) >= retryDelayMs(existing.attempts));
     if (!retryable) return existing;
   }
 
@@ -177,6 +192,16 @@ export function beginStagingJob(input: {
     job.state = "failed";
     job.failedAt = Date.now();
     job.error = getErrorMessage(error);
+    if (error instanceof HosterCapReachedError) {
+      // Waiting for the next day is not a failure: it does not use up an attempt.
+      job.retryNotBefore = error.retryAt;
+      job.attempts = Math.max(0, job.attempts - 1);
+      downloadersLogger.warn(
+        { downloaderId, torrentId: id },
+        `${label} staging paused: ${job.error}`
+      );
+      return;
+    }
     downloadersLogger.error({ error, downloaderId, torrentId: id }, `${label} staging failed`);
   });
   return job;

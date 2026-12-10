@@ -263,6 +263,18 @@ export type _SelectDdlJobs = Expect<
 export type _InsertDdlJobs = Expect<
   Equal<typeof sqliteSchema.ddlJobs.$inferInsert, typeof pgSchema.ddlJobs.$inferInsert>
 >;
+export type _SelectDdlHosterUsage = Expect<
+  Equal<
+    typeof sqliteSchema.ddlHosterUsage.$inferSelect,
+    typeof pgSchema.ddlHosterUsage.$inferSelect
+  >
+>;
+export type _InsertDdlHosterUsage = Expect<
+  Equal<
+    typeof sqliteSchema.ddlHosterUsage.$inferInsert,
+    typeof pgSchema.ddlHosterUsage.$inferInsert
+  >
+>;
 export type _SelectWebhookSubscriptions = Expect<
   Equal<
     typeof sqliteSchema.webhookSubscriptions.$inferSelect,

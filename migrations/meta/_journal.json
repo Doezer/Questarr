@@ -526,6 +526,13 @@
       "when": 1796580189240,
       "tag": "0073_explicit_platform_pattern",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "6",
+      "when": 1796888637737,
+      "tag": "0074_ddl_hoster_usage",
+      "breakpoints": true
     }
   ]
 }

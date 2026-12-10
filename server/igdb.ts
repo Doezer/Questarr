@@ -169,6 +169,26 @@ interface SearchGamesOptions {
   undatedFirst?: boolean;
   platformId?: number;
   releaseYear?: number;
+  /** The typed query. When set, an exact title match and base games rank ahead of the date order. */
+  rankQuery?: string;
+}
+
+// IGDB game_type values for a game you can own on its own: main game, remake, remaster,
+// expanded game and port. DLC, expansions, bundles, seasons and the like rank below them.
+const STANDALONE_GAME_TYPES = new Set([0, 8, 9, 10, 11]);
+
+function rankTitle(value: string): string {
+  return (foldDiacritics(value) || value)
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** 0 = base game titled exactly like the query, 1 = base game, 2 = everything else. */
+function searchRank(game: IGDBGame, query: string): number {
+  const type = game.game_type ?? game.category;
+  if (type !== undefined && !STANDALONE_GAME_TYPES.has(type)) return 2;
+  return rankTitle(game.name) === query ? 0 : 1;
 }
 
 interface IGDBAuthResponse {
@@ -327,7 +347,7 @@ class IGDBClient {
       .sort((left, right) => (right.first_release_date ?? 0) - (left.first_release_date ?? 0));
 
     if (options.includeUndated === false) {
-      return datedResults.slice(0, limit);
+      return this.rankForQuery(datedResults, options.rankQuery).slice(0, limit);
     }
 
     const undatedResults = filteredResults.filter(
@@ -337,7 +357,17 @@ class IGDBClient {
       ? [...undatedResults, ...datedResults]
       : [...datedResults, ...undatedResults];
 
-    return orderedResults.slice(0, limit);
+    return this.rankForQuery(orderedResults, options.rankQuery).slice(0, limit);
+  }
+
+  /** Stable: within a rank the existing (date) order stays. */
+  private rankForQuery(results: IGDBGame[], rankQuery: string | undefined): IGDBGame[] {
+    const query = rankQuery ? rankTitle(rankQuery) : "";
+    if (!query) return results;
+    return results
+      .map((game, index) => ({ game, index, rank: searchRank(game, query) }))
+      .sort((a, b) => a.rank - b.rank || a.index - b.index)
+      .map(({ game }) => game);
   }
 
   /**
@@ -763,7 +793,10 @@ class IGDBClient {
           // to show; otherwise fall through to the next search approach
           // instead of returning an empty result out from under a query
           // that a later, less-targeted approach might still satisfy.
-          const processedResults = await this.postProcessSearchResults(results, limit, options);
+          const processedResults = await this.postProcessSearchResults(results, limit, {
+            ...options,
+            rankQuery: options.rankQuery ?? query,
+          });
           if (processedResults.length > 0) {
             return processedResults;
           }
@@ -844,7 +877,10 @@ class IGDBClient {
         // unhandled crash; fall back to the uncanonicalized/unfiltered
         // word-search results instead.
         try {
-          return await this.postProcessSearchResults(uniqueResults, limit, options);
+          return await this.postProcessSearchResults(uniqueResults, limit, {
+            ...options,
+            rankQuery: options.rankQuery ?? query,
+          });
         } catch (error) {
           igdbLogger.warn(
             { error, query: sanitizedQuery },

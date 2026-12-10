@@ -139,6 +139,44 @@ describe("IGDBClient - Fallback Mechanism", { timeout: 20000 }, () => {
     expect(results.map((game) => game.name)).toEqual(["Newer Game", "Older Game"]);
   });
 
+  it("ranks the base game titled like the query ahead of newer DLC", async () => {
+    const authResponse = {
+      ok: true,
+      json: async () => ({ access_token: "test-token", expires_in: 3600, token_type: "bearer" }),
+    };
+    const successResponse = {
+      ok: true,
+      json: async () => [
+        {
+          id: 1,
+          name: "Batman: Arkham Knight - Season Pass",
+          game_type: 5,
+          first_release_date: 1500000000,
+        },
+        {
+          id: 2,
+          name: "Batman: Arkham Knight - Catwoman's Revenge",
+          game_type: 1,
+          first_release_date: 1450000000,
+        },
+        { id: 3, name: "Batman: Arkham Knight", game_type: 0, first_release_date: 1435000000 },
+        {
+          id: 4,
+          name: "Batman: Arkham Knight Premium Edition",
+          game_type: 0,
+          first_release_date: 1560000000,
+        },
+      ],
+    };
+
+    fetchMock.mockResolvedValueOnce(authResponse).mockResolvedValueOnce(successResponse);
+
+    const { igdbClient } = await import("../igdb.js");
+    const results = await igdbClient.searchGames("batman arkham knight", 20);
+
+    expect(results.map((game) => game.id)).toEqual([3, 4, 1, 2]);
+  });
+
   it("places undated games before dated results when includeUndated and undatedFirst are enabled", async () => {
     const authResponse = {
       ok: true,

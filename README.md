@@ -186,13 +186,13 @@ Details, environment variables and the dataset are in [Release classification](d
 
 ## Roadmap
 
-Based on the [Product Requirements Document](docs/PRD.md), here is the release status and remaining work, in priority order:
+Based on the [Product Requirements Document](docs/PRD.md), here is the release status. Everything below is done, and a new roadmap is coming soon:
 
 - ✅ **P0 — Post-Processing Pipeline** : Move/copy completed downloads to a destination path, extract archives — closing the "set it and forget it" loop.
 - ✅ **P1 — Smart Game Backlog**: Installed-version tracking, update filtering, an update policy and automatic upgrades of owned games shipped.
 - ✅ **P2 — Direct Download Support**: Real-Debrid and TorBox are downloader options (torrents and file-hoster links), no seeding required.
-- **P3 — External Library Sync**: ✅ Manual [owned Steam library import](docs/STEAM_LIBRARY.md) and local filesystem scans shipped, and the Playnite extension imports your GOG and Epic libraries; periodic owned-library reconciliation remains planned.
-- **P4 — Integrations with External Tools**: ✅ Playnite extension shipped (library sync, request-to-download); ✅ RomM shipped (platform folders, rescan, ownership sync); signed [outbound webhooks](docs/WEBHOOKS.md) shipped for anything not explicitly supported, and a [Gameyfin setup guide](docs/GAMEYFIN.md) shows how to present the imported games there.
+- ✅ **P3 — External Library Sync**: [Owned Steam library import](docs/STEAM_LIBRARY.md), local filesystem scans and the Playnite extension (which brings in your GOG and Epic libraries) shipped.
+- ✅ **P4 — Integrations with External Tools**: Playnite extension (library sync, request-to-download), RomM (platform folders, rescan, ownership sync) and signed [outbound webhooks](docs/WEBHOOKS.md) shipped, and a [Gameyfin setup guide](docs/GAMEYFIN.md) shows how to present the imported games there.
 - ✅ **P5 — Indexer Page Links**: A "View on indexer" link on search results and downloads.
 - ✅ **P6 — PostgreSQL Support**: PostgreSQL is available as an optional backend, with SQLite remaining the zero-config default.
 

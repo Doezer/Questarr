@@ -80,7 +80,7 @@ const UPDATE_MARKER = new RegExp(
 // a "-" (the release group) or a bracket, with an optional space before it, or precede a long build id: a word after them
 // ("2 DLCs", "64-bit", "5 GiB Repack") means they are not part of the version.
 const SPACED_VERSION = new RegExp(
-  String.raw`${NOT_PRECEDED_BY_ALNUM}(v\s?\d+(?:\.\d+)*)((?:[ _]\d{1,3}(?![a-z0-9]|[.,]\d)(?![ _]?-?[ _]?(?:bit|[kmgt]i?b)(?![a-z])))+)(?=$|[ _]?[\-()\[\]]|[ _]\d{4,})`,
+  String.raw`${NOT_PRECEDED_BY_ALNUM}(v\s?\d+(?:\.\d+)*)((?:[ _]\d{1,3}(?![a-z0-9]|[.,]\d)(?![ _]?-?[ _]?(?:bit|[kmgt]i?b)(?![a-z])))+)(?=$|[ _]?[\-()\[\]]|[ _]\d{4,}|[ _]to[ _]v?\s?\d)`,
   "gi"
 );
 function joinSpacedVersions(name: string): string {

@@ -524,7 +524,7 @@ export function parseReleaseMetadata(releaseName: string): ReleaseMetadata {
 
   // 4. Extract Platform using the shared target-platform catalog.
   // A size such as "25 GB" is dropped first so its unit is not read as the Game Boy tag.
-  const platformText = releaseName.replace(DOWNLOAD_SIZE, " ").replace(/[._-]/g, " ");
+  const platformText = releaseName.replace(DOWNLOAD_SIZE, ",").replace(/[._-]/g, " ");
   const platform = PLATFORM_CATALOG.find(({ releasePattern }) =>
     releasePattern.test(platformText)
   )?.canonical;

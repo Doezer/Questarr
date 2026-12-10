@@ -34,6 +34,7 @@ describe("title-utils", () => {
         expect(parseReleaseMetadata(`SomeGame [Repack - ${size}]`).platform).toBeUndefined();
       }
       expect(parseReleaseMetadata("Donkey.Kong.Land.2.GB-GROUP").platform).toBe("GB");
+      expect(parseReleaseMetadata("Game Switch 5 GiB 2 Players").platform).toBe("Switch");
       expect(parseReleaseMetadata("Tetris.1989.GB-GROUP").platform).toBe("GB");
       expect(parseReleaseMetadata("Some.Game.GB-GROUP").platform).toBe("GB");
       expect(parseReleaseMetadata("Some Game (Game Boy)").platform).toBe("GB");

@@ -155,6 +155,32 @@ describe("feed mapping on refresh", () => {
     });
   });
 
+  it("reads an item stored without links again once a links field is mapped", async () => {
+    mocks.parseString.mockResolvedValue({
+      items: [
+        {
+          title: "T",
+          link: "https://blog.example/p",
+          downloads: "https://1fichier.com/?a",
+          guid: "g1",
+        },
+      ],
+    });
+    vi.mocked(storage.getRssFeedItemByGuid).mockResolvedValue({
+      id: "i1",
+      feedId: "f1",
+      links: [],
+      magnetLink: null,
+    } as never);
+    vi.mocked(storage.updateRssFeedItem).mockResolvedValue(undefined as never);
+    await new RssService().refreshFeed(
+      feed({ titleField: "title", linkField: "link", linksField: "downloads" })
+    );
+    expect(storage.updateRssFeedItem).toHaveBeenCalledWith("i1", {
+      links: ["https://1fichier.com/?a"],
+    });
+  });
+
   it("does not build a custom parser for the default mapping", async () => {
     mocks.parseString.mockResolvedValue({
       items: [{ title: "T", link: "https://blog.example/p", guid: "g1" }],

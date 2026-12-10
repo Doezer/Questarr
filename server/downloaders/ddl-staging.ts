@@ -200,7 +200,10 @@ export async function stageDdlParts(input: {
       const capKey = cap ? `${downloaderId}|${cap.host}|${day}` : "";
       try {
         await part.save(target, dir);
-        if (reserved > 0) settleInFlight(capKey, reserved);
+        if (reserved > 0)
+          await withCapLock(`${downloaderId}|${cap!.host}`, async () =>
+            settleInFlight(capKey, reserved)
+          );
         if (cap && part.size === 0) {
           // Size unknown up front (e.g. a zip of several files): count what was really saved.
           const actual = (await fs.stat(target).catch(() => null))?.size ?? 0;
@@ -208,8 +211,12 @@ export async function stageDdlParts(input: {
         }
       } catch (error) {
         if (reserved > 0) {
-          await addHosterBytes(downloaderId, cap!.host, day, -reserved).catch(() => {});
-          settleInFlight(capKey, reserved);
+          // Under the cap lock: a waiting check must not see the stored usage and the in-flight
+          // bytes from different sides of this rollback.
+          await withCapLock(`${downloaderId}|${cap!.host}`, async () => {
+            await addHosterBytes(downloaderId, cap!.host, day, -reserved).catch(() => {});
+            settleInFlight(capKey, reserved);
+          });
         }
         throw error;
       }

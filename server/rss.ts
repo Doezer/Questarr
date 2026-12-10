@@ -177,13 +177,20 @@ export class RssService {
     existing: { id: number | string; feedId: string; links?: unknown },
     item: unknown
   ): Promise<void> {
-    if (!feed.extractLinks || existing.feedId !== feed.id || existing.links != null) return;
+    if (!feed.extractLinks || existing.feedId !== feed.id) return;
+    // An item stored with no links is read again once the feed names a links field: the field may
+    // have been chosen after the item was first stored.
+    const stale =
+      Array.isArray(existing.links) && existing.links.length === 0 && !!feed.mapping?.linksField;
+    if (existing.links != null && !stale) return;
     const links = await extractItemLinks(
       item as Record<string, unknown>,
       feed.url,
       feed.mapping?.linksField
     );
-    if (links) await storage.updateRssFeedItem(String(existing.id), { links });
+    if (links && (!stale || links.length > 0)) {
+      await storage.updateRssFeedItem(String(existing.id), { links });
+    }
   }
 
   /** Items stored before magnets were read: fill them in from the feed's current content. */

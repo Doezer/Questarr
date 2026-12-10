@@ -401,8 +401,11 @@ describe("per-hoster daily traffic caps", () => {
     });
     const job = await waitFor(async () => stagingJobs.get(`ad-1:${added.id}`) ?? null);
     await job.done;
-    expect(job.error).toMatch(/Daily cap for host\.example (reached|is held)/);
-    expect(job.retryNotBefore).toBeGreaterThan(Date.now());
+    expect(job.error).toMatch(/Daily cap for host\.example reached/);
+    const now = new Date();
+    expect(job.retryNotBefore).toBe(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)
+    );
     expect(job.attempts).toBe(0);
     expect(await client.getDownloadStatus(added.id!)).toMatchObject({ status: "paused" });
     await expect(fs.stat(path.join(stagingRoot, added.id!, "game.part1.rar"))).rejects.toThrow();

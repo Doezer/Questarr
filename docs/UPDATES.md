@@ -9,7 +9,7 @@ When a newer version of a game you own shows up, Questarr can tell you, download
 
 ## Choose a policy
 
-Go to **Settings → Search & Downloads → Updates for Owned Games** for the default, or use the **Updates** field on a game to override it.
+Turn on **Enable Auto-Search** first: when it is off, the default policy control is hidden and update searches are skipped, per-game overrides included. Then go to **Settings → Search & Downloads → Updates for Owned Games** for the default, or use the **Updates** field on a game to override it.
 
 | Policy                     | What Questarr does                                                          |
 | -------------------------- | --------------------------------------------------------------------------- |
@@ -26,9 +26,9 @@ A download that replaces a working install needs proof. Questarr takes a release
 - a full release with a higher version, or
 - an update patch that starts from the installed version.
 
-Anything it cannot prove, such as a release with no readable version, is left alone and flagged so you can decide. The installed version is read from your files when it can be: `version.txt`, a GOG `goggame-*.info`, a Steam `appmanifest_*.acf` or an `.nfo` file. A version you typed yourself is kept until a strictly newer download replaces it.
+Anything it cannot prove, such as a release with no readable version, is left alone. When update searches find it, it can show as a possible update so you can decide, but an unversioned main release may simply be skipped. The installed version is read from your files when it can be: `version.txt`, a GOG `goggame-*.info`, a Steam `appmanifest_*.acf` or an `.nfo` file. A version you typed yourself is kept until a strictly newer download replaces it.
 
-Each automatic upgrade appears in **Activity → History** and sends an "Upgrade Started" [notification](NOTIFICATIONS.md).
+Each automatic upgrade appears in **Activity → History** and sends an "Upgrade Started" [notification](NOTIFICATIONS.md) when your notification settings allow it.
 
 ## Auto-download rules
 
@@ -49,7 +49,7 @@ For games set to **Download automatically**, this takes a release of the install
 - **Minimum score gain** (10 by default): how much better the new release must score.
 - **Stop at score** (150 when you turn the rule on): once the installed release scores this much, Questarr keeps it.
 
-Newer versions are not affected by these numbers. They are always taken when the rules above prove them newer.
+These numbers do not apply to newer versions: a release proven newer is eligible whatever its score. It is not always downloaded at once, for example while another download of the same game is still in progress.
 
 ## What happens to the old version
 

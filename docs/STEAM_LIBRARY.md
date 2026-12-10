@@ -17,7 +17,7 @@ Questarr can read the games you own on Steam and add them to your library as **O
 ## Import
 
 1. In **Settings → Connections**, choose **Preview owned games**.
-2. Every game that is not yet in your library is selected. Use the search box to narrow the list, **Select all matching** to select every match on every page, or **Clear selection**. The preview shows 50 games per page, and games already in your library cannot be selected.
+2. Every game that is not yet in your library is selected. Use the search box to narrow the list, **Select all matching** to select every match on every page, or **Clear selection**. The preview shows 50 games per page, and games Questarr already recognizes by Steam App ID cannot be selected. A game saved without a Steam App ID stays selectable, and the import attaches the ID to it.
 3. Choose **Import selected**.
 
 The import runs on the server. The progress card shows how many games were processed, added, already in your library, skipped and failed. You can close the tab and come back later: the job continues, and it resumes by itself after a server restart. Only one import per account runs at a time, and one job takes up to 20,000 games.

@@ -9,14 +9,14 @@ description: "Find games with Recommended for You, game modes and a search that 
 
 A row on **Discover** suggests games based on your taste. Questarr builds it from the genres, themes, developers and game modes of your library, weighted by your ratings and what you play. Each suggestion says why it is there.
 
-- Games already in your library, your wishlist or your hidden list are never suggested.
-- The row appears once your library says something about your taste, so a new library with few games shows none.
+- Games already in your library, your wishlist or your hidden list are left out. This relies on the game's stored IGDB ID, so a game saved without one can still be suggested.
+- The row needs taste signals: games with an IGDB ID that you own, want, rate or play. Even one wanted game can be enough, and the row appears when IGDB returns a matching candidate.
 
 Questarr asks IGDB for candidates that match your taste, so the row needs your IGDB credentials.
 
 ## Game modes
 
-IGDB game modes (single player, co-op, multiplayer...) are shown on each game. You can use a mode as a rule in a smart collection, for example "co-op games I own".
+IGDB game modes (single player, co-op, multiplayer...) are shown on each game. You can use a mode as a rule in a smart collection, for example "co-op games I own". Games added before this release have no game modes until you run **Settings → Refresh Metadata → Refresh All** once, and smart collections that use modes skip them until then. Modes also stay empty for games where IGDB has no mode data.
 
 ## Search
 

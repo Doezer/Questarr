@@ -690,7 +690,8 @@ export const PLATFORM_CATALOG = [
     canonical: "GB",
     igdbIds: [33],
     igdbNames: ["Game Boy"],
-    releasePattern: /(?:^|[^a-z0-9])(game\s*boy|(?<!\d[\s._-]?)gb)(?=$|[^a-z0-9])/i,
+    releasePattern:
+      /(?:^|[^a-z0-9])(game\s*boy|(?<!(?<!\d)\d{1,3}(?:[.,]\d+)?[\s-]?)gb)(?=$|[^a-z0-9])/i,
   },
   {
     canonical: "Dreamcast",

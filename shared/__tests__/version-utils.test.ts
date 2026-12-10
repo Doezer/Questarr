@@ -159,6 +159,8 @@ describe("spaced versions and major-number comparison", () => {
       extractVersionFromReleaseName("SomeGame Edition v8 0 772884 772978 9 DLCs MULTi17 Repack")
     ).toBe("v8.0");
     expect(extractVersionFromReleaseName("SomeGame v1 5 GB Repack")).toBe("v1");
+    expect(extractVersionFromReleaseName("SomeGame v1.2 3.5 GB Repack")).toBe("v1.2");
+    expect(extractVersionFromReleaseName("SomeGame v1 2.5 GB Repack")).toBe("v1");
   });
 
   it("orders a single-part version against a dotted one by major number", () => {

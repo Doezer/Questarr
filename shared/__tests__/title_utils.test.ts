@@ -21,9 +21,10 @@ import {
 describe("title-utils", () => {
   describe("parseReleaseMetadata download sizes", () => {
     it("does not read a size unit as the Game Boy platform", () => {
-      for (const size of ["25 GB", "25-GB", "25GB", "from 25 GB"]) {
+      for (const size of ["25 GB", "25-GB", "25GB", "from 25 GB", "2.5 GB"]) {
         expect(parseReleaseMetadata(`SomeGame [Repack - ${size}]`).platform).toBeUndefined();
       }
+      expect(parseReleaseMetadata("Tetris.1989.GB-GROUP").platform).toBe("GB");
       expect(parseReleaseMetadata("Some.Game.GB-GROUP").platform).toBe("GB");
       expect(parseReleaseMetadata("Some Game (Game Boy)").platform).toBe("GB");
     });

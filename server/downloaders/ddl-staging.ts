@@ -103,7 +103,10 @@ export async function stageDdlParts(input: {
       job.partBase = job.bytesDone;
       job.partSize = part.size;
       job.bytesTotal = Math.max(job.bytesTotal, job.bytesDone + part.size);
-      const capped = caps.length > 0 && linkHost(link) !== null;
+      // A part already on disk (an earlier attempt) was counted then and costs no traffic now: it
+      // is neither held back by the cap nor counted again.
+      const alreadyThere = (await fs.stat(target).catch(() => null))?.size === part.size;
+      const capped = !alreadyThere && caps.length > 0 && linkHost(link) !== null;
       if (capped) {
         const room = hosterHasRoom(
           caps,
@@ -118,12 +121,10 @@ export async function stageDdlParts(input: {
           );
         }
       }
-      // A part already on disk (an earlier attempt) was counted then and costs no traffic now.
-      const alreadyThere = (await fs.stat(target).catch(() => null))?.size === part.size;
       await part.save(target, dir);
       totalBytes += part.size;
       const cap = capped ? findHosterCap(caps, linkHost(link) ?? "") : undefined;
-      if (cap && !alreadyThere) {
+      if (cap) {
         const { storage } = await import("../storage.js");
         await storage.addDdlHosterBytes(downloaderId, cap.host, capDay(), part.size);
       }

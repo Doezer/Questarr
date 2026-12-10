@@ -295,6 +295,32 @@ describe("per-hoster daily traffic caps", () => {
     expect(usage.get("host.example")).toBe(10);
   });
 
+  it("does not hold back or recount a part that is already on disk", async () => {
+    mockAllDebrid();
+    // The cap is used up, but part 1 was fetched by an earlier attempt.
+    usage.set("host.example", 1024 ** 3);
+    const client = new AllDebridClient(createDownloader({ settings: capSettings(1) }));
+    const added = await client.addLinks({
+      gameId: "g1",
+      title: "T",
+      links: ["https://host.example/a"],
+    });
+    const dir = path.join(stagingRoot, added.id!);
+    const job = await waitFor(async () => stagingJobs.get(`ad-1:${added.id}`) ?? null);
+    await job.done;
+    expect(job.retryNotBefore).toBeGreaterThan(Date.now());
+    // Same job again with the part on disk: it completes without touching the tally.
+    stagingJobs.clear();
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, "game.part1.rar"), "AAAA");
+    await client.getDownloadStatus(added.id!);
+    await waitFor(async () => {
+      const s = await client.getDownloadStatus(added.id!);
+      return s?.status === "completed" ? s : null;
+    });
+    expect(usage.get("host.example")).toBe(1024 ** 3);
+  });
+
   it("holds a job back, without failing it, once the hoster's cap is used up", async () => {
     mockAllDebrid();
     // 1 GB cap with 1 GB already used today.

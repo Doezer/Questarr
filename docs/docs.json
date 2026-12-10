@@ -65,6 +65,8 @@
               "DOWNLOADERS_COMPATIBILITY",
               "REAL-DEBRID",
               "TORBOX",
+              "ALLDEBRID",
+              "DIRECT-DOWNLOADS",
               "synology-download-station-api-notes"
             ]
           },

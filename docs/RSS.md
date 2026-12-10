@@ -22,4 +22,5 @@ Some feeds publish file-hoster links instead of torrents. In **Manage Feeds**, t
 
 - Each item keeps the hoster links found in its content. Blog pages and hosts your debrid service cannot handle are dropped.
 - An item that has links and is matched to a library game gets a button that opens **Add download links** with the links filled in. Your debrid downloader then fetches them and Questarr imports the files. See [Real-Debrid](REAL-DEBRID.md#direct-download-links).
-- You need a Real-Debrid downloader, or a TorBox downloader that fetches files to this server.
+- You need a Real-Debrid or AllDebrid downloader, or a TorBox downloader that fetches files to this server.
+- If a feed keeps its title, link or hoster links in an unusual field, use the sliders button on the feed (**Map fields**). See [Direct downloads](DIRECT-DOWNLOADS.md#mapping-a-feeds-fields).

@@ -6282,6 +6282,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Reads a feed once, stores nothing: the fields and first items, for the field-mapping dialog
+  app.post("/api/rss/feeds/preview", sensitiveEndpointLimiter, async (req, res) => {
+    try {
+      const { url } = z.object({ url: z.string().trim().min(1).max(2000) }).parse(req.body);
+      if (!(await isSafeUrl(url))) {
+        return res.status(400).json({ error: "Invalid or unsafe URL" });
+      }
+      return res.json(await rssService.previewFeed(url));
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "A feed URL is required" });
+      }
+      routesLogger.warn({ error }, "RSS feed preview failed");
+      return res.status(502).json({ error: "Could not read the feed" });
+    }
+  });
+
   app.post("/api/rss/feeds", async (req, res) => {
     try {
       const feedData = insertRssFeedSchema.parse(req.body);
@@ -6330,6 +6347,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       return res.json(feed);
     } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.issues });
+      }
       routesLogger.error({ error }, "Failed to update RSS feed");
       return res.status(500).json({ error: "Failed to update RSS feed" });
     }

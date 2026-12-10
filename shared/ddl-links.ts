@@ -1,6 +1,15 @@
 /** Most links one direct-download job may hold (a big repack is rarely over 100 parts). */
 export const DDL_MAX_LINKS = 500;
 
+/** The item fields a direct-download feed is scanned for hoster links when none is chosen. */
+export const HOSTER_TEXT_FIELDS = [
+  "content:encoded",
+  "content",
+  "summary",
+  "description",
+  "contentSnippet",
+] as const;
+
 // Square brackets end a match so BBCode ([url=LINK]label[/url]) never leaks into a link.
 const URL_PATTERN = /https?:\/\/[^\s<>"'`[\]]+/gi;
 // Punctuation that ends a sentence or closes a bracket around a pasted link, not part of it.

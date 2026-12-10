@@ -644,6 +644,22 @@ export const ddlJobs = sqliteTable(
   (t) => [index("ddl_jobs_downloader_idx").on(t.downloaderId)]
 );
 
+// Bytes a debrid downloader has fetched from one file hoster on one UTC day, so a per-hoster daily
+// traffic cap can be enforced. The id is "<downloader id>|<hoster>|<YYYY-MM-DD>".
+export const ddlHosterUsage = sqliteTable(
+  "ddl_hoster_usage",
+  {
+    id: text("id").primaryKey(),
+    downloaderId: text("downloader_id")
+      .notNull()
+      .references(() => downloaders.id, { onDelete: "cascade" }),
+    hoster: text("hoster").notNull(),
+    day: text("day").notNull(),
+    bytes: integer("bytes").notNull().default(0),
+  },
+  (t) => [index("ddl_hoster_usage_downloader_idx").on(t.downloaderId)]
+);
+
 // Outbound webhooks: external automation (n8n, Home Assistant, deployment scripts) subscribes to
 // Questarr events. Every request is signed with the subscription secret (HMAC-SHA256).
 export const WEBHOOK_EVENT_TYPES = [
@@ -1265,6 +1281,14 @@ export const insertDownloaderSchema = createInsertSchema(downloaders, {
   .refine((data) => !(data.type === "torbox" && !data.password), {
     message: "An API key is required for TorBox",
     path: ["password"],
+  })
+  .refine((data) => !(data.type === "alldebrid" && !data.downloadPath), {
+    message: "A staging path is required for AllDebrid",
+    path: ["downloadPath"],
+  })
+  .refine((data) => !(data.type === "alldebrid" && !data.password), {
+    message: "An API key is required for AllDebrid",
+    path: ["password"],
   });
 
 export const insertGameDownloadSchema = createInsertSchema(gameDownloads).omit({
@@ -1597,6 +1621,7 @@ export type UpdateTag = z.infer<typeof updateTagSchema>;
 
 export type GameTag = typeof gameTags.$inferSelect;
 export type InsertGameTag = z.infer<typeof insertGameTagSchema>;
+export type DdlHosterUsage = typeof ddlHosterUsage.$inferSelect;
 export type DdlJob = typeof ddlJobs.$inferSelect;
 export type InsertDdlJob = typeof ddlJobs.$inferInsert;
 export type Quest = typeof quests.$inferSelect;
@@ -1813,13 +1838,30 @@ export interface SearchResult {
   errors?: string[];
 }
 
+/** Field names of a feed item, as the parser exposes them (e.g. "title", "content:encoded"). */
+export type RssFeedMapping = {
+  titleField?: string | undefined;
+  linkField?: string | undefined;
+  /** The field scanned for file-hoster links; empty means every text field of the item. */
+  linksField?: string | undefined;
+};
+
+export const rssFeedMappingSchema = z
+  .object({
+    titleField: z.string().trim().max(100).optional(),
+    linkField: z.string().trim().max(100).optional(),
+    linksField: z.string().trim().max(100).optional(),
+  })
+  .strict();
+
 export const rssFeeds = sqliteTable("rss_feeds", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   url: text("url").notNull(),
   type: text("type").notNull().default("custom"), // 'preset' or 'custom'
   enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
-  mapping: text("mapping", { mode: "json" }).$type<{ titleField?: string; linkField?: string }>(),
+  // Which item fields hold the title, the link and (direct-download feeds) the hoster links.
+  mapping: text("mapping", { mode: "json" }).$type<RssFeedMapping>(),
   // Direct-download feed: pull file-hoster links out of each item's content.
   extractLinks: integer("extract_links", { mode: "boolean" }).notNull().default(false),
   lastCheck: integer("last_check", { mode: "timestamp_ms" }),
@@ -1855,7 +1897,9 @@ export const rssFeedItems = sqliteTable("rss_feed_items", {
   ),
 });
 
-export const insertRssFeedSchema = createInsertSchema(rssFeeds).omit({
+export const insertRssFeedSchema = createInsertSchema(rssFeeds, {
+  mapping: () => rssFeedMappingSchema.nullable().optional(),
+}).omit({
   id: true,
   createdAt: true,
   updatedAt: true,

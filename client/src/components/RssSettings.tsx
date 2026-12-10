@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { RssFeed, InsertRssFeed } from "@shared/schema";
 import {
@@ -20,14 +20,19 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Plus, Trash, Settings, CheckCircle, AlertCircle } from "lucide-react";
+import { Plus, Trash, Settings, SlidersHorizontal, CheckCircle, AlertCircle } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
+const FeedMappingDialog = lazy(() => import("./FeedMappingDialog"));
+
 export default function RssSettings() {
   const [isOpen, setIsOpen] = useState(false);
+  const [mappingFeed, setMappingFeed] = useState<RssFeed | null>(null);
+  // The button that opened the mapping dialog: focus goes back to it when the dialog closes.
+  const mappingOpener = useRef<HTMLElement | null>(null);
   const [newFeedUrl, setNewFeedUrl] = useState("");
   const [newFeedName, setNewFeedName] = useState("");
   const [newFeedLinks, setNewFeedLinks] = useState(false);
@@ -217,6 +222,18 @@ export default function RssSettings() {
                       <Button
                         variant="ghost"
                         size="icon"
+                        onClick={(event) => {
+                          mappingOpener.current = event.currentTarget;
+                          setMappingFeed(feed);
+                        }}
+                        aria-label={`Map fields of feed ${feed.name}`}
+                        data-testid={`button-map-feed-${feed.id}`}
+                      >
+                        <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
                         onClick={() => deleteFeedMutation.mutate(feed.id)}
                         className="text-destructive"
                         aria-label={`Delete feed ${feed.name}`}
@@ -238,6 +255,22 @@ export default function RssSettings() {
             </Table>
           </TooltipProvider>
         </div>
+        {mappingFeed && (
+          <Suspense fallback={null}>
+            <FeedMappingDialog
+              feed={mappingFeed}
+              open
+              onOpenChange={(next) => {
+                if (!next) {
+                  setMappingFeed(null);
+                  // Radix has no trigger to return to here, so focus goes back explicitly.
+                  const opener = mappingOpener.current;
+                  requestAnimationFrame(() => opener?.focus());
+                }
+              }}
+            />
+          </Suspense>
+        )}
       </DialogContent>
     </Dialog>
   );

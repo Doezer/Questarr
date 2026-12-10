@@ -419,6 +419,33 @@ describe.each(activeTestDialects())("storage behaviour on %s", (dialect) => {
       expect(await storage().getDdlJob("ddl-job-2")).toBeUndefined();
     });
 
+    it("tallies per-hoster traffic per day (bigint-safe) and forgets earlier days", async () => {
+      const downloader = await storage().addDownloader({
+        name: "ad",
+        type: "alldebrid",
+        url: "https://api.alldebrid.com",
+        downloadPath: "/tmp/ad",
+      } as never);
+      const big = 5 * 1024 ** 3; // past the 32-bit range of a Postgres integer
+      await storage().addDdlHosterBytes(downloader!.id, "rapidgator.net", "2026-12-09", 10);
+      await storage().addDdlHosterBytes(downloader!.id, "rapidgator.net", "2026-12-10", big);
+      await storage().addDdlHosterBytes(downloader!.id, "rapidgator.net", "2026-12-10", 7);
+      await storage().addDdlHosterBytes(downloader!.id, "1fichier.com", "2026-12-10", 3);
+      expect(await storage().getDdlHosterUsage(downloader!.id, "2026-12-10")).toEqual({
+        "rapidgator.net": big + 7,
+        "1fichier.com": 3,
+      });
+      // Giving bytes back lowers the tally, never below zero.
+      await storage().addDdlHosterBytes(downloader!.id, "1fichier.com", "2026-12-10", -2);
+      await storage().addDdlHosterBytes(downloader!.id, "rapidgator.net", "2026-12-10", -(big * 2));
+      expect(await storage().getDdlHosterUsage(downloader!.id, "2026-12-10")).toEqual({
+        "rapidgator.net": 0,
+        "1fichier.com": 1,
+      });
+      // Writing today's traffic dropped yesterday's row.
+      expect(await storage().getDdlHosterUsage(downloader!.id, "2026-12-09")).toEqual({});
+    });
+
     it("aggregates come back as numbers, not strings", async () => {
       const [user] = await storage().getAllUsers();
       const status = await storage().getDashboardStatus(user.id);

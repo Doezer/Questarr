@@ -5,8 +5,14 @@ import { routesLogger as logger } from "../logger.js";
 import { sensitiveEndpointLimiter } from "../middleware.js";
 import { RealDebridClient, type DdlLinkCheck } from "../downloaders/realdebrid.js";
 import { TorBoxClient } from "../downloaders/torbox.js";
+import { AllDebridClient } from "../downloaders/alldebrid.js";
+import { hosterHasRoom, hosterUsageToday } from "../downloaders/ddl-staging.js";
 import type { DownloadResult } from "../downloaders/types.js";
-import { canFetchHosterLinks } from "../../shared/downloader-types.js";
+import {
+  canFetchHosterLinks,
+  formatGigabytes,
+  getHosterCaps,
+} from "../../shared/downloader-types.js";
 import { DDL_MAX_LINKS, extractHosterLinks } from "../../shared/ddl-links.js";
 import type { Downloader } from "../../shared/schema.js";
 
@@ -62,13 +68,22 @@ interface DdlProviderClient {
 }
 
 function clientFor(downloader: Downloader): DdlProviderClient {
-  return downloader.type === "torbox"
-    ? new TorBoxClient(downloader)
-    : new RealDebridClient(downloader);
+  switch (downloader.type) {
+    case "torbox":
+      return new TorBoxClient(downloader);
+    case "alldebrid":
+      return new AllDebridClient(downloader);
+    default:
+      return new RealDebridClient(downloader);
+  }
 }
 
 const providerName = (downloader: Downloader) =>
-  downloader.type === "torbox" ? "TorBox" : "Real-Debrid";
+  downloader.type === "torbox"
+    ? "TorBox"
+    : downloader.type === "alldebrid"
+      ? "AllDebrid"
+      : "Real-Debrid";
 
 function decodeContainer(base64: string | undefined): Buffer | undefined {
   if (!base64) return undefined;
@@ -82,6 +97,22 @@ function decodeContainer(base64: string | undefined): Buffer | undefined {
 /** One link and the provider that will take it (none when no configured service supports it). */
 interface AssignedLink extends DdlLinkCheck {
   provider?: { id: string; type: string; name: string };
+}
+
+/** For each link, why its hoster is out of daily traffic on this provider (undefined when it is not). */
+async function cappedReasons(
+  downloader: Downloader,
+  links: string[]
+): Promise<Array<string | undefined>> {
+  const caps = getHosterCaps(downloader.settings);
+  if (caps.length === 0) return links.map(() => undefined);
+  const usage = await hosterUsageToday(downloader.id, caps);
+  return links.map((link) => {
+    const room = hosterHasRoom(caps, usage, link, 1);
+    return room.ok
+      ? undefined
+      : `Daily cap for ${room.host} reached on ${providerName(downloader)} (${formatGigabytes(room.used)} of ${formatGigabytes(room.cap.bytesPerDay)} used today)`;
+  });
 }
 
 /**
@@ -103,11 +134,21 @@ async function assignLinks(
   for (const downloader of providers) {
     if (pending.length === 0) break;
     const checks = await clientFor(downloader).checkLinks(pending.map((index) => links[index]!));
+    const capped = await cappedReasons(
+      downloader,
+      pending.map((index) => links[index]!)
+    );
     const provider = { id: downloader.id, type: downloader.type, name: providerName(downloader) };
     const stillPending: number[] = [];
     pending.forEach((index, position) => {
       const check = checks[position];
-      if (check?.supported) result[index] = { ...check, provider };
+      if (check?.supported && capped[position]) {
+        // The hoster's daily cap is used up on this provider: let the next one take the link.
+        result[index] = result[index]!.error
+          ? result[index]!
+          : { ...check, supported: false, error: capped[position]! };
+        stillPending.push(index);
+      } else if (check?.supported) result[index] = { ...check, provider };
       else {
         // Keep the first reason a link was refused; a later provider may still take it.
         result[index] = result[index]!.error

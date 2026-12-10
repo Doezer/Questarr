@@ -140,6 +140,61 @@ describe("RSS Routes", () => {
     });
   });
 
+  describe("POST /api/rss/feeds/preview", () => {
+    it("returns the fields and items the feed exposes", async () => {
+      vi.mocked(isSafeUrl).mockResolvedValue(true);
+      const preview = { fields: ["title", "link"], items: [{ title: "T", link: "https://x/y" }] };
+      vi.mocked(rssService.previewFeed).mockResolvedValue(preview);
+      const res = await request(app)
+        .post("/api/rss/feeds/preview")
+        .send({ url: "https://blog.example/feed" });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(preview);
+    });
+
+    it("refuses an unsafe URL and a missing one", async () => {
+      vi.mocked(isSafeUrl).mockResolvedValue(false);
+      const unsafe = await request(app)
+        .post("/api/rss/feeds/preview")
+        .send({ url: "http://169.254.169.254/" });
+      expect(unsafe.status).toBe(400);
+      expect(rssService.previewFeed).not.toHaveBeenCalled();
+      const missing = await request(app).post("/api/rss/feeds/preview").send({});
+      expect(missing.status).toBe(400);
+    });
+
+    it("answers 502 when the feed cannot be read", async () => {
+      vi.mocked(isSafeUrl).mockResolvedValue(true);
+      vi.mocked(rssService.previewFeed).mockRejectedValue(new Error("boom"));
+      const res = await request(app)
+        .post("/api/rss/feeds/preview")
+        .send({ url: "https://blog.example/feed" });
+      expect(res.status).toBe(502);
+      expect(res.body).toEqual({ error: "Could not read the feed" });
+    });
+  });
+
+  it("saves a field mapping and rejects an unknown mapping key", async () => {
+    vi.mocked(isSafeUrl).mockResolvedValue(true);
+    vi.mocked(storage.updateRssFeed).mockResolvedValue({ id: "1" } as never);
+    const ok = await request(app)
+      .put("/api/rss/feeds/1")
+      .send({ mapping: { titleField: "dc:creator", linkField: "link", linksField: "downloads" } });
+    expect(ok.status).toBe(200);
+    expect(storage.updateRssFeed).toHaveBeenCalledWith(
+      "1",
+      expect.objectContaining({
+        mapping: { titleField: "dc:creator", linkField: "link", linksField: "downloads" },
+      })
+    );
+    vi.mocked(storage.updateRssFeed).mockClear();
+    const bad = await request(app)
+      .put("/api/rss/feeds/1")
+      .send({ mapping: { evil: "x" } });
+    expect(bad.status).toBe(400);
+    expect(storage.updateRssFeed).not.toHaveBeenCalled();
+  });
+
   describe("POST /api/rss/feeds", () => {
     it("should create a new feed and trigger refresh", async () => {
       const newFeed = {

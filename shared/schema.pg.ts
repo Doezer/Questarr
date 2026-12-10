@@ -578,6 +578,22 @@ export const ddlJobs = pgTable(
   (t) => [index("ddl_jobs_downloader_idx").on(t.downloaderId)]
 );
 
+// Bytes a debrid downloader has fetched from one file hoster on one UTC day, so a per-hoster daily
+// traffic cap can be enforced. The id is "<downloader id>|<hoster>|<YYYY-MM-DD>".
+export const ddlHosterUsage = pgTable(
+  "ddl_hoster_usage",
+  {
+    id: text("id").primaryKey(),
+    downloaderId: text("downloader_id")
+      .notNull()
+      .references(() => downloaders.id, { onDelete: "cascade" }),
+    hoster: text("hoster").notNull(),
+    day: text("day").notNull(),
+    bytes: bigint("bytes", { mode: "number" }).notNull().default(0),
+  },
+  (t) => [index("ddl_hoster_usage_downloader_idx").on(t.downloaderId)]
+);
+
 export const webhookSubscriptions = pgTable(
   "webhook_subscriptions",
   {
@@ -665,7 +681,11 @@ export const rssFeeds = pgTable("rss_feeds", {
   url: text("url").notNull(),
   type: text("type").notNull().default("custom"), // 'preset' or 'custom'
   enabled: boolean("enabled").notNull().default(true),
-  mapping: jsonb("mapping").$type<{ titleField?: string; linkField?: string }>(),
+  mapping: jsonb("mapping").$type<{
+    titleField?: string | undefined;
+    linkField?: string | undefined;
+    linksField?: string | undefined;
+  }>(),
   extractLinks: boolean("extract_links").notNull().default(false),
   lastCheck: timestampMs("last_check"),
   status: text("status").default("ok"), // 'ok' or 'error'

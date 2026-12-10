@@ -338,14 +338,15 @@ refreshes share a queued/running scheduled refresh; single-feed refreshes after
 creation run in the same serialized queue. Disabled feeds are skipped by full
 refreshes. The browser polls items every five minutes.
 
-| Method | Path                 | Auth Required | Request Body                                                | Response                                                                      |
-| ------ | -------------------- | ------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| GET    | `/api/rss/feeds`     | JWT           | —                                                           | `RssFeed[]`                                                                   |
-| POST   | `/api/rss/feeds`     | JWT           | Validated via `insertRssFeedSchema` (Zod); URL SSRF-checked | 201 `RssFeed`; 400 on Zod/unsafe-URL failure (triggers async initial refresh) |
-| PUT    | `/api/rss/feeds/:id` | JWT           | Partial `insertRssFeedSchema`                               | Updated `RssFeed`; 404 if not found; 400 if unsafe URL                        |
-| DELETE | `/api/rss/feeds/:id` | JWT           | —                                                           | 204; 404 if not found                                                         |
-| GET    | `/api/rss/items`     | JWT           | Query: `limit?` (default 100)                               | `RssFeedItem[]`                                                               |
-| POST   | `/api/rss/refresh`   | JWT           | —                                                           | `{ success: true }` (triggers refresh of all feeds)                           |
+| Method | Path                     | Auth Required | Request Body                                                | Response                                                                                                          |
+| ------ | ------------------------ | ------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/rss/feeds`         | JWT           | —                                                           | `RssFeed[]`                                                                                                       |
+| POST   | `/api/rss/feeds`         | JWT           | Validated via `insertRssFeedSchema` (Zod); URL SSRF-checked | 201 `RssFeed`; 400 on Zod/unsafe-URL failure (triggers async initial refresh)                                     |
+| PUT    | `/api/rss/feeds/:id`     | JWT           | Partial `insertRssFeedSchema`                               | Updated `RssFeed`; 404 if not found; 400 if unsafe URL                                                            |
+| POST   | `/api/rss/feeds/preview` | JWT           | `{ url }`; URL SSRF-checked; rate-limited. Stores nothing   | `{ fields: string[], items: Record<string,string>[] }` (first 5 items); 400 unsafe/missing URL; 502 if unreadable |
+| DELETE | `/api/rss/feeds/:id`     | JWT           | —                                                           | 204; 404 if not found                                                                                             |
+| GET    | `/api/rss/items`         | JWT           | Query: `limit?` (default 100)                               | `RssFeedItem[]`                                                                                                   |
+| POST   | `/api/rss/refresh`       | JWT           | —                                                           | `{ success: true }` (triggers refresh of all feeds)                                                               |
 
 ## Notifications
 

@@ -26,6 +26,7 @@ const EXPECTED_TABLES = [
   "collectionGames",
   "collections",
   "customFormats",
+  "ddlHosterUsage",
   "ddlJobs",
   "downloadEvents",
   "downloaders",

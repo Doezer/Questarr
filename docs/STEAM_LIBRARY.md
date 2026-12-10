@@ -9,7 +9,7 @@ Questarr can read the games you own on Steam and add them to your library as **O
 
 ## Before you start
 
-- A **Steam Web API key**, saved in **Settings → Connections** (or set as `STEAM_API_KEY`). The key never reaches your browser.
+- A **Steam Web API key**, saved in **Settings → Connections** (or set as `STEAM_API_KEY`). The API never sends the saved key back to your browser.
 - IGDB credentials, because games are matched through IGDB.
 - Your **SteamID64**, saved in **Settings → Connections**.
 - Your Steam profile with **Privacy Settings → Game details → Public**. A private library gives an error, not an empty import.
@@ -24,7 +24,7 @@ The import runs on the server. The progress card shows how many games were proce
 
 ## Retry
 
-**Retry unfinished games** continues the same job with the games that failed or were not reached, without selecting them again. Totals keep the earlier results. The card describes the latest job and its ten most recent results.
+**Retry unfinished games** continues the same job with the games that failed or were not reached, without selecting them again. Totals keep the earlier results that completed without failing: the failed games leave the totals until the retry gives a new result. The card describes the latest job and its ten most recent results.
 
 ## How games are matched
 

@@ -21,7 +21,7 @@ Automatic mode needs a [release scoring](RELEASE_CLASSIFICATION.md) profile, bec
 
 ## What counts as an upgrade
 
-A download that replaces a working install needs proof. Questarr takes a release only when its name shows a version that is newer than the installed one:
+A download that replaces a working install needs proof. For a version upgrade, Questarr takes a release only when its name shows a version that is newer than the installed one (the [same-version replacement](#replace-owned-releases-with-better-scored-ones) below is the one exception):
 
 - a full release with a higher version, or
 - an update patch that starts from the installed version.

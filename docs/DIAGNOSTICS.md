@@ -26,7 +26,7 @@ It then lists the matching settings: IGDB credentials, indexers, download client
 
 The checks cover:
 
-- **Paths**: the library root, every root folder and your path mappings, and, when you import by hardlink, whether hardlinks can work between your download and library folders. This comparison uses your path mappings only: without a mapping for a download folder, Questarr cannot tell whether it is on the same filesystem as the library, and an import across filesystems can fall back to copying.
+- **Paths**: the library root, every root folder and your path mappings, and, when you import by hardlink, whether your download and library folders are on the same filesystem, which hardlinks need. It tests compatibility, not a real link: a hardlink can still fail on the same filesystem, and the importer then falls back to copying. This comparison uses your path mappings only: without a mapping for a download folder, Questarr cannot tell whether it is on the same filesystem as the library, and an import across filesystems can fall back to copying.
 - **Indexers and download clients**: whether each one answers. The checks contact them, so a slow or offline service shows up here.
 - **Tools**: 7-Zip, unrar, ClamAV and Apprise, which Questarr uses to extract archives, scan downloads and send [notifications](NOTIFICATIONS.md).
 
@@ -34,4 +34,4 @@ The checks cover:
 
 ## Send Logs
 
-**Send Logs** on the **Logs** page and the automatic error reports attach a brief description of your instance. Secrets, usernames and IP details are redacted, but the redaction is pattern based and free text you typed (a download category such as `alice-downloads`, for example) can still carry personal information, so review it before you send it. When you send a report by hand, Questarr warns you if you already sent an identical one from this browser in the last hour, and you can still choose **Send anyway**. A later report, or one sent from another browser, gets no warning. The same description is available from `GET /api/diagnostics` (see the [API reference](API.md)).
+**Send Logs** on the **Logs** page and the automatic error reports attach a brief description of your instance. Secrets, usernames and IP details are redacted, but the redaction is pattern based and free text you typed (a download category such as `alice-downloads`, for example) can still carry personal information, so review it before you send it. When you send a report by hand, Questarr makes a best-effort check against reports sent from this browser in the last hour (it matches on the error groups or the note) and warns you before sending, and you can still choose **Send anyway**. A later report, one sent from another browser, or one with no errors and no note gets no warning. The same description is available from `GET /api/diagnostics` (see the [API reference](API.md)).

@@ -16,6 +16,7 @@ import { SynologyDownloadStationClient } from "./synology.js";
 import { DelugeClient } from "./deluge.js";
 import { RealDebridClient } from "./realdebrid.js";
 import { TorBoxClient } from "./torbox.js";
+import { AllDebridClient } from "./alldebrid.js";
 import { getErrorMessage } from "./utils.js";
 
 // To add a new downloader:
@@ -46,6 +47,8 @@ export class DownloaderManager {
         return new RealDebridClient(downloader);
       case "torbox":
         return new TorBoxClient(downloader);
+      case "alldebrid":
+        return new AllDebridClient(downloader);
       default:
         throw new Error(`Unsupported downloader type: ${downloader.type}`);
     }

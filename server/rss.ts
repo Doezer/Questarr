@@ -6,6 +6,7 @@ import { RssFeed, InsertRssFeedItem } from "../shared/schema.js";
 import { safeFetch } from "./ssrf.js";
 import { extractItemLinks } from "./ddl-feed.js";
 import { extractMagnetLink } from "./magnet.js";
+import { extractHosterLinks, HOSTER_TEXT_FIELDS } from "../shared/ddl-links.js";
 
 const rssLogger = logger.child({ module: "rss" });
 
@@ -20,6 +21,77 @@ interface IgdbCacheEntry {
 
 const igdbCache = new Map<string, IgdbCacheEntry>();
 const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
+
+/** Item fields rss-parser already exposes under their own name: never asked for as custom ones. */
+const BUILT_IN_ITEM_FIELDS = new Set([
+  "title",
+  "link",
+  "pubDate",
+  "creator",
+  "summary",
+  "content",
+  "isoDate",
+  "categories",
+  "contentSnippet",
+  "guid",
+  "id",
+  "enclosure",
+]);
+
+const PREVIEW_ITEMS = 5;
+const PREVIEW_VALUE_LENGTH = 400;
+const FIELD_NAME = /^[A-Za-z_][\w:.-]{0,99}$/;
+
+/** Most of a feed document scanned for field names: enough for any real feed's first items. */
+const DISCOVERY_SCAN_LIMIT = 1_000_000;
+
+/**
+ * Element names used inside the first items (or entries) of a feed document. One linear pass:
+ * nothing is matched against a closing tag, so a malformed document costs no more than a valid one.
+ */
+export function discoverItemFields(xml: string): string[] {
+  const names = new Set<string>();
+  const text = xml.slice(0, DISCOVERY_SCAN_LIMIT);
+  const NAME = /^[A-Za-z_][\w:.-]*/;
+  let items = 0;
+  let at = text.indexOf("<");
+  while (at >= 0) {
+    // Comments, CDATA sections and processing instructions hold text, not elements: jump over them.
+    const skip = text.startsWith("<!--", at)
+      ? "-->"
+      : text.startsWith("<![CDATA[", at)
+        ? "]]>"
+        : text.startsWith("<?", at)
+          ? "?>"
+          : null;
+    if (skip) {
+      const end = text.indexOf(skip, at + 2);
+      if (end < 0) break;
+      at = text.indexOf("<", end + skip.length);
+      continue;
+    }
+    const name = NAME.exec(text.slice(at + 1, at + 102))?.[0];
+    if (name === "item" || name === "entry") {
+      items++;
+      if (items > PREVIEW_ITEMS) break;
+    } else if (name && items > 0) {
+      names.add(name);
+    }
+    at = text.indexOf("<", at + 1);
+  }
+  return [...names];
+}
+
+export interface FeedPreview {
+  /** Every field the feed's items expose, in the order they were found. */
+  fields: string[];
+  /** The first items, text values only (long ones are cut). */
+  items: Array<Record<string, string>>;
+  /** Per item and field: how many URLs the full (uncut) value holds. */
+  urlCounts: Array<Record<string, number>>;
+  /** Per item: how many URLs the usual text fields hold (what "any text field" would scan). */
+  textUrlCounts: number[];
+}
 
 const DEFAULT_RSS_FEEDS = [
   { name: "Fitgirl Repacks", url: "https://fitgirl-repacks.site/feed/" },
@@ -105,9 +177,20 @@ export class RssService {
     existing: { id: number | string; feedId: string; links?: unknown },
     item: unknown
   ): Promise<void> {
-    if (!feed.extractLinks || existing.feedId !== feed.id || existing.links != null) return;
-    const links = await extractItemLinks(item as Record<string, unknown>, feed.url);
-    if (links) await storage.updateRssFeedItem(String(existing.id), { links });
+    if (!feed.extractLinks || existing.feedId !== feed.id) return;
+    // An item stored with no links is read again once the feed names a links field: the field may
+    // have been chosen after the item was first stored.
+    const stale =
+      Array.isArray(existing.links) && existing.links.length === 0 && !!feed.mapping?.linksField;
+    if (existing.links != null && !stale) return;
+    const links = await extractItemLinks(
+      item as Record<string, unknown>,
+      feed.url,
+      feed.mapping?.linksField
+    );
+    if (links && (!stale || links.length > 0)) {
+      await storage.updateRssFeedItem(String(existing.id), { links });
+    }
   }
 
   /** Items stored before magnets were read: fill them in from the feed's current content. */
@@ -122,6 +205,50 @@ export class RssService {
     if (magnetLink) await storage.updateRssFeedItem(String(existing.id), { magnetLink });
   }
 
+  /** The parser for a feed: one that also reads the custom fields its mapping points at. */
+  private parserFor(customFields: string[]): Parser {
+    const extra = customFields.filter((name) => !BUILT_IN_ITEM_FIELDS.has(name));
+    return extra.length > 0 ? new Parser({ customFields: { feed: [], item: extra } }) : this.parser;
+  }
+
+  /**
+   * Reads a feed once, without storing anything, and reports the fields its items expose so the
+   * user can map them. Throws when the feed cannot be fetched or parsed.
+   */
+  async previewFeed(url: string): Promise<FeedPreview> {
+    const response = await safeFetch(url);
+    if (!response.ok) throw new Error(`Failed to fetch feed: ${response.statusText}`);
+    const xml = await response.text();
+    const discovered = discoverItemFields(xml).filter((name) => FIELD_NAME.test(name));
+    const parsed = await this.parserFor(discovered).parseString(xml);
+    const fields: string[] = [];
+    const urlCounts: Array<Record<string, number>> = [];
+    const textUrlCounts: number[] = [];
+    const items = parsed.items.slice(0, PREVIEW_ITEMS).map((item) => {
+      const row: Record<string, string> = {};
+      const counts: Record<string, number> = {};
+      for (const [key, value] of Object.entries(item as Record<string, unknown>)) {
+        if (typeof value !== "string" && typeof value !== "number") continue;
+        const full = String(value);
+        // Counted on the full value: cutting it for display must not hide a link.
+        counts[key] = extractHosterLinks(full).length;
+        row[key] = full.slice(0, PREVIEW_VALUE_LENGTH);
+        if (!fields.includes(key)) fields.push(key);
+      }
+      urlCounts.push(counts);
+      textUrlCounts.push(
+        extractHosterLinks(
+          HOSTER_TEXT_FIELDS.map((name) => {
+            const value = (item as Record<string, unknown>)[name];
+            return typeof value === "string" ? value : "";
+          }).join("\n")
+        ).length
+      );
+      return row;
+    });
+    return { fields, items, urlCounts, textUrlCounts };
+  }
+
   private async fetchFeed(feed: RssFeed) {
     rssLogger.debug(`Fetching feed: ${feed.name} (${feed.url})`);
 
@@ -131,7 +258,10 @@ export class RssService {
       throw new Error(`Failed to fetch feed: ${response.statusText}`);
     }
     const xmlData = await response.text();
-    const feedContent = await this.parser.parseString(xmlData);
+    const mapped = [feed.mapping?.titleField, feed.mapping?.linkField, feed.mapping?.linksField];
+    const feedContent = await this.parserFor(
+      mapped.filter((name): name is string => !!name && FIELD_NAME.test(name))
+    ).parseString(xmlData);
 
     rssLogger.debug(`Parsed ${feedContent.items.length} items from ${feed.name}`);
 
@@ -169,7 +299,11 @@ export class RssService {
           coverUrl: null,
           magnetLink: extractMagnetLink(item as Record<string, unknown>),
           links: feed.extractLinks
-            ? await extractItemLinks(item as Record<string, unknown>, feed.url)
+            ? await extractItemLinks(
+                item as Record<string, unknown>,
+                feed.url,
+                feed.mapping?.linksField
+              )
             : null,
         };
 

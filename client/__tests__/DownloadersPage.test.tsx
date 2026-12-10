@@ -403,6 +403,50 @@ describe("DownloadersPage", () => {
       expect(requestsTo("PATCH", "/api/downloaders/tr")).toHaveLength(0);
     });
 
+    it("refuses to convert a downloader to AllDebrid without a new API key", async () => {
+      const dialog = within(
+        await openEditDialog(makeDownloader({ id: "qb", type: "qbittorrent", port: 8080 }))
+      );
+
+      const typeSelect = dialog.getByRole("option", { name: /AllDebrid/ })
+        .parentElement as HTMLSelectElement;
+      fireEvent.change(typeSelect, { target: { value: "alldebrid" } });
+      fireEvent.click(dialog.getByTestId("button-save-downloader"));
+
+      expect(await dialog.findByText("An API key is required for AllDebrid")).toBeInTheDocument();
+      expect(requestsTo("PATCH", "/api/downloaders/qb")).toHaveLength(0);
+    });
+
+    it("stores per-hoster daily caps in the settings JSON and keeps other settings", async () => {
+      const dialog = within(
+        await openEditDialog(
+          makeDownloader({
+            id: "tb",
+            type: "torbox",
+            password: "********",
+            downloadPath: "/staging",
+            settings: JSON.stringify({ fetchMode: "local", hosterCaps: { "1fichier.com": 5 } }),
+          })
+        )
+      );
+
+      expect(dialog.getByText("1fichier.com")).toBeInTheDocument();
+      fireEvent.change(dialog.getByTestId("input-hoster-cap-host"), {
+        target: { value: "https://www.Rapidgator.net/file/1" },
+      });
+      fireEvent.change(dialog.getByTestId("input-hoster-cap-gb"), { target: { value: "20" } });
+      fireEvent.click(dialog.getByTestId("button-add-hoster-cap"));
+      fireEvent.click(dialog.getByRole("button", { name: "Remove the cap for 1fichier.com" }));
+      fireEvent.click(dialog.getByTestId("button-save-downloader"));
+
+      await waitFor(() => expect(requestsTo("PATCH", "/api/downloaders/tb")).toHaveLength(1));
+      const body = requestsTo("PATCH", "/api/downloaders/tb")[0]?.body as { settings: string };
+      expect(JSON.parse(body.settings)).toEqual({
+        fetchMode: "local",
+        hosterCaps: { "rapidgator.net": 20 },
+      });
+    });
+
     it("clears the carried-over password when the type changes and restores it on return", async () => {
       const dialog = within(
         await openEditDialog(

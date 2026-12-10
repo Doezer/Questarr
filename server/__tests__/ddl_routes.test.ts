@@ -16,6 +16,7 @@ vi.mock("../storage.js", () => ({
     addGameDownload: vi.fn(),
     updateGameStatus: vi.fn(),
     updateGameSearchResultsAvailable: vi.fn(),
+    getDdlHosterUsage: vi.fn(),
   },
 }));
 vi.mock("../middleware.js", () => ({
@@ -36,6 +37,16 @@ vi.mock("../downloaders/torbox.js", () => ({
   TorBoxClient: class {
     checkLinks = tbClient.checkLinks;
     addLinks = tbClient.addLinks;
+  },
+}));
+const adClient = {
+  checkLinks: vi.fn(),
+  addLinks: vi.fn(),
+};
+vi.mock("../downloaders/alldebrid.js", () => ({
+  AllDebridClient: class {
+    checkLinks = adClient.checkLinks;
+    addLinks = adClient.addLinks;
   },
 }));
 vi.mock("../logger.js", () => {
@@ -293,6 +304,79 @@ describe("direct-download routes", () => {
         .expect(200);
       expect(tbClient.addLinks).not.toHaveBeenCalled();
       expect(client.addLinks).toHaveBeenCalledWith(expect.objectContaining({ links: [A, B] }));
+    });
+
+    describe("with AllDebrid", () => {
+      const AD = { id: "ad-1", type: "alldebrid", enabled: true, priority: 3, settings: null };
+
+      it("gives AllDebrid the links Real-Debrid does not support", async () => {
+        vi.mocked(storage.getEnabledDownloaders).mockResolvedValue([RD, AD] as never);
+        adClient.checkLinks.mockImplementation(async (links: string[]) =>
+          links.map((link) => ({ link, supported: link === B }))
+        );
+        adClient.addLinks.mockResolvedValue({ success: true, id: "ddlad", message: "ok" });
+        client.addLinks.mockResolvedValue({ success: true, id: "ddlrd", message: "ok" });
+        const res = await request(makeApp())
+          .post("/api/games/g1/ddl/links")
+          .send({ links: `${A}\n${B}` })
+          .expect(200);
+        expect(res.body.jobs).toEqual([
+          { downloaderId: "rd-1", provider: "Real-Debrid", links: 1, id: "ddlrd" },
+          { downloaderId: "ad-1", provider: "AllDebrid", links: 1, id: "ddlad" },
+        ]);
+      });
+
+      it("falls back to the next provider when a hoster's daily cap is used up", async () => {
+        const capped = {
+          ...RD,
+          settings: JSON.stringify({ hosterCaps: { "rapidgator.example": 1 } }),
+        };
+        vi.mocked(storage.getEnabledDownloaders).mockResolvedValue([capped, AD] as never);
+        vi.mocked(storage.getDdlHosterUsage).mockResolvedValue({
+          "rapidgator.example": 1024 ** 3,
+        });
+        client.checkLinks.mockImplementation(async (links: string[]) =>
+          links.map((link) => ({ link, supported: true }))
+        );
+        adClient.checkLinks.mockImplementation(async (links: string[]) =>
+          links.map((link) => ({ link, supported: true }))
+        );
+        const res = await request(makeApp())
+          .post("/api/games/g1/ddl/check")
+          .send({ links: `${A}\n${B}` })
+          .expect(200);
+        // A is out of traffic on Real-Debrid and goes to AllDebrid; B is not capped.
+        expect(
+          res.body.links.map((l: { provider?: { name: string } }) => l.provider?.name)
+        ).toEqual(["AllDebrid", "Real-Debrid"]);
+      });
+
+      it("explains a refusal caused by the cap when no other provider takes the link", async () => {
+        const capped = {
+          ...RD,
+          settings: JSON.stringify({ hosterCaps: { "rapidgator.example": 1 } }),
+        };
+        vi.mocked(storage.getEnabledDownloaders).mockResolvedValue([capped, AD] as never);
+        vi.mocked(storage.getDdlHosterUsage).mockResolvedValue({
+          "rapidgator.example": 1024 ** 3,
+        });
+        client.checkLinks.mockImplementation(async (links: string[]) =>
+          links.map((link) => ({ link, supported: true }))
+        );
+        adClient.checkLinks.mockImplementation(async (links: string[]) =>
+          links.map((link) => ({
+            link,
+            supported: false,
+            error: "Host not supported by AllDebrid",
+          }))
+        );
+        const res = await request(makeApp())
+          .post("/api/games/g1/ddl/check")
+          .send({ links: A })
+          .expect(200);
+        expect(res.body.links[0]).toMatchObject({ supported: false });
+        expect(res.body.links[0].error).toMatch(/Daily cap for rapidgator\.example reached/);
+      });
     });
 
     it("rejects more links than the limit even without Real-Debrid", async () => {

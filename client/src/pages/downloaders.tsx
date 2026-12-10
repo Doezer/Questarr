@@ -48,14 +48,17 @@ import { parseJsonObject } from "@shared/json-object-utils";
 import { useToast } from "@/hooks/use-toast";
 import { getDownloadTypeColor } from "@/lib/downloads-utils";
 import PageHeader from "@/components/PageHeader";
+import HosterCapsEditor from "@/components/HosterCapsEditor";
 
 const REAL_DEBRID_API_URL = "https://api.real-debrid.com";
 const TORBOX_API_URL = "https://api.torbox.app";
+const ALLDEBRID_API_URL = "https://api.alldebrid.com";
 
 /** Cloud services have one fixed endpoint: no host or port to enter. */
 function getFixedEndpoint(type: string): string | undefined {
   if (type === "realdebrid") return REAL_DEBRID_API_URL;
   if (type === "torbox") return TORBOX_API_URL;
+  if (type === "alldebrid") return ALLDEBRID_API_URL;
   return undefined;
 }
 /** What the server echoes back instead of a stored password; sending it means "unchanged". */
@@ -69,9 +72,22 @@ const downloaderTypes = [
   { value: "deluge", label: "Deluge", protocol: "torrent" },
   { value: "realdebrid", label: "Real-Debrid", protocol: "torrent" },
   { value: "torbox", label: "TorBox", protocol: "torrent" },
+  { value: "alldebrid", label: "AllDebrid (file-hoster links)", protocol: "torrent" },
   { value: "sabnzbd", label: "SABnzbd", protocol: "usenet" },
   { value: "nzbget", label: "NZBGet", protocol: "usenet" },
 ] as const;
+
+/** The `hosterCaps` of a downloader's settings JSON as host -> gigabytes per day. */
+function parseHosterCaps(settingsJson: string | null | undefined): Record<string, number> {
+  const raw = parseJsonObject(settingsJson).hosterCaps;
+  const caps: Record<string, number> = {};
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    for (const [host, gigabytes] of Object.entries(raw)) {
+      if (typeof gigabytes === "number" && gigabytes > 0) caps[host] = gigabytes;
+    }
+  }
+  return caps;
+}
 
 function isUsenetDownloader(type: string): boolean {
   return isUsenetDownloaderType(type);
@@ -564,14 +580,18 @@ export default function DownloadersPage() {
 
   const isRealDebrid = form.watch("type") === "realdebrid";
   const isTorBox = form.watch("type") === "torbox";
-  const isCloud = isRealDebrid || isTorBox;
+  const isAllDebrid = form.watch("type") === "alldebrid";
+  const isCloud = isRealDebrid || isTorBox || isAllDebrid;
+  const cloudName = isTorBox ? "TorBox" : isAllDebrid ? "AllDebrid" : "Real-Debrid";
   const settingsValue = form.watch("settings");
   const torBoxOptions = getTorBoxOptions(settingsValue);
-  const setTorBoxSetting = (key: string, value: unknown) =>
+  const setSetting = (key: string, value: unknown) =>
     form.setValue(
       "settings",
       JSON.stringify({ ...parseJsonObject(form.getValues("settings")), [key]: value })
     );
+  const setTorBoxSetting = setSetting;
+  const hosterCapsValue = parseHosterCaps(settingsValue);
   const torBoxLinkOnly = isTorBox && getTorBoxFetchMode(settingsValue) === "linkOnly";
 
   const onSubmit = (data: InsertDownloader) => {
@@ -587,16 +607,17 @@ export default function DownloadersPage() {
           update.password = "";
         }
       }
+      const keyService = isTorBox ? "torbox" : isAllDebrid ? "alldebrid" : null;
       if (
-        isTorBox &&
-        editingDownloader.type !== "torbox" &&
+        keyService &&
+        editingDownloader.type !== keyService &&
         (!update.password || update.password === SAVED_PASSWORD_PLACEHOLDER)
       ) {
         // Converting from another client: its old password must never become the API key (it
-        // would be sent to TorBox). Ask for a real key instead of saving.
+        // would be sent to the service). Ask for a real key instead of saving.
         form.setError("password", {
           type: "required",
-          message: "An API key is required for TorBox",
+          message: `An API key is required for ${cloudName}`,
         });
         return;
       }
@@ -1221,7 +1242,8 @@ export default function DownloadersPage() {
                           form.watch("type") === "qbittorrent" ||
                           form.watch("type") === "transmission" ||
                           form.watch("type") === "nzbget" ||
-                          isTorBox
+                          isTorBox ||
+                          isAllDebrid
                         }
                       >
                         {form.watch("type") === "qbittorrent" ||
@@ -1229,7 +1251,7 @@ export default function DownloadersPage() {
                         form.watch("type") === "nzbget" ||
                         form.watch("type") === "synology"
                           ? "Password"
-                          : isTorBox
+                          : isTorBox || isAllDebrid
                             ? "API key"
                             : isRealDebrid
                               ? "Private API token (optional)"
@@ -1239,8 +1261,8 @@ export default function DownloadersPage() {
                         <Input
                           type="password"
                           placeholder={
-                            isTorBox
-                              ? "TorBox API key"
+                            isTorBox || isAllDebrid
+                              ? `${cloudName} API key`
                               : isRealDebrid
                                 ? "Only if not using Connect"
                                 : "Enter password"
@@ -1268,6 +1290,12 @@ export default function DownloadersPage() {
                   <RealDebridConnect
                     downloaderId={editingDownloader?.id ?? null}
                     connected={!!editingDownloader?.password}
+                  />
+                )}
+                {isCloud && (
+                  <HosterCapsEditor
+                    caps={hosterCapsValue}
+                    onChange={(next) => setSetting("hosterCaps", next)}
                   />
                 )}
                 {isTorBox && (
@@ -1382,9 +1410,8 @@ export default function DownloadersPage() {
                         </FormControl>
                         {isCloud && (
                           <FormDescription className="text-xs">
-                            Required. Completed files are copied here from{" "}
-                            {isTorBox ? "TorBox" : "Real-Debrid"}, then imported like any other
-                            download.
+                            Required. Completed files are copied here from {cloudName}, then
+                            imported like any other download.
                           </FormDescription>
                         )}
                         {form.watch("type") === "synology" && (
@@ -1634,7 +1661,8 @@ export default function DownloadersPage() {
                     // downloader (which has the OAuth tokens) unless a token was typed in.
                     if (
                       ((editingDownloader?.type === "realdebrid" && isRealDebrid) ||
-                        (editingDownloader?.type === "torbox" && isTorBox)) &&
+                        (editingDownloader?.type === "torbox" && isTorBox) ||
+                        (editingDownloader?.type === "alldebrid" && isAllDebrid)) &&
                       (!formData.password || formData.password === SAVED_PASSWORD_PLACEHOLDER)
                     ) {
                       testConnectionMutation.mutate({ id: editingDownloader.id });

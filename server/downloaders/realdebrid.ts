@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { Downloader, DownloadStatus, DownloadDetails, DdlJob } from "../../shared/schema.js";
 import { DDL_MAX_LINKS } from "../../shared/ddl-links.js";
+import { getHosterCaps } from "../../shared/downloader-types.js";
 import { downloadersLogger } from "../logger.js";
 import { safeFetch } from "../ssrf.js";
 import {
@@ -485,6 +486,7 @@ export class RealDebridClient implements DownloaderClient {
   private stageLinks(ddl: DdlJob, job: StagingJob): Promise<void> {
     return stageDdlParts({
       ddl,
+      caps: getHosterCaps(this.downloader.settings),
       dir: this.stagingDir(ddl.id),
       downloaderId: this.downloader.id,
       job,

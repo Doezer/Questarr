@@ -24,6 +24,7 @@ export const TABLE_ORDER = [
   // Reference games / downloaders / importTasks.
   "gameDownloads",
   "ddlJobs",
+  "ddlHosterUsage",
   "xrelNotifiedReleases",
   "releaseBlacklist",
   "downloadEvents",

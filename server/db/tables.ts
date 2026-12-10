@@ -37,6 +37,7 @@ export const {
   quests,
   gameAchievementProgress,
   ddlJobs,
+  ddlHosterUsage,
   gameScreenshots,
   importTaskItems,
   importTasks,

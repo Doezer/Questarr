@@ -501,8 +501,15 @@ function extractReleaseGroup(releaseName: string): string | undefined {
 // A download size written with a space, a hyphen or nothing before the unit ("25 GB", "2.5-GB",
 // "25GB"), or an underscore when the number does not itself follow a "." or "_" ("[Repack - 25_GB]").
 // "Land.2.GB" and "Land_2_GB" are a scene tag after a title number, not a size.
-const DOWNLOAD_SIZE =
-  /(?<![a-z0-9]|\d[.,]|switch[\s._-]*(?=2\b))(?!(?:19|20)\d\d\b)(?:(?<![._])\d{1,4}(?:[.,]\d+)?_+|\d{1,4}(?:[.,]\d+)?(?:\s*-\s*|\s+)?)[kmgt]i?b(?![a-z0-9])/gi;
+const SIZE_NUMBER = String.raw`\d{1,4}(?:[.,]\d+)?`;
+const SIZE_UNIT = String.raw`[kmgt]i?b(?![a-z0-9])`;
+const SIZE_NOT_AFTER = String.raw`(?<![a-z0-9]|\d[.,]|switch[\s._-]*(?=2\b))(?!(?:19|20)\d\d\b)`;
+const SIZE_UNDERSCORE_FORM = String.raw`(?<![._])${SIZE_NUMBER}_+`;
+const SIZE_SPACED_FORM = String.raw`${SIZE_NUMBER}(?:\s*-\s*|\s+)?`;
+const DOWNLOAD_SIZE = new RegExp(
+  `${SIZE_NOT_AFTER}(?:${SIZE_UNDERSCORE_FORM}|${SIZE_SPACED_FORM})${SIZE_UNIT}`,
+  "gi"
+);
 
 /**
  * Parses a release name to extract as much metadata as possible.

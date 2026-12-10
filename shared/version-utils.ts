@@ -175,6 +175,18 @@ export function parseVersion(input: string | null | undefined): ParsedVersion | 
   return null;
 }
 
+// "v5" against "v7.3" is clearly older even though the two schemes can't be fully compared; only
+// a differing major number settles it. A large bare number is a date or build id.
+function compareByMajor(a: number[], b: number[]): number | null {
+  const aIsSingle = a.length === 1;
+  const single = aIsSingle ? a : b;
+  const multi = aIsSingle ? b : a;
+  const major = single[0] ?? 0;
+  if (major >= 1000 || major === multi[0]) return null;
+  const result = major > (multi[0] ?? 0) ? 1 : -1;
+  return aIsSingle ? result : -result;
+}
+
 /**
  * Compares two versions: positive when `a` is newer, negative when older, 0 when equal, and
  * null when they can't be compared (unparseable, a build number against a dotted version, or a
@@ -188,14 +200,7 @@ export function compareVersions(
   const pb = parseVersion(b);
   if (!pa || !pb || pa.kind !== pb.kind) return null;
   if (pa.kind === "version" && (pa.parts.length === 1) !== (pb.parts.length === 1)) {
-    // "v5" against "v7.3" is clearly older even though the two schemes can't be fully compared;
-    // only a differing major number settles it. A large bare number is a date or build id.
-    const single = pa.parts.length === 1 ? pa : pb;
-    const multi = pa.parts.length === 1 ? pb : pa;
-    const major = single.parts[0] ?? 0;
-    if (major >= 1000 || major === multi.parts[0]) return null;
-    const result = major > (multi.parts[0] ?? 0) ? 1 : -1;
-    return pa.parts.length === 1 ? result : -result;
+    return compareByMajor(pa.parts, pb.parts);
   }
 
   const length = Math.max(pa.parts.length, pb.parts.length);

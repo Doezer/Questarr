@@ -95,6 +95,22 @@ function isMissingEndpointError(error: unknown): boolean {
  * - Status mapping: state field from API response
  * - Supports username/password authentication
  */
+const SESSION_COOKIE_PATTERN = /((?:QBT_)?SID(?:_[^=;]+)?)=([^;]+)/;
+
+/** Pulls the qBittorrent SID cookie (`name=value`) out of a login response, if any. */
+function extractSessionCookie(response: Response): string | null {
+  // Prefer getSetCookie() (Node 19.7+), which returns every Set-Cookie header separately.
+  const candidates = response.headers.getSetCookie?.() || [];
+  // Older runtimes only expose the combined header.
+  const combined = response.headers.get("set-cookie");
+  if (combined) candidates.push(combined);
+  for (const cookie of candidates) {
+    const match = SESSION_COOKIE_PATTERN.exec(cookie);
+    if (match) return `${match[1]}=${match[2]}`;
+  }
+  return null;
+}
+
 export class QBittorrentClient implements DownloaderClient {
   private downloader: Downloader;
   private cookie: string | null = null;
@@ -1451,32 +1467,7 @@ export class QBittorrentClient implements DownloaderClient {
         throw new Error(`Authentication failed: ${responseText}`);
       }
 
-      // Extract ALL cookies from response
-      // In Node.js fetch, set-cookie can be retrieved differently
-      const setCookieHeaders = response.headers.getSetCookie?.() || [];
-      let sessionCookie: string | null = null;
-
-      // Try the newer getSetCookie() method first (Node 19.7+)
-      if (setCookieHeaders.length > 0) {
-        for (const cookie of setCookieHeaders) {
-          const match = cookie.match(/((?:QBT_)?SID(?:_[^=;]+)?)=([^;]+)/);
-          if (match) {
-            sessionCookie = `${match[1]}=${match[2]}`;
-            break;
-          }
-        }
-      }
-
-      // Fallback to get("set-cookie") for older Node versions
-      if (!sessionCookie) {
-        const setCookie = response.headers.get("set-cookie");
-        if (setCookie) {
-          const match = setCookie.match(/((?:QBT_)?SID(?:_[^=;]+)?)=([^;]+)/);
-          if (match) {
-            sessionCookie = `${match[1]}=${match[2]}`;
-          }
-        }
-      }
+      const sessionCookie = extractSessionCookie(response);
 
       if (sessionCookie) {
         this.cookie = sessionCookie;

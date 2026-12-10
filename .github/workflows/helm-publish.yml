@@ -48,22 +48,33 @@ jobs:
         run: |
           echo "name=$(helm show chart charts/questarr | sed -n 's/^name: //p')" >> "$GITHUB_OUTPUT"
           echo "version=$(helm show chart charts/questarr | sed -n 's/^version: //p')" >> "$GITHUB_OUTPUT"
+          echo "app_version=$(helm show chart charts/questarr | sed -n 's/^appVersion: //p' | tr -d '"')" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GHCR
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
-        run: echo "$GITHUB_TOKEN" | helm registry login ghcr.io --username "$ACTOR" --password-stdin
+        run: |
+          echo "$GITHUB_TOKEN" | helm registry login ghcr.io --username "$ACTOR" --password-stdin
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
 
       - name: Publish the chart if this version is new
         env:
           CHART_NAME: ${{ steps.chart.outputs.name }}
           CHART_VERSION: ${{ steps.chart.outputs.version }}
+          APP_VERSION: ${{ steps.chart.outputs.app_version }}
           OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
           owner_lc=$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')
           ref="oci://ghcr.io/${owner_lc}/charts"
+          # The default image comes from the chart's own values, not the workflow owner's namespace.
+          image_repo=$(helm show values charts/questarr | sed -n '/^image:/,/^[^ ]/{s/^  repository: *//p}' | head -n1)
+          if [ -z "${image_repo}" ]; then
+            echo "::error::Could not read image.repository from charts/questarr/values.yaml"
+            exit 1
+          fi
+          image="${image_repo}:v${APP_VERSION#v}"
           # Only a "not found" answer from the registry means the version is free to publish. Any
           # other failure (network, outage, rate limit, auth) must fail the job rather than risk
           # overwriting a released chart version.
@@ -72,6 +83,20 @@ jobs:
             exit 0
           elif ! grep -qiE 'not found|manifest unknown|name unknown' <<<"$out"; then
             echo "::error::Could not check for an existing chart: $out"
+            exit 1
+          fi
+          # The chart's default image tag is v<appVersion>. Publishing before that image exists would
+          # let new installs and upgrades select an image that cannot be pulled, so skip until it
+          # exists: re-run this workflow (workflow_dispatch) once "Deploy Web App" has built it.
+          # Only a "not found" answer means the image is missing; any other failure (network, outage,
+          # rate limit, auth) fails the job instead of silently skipping the chart.
+          if ! img_out=$(docker buildx imagetools inspect "${image}" 2>&1); then
+            if grep -qiE 'not found|manifest unknown|name unknown' <<<"$img_out"; then
+              echo "::warning::Image ${image} is not published yet; chart ${CHART_VERSION} will be published when this workflow is re-run after the image is built."
+              echo "Skipped chart ${CHART_VERSION}: image ${image} not found." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "::error::Could not check for image ${image}: ${img_out}"
             exit 1
           fi
           helm package charts/questarr --destination dist-chart

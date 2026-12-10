@@ -19,6 +19,16 @@ import {
 } from "../title-utils.js";
 
 describe("title-utils", () => {
+  describe("parseReleaseMetadata download sizes", () => {
+    it("does not read a size unit as the Game Boy platform", () => {
+      for (const size of ["25 GB", "25-GB", "25GB", "from 25 GB"]) {
+        expect(parseReleaseMetadata(`SomeGame [Repack - ${size}]`).platform).toBeUndefined();
+      }
+      expect(parseReleaseMetadata("Some.Game.GB-GROUP").platform).toBe("GB");
+      expect(parseReleaseMetadata("Some Game (Game Boy)").platform).toBe("GB");
+    });
+  });
+
   describe("normalizeReleaseTitle", () => {
     it("collapses newlines and repeated spaces into single spaces", () => {
       expect(normalizeReleaseTitle("  Game - Stand Alone\n      \n  ANB_Seth\t 8.67 ГБ  ")).toBe(

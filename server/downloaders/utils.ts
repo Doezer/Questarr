@@ -125,6 +125,50 @@ export function extractHashFromUrl(url: string): string | null {
   return null;
 }
 
+const MAGNET_FETCH_HEADERS = {
+  "User-Agent": DOWNLOAD_CLIENT_USER_AGENT,
+  Accept: "application/x-bittorrent, */*",
+};
+
+async function fetchSafeForMagnetDetection(targetUrl: string): Promise<Response> {
+  if (!(await isSafeUrl(targetUrl))) {
+    throw new Error(`Unsafe URL blocked: ${targetUrl}`);
+  }
+  return safeFetch(targetUrl, {
+    method: "GET",
+    headers: MAGNET_FETCH_HEADERS,
+    redirect: "manual",
+    signal: AbortSignal.timeout(30000),
+  });
+}
+
+/**
+ * Some indexers encode spaces as `+`: retries once with `%20` after a 400.
+ * Returns the original response when no retry applies or the URL cannot be parsed.
+ */
+async function retryWithEncodedSpaces(currentUrl: string, response: Response): Promise<Response> {
+  if (response.ok || response.status !== 400 || !currentUrl.includes("+")) return response;
+  try {
+    const urlObj = new URL(currentUrl);
+    const originalSearch = urlObj.search;
+    const fixedSearch = originalSearch.replace(/\+/g, "%20");
+    if (fixedSearch === originalSearch) return response;
+    urlObj.search = fixedSearch;
+    const fixedUrl = urlObj.toString();
+    downloadersLogger.warn(
+      { original: currentUrl, fixed: fixedUrl },
+      "Retrying download with %20 instead of + in query string"
+    );
+    return await fetchSafeForMagnetDetection(fixedUrl);
+  } catch (parseError) {
+    downloadersLogger.warn(
+      { url: currentUrl, error: parseError },
+      "Failed to parse URL when attempting '+' to '%20' retry"
+    );
+    return response;
+  }
+}
+
 /**
  * Fetches a URL while manually following redirects to detect magnet link redirects.
  * Standard fetch follows HTTP redirects automatically but silently fails when the chain
@@ -140,46 +184,9 @@ export async function fetchWithMagnetDetection(
   let currentUrl = fixNzbUrlEncoding(url);
   let redirects = 0;
 
-  const fetchUrl = async (targetUrl: string) => {
-    if (!(await isSafeUrl(targetUrl))) {
-      throw new Error(`Unsafe URL blocked: ${targetUrl}`);
-    }
-    return safeFetch(targetUrl, {
-      method: "GET",
-      headers: {
-        "User-Agent": DOWNLOAD_CLIENT_USER_AGENT,
-        Accept: "application/x-bittorrent, */*",
-      },
-      redirect: "manual",
-      signal: AbortSignal.timeout(30000),
-    });
-  };
-
   while (redirects < maxRedirects) {
-    let response = await fetchUrl(currentUrl);
-
-    // Simple retry for 400 Bad Request with '+' in URL (some indexers encode spaces as '+')
-    if (!response.ok && response.status === 400 && currentUrl.includes("+")) {
-      try {
-        const urlObj = new URL(currentUrl);
-        const originalSearch = urlObj.search;
-        const fixedSearch = originalSearch.replace(/\+/g, "%20");
-        if (fixedSearch !== originalSearch) {
-          urlObj.search = fixedSearch;
-          const fixedUrl = urlObj.toString();
-          downloadersLogger.warn(
-            { original: currentUrl, fixed: fixedUrl },
-            "Retrying download with %20 instead of + in query string"
-          );
-          response = await fetchUrl(fixedUrl);
-        }
-      } catch (parseError) {
-        downloadersLogger.warn(
-          { url: currentUrl, error: parseError },
-          "Failed to parse URL when attempting '+' to '%20' retry"
-        );
-      }
-    }
+    const initial = await fetchSafeForMagnetDetection(currentUrl);
+    const response = await retryWithEncodedSpaces(currentUrl, initial);
 
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get("location");

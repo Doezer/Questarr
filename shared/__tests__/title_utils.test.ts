@@ -20,6 +20,10 @@ import {
 
 describe("title-utils", () => {
   describe("parseReleaseMetadata download sizes", () => {
+    it("keeps the GB tag after an underscore-separated title number", () => {
+      expect(parseReleaseMetadata("Donkey_Kong_Land_2_GB-GROUP").platform).toBe("GB");
+    });
+
     it("keeps the 2 of Switch 2 when a size follows", () => {
       expect(parseReleaseMetadata("Game Nintendo Switch 2 GB-GROUP").platform).toBe("Switch 2");
     });

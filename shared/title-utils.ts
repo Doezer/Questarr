@@ -498,6 +498,19 @@ function extractReleaseGroup(releaseName: string): string | undefined {
   return /^\[(\w+)\]/.exec(releaseName)?.[1];
 }
 
+// A download size written with a space, a hyphen or nothing before the unit ("25 GB", "2.5-GB",
+// "25GB"), or an underscore when the number does not itself follow a "." or "_" ("[Repack - 25_GB]").
+// "Land.2.GB" and "Land_2_GB" are a scene tag after a title number, not a size.
+const SIZE_NUMBER = String.raw`\d{1,4}(?:[.,]\d+)?`;
+const SIZE_UNIT = String.raw`[kmgt]i?b(?![a-z0-9])`;
+const SIZE_NOT_AFTER = String.raw`(?<![a-z0-9]|\d[.,]|switch[\s._-]*(?=2\b))(?!(?:19|20)\d\d\b)`;
+const SIZE_UNDERSCORE_FORM = String.raw`(?<![._])${SIZE_NUMBER}_+`;
+const SIZE_SPACED_FORM = String.raw`${SIZE_NUMBER}(?:\s*-\s*|\s+)?`;
+const DOWNLOAD_SIZE = new RegExp(
+  `${SIZE_NOT_AFTER}(?:${SIZE_UNDERSCORE_FORM}|${SIZE_SPACED_FORM})${SIZE_UNIT}`,
+  "gi"
+);
+
 /**
  * Parses a release name to extract as much metadata as possible.
  */
@@ -518,8 +531,10 @@ export function parseReleaseMetadata(releaseName: string): ReleaseMetadata {
   );
 
   // 4. Extract Platform using the shared target-platform catalog.
+  // A size such as "25 GB" is dropped first so its unit is not read as the Game Boy tag.
+  const platformText = releaseName.replace(DOWNLOAD_SIZE, ",").replace(/[._-]/g, " ");
   const platform = PLATFORM_CATALOG.find(({ releasePattern }) =>
-    releasePattern.test(cleaned)
+    releasePattern.test(platformText)
   )?.canonical;
 
   // 5. DRM / Source

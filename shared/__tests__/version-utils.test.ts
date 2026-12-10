@@ -146,3 +146,45 @@ describe("isReleasePossiblyNewer", () => {
     expect(isReleasePossiblyNewer("Game.Update.v1.3-RUNE", "1.2")).toBe(true);
   });
 });
+
+describe("spaced versions and major-number comparison", () => {
+  it("reads a space-separated version like a dotted one", () => {
+    expect(extractVersionFromReleaseName("SomeGame Update v7 1-GROUP")).toBe("v7.1");
+    expect(extractVersionFromReleaseName("SomeGame Edition Update v4 3-GROUP")).toBe("v4.3");
+    expect(extractVersionFromReleaseName("SomeGame_Update_v1_6_2-GROUP")).toBe("v1.6.2");
+  });
+
+  it("does not swallow build ids or sizes after the version", () => {
+    expect(
+      extractVersionFromReleaseName("SomeGame Edition v8 0 772884 772978 9 DLCs MULTi17 Repack")
+    ).toBe("v8.0");
+    expect(extractVersionFromReleaseName("SomeGame v1 5 GB Repack")).toBe("v1");
+    expect(extractVersionFromReleaseName("SomeGame v1 2 5 GB Repack")).toBe("v1.2");
+    expect(extractVersionFromReleaseName("SomeGame v1.2 1 234 MB Repack")).toBe("v1.2");
+    expect(extractVersionFromReleaseName("SomeGame v1.2 3.5 GB Repack")).toBe("v1.2");
+    expect(extractVersionFromReleaseName("SomeGame v1 2.5 GB Repack")).toBe("v1");
+    expect(extractVersionFromReleaseName("Game v1.2 25-GB Repack")).toBe("v1.2");
+    expect(extractVersionFromReleaseName("Game_v1.2_25_GB_Repack")).toBe("v1.2");
+    expect(extractVersionFromReleaseName("Game v1.2 25 - GB Repack")).toBe("v1.2");
+    expect(extractVersionFromReleaseName("Game v1.2 5 GiB Repack")).toBe("v1.2");
+    expect(extractVersionFromReleaseName("Game v1 2 [FitGirl Repack]")).toBe("v1.2");
+    expect(extractVersionFromReleaseName("Game v1 2 (Build 123)")).toBe("v1.2");
+    expect(extractVersionFromReleaseName("Game v1 2 - GROUP")).toBe("v1.2");
+    expect(extractVersionFromReleaseName("Game Update v7 1 to v7 2-GROUP")).toBe("v7.2");
+    expect(extractVersionFromReleaseName("Game v1.2 2 DLCs Repack")).toBe("v1.2");
+    expect(extractVersionFromReleaseName("Game v1.2 64-bit Repack")).toBe("v1.2");
+  });
+
+  it("orders a single-part version against a dotted one by major number", () => {
+    expect(compareVersions("v5", "v7.3")).toBe(-1);
+    expect(compareVersions("v8", "v7.3")).toBe(1);
+    expect(compareVersions("v7.3", "v8")).toBe(-1);
+    expect(compareVersions("v7", "v7.3")).toBeNull();
+    expect(compareVersions("v20231005", "v1.2")).toBeNull();
+  });
+
+  it("filters older spaced releases against the installed version", () => {
+    expect(isReleasePossiblyNewer("SomeGame Edition Update v5 2-GROUP", "v7.3")).toBe(false);
+    expect(isReleasePossiblyNewer("SomeGame Edition v8 0 772884 Repack", "v7.3")).toBe(true);
+  });
+});

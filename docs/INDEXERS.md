@@ -82,6 +82,6 @@ Indexers shared with Sonarr, Radarr or Prowlarr can be pushed into backoff (HTTP
 
 ## Search cache and fallback
 
-- **Cache**: a manual search is kept for 3 minutes. Opening the search dialog of the same game again, paging back, or two people looking for the same title does not query your indexers again. Only error-free answers are cached, and editing an indexer makes earlier answers stop applying.
+- **Cache**: a manual search is kept for 3 minutes. Each query is cached on its own: opening the search dialog of the same game again, paging back, or two people looking for the same title usually does not query your indexers again, but the simpler titles tried by the fallback below expire on their own clock, so a repeat search can still send one of them again. Only error-free answers are cached, and editing an indexer makes earlier answers stop applying.
 - **Fallback**: when the full title finds nothing on the first page and no indexer returned an error (a FitGirl indexer that cannot be reached is the exception, and a failed FitGirl lookup is remembered for 5 minutes, so a retry can still report it as unreachable after it came back), the search retries with simpler titles and tells you which one it used. A numbered sequel is never accepted as a match for the original.
 - **Download clients**: a release that none of your download clients can take, such as a Usenet release when you only have torrent clients (or the opposite), is flagged in the results, as long as at least one download client is configured.

@@ -49,6 +49,8 @@ For games set to **Download automatically**, this takes a release of the install
 - **Minimum score gain** (10 by default): how much better the new release must score.
 - **Stop at score** (150 when you turn the rule on): once the installed release scores this much, Questarr keeps it.
 
+Questarr needs the score of the release you have: if that release is no longer in the current search results, it cannot score it and skips the swap, even when a better candidate exists.
+
 These numbers do not apply to newer versions: a release proven newer is eligible whatever its score. It is not always downloaded at once, for example while another download of the same game is still in progress.
 
 ## What happens to the old version

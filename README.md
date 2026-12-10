@@ -64,10 +64,11 @@ A video game management application inspired by the -Arr apps (Sonarr, Radarr, P
 
 ### Works with
 
-| Indexers                               | Download clients                                                                                                                     |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Torznab (torrents), FitGirl (built in) | qBittorrent, Transmission, rTorrent, Deluge, Synology Download Station, [Real-Debrid](docs/REAL-DEBRID.md), [TorBox](docs/TORBOX.md) |
-| Newznab (Usenet), G4U.to (VIP API)     | SABnzbd, NZBGet                                                                                                                      |
+| Indexers                                                                           | Download clients                                                                                                                     |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Torznab (torrents), FitGirl (built in)                                             | qBittorrent, Transmission, rTorrent, Deluge, Synology Download Station, [Real-Debrid](docs/REAL-DEBRID.md), [TorBox](docs/TORBOX.md) |
+| Newznab (Usenet), G4U.to (VIP API)                                                 | SABnzbd, NZBGet                                                                                                                      |
+| [Direct-download RSS feeds](docs/RSS.md#direct-download-feeds) (file-hoster links) | [Real-Debrid](docs/REAL-DEBRID.md#direct-download-links), [TorBox](docs/TORBOX.md#direct-download-links)                             |
 
 ## Install
 

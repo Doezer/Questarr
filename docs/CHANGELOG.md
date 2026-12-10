@@ -85,8 +85,6 @@ All notable changes to this project will be documented in this file.
 
 ### Vulnerabilities Addressed
 
-Inventory from `scripts/cve-report.mjs` / `scripts/cwe-report.mjs` against OSV.dev (`v1.6.0` → `main`). The other 154 bumped packages matched no patched advisory.
-
 #### Production dependencies
 
 - **node-forge** 1.4.1 → 1.4.4 — fixes 5 advisories:

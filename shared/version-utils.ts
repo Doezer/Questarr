@@ -76,9 +76,11 @@ const UPDATE_MARKER = new RegExp(
 
 // "v7 1" / "v7_1_2": some indexers write spaces or underscores where the release has dots. Only
 // short digit groups directly after a "v<number>" token are joined, so a build id or a size
-// that follows ("v8 0 772884", "v1 5 GB") is left alone.
+// that follows ("v8 0 772884", "v1 5 GB") is left alone. The joined digits must end the name, meet
+// a "-" (the release group) or a bracket, or precede a long build id: a word after them
+// ("2 DLCs", "64-bit", "5 GiB Repack") means they are not part of the version.
 const SPACED_VERSION = new RegExp(
-  String.raw`${NOT_PRECEDED_BY_ALNUM}(v\s?\d+(?:\.\d+)*)((?:[ _]\d{1,3}(?![a-z0-9]|[.,]\d)(?![\s_]*-?[\s_]*[kmgt]i?b(?![a-z])))+)`,
+  String.raw`${NOT_PRECEDED_BY_ALNUM}(v\s?\d+(?:\.\d+)*)((?:[ _]\d{1,3}(?![a-z0-9]|[.,]\d)(?![ _]?-?[ _]?(?:bit|[kmgt]i?b)(?![a-z])))+)(?=$|[\-)\]]|[ _]\d{4,})`,
   "gi"
 );
 function joinSpacedVersions(name: string): string {

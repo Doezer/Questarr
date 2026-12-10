@@ -501,7 +501,7 @@ function extractReleaseGroup(releaseName: string): string | undefined {
 // A download size written with a space, a hyphen or nothing before the unit ("25 GB", "2.5-GB",
 // "25GB"). A dot or underscore ("Land.2.GB") is a scene tag after a title number, not a size.
 const DOWNLOAD_SIZE =
-  /(?<![a-z0-9]|\d[.,])(?!(?:19|20)\d\d\b)\d{1,4}(?:[.,]\d+)?(?:\s*-\s*|\s+)?[kmgt]i?b(?![a-z0-9])/gi;
+  /(?<![a-z0-9]|\d[.,]|switch[\s._-]*(?=2\b))(?!(?:19|20)\d\d\b)\d{1,4}(?:[.,]\d+)?(?:\s*-\s*|\s+)?[kmgt]i?b(?![a-z0-9])/gi;
 
 /**
  * Parses a release name to extract as much metadata as possible.

@@ -160,6 +160,7 @@ describe("spaced versions and major-number comparison", () => {
     ).toBe("v8.0");
     expect(extractVersionFromReleaseName("SomeGame v1 5 GB Repack")).toBe("v1");
     expect(extractVersionFromReleaseName("SomeGame v1 2 5 GB Repack")).toBe("v1.2");
+    expect(extractVersionFromReleaseName("SomeGame v1.2 1 234 MB Repack")).toBe("v1.2");
     expect(extractVersionFromReleaseName("SomeGame v1.2 3.5 GB Repack")).toBe("v1.2");
     expect(extractVersionFromReleaseName("SomeGame v1 2.5 GB Repack")).toBe("v1");
     expect(extractVersionFromReleaseName("Game v1.2 25-GB Repack")).toBe("v1.2");

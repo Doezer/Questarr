@@ -20,6 +20,10 @@ import {
 
 describe("title-utils", () => {
   describe("parseReleaseMetadata download sizes", () => {
+    it("keeps the 2 of Switch 2 when a size follows", () => {
+      expect(parseReleaseMetadata("Game Nintendo Switch 2 GB-GROUP").platform).toBe("Switch 2");
+    });
+
     it("keeps the GB tag after a dotted version", () => {
       expect(parseReleaseMetadata("Game v1.2 GB-GROUP").platform).toBe("GB");
       expect(parseReleaseMetadata("Game v1.2 25 GB").platform).toBeUndefined();

@@ -46,6 +46,12 @@ const PREVIEW = {
     },
     { title: "Second", link: "https://blog.example/post-2" },
   ],
+  // Counted on the full values, whatever was cut for display.
+  urlCounts: [
+    { title: 0, link: 1, "dc:creator": 0, downloads: 2 },
+    { title: 0, link: 1 },
+  ],
+  textUrlCounts: [0, 0],
 };
 
 const feed = (mapping: RssFeed["mapping"] = null) =>
@@ -101,8 +107,8 @@ describe("FeedMappingDialog", () => {
     const first = within(screen.getByTestId("mapping-preview-item-0"));
     expect(first.getByText("Standard title")).toBeInTheDocument();
     // The default scans the usual text fields (content, description...), not a custom one.
-    expect(first.getByText("0 hoster links found")).toBeInTheDocument();
-    expect(within(preview).getAllByText("0 hoster links found")).toHaveLength(2);
+    expect(first.getByText("0 URLs in the links field")).toBeInTheDocument();
+    expect(within(preview).getAllByText("0 URLs in the links field")).toHaveLength(2);
   });
 
   it("updates the preview live when other fields are chosen", async () => {
@@ -119,7 +125,7 @@ describe("FeedMappingDialog", () => {
 
     const linksSelect = screen.getAllByRole("combobox")[2]!;
     fireEvent.change(linksSelect, { target: { value: "link" } });
-    expect(first.getByText("1 hoster link found")).toBeInTheDocument();
+    expect(first.getByText("1 URL in the links field")).toBeInTheDocument();
   });
 
   it("saves the chosen mapping without an empty hoster-links field", async () => {
@@ -141,7 +147,7 @@ describe("FeedMappingDialog", () => {
     await screen.findByTestId("mapping-preview");
     fireEvent.change(screen.getAllByRole("combobox")[2]!, { target: { value: "downloads" } });
     expect(
-      within(screen.getByTestId("mapping-preview-item-0")).getByText("2 hoster links found")
+      within(screen.getByTestId("mapping-preview-item-0")).getByText("2 URLs in the links field")
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save mapping" }));
     await waitFor(() =>

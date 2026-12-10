@@ -106,12 +106,33 @@ export interface HosterCap {
   bytesPerDay: number;
 }
 
-/** A hoster domain as written by the user ("https://www.Rapidgator.net/" -> "rapidgator.net"). */
+/** Longest hostname DNS allows; anything longer is not a hoster. */
+const MAX_HOSTNAME_LENGTH = 253;
+
+/**
+ * A hoster domain as written by the user ("https://www.Rapidgator.net:443/file" ->
+ * "rapidgator.net"): lowercase, no scheme, credentials, port, path or leading "www.". Empty when
+ * the input cannot be a hostname.
+ */
 export function normalizeHosterName(input: string): string {
+  // Linear-time steps only: this runs on every saved cap key.
   let host = input.trim().toLowerCase();
-  host = host.replace(/^[a-z][a-z0-9+.-]*:\/\//, "");
-  host = host.split(/[/?#]/)[0] ?? "";
-  return host.replace(/^www\./, "").replace(/\.+$/, "");
+  if (host.length > MAX_HOSTNAME_LENGTH + 200) return "";
+  const scheme = host.indexOf("://");
+  if (scheme > 0 && scheme <= 10) host = host.slice(scheme + 3);
+  for (const separator of ["/", "?", "#"]) {
+    const at = host.indexOf(separator);
+    if (at >= 0) host = host.slice(0, at);
+  }
+  const credentials = host.lastIndexOf("@");
+  if (credentials >= 0) host = host.slice(credentials + 1);
+  const port = host.lastIndexOf(":");
+  if (port >= 0 && /^[0-9]*$/.test(host.slice(port + 1))) host = host.slice(0, port);
+  if (host.startsWith("www.")) host = host.slice(4);
+  let end = host.length;
+  while (end > 0 && host.charAt(end - 1) === ".") end--;
+  host = host.slice(0, end);
+  return host.length > MAX_HOSTNAME_LENGTH ? "" : host;
 }
 
 /**

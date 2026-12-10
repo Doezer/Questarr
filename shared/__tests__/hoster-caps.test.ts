@@ -16,6 +16,19 @@ describe("normalizeHosterName", () => {
     expect(normalizeHosterName("1fichier.com.")).toBe("1fichier.com");
     expect(normalizeHosterName("mega.nz")).toBe("mega.nz");
   });
+
+  it("drops ports and credentials so the key matches URL.hostname", () => {
+    expect(normalizeHosterName("https://rapidgator.net:443/file")).toBe("rapidgator.net");
+    expect(normalizeHosterName("rapidgator.net:8080")).toBe("rapidgator.net");
+    expect(normalizeHosterName("https://user:pw@www.1fichier.com:99/x")).toBe("1fichier.com");
+  });
+
+  it("handles hostile input in linear time", () => {
+    const started = Date.now();
+    expect(normalizeHosterName("rapidgator.net" + ".".repeat(200_000) + "x")).toBe("");
+    expect(normalizeHosterName("a" + ".".repeat(260) + "x")).toBe("");
+    expect(Date.now() - started).toBeLessThan(200);
+  });
 });
 
 describe("getHosterCaps", () => {

@@ -6,6 +6,7 @@ import { RssFeed, InsertRssFeedItem } from "../shared/schema.js";
 import { safeFetch } from "./ssrf.js";
 import { extractItemLinks } from "./ddl-feed.js";
 import { extractMagnetLink } from "./magnet.js";
+import { extractHosterLinks, HOSTER_TEXT_FIELDS } from "../shared/ddl-links.js";
 
 const rssLogger = logger.child({ module: "rss" });
 
@@ -41,13 +42,24 @@ const PREVIEW_ITEMS = 5;
 const PREVIEW_VALUE_LENGTH = 400;
 const FIELD_NAME = /^[A-Za-z_][\w:.-]{0,99}$/;
 
-/** Element names used inside the first item or entry of a feed document. */
+/** Most of a feed document scanned for field names: enough for any real feed's first items. */
+const DISCOVERY_SCAN_LIMIT = 1_000_000;
+
+/**
+ * Element names used inside the first items (or entries) of a feed document. One linear pass:
+ * nothing is matched against a closing tag, so a malformed document costs no more than a valid one.
+ */
 export function discoverItemFields(xml: string): string[] {
-  const block = /<(item|entry)[\s>][\s\S]*?<\/\1>/i.exec(xml)?.[0] ?? "";
   const names = new Set<string>();
-  for (const match of block.matchAll(/<([A-Za-z_][\w:.-]*)[\s>/]/g)) {
+  let items = 0;
+  for (const match of xml.slice(0, DISCOVERY_SCAN_LIMIT).matchAll(/<([A-Za-z_][\w:.-]*)/g)) {
     const name = match[1] ?? "";
-    if (name !== "item" && name !== "entry") names.add(name);
+    if (name === "item" || name === "entry") {
+      items++;
+      if (items > PREVIEW_ITEMS) break;
+    } else if (items > 0) {
+      names.add(name);
+    }
   }
   return [...names];
 }
@@ -57,6 +69,10 @@ export interface FeedPreview {
   fields: string[];
   /** The first items, text values only (long ones are cut). */
   items: Array<Record<string, string>>;
+  /** Per item and field: how many URLs the full (uncut) value holds. */
+  urlCounts: Array<Record<string, number>>;
+  /** Per item: how many URLs the usual text fields hold (what "any text field" would scan). */
+  textUrlCounts: number[];
 }
 
 const DEFAULT_RSS_FEEDS = [
@@ -181,16 +197,30 @@ export class RssService {
     const discovered = discoverItemFields(xml).filter((name) => FIELD_NAME.test(name));
     const parsed = await this.parserFor(discovered).parseString(xml);
     const fields: string[] = [];
+    const urlCounts: Array<Record<string, number>> = [];
+    const textUrlCounts: number[] = [];
     const items = parsed.items.slice(0, PREVIEW_ITEMS).map((item) => {
       const row: Record<string, string> = {};
+      const counts: Record<string, number> = {};
       for (const [key, value] of Object.entries(item as Record<string, unknown>)) {
         if (typeof value !== "string" && typeof value !== "number") continue;
-        row[key] = String(value).slice(0, PREVIEW_VALUE_LENGTH);
+        const full = String(value);
+        // Counted on the full value: cutting it for display must not hide a link.
+        counts[key] = extractHosterLinks(full).length;
+        row[key] = full.slice(0, PREVIEW_VALUE_LENGTH);
         if (!fields.includes(key)) fields.push(key);
       }
+      urlCounts.push(counts);
+      textUrlCounts.push(
+        extractHosterLinks(
+          HOSTER_TEXT_FIELDS.map((name) =>
+            String((item as Record<string, unknown>)[name] ?? "")
+          ).join("\n")
+        ).length
+      );
       return row;
     });
-    return { fields, items };
+    return { fields, items, urlCounts, textUrlCounts };
   }
 
   private async fetchFeed(feed: RssFeed) {

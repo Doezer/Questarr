@@ -33,6 +33,19 @@ describe("discoverItemFields", () => {
     expect(discoverItemFields(XML)).toEqual(["title", "link", "dc:creator", "downloads"]);
   });
 
+  it("finds fields that only a later item uses, within the first items", () => {
+    const xml = `<rss><channel><title>x</title>
+      <item><title>a</title></item><item><title>b</title><extra>1</extra></item></channel></rss>`;
+    expect(discoverItemFields(xml)).toEqual(["title", "extra"]);
+  });
+
+  it("scans a malformed document in linear time", () => {
+    const xml = `<item><a>` + "<item".repeat(60_000);
+    const started = Date.now();
+    discoverItemFields(xml);
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
   it("reads Atom entries too and tolerates a feed with no items", () => {
     expect(discoverItemFields("<feed><entry><id>1</id><title>t</title></entry></feed>")).toEqual([
       "id",
@@ -53,13 +66,21 @@ describe("RssService.previewFeed", () => {
     mocks.parseString.mockResolvedValue({
       items: [
         { title: "Game", link: "https://blog.example/game", downloads: "https://1fichier.com/?a" },
-        { title: "Other", downloads: "x".repeat(1000), nested: { ignored: true } },
+        {
+          title: "Other",
+          downloads: "x".repeat(450) + " https://1fichier.com/?z",
+          nested: { ignored: true },
+        },
       ],
     });
     const preview = await new RssService().previewFeed("https://blog.example/feed");
     expect(preview.fields).toEqual(["title", "link", "downloads"]);
     expect(preview.items).toHaveLength(2);
     expect(preview.items[1]?.downloads).toHaveLength(400);
+    // URL counts come from the full value, not the cut one (the link sits past the cut).
+    expect(preview.urlCounts[1]?.downloads).toBe(1);
+    expect(preview.urlCounts[0]).toMatchObject({ link: 1, downloads: 1 });
+    expect(preview.textUrlCounts).toEqual([0, 0]);
     expect(preview.items[1]).not.toHaveProperty("nested");
     // Built-in fields are not asked for again; the custom ones are.
     expect(mocks.parserOptions.at(-1)).toEqual({

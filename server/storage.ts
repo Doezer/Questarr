@@ -438,7 +438,7 @@ export interface IStorage {
   getDdlJob(id: string): Promise<DdlJob | undefined>;
   getDdlJobsByDownloader(downloaderId: string): Promise<DdlJob[]>;
   deleteDdlJob(id: string): Promise<void>;
-  /** Adds fetched bytes to a downloader's tally for one hoster on one UTC day (YYYY-MM-DD). */
+  /** Adds bytes (negative gives them back, never below zero) to a downloader's tally for one hoster on one UTC day (YYYY-MM-DD). */
   addDdlHosterBytes(
     downloaderId: string,
     hoster: string,
@@ -1177,7 +1177,7 @@ export class MemStorage implements IStorage {
     bytes: number
   ): Promise<void> {
     const key = `${downloaderId}|${hoster}|${day}`;
-    this.ddlHosterUsage.set(key, (this.ddlHosterUsage.get(key) ?? 0) + bytes);
+    this.ddlHosterUsage.set(key, Math.max(0, (this.ddlHosterUsage.get(key) ?? 0) + bytes));
   }
 
   async getDdlHosterUsage(downloaderId: string, day: string): Promise<Record<string, number>> {
@@ -3765,13 +3765,22 @@ export class DatabaseStorage implements IStorage {
     day: string,
     bytes: number
   ): Promise<void> {
-    const amount = Math.max(0, Math.round(bytes));
+    // A negative amount gives booked bytes back; the tally never goes below zero.
+    const amount = Math.round(bytes);
     await db
       .insert(ddlHosterUsage)
-      .values({ id: `${downloaderId}|${hoster}|${day}`, downloaderId, hoster, day, bytes: amount })
+      .values({
+        id: `${downloaderId}|${hoster}|${day}`,
+        downloaderId,
+        hoster,
+        day,
+        bytes: Math.max(0, amount),
+      })
       .onConflictDoUpdate({
         target: ddlHosterUsage.id,
-        set: { bytes: sql`${ddlHosterUsage.bytes} + ${amount}` },
+        set: {
+          bytes: sql`CASE WHEN ${ddlHosterUsage.bytes} + ${amount} < 0 THEN 0 ELSE ${ddlHosterUsage.bytes} + ${amount} END`,
+        },
       });
     // Earlier days are never read again: keep the table small.
     await db

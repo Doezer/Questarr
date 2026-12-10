@@ -101,6 +101,12 @@ function mockAllDebrid(overrides: Record<string, () => Response> = {}) {
       }
       if (parsed.pathname.endsWith("/link/unlock")) {
         const link = body.get("link") ?? "";
+        if (link.includes("unknown-size")) {
+          return success({ link: "https://dl.example/unknown", filename: "pack.zip" });
+        }
+        if (link.includes("boom")) {
+          return success({ link: "https://dl.example/boom", filename: "boom.rar", filesize: 5 });
+        }
         const file = FILES[link];
         if (link.includes("limited")) return failure("LINK_HOST_LIMIT_REACHED");
         if (!file) return failure("LINK_DOWN");
@@ -119,6 +125,8 @@ function mockAllDebrid(overrides: Record<string, () => Response> = {}) {
       }
     }
     if (parsed.hostname === "dl.example") {
+      if (parsed.pathname === "/unknown") return new Response("ZIPDATA!!");
+      if (parsed.pathname === "/boom") return new Response("", { status: 500 });
       if (parsed.pathname === "/delayed-b")
         return new Response(FILES["https://host.example/b"]!.body);
       const link = decodeURIComponent(parsed.pathname.slice(1));
@@ -319,6 +327,66 @@ describe("per-hoster daily traffic caps", () => {
       return s?.status === "completed" ? s : null;
     });
     expect(usage.get("host.example")).toBe(1024 ** 3);
+  });
+
+  it("books traffic before fetching so concurrent jobs cannot both use the same room", async () => {
+    mockAllDebrid();
+    // About 8 bytes a day: the 4 and the 6 byte part cannot both fit (the first of a day always does).
+    const client = new AllDebridClient(createDownloader({ settings: capSettings(7.45e-9) }));
+    const first = await client.addLinks({
+      gameId: "g1",
+      title: "A",
+      links: ["https://host.example/a"],
+    });
+    const second = await client.addLinks({
+      gameId: "g1",
+      title: "B",
+      links: ["https://host.example/b"],
+    });
+    const jobs = await Promise.all(
+      [first, second].map((added) =>
+        waitFor(async () => stagingJobs.get(`ad-1:${added.id}`) ?? null).then(async (job) => {
+          await job.done;
+          return job;
+        })
+      )
+    );
+    const paused = jobs.filter((job) => job.retryNotBefore !== undefined);
+    expect(paused).toHaveLength(1);
+    expect(paused[0]?.error).toMatch(/Daily cap for host\.example reached/);
+    // Only the part that fit was booked.
+    const done = jobs.find((job) => job.retryNotBefore === undefined)!;
+    expect(done.state).toBe("running");
+    expect([4, 6]).toContain(usage.get("host.example"));
+  });
+
+  it("gives booked traffic back when the fetch fails", async () => {
+    mockAllDebrid();
+    const client = new AllDebridClient(createDownloader({ settings: capSettings(1) }));
+    const added = await client.addLinks({
+      gameId: "g1",
+      title: "T",
+      links: ["https://host.example/boom"],
+    });
+    const job = await waitFor(async () => stagingJobs.get(`ad-1:${added.id}`) ?? null);
+    await job.done;
+    expect(job.state).toBe("failed");
+    expect(usage.get("host.example") ?? 0).toBe(0);
+  });
+
+  it("counts the bytes really saved when the size is not known up front", async () => {
+    mockAllDebrid();
+    const client = new AllDebridClient(createDownloader({ settings: capSettings(1) }));
+    const added = await client.addLinks({
+      gameId: "g1",
+      title: "T",
+      links: ["https://host.example/unknown-size"],
+    });
+    await waitFor(async () => {
+      const s = await client.getDownloadStatus(added.id!);
+      return s?.status === "completed" ? s : null;
+    });
+    expect(usage.get("host.example")).toBe(9);
   });
 
   it("holds a job back, without failing it, once the hoster's cap is used up", async () => {

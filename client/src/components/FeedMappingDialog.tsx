@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import type { RssFeed, RssFeedMapping } from "@shared/schema";
-import { extractHosterLinks, HOSTER_TEXT_FIELDS } from "@shared/ddl-links";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -26,6 +25,10 @@ import {
 interface FeedPreview {
   fields: string[];
   items: Array<Record<string, string>>;
+  /** Per item and field: URLs in the full value (the displayed one may be cut). */
+  urlCounts?: Array<Record<string, number>>;
+  /** Per item: URLs in the usual text fields ("any text field"). */
+  textUrlCounts?: number[];
 }
 
 /** Radix Select cannot hold an empty value: this stands for "no field chosen". */
@@ -37,12 +40,15 @@ interface FeedMappingDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-/** How many hoster links an item would yield with the chosen field (or all text fields). */
-function countLinks(item: Record<string, string>, linksField: string): number {
-  const text = linksField
-    ? (item[linksField] ?? "")
-    : HOSTER_TEXT_FIELDS.map((name) => item[name] ?? "").join("\n");
-  return extractHosterLinks(text).length;
+/**
+ * How many URLs the chosen field (or, by default, the usual text fields) holds. This is a raw count:
+ * on refresh Questarr keeps only links to hosters your debrid service supports and drops the
+ * feed's own pages.
+ */
+function countUrls(preview: FeedPreview, index: number, linksField: string): number {
+  return linksField
+    ? (preview.urlCounts?.[index]?.[linksField] ?? 0)
+    : (preview.textUrlCounts?.[index] ?? 0);
 }
 
 /**
@@ -90,15 +96,19 @@ export default function FeedMappingDialog({ feed, open, onOpenChange }: FeedMapp
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/rss/feeds"] });
       toast({ description: "Field mapping saved. It applies from the next refresh." });
-      onOpenChange(false);
     },
     onError: () => toast({ description: "Failed to save the mapping", variant: "destructive" }),
   });
 
+  // Closing is tied to this dialog instance (a per-call callback does not run once it is gone), so
+  // a save that finishes after the user moved on never closes another feed's dialog.
+  const saveAndClose = (mapping: RssFeedMapping | null) =>
+    saveMutation.mutate(mapping, { onSuccess: () => onOpenChange(false) });
+
   const save = () => {
     const mapping: RssFeedMapping = { titleField, linkField };
     if (linksField) mapping.linksField = linksField;
-    saveMutation.mutate(mapping);
+    saveAndClose(mapping);
   };
 
   const renderSelect = (
@@ -173,7 +183,7 @@ export default function FeedMappingDialog({ feed, open, onOpenChange }: FeedMapp
                   {data.items.map((item, index) => {
                     const title = item[titleField] || item.title;
                     const link = item[linkField] || item.link;
-                    const links = countLinks(item, linksField);
+                    const links = countUrls(data, index, linksField);
                     return (
                       <li
                         key={index}
@@ -193,7 +203,7 @@ export default function FeedMappingDialog({ feed, open, onOpenChange }: FeedMapp
                           {link || "No link: this item would be skipped"}
                         </div>
                         <div className="text-xs text-muted-foreground">
-                          {links} hoster link{links === 1 ? "" : "s"} found
+                          {links} URL{links === 1 ? "" : "s"} in the links field
                         </div>
                       </li>
                     );
@@ -207,7 +217,7 @@ export default function FeedMappingDialog({ feed, open, onOpenChange }: FeedMapp
         <DialogFooter className="gap-2 sm:gap-0">
           <Button
             variant="ghost"
-            onClick={() => saveMutation.mutate(null)}
+            onClick={() => saveAndClose(null)}
             disabled={saveMutation.isPending}
           >
             Reset to default

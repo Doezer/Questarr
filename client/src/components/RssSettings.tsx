@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { RssFeed, InsertRssFeed } from "@shared/schema";
 import {
@@ -31,6 +31,8 @@ const FeedMappingDialog = lazy(() => import("./FeedMappingDialog"));
 export default function RssSettings() {
   const [isOpen, setIsOpen] = useState(false);
   const [mappingFeed, setMappingFeed] = useState<RssFeed | null>(null);
+  // The button that opened the mapping dialog: focus goes back to it when the dialog closes.
+  const mappingOpener = useRef<HTMLElement | null>(null);
   const [newFeedUrl, setNewFeedUrl] = useState("");
   const [newFeedName, setNewFeedName] = useState("");
   const [newFeedLinks, setNewFeedLinks] = useState(false);
@@ -220,7 +222,10 @@ export default function RssSettings() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        onClick={() => setMappingFeed(feed)}
+                        onClick={(event) => {
+                          mappingOpener.current = event.currentTarget;
+                          setMappingFeed(feed);
+                        }}
                         aria-label={`Map fields of feed ${feed.name}`}
                         data-testid={`button-map-feed-${feed.id}`}
                       >
@@ -256,7 +261,12 @@ export default function RssSettings() {
               feed={mappingFeed}
               open
               onOpenChange={(next) => {
-                if (!next) setMappingFeed(null);
+                if (!next) {
+                  setMappingFeed(null);
+                  // Radix has no trigger to return to here, so focus goes back explicitly.
+                  const opener = mappingOpener.current;
+                  requestAnimationFrame(() => opener?.focus());
+                }
               }}
             />
           </Suspense>

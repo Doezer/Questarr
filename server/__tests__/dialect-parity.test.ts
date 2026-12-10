@@ -435,6 +435,13 @@ describe.each(activeTestDialects())("storage behaviour on %s", (dialect) => {
         "rapidgator.net": big + 7,
         "1fichier.com": 3,
       });
+      // Giving bytes back lowers the tally, never below zero.
+      await storage().addDdlHosterBytes(downloader!.id, "1fichier.com", "2026-12-10", -2);
+      await storage().addDdlHosterBytes(downloader!.id, "rapidgator.net", "2026-12-10", -(big * 2));
+      expect(await storage().getDdlHosterUsage(downloader!.id, "2026-12-10")).toEqual({
+        "rapidgator.net": 0,
+        "1fichier.com": 1,
+      });
       // Writing today's traffic dropped yesterday's row.
       expect(await storage().getDdlHosterUsage(downloader!.id, "2026-12-09")).toEqual({});
     });

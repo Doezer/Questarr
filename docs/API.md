@@ -179,7 +179,7 @@ counts and match/review/error counts; updates also arrive as `library-scan-progr
 See [LIBRARY_IMPORT.md](LIBRARY_IMPORT.md) for the operator workflow.
 
 `GET /api/library/scan/schedule` returns `{ intervalMinutes }` and `PUT` saves it. Allowed
-values are `0` (off, the default), `60`, `360`, `720`, `1440` and `10080`; anything else is a 400. The value is converted with `Number()` before it is checked, so `null` and `false` are read as `0` and turn the schedule off; a value that is not a number or not in the list is a 400.
+values are `0` (off, the default), `60`, `360`, `720`, `1440` and `10080`; anything else is a 400. The value is converted with `Number()` before it is checked, so numeric strings such as `"60"` are accepted, and `null`, `false` and `""` are read as `0` and turn the schedule off; a missing value, or one that does not convert to a number in the list, is a 400.
 
 `GET /api/library/external-games` lists the games found in your root folders that are not in your
 Library Root yet, as `{ gameId, title, libraryPath, rootFolderId, rootFolderPath }`.

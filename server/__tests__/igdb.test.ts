@@ -177,6 +177,26 @@ describe("IGDBClient - Fallback Mechanism", { timeout: 20000 }, () => {
     expect(results.map((game) => game.id)).toEqual([3, 4, 1, 2]);
   });
 
+  it("ranks an exact non-Latin title ahead of newer DLC", async () => {
+    const authResponse = {
+      ok: true,
+      json: async () => ({ access_token: "test-token", expires_in: 3600, token_type: "bearer" }),
+    };
+    const successResponse = {
+      ok: true,
+      json: async () => [
+        { id: 1, name: "龍が如く DLC", game_type: 1, first_release_date: 1500000000 },
+        { id: 2, name: "龍が如く", game_type: 0, first_release_date: 1435000000 },
+      ],
+    };
+    fetchMock.mockResolvedValueOnce(authResponse).mockResolvedValueOnce(successResponse);
+
+    const { igdbClient } = await import("../igdb.js");
+    const results = await igdbClient.searchGames("龍が如く", 20);
+
+    expect(results.map((game) => game.id)).toEqual([2, 1]);
+  });
+
   it("places undated games before dated results when includeUndated and undatedFirst are enabled", async () => {
     const authResponse = {
       ok: true,

@@ -180,7 +180,7 @@ const STANDALONE_GAME_TYPES = new Set([0, 8, 9, 10, 11]);
 function rankTitle(value: string): string {
   return (foldDiacritics(value) || value)
     .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/g, " ")
+    .replaceAll(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
 

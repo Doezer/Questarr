@@ -498,6 +498,10 @@ function extractReleaseGroup(releaseName: string): string | undefined {
   return /^\[(\w+)\]/.exec(releaseName)?.[1];
 }
 
+// A download size written with a space, a hyphen or nothing before the unit ("25 GB", "2.5-GB",
+// "25GB"). A dot or underscore ("Land.2.GB") is a scene tag after a title number, not a size.
+const DOWNLOAD_SIZE = /(?<!\w)\d{1,3}(?:[.,]\d+)?(?:[ \t]|-)?[kmgt]b\b/gi;
+
 /**
  * Parses a release name to extract as much metadata as possible.
  */
@@ -518,8 +522,10 @@ export function parseReleaseMetadata(releaseName: string): ReleaseMetadata {
   );
 
   // 4. Extract Platform using the shared target-platform catalog.
+  // A size such as "25 GB" is dropped first so its unit is not read as the Game Boy tag.
+  const platformText = releaseName.replace(DOWNLOAD_SIZE, " ").replace(/[._-]/g, " ");
   const platform = PLATFORM_CATALOG.find(({ releasePattern }) =>
-    releasePattern.test(cleaned)
+    releasePattern.test(platformText)
   )?.canonical;
 
   // 5. DRM / Source
@@ -690,8 +696,7 @@ export const PLATFORM_CATALOG = [
     canonical: "GB",
     igdbIds: [33],
     igdbNames: ["Game Boy"],
-    releasePattern:
-      /(?:^|[^a-z0-9])(game\s*boy|(?<!(?<!\d)\d{1,3}(?:[.,]\d+)?[\s-]?)gb)(?=$|[^a-z0-9])/i,
+    releasePattern: /(?:^|[^a-z0-9])(game\s*boy|gb)(?=$|[^a-z0-9])/i,
   },
   {
     canonical: "Dreamcast",

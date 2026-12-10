@@ -24,6 +24,7 @@ describe("title-utils", () => {
       for (const size of ["25 GB", "25-GB", "25GB", "from 25 GB", "2.5 GB"]) {
         expect(parseReleaseMetadata(`SomeGame [Repack - ${size}]`).platform).toBeUndefined();
       }
+      expect(parseReleaseMetadata("Donkey.Kong.Land.2.GB-GROUP").platform).toBe("GB");
       expect(parseReleaseMetadata("Tetris.1989.GB-GROUP").platform).toBe("GB");
       expect(parseReleaseMetadata("Some.Game.GB-GROUP").platform).toBe("GB");
       expect(parseReleaseMetadata("Some Game (Game Boy)").platform).toBe("GB");

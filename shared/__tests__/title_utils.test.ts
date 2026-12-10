@@ -41,6 +41,7 @@ describe("title-utils", () => {
         "5 GiB",
         "25 GB_GOG",
         "25  GB",
+        "25_GB",
       ]) {
         expect(parseReleaseMetadata(`SomeGame [Repack - ${size}]`).platform).toBeUndefined();
       }

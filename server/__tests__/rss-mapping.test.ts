@@ -29,6 +29,13 @@ const XML = `<?xml version="1.0"?><rss xmlns:dc="http://purl.org/dc/elements/1.1
 <downloads>https://1fichier.com/?a</downloads></item></channel></rss>`;
 
 describe("discoverItemFields", () => {
+  it("ignores items and fields written inside CDATA and comments", () => {
+    const xml =
+      "<rss><channel><!-- <item><fake/></item> --><description><![CDATA[<item><cdata/></item>]]></description>" +
+      "<item><title>a</title><real>1</real></item></channel></rss>";
+    expect(discoverItemFields(xml)).toEqual(["title", "real"]);
+  });
+
   it("lists the element names of the first item", () => {
     expect(discoverItemFields(XML)).toEqual(["title", "link", "dc:creator", "downloads"]);
   });

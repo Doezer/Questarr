@@ -51,15 +51,33 @@ const DISCOVERY_SCAN_LIMIT = 1_000_000;
  */
 export function discoverItemFields(xml: string): string[] {
   const names = new Set<string>();
+  const text = xml.slice(0, DISCOVERY_SCAN_LIMIT);
+  const NAME = /^[A-Za-z_][\w:.-]*/;
   let items = 0;
-  for (const match of xml.slice(0, DISCOVERY_SCAN_LIMIT).matchAll(/<([A-Za-z_][\w:.-]*)/g)) {
-    const name = match[1] ?? "";
+  let at = text.indexOf("<");
+  while (at >= 0) {
+    // Comments, CDATA sections and processing instructions hold text, not elements: jump over them.
+    const skip = text.startsWith("<!--", at)
+      ? "-->"
+      : text.startsWith("<![CDATA[", at)
+        ? "]]>"
+        : text.startsWith("<?", at)
+          ? "?>"
+          : null;
+    if (skip) {
+      const end = text.indexOf(skip, at + 2);
+      if (end < 0) break;
+      at = text.indexOf("<", end + skip.length);
+      continue;
+    }
+    const name = NAME.exec(text.slice(at + 1, at + 102))?.[0];
     if (name === "item" || name === "entry") {
       items++;
       if (items > PREVIEW_ITEMS) break;
-    } else if (items > 0) {
+    } else if (name && items > 0) {
       names.add(name);
     }
+    at = text.indexOf("<", at + 1);
   }
   return [...names];
 }
@@ -213,9 +231,10 @@ export class RssService {
       urlCounts.push(counts);
       textUrlCounts.push(
         extractHosterLinks(
-          HOSTER_TEXT_FIELDS.map((name) =>
-            String((item as Record<string, unknown>)[name] ?? "")
-          ).join("\n")
+          HOSTER_TEXT_FIELDS.map((name) => {
+            const value = (item as Record<string, unknown>)[name];
+            return typeof value === "string" ? value : "";
+          }).join("\n")
         ).length
       );
       return row;

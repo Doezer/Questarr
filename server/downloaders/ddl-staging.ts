@@ -97,6 +97,17 @@ function withCapLock<T>(key: string, task: () => Promise<T>): Promise<T> {
   return run;
 }
 
+// Bytes booked by transfers still running. They are not consumed traffic yet: a transfer that
+// fails gives them back, so a job held back by them may retry soon instead of waiting for midnight.
+const inFlight = new Map<string, number>();
+const RESERVATION_RETRY_MS = 5 * 60 * 1000;
+
+function settleInFlight(key: string, bytes: number): void {
+  const left = (inFlight.get(key) ?? 0) - bytes;
+  if (left > 0) inFlight.set(key, left);
+  else inFlight.delete(key);
+}
+
 /**
  * Books `size` bytes of a hoster's daily traffic before the part is fetched, or throws
  * `HosterCapReachedError` when it does not fit. Returns the bytes booked (the caller gives them
@@ -111,17 +122,29 @@ async function reserveHosterTraffic(input: {
   day: string;
 }): Promise<number> {
   const { downloaderId, caps, cap, link, size, day } = input;
-  return withCapLock(`${downloaderId}|${cap.host}`, async () => {
+  const key = `${downloaderId}|${cap.host}`;
+  return withCapLock(key, async () => {
     const { storage } = await import("../storage.js");
     const usage = await storage.getDdlHosterUsage(downloaderId, day);
     const room = hosterHasRoom(caps, usage, link, size);
     if (!room.ok) {
+      const consumed = Math.max(0, room.used - (inFlight.get(key) ?? 0));
+      if (fitsHosterCap(room.cap, consumed, size)) {
+        // Only transfers still running hold the traffic: look again soon.
+        throw new HosterCapReachedError(
+          `Daily cap for ${room.host} is held by transfers still running; retrying shortly.`,
+          Date.now() + RESERVATION_RETRY_MS
+        );
+      }
       throw new HosterCapReachedError(
         `Daily cap for ${room.host} reached (${formatGigabytes(room.used)} of ${formatGigabytes(room.cap.bytesPerDay)} used today). Resumes after 00:00 UTC.`,
         nextCapReset()
       );
     }
-    if (size > 0) await storage.addDdlHosterBytes(downloaderId, cap.host, day, size);
+    if (size > 0) {
+      await storage.addDdlHosterBytes(downloaderId, cap.host, day, size);
+      inFlight.set(key, (inFlight.get(key) ?? 0) + size);
+    }
     return size;
   });
 }
@@ -172,16 +195,20 @@ export async function stageDdlParts(input: {
           day,
         });
       }
+      const capKey = cap ? `${downloaderId}|${cap.host}` : "";
       try {
         await part.save(target, dir);
+        if (reserved > 0) settleInFlight(capKey, reserved);
         if (cap && part.size === 0) {
           // Size unknown up front (e.g. a zip of several files): count what was really saved.
           const actual = (await fs.stat(target).catch(() => null))?.size ?? 0;
           if (actual > 0) await addHosterBytes(downloaderId, cap.host, day, actual);
         }
       } catch (error) {
-        if (reserved > 0)
+        if (reserved > 0) {
           await addHosterBytes(downloaderId, cap!.host, day, -reserved).catch(() => {});
+          settleInFlight(capKey, reserved);
+        }
         throw error;
       }
       totalBytes += part.size;

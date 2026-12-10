@@ -353,7 +353,7 @@ describe("per-hoster daily traffic caps", () => {
     );
     const paused = jobs.filter((job) => job.retryNotBefore !== undefined);
     expect(paused).toHaveLength(1);
-    expect(paused[0]?.error).toMatch(/Daily cap for host\.example reached/);
+    expect(paused[0]?.error).toMatch(/Daily cap for host\.example (reached|is held)/);
     // Only the part that fit was booked.
     const done = jobs.find((job) => job.retryNotBefore === undefined)!;
     expect(done.state).toBe("running");
@@ -401,7 +401,7 @@ describe("per-hoster daily traffic caps", () => {
     });
     const job = await waitFor(async () => stagingJobs.get(`ad-1:${added.id}`) ?? null);
     await job.done;
-    expect(job.error).toMatch(/Daily cap for host\.example reached/);
+    expect(job.error).toMatch(/Daily cap for host\.example (reached|is held)/);
     expect(job.retryNotBefore).toBeGreaterThan(Date.now());
     expect(job.attempts).toBe(0);
     expect(await client.getDownloadStatus(added.id!)).toMatchObject({ status: "paused" });

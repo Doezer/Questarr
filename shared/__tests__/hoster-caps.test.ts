@@ -23,6 +23,11 @@ describe("normalizeHosterName", () => {
     expect(normalizeHosterName("https://user:pw@www.1fichier.com:99/x")).toBe("1fichier.com");
   });
 
+  it("keeps the host of a long pasted URL", () => {
+    const url = "https://www.rapidgator.net/file/" + "a".repeat(2000) + "?x=" + "b".repeat(2000);
+    expect(normalizeHosterName(url)).toBe("rapidgator.net");
+  });
+
   it("handles hostile input in linear time", () => {
     const started = Date.now();
     expect(normalizeHosterName("rapidgator.net" + ".".repeat(200_000) + "x")).toBe("");

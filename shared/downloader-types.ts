@@ -117,7 +117,6 @@ const MAX_HOSTNAME_LENGTH = 253;
 export function normalizeHosterName(input: string): string {
   // Linear-time steps only: this runs on every saved cap key.
   let host = input.trim().toLowerCase();
-  if (host.length > MAX_HOSTNAME_LENGTH + 200) return "";
   const scheme = host.indexOf("://");
   if (scheme > 0 && scheme <= 10) host = host.slice(scheme + 3);
   for (const separator of ["/", "?", "#"]) {

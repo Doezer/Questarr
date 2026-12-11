@@ -166,8 +166,8 @@ async function saveReservedPart(input: {
   try {
     await part.save(target, dir);
     if (cap && reserved > 0)
-      await withCapLock(`${downloaderId}|${cap.host}`, async () =>
-        settleInFlight(capKey, reserved)
+      await withCapLock(`${downloaderId}|${cap.host}`, () =>
+        Promise.resolve(settleInFlight(capKey, reserved))
       );
     if (cap && part.size === 0) {
       // Size unknown up front (e.g. a zip of several files): count what was really saved.

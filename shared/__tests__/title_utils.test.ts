@@ -19,6 +19,44 @@ import {
 } from "../title-utils.js";
 
 describe("title-utils", () => {
+  describe("parseReleaseMetadata download sizes", () => {
+    it("keeps the GB tag after an underscore-separated title number", () => {
+      expect(parseReleaseMetadata("Donkey_Kong_Land_2_GB-GROUP").platform).toBe("GB");
+    });
+
+    it("keeps the 2 of Switch 2 when a size follows", () => {
+      expect(parseReleaseMetadata("Game Nintendo Switch 2 GB-GROUP").platform).toBe("Switch 2");
+    });
+
+    it("keeps the GB tag after a dotted version", () => {
+      expect(parseReleaseMetadata("Game v1.2 GB-GROUP").platform).toBe("GB");
+      expect(parseReleaseMetadata("Game v1.2 25 GB").platform).toBeUndefined();
+    });
+
+    it("does not read a size unit as the Game Boy platform", () => {
+      for (const size of [
+        "25 GB",
+        "25-GB",
+        "25GB",
+        "from 25 GB",
+        "2.5 GB",
+        "25 - GB",
+        "1024 GB",
+        "5 GiB",
+        "25 GB_GOG",
+        "25  GB",
+        "25_GB",
+      ]) {
+        expect(parseReleaseMetadata(`SomeGame [Repack - ${size}]`).platform).toBeUndefined();
+      }
+      expect(parseReleaseMetadata("Donkey.Kong.Land.2.GB-GROUP").platform).toBe("GB");
+      expect(parseReleaseMetadata("Game Switch 5 GiB 2 Players").platform).toBe("Switch");
+      expect(parseReleaseMetadata("Tetris.1989.GB-GROUP").platform).toBe("GB");
+      expect(parseReleaseMetadata("Some.Game.GB-GROUP").platform).toBe("GB");
+      expect(parseReleaseMetadata("Some Game (Game Boy)").platform).toBe("GB");
+    });
+  });
+
   describe("normalizeReleaseTitle", () => {
     it("collapses newlines and repeated spaces into single spaces", () => {
       expect(normalizeReleaseTitle("  Game - Stand Alone\n      \n  ANB_Seth\t 8.67 ГБ  ")).toBe(

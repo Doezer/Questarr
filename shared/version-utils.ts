@@ -74,11 +74,28 @@ const UPDATE_MARKER = new RegExp(
   "i"
 );
 
+// "v7 1" / "v7_1_2": some indexers write spaces or underscores where the release has dots. Only
+// short digit groups directly after a "v<number>" token are joined, so a build id or a size
+// that follows ("v8 0 772884", "v1 5 GB") is left alone. The joined digits must end the name, meet
+// a "-" (the release group) or a bracket, with an optional space before it, or precede a long build id: a word after them
+// ("2 DLCs", "64-bit", "5 GiB Repack") means they are not part of the version.
+const SPACED_VERSION = new RegExp(
+  String.raw`${NOT_PRECEDED_BY_ALNUM}(v\s?\d+(?:\.\d+)*)((?:[ _]\d{1,3}(?![a-z0-9]|[.,]\d)(?![ _]\d{3}[ _]?-?[ _]?[kmgt]i?b(?![a-z]))(?![ _]?-?[ _]?(?:bit|[kmgt]i?b)(?![a-z])))+)(?=$|[ _]?[\-()\[\]]|[ _]\d{4,}|[ _]to[ _]v?\s?\d|[ _]\d{1,4}(?:[.,]\d+)?[ _]?-?[ _]?[kmgt]i?b(?![a-z]))`,
+  "gi"
+);
+function joinSpacedVersions(name: string): string {
+  return name.replace(
+    SPACED_VERSION,
+    (_whole, head: string, tail: string) => `${head}${tail.replace(/[ _]/g, ".")}`
+  );
+}
+
 /**
  * Finds a version in a release name and returns it in display form ("v1.2.3" or
  * "Build 12345"), or null when the name carries none.
  */
-export function extractVersionFromReleaseName(releaseName: string): string | null {
+export function extractVersionFromReleaseName(rawName: string): string | null {
+  const releaseName = joinSpacedVersions(rawName);
   if (QUALIFIED_VERSION.test(releaseName)) return null;
   // An update names the version it brings the game to, so what follows "Update" wins over the
   // base version before it ("Game.v1.0.Update.v1.1"), and its highest version wins over its
@@ -158,6 +175,18 @@ export function parseVersion(input: string | null | undefined): ParsedVersion | 
   return null;
 }
 
+// "v5" against "v7.3" is clearly older even though the two schemes can't be fully compared; only
+// a differing major number settles it. A large bare number is a date or build id.
+function compareByMajor(a: number[], b: number[]): number | null {
+  const aIsSingle = a.length === 1;
+  const single = aIsSingle ? a : b;
+  const multi = aIsSingle ? b : a;
+  const major = single[0] ?? 0;
+  if (major >= 1000 || major === multi[0]) return null;
+  const result = major > (multi[0] ?? 0) ? 1 : -1;
+  return aIsSingle ? result : -result;
+}
+
 /**
  * Compares two versions: positive when `a` is newer, negative when older, 0 when equal, and
  * null when they can't be compared (unparseable, a build number against a dotted version, or a
@@ -170,7 +199,9 @@ export function compareVersions(
   const pa = parseVersion(a);
   const pb = parseVersion(b);
   if (!pa || !pb || pa.kind !== pb.kind) return null;
-  if (pa.kind === "version" && (pa.parts.length === 1) !== (pb.parts.length === 1)) return null;
+  if (pa.kind === "version" && (pa.parts.length === 1) !== (pb.parts.length === 1)) {
+    return compareByMajor(pa.parts, pb.parts);
+  }
 
   const length = Math.max(pa.parts.length, pb.parts.length);
   for (let i = 0; i < length; i++) {

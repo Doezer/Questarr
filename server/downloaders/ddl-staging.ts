@@ -151,6 +151,76 @@ async function reserveHosterTraffic(input: {
   });
 }
 
+/** Saves a part under its cap reservation: settles the reservation, or rolls it back on failure. */
+async function saveReservedPart(input: {
+  part: DdlPart;
+  target: string;
+  dir: string;
+  downloaderId: string;
+  cap: HosterCap | undefined;
+  day: string;
+  reserved: number;
+}): Promise<void> {
+  const { part, target, dir, downloaderId, cap, day, reserved } = input;
+  const capKey = cap ? `${downloaderId}|${cap.host}|${day}` : "";
+  try {
+    await part.save(target, dir);
+    if (cap && reserved > 0)
+      await withCapLock(`${downloaderId}|${cap.host}`, async () =>
+        settleInFlight(capKey, reserved)
+      );
+    if (cap && part.size === 0) {
+      // Size unknown up front (e.g. a zip of several files): count what was really saved.
+      const actual = (await fs.stat(target).catch(() => null))?.size ?? 0;
+      if (actual > 0) await addHosterBytes(downloaderId, cap.host, day, actual);
+    }
+  } catch (error) {
+    if (cap && reserved > 0) {
+      // Under the cap lock: a waiting check must not see the stored usage and the in-flight
+      // bytes from different sides of this rollback.
+      await withCapLock(`${downloaderId}|${cap.host}`, async () => {
+        await addHosterBytes(downloaderId, cap.host, day, -reserved).catch(() => {});
+        settleInFlight(capKey, reserved);
+      });
+    }
+    throw error;
+  }
+}
+
+/** Fetches one part into staging and returns its size. */
+async function stageOnePart(input: {
+  link: string;
+  index: number;
+  names: string[];
+  dir: string;
+  downloaderId: string;
+  job: StagingJob;
+  prepare: (link: string, index: number) => Promise<DdlPart>;
+  caps: HosterCap[];
+}): Promise<number> {
+  const { link, index, names, dir, downloaderId, job, prepare, caps } = input;
+  const part = await prepare(link, index);
+  names.push(safeDdlFileName(part.filename, `part-${index + 1}`));
+  const segments = resolveStagedPaths(names).at(-1) ?? [];
+  const target = path.join(dir, ...segments);
+  if (!target.startsWith(dir + path.sep)) {
+    throw new Error(`Refusing to write outside the staging folder: ${target}`);
+  }
+  job.partBase = job.bytesDone;
+  job.partSize = part.size;
+  job.bytesTotal = Math.max(job.bytesTotal, job.bytesDone + part.size);
+  // A part already on disk (an earlier attempt) was reserved then and costs no traffic now:
+  // it is neither held back by the cap nor counted again.
+  const alreadyThere = (await fs.stat(target).catch(() => null))?.size === part.size;
+  const cap = alreadyThere ? undefined : findHosterCap(caps, linkHost(link) ?? "");
+  const day = capDay();
+  const reserved = cap
+    ? await reserveHosterTraffic({ downloaderId, caps, cap, link, size: part.size, day })
+    : 0;
+  await saveReservedPart({ part, target, dir, downloaderId, cap, day, reserved });
+  return part.size;
+}
+
 /** Fetches every part of a link job into staging and publishes completion at the end. */
 export async function stageDdlParts(input: {
   ddl: DdlJob;
@@ -171,56 +241,16 @@ export async function stageDdlParts(input: {
   for (const [index, link] of ddl.links.entries()) {
     job.abort.signal.throwIfAborted();
     try {
-      const part = await prepare(link, index);
-      names.push(safeDdlFileName(part.filename, `part-${index + 1}`));
-      const segments = resolveStagedPaths(names).at(-1) ?? [];
-      const target = path.join(dir, ...segments);
-      if (!target.startsWith(dir + path.sep)) {
-        throw new Error(`Refusing to write outside the staging folder: ${target}`);
-      }
-      job.partBase = job.bytesDone;
-      job.partSize = part.size;
-      job.bytesTotal = Math.max(job.bytesTotal, job.bytesDone + part.size);
-      // A part already on disk (an earlier attempt) was reserved then and costs no traffic now:
-      // it is neither held back by the cap nor counted again.
-      const alreadyThere = (await fs.stat(target).catch(() => null))?.size === part.size;
-      const cap = alreadyThere ? undefined : findHosterCap(caps, linkHost(link) ?? "");
-      const day = capDay();
-      let reserved = 0;
-      if (cap) {
-        reserved = await reserveHosterTraffic({
-          downloaderId,
-          caps,
-          cap,
-          link,
-          size: part.size,
-          day,
-        });
-      }
-      const capKey = cap ? `${downloaderId}|${cap.host}|${day}` : "";
-      try {
-        await part.save(target, dir);
-        if (reserved > 0)
-          await withCapLock(`${downloaderId}|${cap!.host}`, async () =>
-            settleInFlight(capKey, reserved)
-          );
-        if (cap && part.size === 0) {
-          // Size unknown up front (e.g. a zip of several files): count what was really saved.
-          const actual = (await fs.stat(target).catch(() => null))?.size ?? 0;
-          if (actual > 0) await addHosterBytes(downloaderId, cap.host, day, actual);
-        }
-      } catch (error) {
-        if (reserved > 0) {
-          // Under the cap lock: a waiting check must not see the stored usage and the in-flight
-          // bytes from different sides of this rollback.
-          await withCapLock(`${downloaderId}|${cap!.host}`, async () => {
-            await addHosterBytes(downloaderId, cap!.host, day, -reserved).catch(() => {});
-            settleInFlight(capKey, reserved);
-          });
-        }
-        throw error;
-      }
-      totalBytes += part.size;
+      totalBytes += await stageOnePart({
+        link,
+        index,
+        names,
+        dir,
+        downloaderId,
+        job,
+        prepare,
+        caps,
+      });
     } catch (error) {
       if (job.abort.signal.aborted || error instanceof HosterCapReachedError) throw error;
       throw new Error(`Part ${index + 1}/${ddl.links.length}: ${getErrorMessage(error)}`, {

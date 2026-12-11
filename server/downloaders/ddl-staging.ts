@@ -87,7 +87,7 @@ async function addHosterBytes(
 // bytes must happen together, or two jobs could both see the same free traffic.
 const capLocks = new Map<string, Promise<unknown>>();
 
-function withCapLock<T>(key: string, task: () => Promise<T>): Promise<T> {
+function withCapLock<T>(key: string, task: () => T | Promise<T>): Promise<T> {
   const run = (capLocks.get(key) ?? Promise.resolve()).then(task, task);
   const tail = run.catch(() => undefined);
   capLocks.set(key, tail);
@@ -166,9 +166,7 @@ async function saveReservedPart(input: {
   try {
     await part.save(target, dir);
     if (cap && reserved > 0)
-      await withCapLock(`${downloaderId}|${cap.host}`, () =>
-        Promise.resolve(settleInFlight(capKey, reserved))
-      );
+      await withCapLock(`${downloaderId}|${cap.host}`, () => settleInFlight(capKey, reserved));
     if (cap && part.size === 0) {
       // Size unknown up front (e.g. a zip of several files): count what was really saved.
       const actual = (await fs.stat(target).catch(() => null))?.size ?? 0;

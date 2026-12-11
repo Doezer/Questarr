@@ -10,7 +10,7 @@ description: "Find games with Recommended for You, game modes and a search that 
 A row on **Discover** suggests games based on your taste. Questarr builds it from the genres, themes, developers and game modes of your library, weighted by your ratings and what you play. Each suggestion says why it is there.
 
 - Games already in your library, your wishlist or your hidden list are left out. This relies on the game's stored IGDB ID, so a game saved without one can still be suggested.
-- The row needs taste signals: the genres, themes and developers of the games you own, want, rate or play. Hidden games do not count, so a library of only hidden games gives no row. Games with an IGDB ID are the anchors Questarr builds candidate searches from. Even one wanted game can be enough, and the row appears when IGDB returns a matching candidate that also passes ranking (a game that matches a genre you rated badly can score zero and be dropped) and the filters above.
+- The row needs taste signals: the genres, themes and developers of the games you own, want, rate or play. Hidden games do not count, so a library of only hidden games gives no row. Games with an IGDB ID are the anchors Questarr builds candidate searches from, and a wanted game with an IGDB ID can seed the row on its own, even when its genres, themes and developers are empty. Even one wanted game can be enough, and the row appears when IGDB returns a matching candidate that also passes ranking (a game that matches a genre you rated badly can score zero and be dropped) and the filters above.
 
 Questarr asks IGDB for candidates that match your taste, so the row needs your IGDB credentials.
 

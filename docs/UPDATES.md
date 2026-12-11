@@ -32,7 +32,7 @@ Each automatic upgrade appears in **Activity → History** and sends an "Upgrade
 
 ## Auto-download rules
 
-The switches below live in **Settings → Search & Downloads → Auto-download rules**. All of them are off by default.
+The rules below live in **Settings → Search & Downloads → Auto-download rules**. The four switches are off by default. **Suggest extras up to** is a size limit, not a switch: it defaults to 25% of the game's size.
 
 | Rule                                               | Effect                                                                                                            |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -51,11 +51,11 @@ For games set to **Download automatically**, this takes a release of the install
 
 Questarr needs the score of the release you have: if that release is no longer in the current search results, it cannot score it and skips the swap, even when a better candidate exists.
 
-These numbers do not apply to newer versions: a release proven newer is eligible whatever its score. It is not always downloaded at once, for example while another download of the same game is still in progress.
+These numbers do not apply to newer versions: a release proven newer is eligible whatever its gain or cutoff, but your scoring profile's minimum score still applies (a newer release that scores below it is filtered out). It is not always downloaded at once, for example while another download of the same game is still in progress.
 
 ## What happens to the old version
 
-After an upgrade is imported, **Settings → Import → Previous version after an upgrade** decides what happens to the old files:
+After an upgrade is imported, **Settings → Import → Previous version after an upgrade** decides what happens to the old files. It applies to full releases only: importing an update patch does not archive or delete the existing game.
 
 - **Keep it** (default).
 - Move it to a `.questarr-replaced` folder.

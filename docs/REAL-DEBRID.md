@@ -13,7 +13,7 @@ folder** and runs the normal import pipeline on them. A premium Real-Debrid acco
    the code, and approve. Questarr stores the resulting tokens encrypted on the server; they never
    reach the browser.
 4. Optional: instead of Connect, paste a private API token from
-   <https://real-debrid.com/apitoken> into the password field.
+   [https://real-debrid.com/apitoken](https://real-debrid.com/apitoken) into the password field.
 
 ## How it behaves
 
@@ -26,6 +26,17 @@ folder** and runs the normal import pipeline on them. A premium Real-Debrid acco
   the staged copy is deleted. Otherwise the staged folder stays until you remove the download.
 - Expired access tokens are refreshed automatically. If Real-Debrid rejects the credentials, use
   **Reconnect**.
+
+## Direct-download links
+
+Real-Debrid can also fetch file-hoster links, not only torrents. On a game, open the **Download** menu and choose **Add download links**:
+
+- Paste the links, one per line, or paste a whole forum post (text and BBCode are fine): Questarr picks out the links and drops duplicates.
+- Or attach a DLC, CCF or RSDF container file.
+- Up to 500 links per submission, counted across all providers.
+- Real-Debrid fetches the links, then Questarr copies the files to the staging folder and imports them like a torrent.
+- With several debrid downloaders enabled, each link goes to the first one (by downloader priority) that supports its host, and links are grouped into one job per provider. See [TorBox](TORBOX.md#direct-download-links).
+- Folder links and DLC containers need Real-Debrid.
 
 ## Notes
 

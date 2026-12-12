@@ -3,6 +3,10 @@
 Open **Indexers** to add a Torznab, Newznab, or G4U indexer, or choose
 **Sync from Prowlarr** to import indexers from your existing Prowlarr instance.
 
+## FitGirl search
+
+FitGirl is a built-in search source next to your indexers. PC or unfiltered searches on the first page also query FitGirl's own site and return its repacks with their magnet link, tagged `[FitGirl Repack]` so release scoring trusts them. It works with no indexer configured, results are cached for an hour, and an unreachable site shows up in the search errors without failing the search. Set `FITGIRL_SEARCH=false` to turn it off.
+
 ## Sync from Prowlarr
 
 1. Enter the Prowlarr URL and API key.
@@ -45,7 +49,7 @@ applies to search results as well as Discover games.
 
 ## Manage release blacklists
 
-Open **Settings → Discovery & Downloads → Release Blacklist**. Add terms to
+Open **Settings → Search & Downloads → Release Blacklist**. Add terms to
 hide matching release names across manual, automatic and AI-assisted searches;
 matching is case-insensitive. Choose **Save Blacklist** to save term edits.
 
@@ -70,8 +74,14 @@ Indexers shared with Sonarr, Radarr or Prowlarr can be pushed into backoff (HTTP
 - A search the browser no longer waits for (you typed another letter or closed the dialog)
   stops its indexer requests, and a search still waiting in line is never sent.
 - Identical searches in flight at the same time share one request to each indexer.
-- Each indexer serves 2 searches at once; the others wait in line. Auto-search has its own
-  line, so interactive searches do not starve it.
-- `SEARCH_MAX_CONCURRENT_PER_INDEXER` (1 to 10, default 2) changes the limit.
-- `SEARCH_INDEXER_TIMEOUT_MS` (1000 to 300000, default 30000) changes the timeout of one
-  indexer request. Raise it for FlareSolverr-backed indexers.
+- Each indexer serves 2 searches at once per line; the others wait. Interactive searches and auto-search have separate lines, so one cannot starve the other, and an indexer can receive up to 2 requests from each line at the same time.
+- `SEARCH_MAX_CONCURRENT_PER_INDEXER` (1 to 10, default 2) changes the limit of each line.
+- `SEARCH_INDEXER_TIMEOUT_MS` (1000 to 300000, default 30000) sets how long Questarr waits for an indexer before it gives up on that request.
+- An indexer's own **Request timeout** field (1 to 300 seconds, empty = the default) overrides the timeout for that indexer only.
+- An indexer that answers 429 Too Many Requests is not queried again until its `Retry-After` delay has passed (up to 1 hour). Without that header the wait grows with each consecutive 429 (30 s, 1 min, 2 min... capped at 15 min). A successful answer ends the wait, unless another search received a 429 after that request started: its wait then runs its course.
+
+## Search cache and fallback
+
+- **Cache**: a manual search is kept for 3 minutes. Each query is cached on its own: opening the search dialog of the same game again, paging back, or two people looking for the same title usually does not query your indexers again, but the simpler titles tried by the fallback below expire on their own clock, so a repeat search can still send one of them again. Only error-free answers are cached, and editing an indexer makes earlier answers stop applying.
+- **Fallback**: when the full title finds nothing on the first page and no indexer returned an error (a FitGirl indexer that cannot be reached is the exception, and a failed FitGirl lookup is remembered for 5 minutes, so a retry can still report it as unreachable after it came back), the search retries with simpler titles and tells you which one it used. A numbered sequel is never accepted as a match for the original.
+- **Download clients**: a release that none of your download clients can take, such as a Usenet release when you only have torrent clients (or the opposite), is flagged in the results, as long as at least one download client is configured.

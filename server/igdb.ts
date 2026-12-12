@@ -184,6 +184,14 @@ function rankTitle(value: string): string {
     .trim();
 }
 
+/** True when every word of the query appears as a word of the title (punctuation and accents ignored). */
+function titleContainsAllWords(title: string, query: string | undefined): boolean {
+  const words = query ? rankTitle(query).split(" ").filter(Boolean) : [];
+  if (words.length === 0) return false;
+  const titleWords = new Set(rankTitle(title).split(" "));
+  return words.every((word) => titleWords.has(word));
+}
+
 /** 0 = base game titled exactly like the query, 1 = base game, 2 = everything else. */
 function searchRank(game: IGDBGame, query: string): number {
   const type = game.game_type ?? game.category;
@@ -346,13 +354,23 @@ class IGDBClient {
       .filter((game) => typeof game.first_release_date === "number")
       .sort((left, right) => (right.first_release_date ?? 0) - (left.first_release_date ?? 0));
 
-    if (options.includeUndated === false) {
-      return this.rankForQuery(datedResults, options.rankQuery).slice(0, limit);
-    }
-
     const undatedResults = filteredResults.filter(
       (game) => typeof game.first_release_date !== "number"
     );
+
+    if (options.includeUndated === false) {
+      // Announced games without a release date (e.g. a TBA remake) are real matches, so a
+      // title that contains every word the user typed stays, after the dated results.
+      // Loosely related undated entries stay hidden; that is what the toggle is for.
+      const titleMatches = undatedResults.filter((game) =>
+        titleContainsAllWords(game.name, options.rankQuery)
+      );
+      return this.rankForQuery([...datedResults, ...titleMatches], options.rankQuery).slice(
+        0,
+        limit
+      );
+    }
+
     const orderedResults = options.undatedFirst
       ? [...undatedResults, ...datedResults]
       : [...datedResults, ...undatedResults];

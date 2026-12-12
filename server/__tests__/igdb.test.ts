@@ -139,6 +139,35 @@ describe("IGDBClient - Fallback Mechanism", { timeout: 20000 }, () => {
     expect(results.map((game) => game.name)).toEqual(["Newer Game", "Older Game"]);
   });
 
+  it("keeps undated games whose title contains every typed word when includeUndated is false", async () => {
+    const authResponse = {
+      ok: true,
+      json: async () => ({ access_token: "test-token", expires_in: 3600, token_type: "bearer" }),
+    };
+    const successResponse = {
+      ok: true,
+      json: async () => [
+        { id: 1, name: "Star Wars: Knights of the Old Republic", first_release_date: 1060000000 },
+        { id: 2, name: "Star Wars: Knights of the Old Republic - Remake" },
+        { id: 3, name: "Star Wars Unrelated Prototype" },
+      ],
+    };
+    fetchMock.mockResolvedValueOnce(authResponse).mockResolvedValueOnce(successResponse);
+
+    const { igdbClient } = await import("../igdb.js");
+    const results = await igdbClient.searchGames(
+      "star wars: knights of the old republic remake",
+      20,
+      { includeUndated: false }
+    );
+
+    // The exact title match ranks first, the dated original follows, the loose match is hidden.
+    expect(results.map((game) => game.name)).toEqual([
+      "Star Wars: Knights of the Old Republic - Remake",
+      "Star Wars: Knights of the Old Republic",
+    ]);
+  });
+
   it("ranks the base game titled like the query ahead of newer DLC", async () => {
     const authResponse = {
       ok: true,
@@ -1030,7 +1059,11 @@ describe("IGDBClient - canonicalization runs before filtering/sorting (edition v
       .mockResolvedValueOnce(parentResponse);
 
     const { igdbClient } = await import("../igdb.js");
-    const results = await igdbClient.searchGames("Test Game 3", 20, { includeUndated: false });
+    // The query only matches the edition's title, not the undated parent's, so the parent
+    // is a loose match and stays hidden.
+    const results = await igdbClient.searchGames("Special Edition", 20, {
+      includeUndated: false,
+    });
 
     expect(results).toHaveLength(0);
   });

@@ -244,6 +244,22 @@ export class AllDebridClient implements DownloaderClient {
     });
   }
 
+  /** Polls AllDebrid until it has prepared a delayed link. */
+  private async waitForDelayed(delayed: number | string, signal: AbortSignal): Promise<string> {
+    const deadline = Date.now() + STAGING_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      signal.throwIfAborted();
+      const state = await this.call<AllDebridDelayed>("/link/delayed", {
+        form: new URLSearchParams({ id: String(delayed) }),
+        signal,
+      });
+      if (state.status === 2 && state.link) return state.link;
+      if (state.status === 3) throw new Error("AllDebrid could not prepare the file");
+      await sleep(DELAYED_POLL_MS, signal);
+    }
+    throw new Error("AllDebrid did not prepare the file in time");
+  }
+
   /** Unlocks one link, waiting for AllDebrid when it prepares the file first. */
   private async unlock(
     link: string,
@@ -264,25 +280,11 @@ export class AllDebridClient implements DownloaderClient {
       }
       throw error;
     }
-    let url = unlocked.link;
-    if (unlocked.delayed !== undefined && unlocked.delayed !== null && unlocked.delayed !== 0) {
-      const deadline = Date.now() + STAGING_TIMEOUT_MS;
-      url = undefined;
-      while (Date.now() < deadline) {
-        signal.throwIfAborted();
-        const state = await this.call<AllDebridDelayed>("/link/delayed", {
-          form: new URLSearchParams({ id: String(unlocked.delayed) }),
-          signal,
-        });
-        if (state.status === 2 && state.link) {
-          url = state.link;
-          break;
-        }
-        if (state.status === 3) throw new Error("AllDebrid could not prepare the file");
-        await sleep(DELAYED_POLL_MS, signal);
-      }
-      if (!url) throw new Error("AllDebrid did not prepare the file in time");
-    }
+    const delayed = unlocked.delayed;
+    const url =
+      delayed !== undefined && delayed !== null && delayed !== 0
+        ? await this.waitForDelayed(delayed, signal)
+        : unlocked.link;
     if (!url) throw new Error("AllDebrid returned no download link");
     return { url, filename: unlocked.filename ?? "", size: unlocked.filesize ?? 0 };
   }

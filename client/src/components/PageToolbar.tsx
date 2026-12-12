@@ -111,7 +111,7 @@ export default function PageToolbar({
             <div className="flex flex-wrap items-center gap-1.5 shrink-0">{filterPills}</div>
           )}
           {hasSort && (
-            <div className="flex flex-1 items-center gap-1.5 md:flex-initial">
+            <div className="flex min-w-[10rem] flex-1 items-center gap-1.5 md:min-w-0 md:flex-initial">
               <span className="text-xs text-muted-foreground hidden sm:inline">Sort</span>
               <Select
                 {...(sortValue !== undefined ? { value: sortValue } : {})}

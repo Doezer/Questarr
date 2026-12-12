@@ -2347,8 +2347,8 @@ export default function SettingsPage() {
                         autoComplete="off"
                         placeholder={
                           steamKeySettings?.apiKeyConfigured
-                            ? "Enter a new key to replace the current one"
-                            : "Enter your Steam Web API key"
+                            ? "New key to replace the current one"
+                            : "Steam Web API key"
                         }
                         value={steamApiKey}
                         onChange={(e) => setSteamApiKey(e.target.value)}

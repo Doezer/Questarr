@@ -80,6 +80,8 @@ All notable changes to this project will be documented in this file.
 - **xREL and Prowlarr**: a malformed xREL reply is treated as unavailable, never as empty (#1305, #1306, #1307, #1309), and a wrong or unreachable Prowlarr gives a clear 400 or 502 instead of a server error.
 - **Imports**: a confirmed import merges into the existing game folder instead of deleting it (#1455, closes #1453), uses the game's target platform folder (#1457), a Switch 2 game goes to RomM's `switch-2` folder (#1393, #1402), confirming twice no longer transfers files twice (#1275, #1359), linked finished downloads now start their import (#1324), and large archives with long file lists no longer fail (#1300, thanks @JEFF7712).
 - **Needs Review**: manual IGDB search results are ordered by how well they match, and bracketed years, id tags and a trailing "-Men" no longer confuse the score (#1335).
+- **Add Game search**: when undated games are hidden, an announced game with no release date (for example a TBA remake) still shows if its title contains every word you typed; loosely related undated entries stay hidden (#1535).
+- **Phones**: the sort menu and the Steam key field no longer cut off their text on narrow screens (#1537).
 - **Dates and time zones**: IGDB release dates are formatted in UTC, so games no longer land a day early west of UTC (#1470, thanks to @mrbolton93).
 - **IGDB platform discovery** no longer breaks on platform names with punctuation (#1454, thanks to @mrbolton93).
 - **Download dialog**: ticked updates are tracked by release, so fresh results can no longer shift a tick onto another (even blacklisted) release.

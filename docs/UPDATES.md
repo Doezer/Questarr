@@ -55,7 +55,7 @@ These numbers do not apply to newer versions: a release proven newer is eligible
 
 ## What happens to the old version
 
-After an upgrade is imported, **Settings → Import → Previous version after an upgrade** decides what happens to the old files. It applies to full releases only: importing an update patch does not archive or delete the existing game.
+After an upgrade is imported, **Settings → Import → Previous version after an upgrade** decides what happens to the old files. It applies to full releases only: importing an update patch does not archive or delete the existing game. A game stored directly in the library root, with no platform folder above it (for example `/games/Foo` when the root is `/games`), is never replaced: the old files stay, and you handle them yourself.
 
 - **Keep it** (default).
 - Move it to a `.questarr-replaced` folder.

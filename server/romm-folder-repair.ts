@@ -64,7 +64,7 @@ async function realLocation(target: string): Promise<string> {
   let current = path.resolve(target);
   for (;;) {
     try {
-      return path.join(await fs.realpath(current), ...missing.reverse());
+      return path.join(await fs.realpath(current), ...[...missing].reverse());
     } catch {
       const parent = path.dirname(current);
       if (parent === current) return path.resolve(target);

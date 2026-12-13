@@ -52,25 +52,18 @@ const DISCOVERY_SCAN_LIMIT = 1_000_000;
 export function discoverItemFields(xml: string): string[] {
   const names = new Set<string>();
   const text = xml.slice(0, DISCOVERY_SCAN_LIMIT);
-  const NAME = /^[A-Za-z_][\w:.-]*/;
   let items = 0;
   let at = text.indexOf("<");
   while (at >= 0) {
     // Comments, CDATA sections and processing instructions hold text, not elements: jump over them.
-    const skip = text.startsWith("<!--", at)
-      ? "-->"
-      : text.startsWith("<![CDATA[", at)
-        ? "]]>"
-        : text.startsWith("<?", at)
-          ? "?>"
-          : null;
+    const skip = textSectionEnd(text, at);
     if (skip) {
       const end = text.indexOf(skip, at + 2);
       if (end < 0) break;
       at = text.indexOf("<", end + skip.length);
       continue;
     }
-    const name = NAME.exec(text.slice(at + 1, at + 102))?.[0];
+    const name = ELEMENT_NAME.exec(text.slice(at + 1, at + 102))?.[0];
     if (name === "item" || name === "entry") {
       items++;
       if (items > PREVIEW_ITEMS) break;
@@ -80,6 +73,16 @@ export function discoverItemFields(xml: string): string[] {
     at = text.indexOf("<", at + 1);
   }
   return [...names];
+}
+
+const ELEMENT_NAME = /^[A-Za-z_][\w:.-]*/;
+
+/** The closing marker of the comment, CDATA section or processing instruction opening at `at`. */
+function textSectionEnd(text: string, at: number): string | null {
+  if (text.startsWith("<!--", at)) return "-->";
+  if (text.startsWith("<![CDATA[", at)) return "]]>";
+  if (text.startsWith("<?", at)) return "?>";
+  return null;
 }
 
 export interface FeedPreview {

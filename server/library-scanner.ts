@@ -512,6 +512,58 @@ async function assignFilesToGame(
 
 // ---------- Public API ----------
 
+type CategoryOverrides = {
+  byRelativePath: Map<string, GameFile["category"]>;
+  byName: Map<string, GameFile["category"] | undefined>;
+};
+
+/** The files recorded under the old location, and the categories set by hand on them. */
+async function collectStaleFiles(gameId: string, previous: string) {
+  // Categories the user set by hand are kept, matched by path relative to the old location.
+  const overrides: CategoryOverrides = { byRelativePath: new Map(), byName: new Map() };
+  const stale: string[] = [];
+  for (const file of await storage.getGameFiles(gameId)) {
+    const filePath = path.resolve(file.filePath);
+    if (filePath !== previous && !isStrictlyInside(previous, filePath)) continue;
+    if (file.categoryOverridden) {
+      overrides.byRelativePath.set(path.relative(previous, filePath), file.category);
+      const name = path.basename(filePath);
+      // A name shared by several overridden files is ambiguous: drop it.
+      overrides.byName.set(name, overrides.byName.has(name) ? undefined : file.category);
+    }
+    stale.push(file.id);
+  }
+  return { overrides, stale };
+}
+
+/** Puts the hand-set categories back on the files now recorded under the new location. */
+async function reapplyCategoryOverrides(
+  gameId: string,
+  absolutePath: string,
+  overrides: CategoryOverrides
+): Promise<void> {
+  const destination = path.resolve(absolutePath);
+  const inside = (await storage.getGameFiles(gameId)).filter((file) => {
+    const filePath = path.resolve(file.filePath);
+    return filePath === destination || isStrictlyInside(destination, filePath);
+  });
+  const countByName = new Map<string, number>();
+  for (const file of inside) {
+    const name = path.basename(file.filePath);
+    countByName.set(name, (countByName.get(name) ?? 0) + 1);
+  }
+  for (const file of inside) {
+    const relative = path.relative(destination, path.resolve(file.filePath));
+    const name = path.basename(file.filePath);
+    // Sort Extras may have moved the file to a category subfolder: fall back to its
+    // name, but only when that name identifies a single file on both sides.
+    const category =
+      overrides.byRelativePath.get(relative) ??
+      (countByName.get(name) === 1 ? overrides.byName.get(name) : undefined);
+    if (category) await storage.updateGameFileCategory(file.id, category);
+  }
+}
+
 /**
  * Re-point a game's recorded files after its folder (or standalone file) was
  * copied or moved from `previousPath` to `absolutePath`. Only records that
@@ -524,22 +576,7 @@ export async function replaceGameFilesFromPath(
   previousPath: string
 ): Promise<number> {
   const previous = path.resolve(previousPath);
-  // Categories the user set by hand are kept, matched by path relative to the old location.
-  const overrides = new Map<string, GameFile["category"]>();
-  const nameOverrides = new Map<string, GameFile["category"] | undefined>();
-  const stale: string[] = [];
-  for (const file of await storage.getGameFiles(gameId)) {
-    const filePath = path.resolve(file.filePath);
-    if (filePath === previous || isStrictlyInside(previous, filePath)) {
-      if (file.categoryOverridden) {
-        overrides.set(path.relative(previous, filePath), file.category);
-        const name = path.basename(filePath);
-        // A name shared by several overridden files is ambiguous: drop it.
-        nameOverrides.set(name, nameOverrides.has(name) ? undefined : file.category);
-      }
-      stale.push(file.id);
-    }
-  }
+  const { overrides, stale } = await collectStaleFiles(gameId, previous);
   const stat = await fs.promises.stat(absolutePath);
   const files = stat.isFile()
     ? [{ absolutePath, size: stat.size }]
@@ -548,26 +585,8 @@ export async function replaceGameFilesFromPath(
   // (and the categories set by hand on them) are still there.
   const added = await assignFilesToGame(gameId, files);
   for (const id of stale) await storage.removeGameFile(id);
-  if (overrides.size > 0) {
-    const destination = path.resolve(absolutePath);
-    const inside = (await storage.getGameFiles(gameId)).filter((file) => {
-      const filePath = path.resolve(file.filePath);
-      return filePath === destination || isStrictlyInside(destination, filePath);
-    });
-    const byName = new Map<string, number>();
-    for (const file of inside) {
-      const name = path.basename(file.filePath);
-      byName.set(name, (byName.get(name) ?? 0) + 1);
-    }
-    for (const file of inside) {
-      const relative = path.relative(destination, path.resolve(file.filePath));
-      const name = path.basename(file.filePath);
-      // Sort Extras may have moved the file to a category subfolder: fall back to its
-      // name, but only when that name identifies a single file on both sides.
-      const category =
-        overrides.get(relative) ?? (byName.get(name) === 1 ? nameOverrides.get(name) : undefined);
-      if (category) await storage.updateGameFileCategory(file.id, category);
-    }
+  if (overrides.byRelativePath.size > 0) {
+    await reapplyCategoryOverrides(gameId, absolutePath, overrides);
   }
   return added;
 }

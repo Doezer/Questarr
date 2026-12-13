@@ -797,6 +797,95 @@ async function scoreManualSearchResults(
   }
 }
 
+type ManualSearchScoring = Awaited<ReturnType<typeof scoreManualSearchResults>>;
+
+/**
+ * Update the game's "has results" flag. Only called for canonical game-title searches, so
+ * partial or custom queries in the download dialog don't flip the badge from a transient, narrow
+ * result set. Runs async to avoid blocking the response. Same rule as the auto-search badge: an
+ * accepted release whose title matches, even when its group suffix is not a known one.
+ */
+function updateSearchResultsBadge(
+  ownGame: NonNullable<Awaited<ReturnType<typeof storage.getGame>>>,
+  accountPlatform: string | null,
+  scoredItems: ManualSearchScoring["items"],
+  scoringConfig: ManualSearchScoring["config"]
+): void {
+  // the game's own target platform wins over the account default, as in the scoring above
+  const preferredPlatform = resolveGamePlatformPreference(ownGame, accountPlatform);
+  const usable = scoredItems.filter(
+    ({ evaluation, blacklisted }) =>
+      !blacklisted && (evaluation && scoringConfig ? isResultEligible(evaluation) : true)
+  );
+  const platformFiltered = preferredPlatform
+    ? usable.filter((item) => {
+        const { platform } = parseReleaseMetadata(item.title);
+        return matchesPlatformFilter(platform, preferredPlatform);
+      })
+    : usable;
+  storage
+    .updateGameSearchResultsAvailable(ownGame.id, platformFiltered.length > 0)
+    .catch((err) => routesLogger.warn({ err }, "Failed to update searchResultsAvailable"));
+}
+
+/** The trimmed string, or undefined when the value is not a string or is blank. */
+function nonBlankString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/**
+ * What a manual search needs from the account: the global release-name blacklist (case-insensitive
+ * substring match, applied to every search regardless of gameId, so resolved up front) and, for the
+ * caller's own game, the game's own blacklist. The game's own blacklist keeps its releases in the
+ * list: the trust verdict marks them risky instead of hiding them.
+ */
+async function loadManualSearchContext(
+  user: Request["user"],
+  gameId: string | undefined,
+  items: SearchItem[]
+) {
+  let ownGame: Awaited<ReturnType<typeof storage.getGame>> = undefined;
+  let gameBlacklist = new Set<string>();
+  if (!user) {
+    return {
+      filteredItems: items,
+      userSettings: undefined as Awaited<ReturnType<typeof storage.getUserSettings>> | undefined,
+      ownGame,
+      gameBlacklist,
+    };
+  }
+  const userSettings = await storage.getUserSettings(user.id);
+  const blacklistTerms = parseJsonStringArray(userSettings?.releaseNameBlacklist);
+  const filteredItems = filterByReleaseNameBlacklist(items, blacklistTerms);
+  if (gameId) {
+    const game = await storage.getGame(gameId);
+    if (game && game.userId === user.id) {
+      gameBlacklist = await storage.getReleaseBlacklistSet(gameId);
+      ownGame = game;
+    }
+  }
+  return { filteredItems, userSettings, ownGame, gameBlacklist };
+}
+
+/** The single path string of a query value, "." when absent; undefined for anything else. */
+function singleQueryPath(raw: unknown): string | undefined {
+  if (raw == null) return ".";
+  if (typeof raw === "string") return raw;
+  // Use the first provided value if multiple are supplied
+  if (Array.isArray(raw) && typeof raw[0] === "string") return raw[0];
+  return undefined;
+}
+
+/** Whether a directory entry is a directory, following symbolic links. */
+async function direntIsDirectory(entry: fs.Dirent, fullPath: string): Promise<boolean> {
+  if (!entry.isSymbolicLink()) return entry.isDirectory();
+  try {
+    return (await fs.promises.stat(fullPath)).isDirectory();
+  } catch {
+    return false; // Broken link or permission denied
+  }
+}
+
 /**
  * Handles an aggregated indexer search request. Results are filtered by the requesting user's
  * global release-name blacklist and, when a gameId is given, that game's blacklist, before AI
@@ -822,10 +911,7 @@ async function handleAggregatedIndexerSearch(req: Request, res: Response) {
 
     // Sent by the continuation pages of a search that fell back on a simpler query: the title
     // that query was derived from, which the results are still scored against.
-    const requestedTitle =
-      typeof req.query.title === "string" && req.query.title.trim()
-        ? req.query.title.trim()
-        : undefined;
+    const requestedTitle = nonBlankString(req.query.title);
 
     // A browser that goes away (new keystroke, closed dialog) stops its indexer requests
     const searchAbort = new AbortController();
@@ -848,29 +934,12 @@ async function handleAggregatedIndexerSearch(req: Request, res: Response) {
     // update the game's search-results flag from an aborted search.
     if (searchAbort.signal.aborted) return;
 
-    // Global release-name blacklist (case-insensitive substring match) applies to every
-    // search regardless of gameId, so it's resolved and applied up front.
     const gameId = req.query.gameId as string | undefined;
-    let filteredItems = items;
-    let userSettings: Awaited<ReturnType<typeof storage.getUserSettings>> | undefined;
-    let ownGame: Awaited<ReturnType<typeof storage.getGame>> = undefined;
-    if (req.user) {
-      userSettings = await storage.getUserSettings(req.user.id);
-      const blacklistTerms = parseJsonStringArray(userSettings?.releaseNameBlacklist);
-      filteredItems = filterByReleaseNameBlacklist(items, blacklistTerms);
-    }
-
-    // The game's own blacklist keeps its releases in the list: the trust verdict marks them
-    // risky instead of hiding them (the global release-name blacklist still hides)
-    let gameBlacklist = new Set<string>();
-    if (gameId && req.user) {
-      const game = await storage.getGame(gameId);
-      if (game && game.userId === req.user.id) {
-        gameBlacklist = await storage.getReleaseBlacklistSet(gameId);
-
-        ownGame = game;
-      }
-    }
+    const { filteredItems, userSettings, ownGame, gameBlacklist } = await loadManualSearchContext(
+      req.user,
+      gameId,
+      items
+    );
 
     const { items: scoredItems, config: scoringConfig } = await scoreManualSearchResults(
       filteredItems,
@@ -887,30 +956,13 @@ async function handleAggregatedIndexerSearch(req: Request, res: Response) {
     // releases the scoring failure path dropped count as blacklisted, like the global ones
     const blacklistedCount = items.length - scoredItems.length;
 
-    // Update the "has results" flag only for canonical game-title searches so that
-    // partial/custom user-typed queries in the download dialog don't flip the badge
-    // based on a transient, narrow result set. Runs async to avoid blocking the response.
-    // Same rule as the auto-search badge: an accepted release whose title matches, even when
-    // its group suffix is not a known one.
     if (ownGame && normalizeTitle(query.trim()) === normalizeTitle(ownGame.title)) {
-      // the game's own target platform wins over the account default, as in the scoring above
-      const preferredPlatform = resolveGamePlatformPreference(
+      updateSearchResultsBadge(
         ownGame,
-        userSettings?.preferredPlatform ?? null
+        userSettings?.preferredPlatform ?? null,
+        scoredItems,
+        scoringConfig
       );
-      const usable = scoredItems.filter(
-        ({ evaluation, blacklisted }) =>
-          !blacklisted && (evaluation && scoringConfig ? isResultEligible(evaluation) : true)
-      );
-      const platformFiltered = preferredPlatform
-        ? usable.filter((item) => {
-            const { platform } = parseReleaseMetadata(item.title);
-            return matchesPlatformFilter(platform, preferredPlatform);
-          })
-        : usable;
-      storage
-        .updateGameSearchResultsAvailable(ownGame.id, platformFiltered.length > 0)
-        .catch((err) => routesLogger.warn({ err }, "Failed to update searchResultsAvailable"));
     }
 
     const enrichedItems = await classifySearchResults(
@@ -1090,6 +1142,37 @@ async function testClamAvProvider(res: Response) {
     const message = error instanceof Error ? error.message : String(error);
     return res.status(502).json({ error: message });
   }
+}
+
+type RootFolderPathCheck =
+  | { probe: Awaited<ReturnType<typeof probeRootFolder>> }
+  | { failure: { status: number; body: Record<string, string> } };
+
+/** Checks that a new root folder path is free and readable; re-probes on every path change so
+ * stale health from the old path is never carried over onto the new one. */
+async function checkRootFolderPathChange(
+  id: string,
+  newPath: string
+): Promise<RootFolderPathCheck> {
+  const clash = await storage.getRootFolderByPath(newPath);
+  if (clash && clash.id !== id) {
+    return {
+      failure: { status: 409, body: { error: "Another root folder already uses this path" } },
+    };
+  }
+  const probe = await probeRootFolder(newPath);
+  if (!probe.accessible) {
+    return {
+      failure: {
+        status: 400,
+        body: {
+          error: "Path is not accessible",
+          details: probe.error ?? "Path must exist and be a readable directory",
+        },
+      },
+    };
+  }
+  return { probe };
 }
 
 /** A root folder is rescanned when it is switched on or pointed at a new path. */
@@ -1820,15 +1903,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // Normalize and validate the user-controlled path input.
         // Ensure we are working with a single string value to avoid
         // type confusion when multiple "path" parameters are supplied.
-        let queryPath: string;
-        if (rawPath == null) {
-          queryPath = ".";
-        } else if (typeof rawPath === "string") {
-          queryPath = rawPath;
-        } else if (Array.isArray(rawPath) && typeof rawPath[0] === "string") {
-          // Use the first provided value if multiple are supplied
-          queryPath = rawPath[0];
-        } else {
+        const queryPath = singleQueryPath(rawPath);
+        if (queryPath === undefined) {
           return res.status(400).json({ error: "Invalid path parameter" });
         }
 
@@ -1885,16 +1961,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const files = await Promise.all(
           entries.map(async (entry) => {
             const fullPath = path.join(currentPath, entry.name);
-            let isDirectory = entry.isDirectory();
-            // Handle symbolic links
-            if (entry.isSymbolicLink()) {
-              try {
-                const stat = await fs.promises.stat(fullPath);
-                isDirectory = stat.isDirectory();
-              } catch {
-                isDirectory = false; // Broken link or permission denied
-              }
-            }
+            const isDirectory = await direntIsDirectory(entry, fullPath);
 
             const relativePath = path.relative(FILE_BROWSER_ROOT, fullPath);
 
@@ -2464,6 +2531,71 @@ export async function registerRoutes(app: Express): Promise<Server> {
     igdbUrl: z.string().optional(),
   });
 
+  /** Writes a batch of metadata updates; true when it succeeded (or was empty). */
+  const applyMetadataBatch = async (updates: { id: string; data: Partial<Game> }[]) => {
+    if (updates.length === 0) return true;
+    try {
+      await storage.updateGamesBatch(updates);
+      return true;
+    } catch (error) {
+      routesLogger.error({ error }, "failed to execute batch update");
+      return false;
+    }
+  };
+
+  /** The metadata fields a refresh copies from IGDB onto a library game. */
+  const metadataRefreshData = (
+    igdbGame: Parameters<typeof igdbClient.formatGameData>[0]
+  ): Partial<Game> => {
+    const updatedData = igdbClient.formatGameData(igdbGame);
+    return {
+      publishers: updatedData.publishers as string[],
+      developers: updatedData.developers as string[],
+      summary: updatedData.summary as string,
+      rating: updatedData.rating as number | null,
+      genres: updatedData.genres as string[],
+      themes: updatedData.themes as string[],
+      gameModes: updatedData.gameModes as string[],
+      isAdultContent: updatedData.isAdultContent as boolean,
+      isAgeRestricted: updatedData.isAgeRestricted as boolean,
+      platforms: updatedData.platforms as string[],
+      coverUrl: updatedData.coverUrl as string,
+      screenshots: updatedData.screenshots as string[],
+      videos: updatedData.videos as Array<{ name: string; videoId: string }>,
+      releaseDate: updatedData.releaseDate as string,
+      earlyAccess: updatedData.earlyAccess as boolean,
+      igdbWebsites: z
+        .array(z.object({ url: z.string(), category: z.number() }))
+        .catch([])
+        .parse(updatedData.igdbWebsites),
+      expansions: gameExpansionSchema.array().catch([]).parse(updatedData.expansions),
+      aggregatedRating: (updatedData.aggregatedRating as number | undefined) ?? null,
+    };
+  };
+
+  /** Builds the metadata updates for a chunk of games; `failed` counts games that threw. */
+  const prepareMetadataUpdates = (
+    chunk: Game[],
+    igdbGameMap: Map<number, Parameters<typeof igdbClient.formatGameData>[0]>
+  ) => {
+    const updates: { id: string; data: Partial<Game> }[] = [];
+    let failed = 0;
+    for (const game of chunk) {
+      if (!game.igdbId) continue;
+      try {
+        const igdbGame = igdbGameMap.get(game.igdbId);
+        if (igdbGame) updates.push({ id: game.id, data: metadataRefreshData(igdbGame) });
+      } catch (error) {
+        routesLogger.error(
+          { gameId: game.id, error },
+          "failed to prepare metadata update for game"
+        );
+        failed++;
+      }
+    }
+    return { updates, failed };
+  };
+
   // Refresh metadata for all games
   app.post("/api/games/refresh-metadata", igdbRateLimiter, async (req, res) => {
     try {
@@ -2490,59 +2622,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const BATCH_SIZE = 50;
       for (let i = 0; i < userGames.length; i += BATCH_SIZE) {
         const chunk = userGames.slice(i, i + BATCH_SIZE);
-        const updates: { id: string; data: Partial<Game> }[] = [];
+        const { updates, failed } = prepareMetadataUpdates(chunk, igdbGameMap);
+        errorCount += failed;
 
-        for (const game of chunk) {
-          if (!game.igdbId) continue;
-
-          try {
-            const igdbGame = igdbGameMap.get(game.igdbId);
-            if (igdbGame) {
-              const updatedData = igdbClient.formatGameData(igdbGame);
-              updates.push({
-                id: game.id,
-                data: {
-                  publishers: updatedData.publishers as string[],
-                  developers: updatedData.developers as string[],
-                  summary: updatedData.summary as string,
-                  rating: updatedData.rating as number | null,
-                  genres: updatedData.genres as string[],
-                  themes: updatedData.themes as string[],
-                  gameModes: updatedData.gameModes as string[],
-                  isAdultContent: updatedData.isAdultContent as boolean,
-                  isAgeRestricted: updatedData.isAgeRestricted as boolean,
-                  platforms: updatedData.platforms as string[],
-                  coverUrl: updatedData.coverUrl as string,
-                  screenshots: updatedData.screenshots as string[],
-                  videos: updatedData.videos as Array<{ name: string; videoId: string }>,
-                  releaseDate: updatedData.releaseDate as string,
-                  earlyAccess: updatedData.earlyAccess as boolean,
-                  igdbWebsites: z
-                    .array(z.object({ url: z.string(), category: z.number() }))
-                    .catch([])
-                    .parse(updatedData.igdbWebsites),
-                  expansions: gameExpansionSchema.array().catch([]).parse(updatedData.expansions),
-                  aggregatedRating: (updatedData.aggregatedRating as number | undefined) ?? null,
-                },
-              });
-            }
-          } catch (error) {
-            routesLogger.error(
-              { gameId: game.id, error },
-              "failed to prepare metadata update for game"
-            );
-            errorCount++;
-          }
-        }
-
-        if (updates.length > 0) {
-          try {
-            await storage.updateGamesBatch(updates);
-            updatedCount += updates.length;
-          } catch (error) {
-            routesLogger.error({ error }, "failed to execute batch update");
-            errorCount += updates.length;
-          }
+        if (await applyMetadataBatch(updates)) {
+          updatedCount += updates.length;
+        } else {
+          errorCount += updates.length;
         }
       }
 
@@ -2697,20 +2783,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           // uniqueness check and probe so equivalent paths can't collide.
           // nosemgrep: javascript.express.security.audit.express-path-join-resolve-traversal.express-path-join-resolve-traversal -- same as the create route: an arbitrary admin-supplied absolute path, not a filename joined onto a fixed destination
           updates.path = path.resolve(updates.path);
-          const clash = await storage.getRootFolderByPath(updates.path);
-          if (clash && clash.id !== id) {
-            return res.status(409).json({ error: "Another root folder already uses this path" });
-          }
-
-          // Re-probe on every path change so stale health from the old path
-          // is never carried over onto the new one.
-          const probe = await probeRootFolder(updates.path);
-          if (!probe.accessible) {
-            return res.status(400).json({
-              error: "Path is not accessible",
-              details: probe.error ?? "Path must exist and be a readable directory",
-            });
-          }
+          const check = await checkRootFolderPathChange(id, updates.path);
+          if ("failure" in check) return res.status(check.failure.status).json(check.failure.body);
+          const { probe } = check;
           const folder = await storage.updateRootFolder(id, updates);
           if (!folder) return res.status(404).json({ error: "Root folder not found" });
           const withHealth = await storage.updateRootFolderHealth(folder.id, {
@@ -3273,6 +3348,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
       throw error;
     }
   };
+  const readdirOrNull = async (dir: string): Promise<fs.Dirent[] | null> => {
+    try {
+      return await fs.promises.readdir(dir, { withFileTypes: true });
+    } catch (error) {
+      if (isExpectedFsError(error)) return null;
+      throw error;
+    }
+  };
+  const statOrNull = async (target: string) => {
+    try {
+      return await fs.promises.stat(target);
+    } catch (error) {
+      if (isExpectedFsError(error)) return null;
+      throw error;
+    }
+  };
+  const applyCategoryOverrides = async (files: ScannedGameFile[], gameId: string) => {
+    const overrides = new Map(
+      (await storage.getGameFiles(gameId))
+        .filter((f) => f.categoryOverridden)
+        .map((f) => [f.filePath, f.category])
+    );
+    for (const file of files) {
+      const override = overrides.get(file.path);
+      if (override) file.category = override;
+    }
+  };
   const isContained = (candidate: string, root: string) =>
     candidate === root || candidate.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
   /**
@@ -3322,21 +3424,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const files: ScannedGameFile[] = [];
         let truncated = false;
         const deadline = Date.now() + scanBudgets.timeBudgetMs;
+        const scanFileEntry = async (
+          name: string,
+          fullPath: string,
+          inheritedCategory?: DownloadCategory
+        ): Promise<ScannedGameFile | null> => {
+          const canonicalFile = await realpathOrNull(fullPath);
+          if (!canonicalFile || !isContained(canonicalFile, libraryRoot)) return null;
+          const stat = await statOrNull(canonicalFile);
+          if (!stat) return null;
+          const category = normalizeCategory(
+            inheritedCategory ?? categorizeDownload(path.parse(name).name).category
+          );
+          return { name, path: canonicalFile, category, size: stat.size };
+        };
+        const isOverBudget = () => files.length >= scanBudgets.maxFiles || Date.now() >= deadline;
         const walk = async (dir: string, inheritedCategory?: DownloadCategory): Promise<void> => {
           if (truncated) return;
           const canonicalDir = await realpathOrNull(dir);
           if (!canonicalDir || !isContained(canonicalDir, libraryRoot)) return;
-          let entries: fs.Dirent[];
-          try {
-            entries = await fs.promises.readdir(canonicalDir, { withFileTypes: true });
-          } catch (error) {
-            if (isExpectedFsError(error)) return;
-            throw error;
-          }
+          const entries = await readdirOrNull(canonicalDir);
+          if (!entries) return;
           for (const entry of entries) {
             // Stop traversing once a budget is exceeded; `truncated` short-circuits
             // every pending recursion level on the way back up the tree.
-            if (truncated || files.length >= scanBudgets.maxFiles || Date.now() >= deadline) {
+            if (truncated || isOverBudget()) {
               truncated = true;
               return;
             }
@@ -3348,32 +3460,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
               continue;
             }
             if (!entry.isFile()) continue;
-            const canonicalFile = await realpathOrNull(fullPath);
-            if (!canonicalFile || !isContained(canonicalFile, libraryRoot)) continue;
-            let stat: Awaited<ReturnType<typeof fs.promises.stat>>;
-            try {
-              stat = await fs.promises.stat(canonicalFile);
-            } catch (error) {
-              if (isExpectedFsError(error)) continue;
-              throw error;
-            }
-            const category = normalizeCategory(
-              inheritedCategory ?? categorizeDownload(path.parse(entry.name).name).category
-            );
-            files.push({ name: entry.name, path: canonicalFile, category, size: stat.size });
+            const scanned = await scanFileEntry(entry.name, fullPath, inheritedCategory);
+            if (scanned) files.push(scanned);
           }
         };
         await walk(scanRoot);
         // A category the user picked by hand wins over the folder/filename guess.
-        const overrides = new Map(
-          (await storage.getGameFiles(gameId))
-            .filter((f) => f.categoryOverridden)
-            .map((f) => [f.filePath, f.category])
-        );
-        for (const file of files) {
-          const override = overrides.get(file.path);
-          if (override) file.category = override;
-        }
+        await applyCategoryOverrides(files, gameId);
         return res.json({ files, truncated });
       } catch (error) {
         routesLogger.error({ error }, "error scanning game files");

@@ -1571,6 +1571,57 @@ async function shelvePendingAddons(userId: string, ledger: IntegrationRequest): 
   }
 }
 
+type CancelFailure = { status: number; error: string };
+
+/** Shelves the game of a cancellation that stopped before it got that far. */
+async function finishInterruptedCancel(userId: string, ledger: IntegrationRequest) {
+  const interrupted = await findGame(userId, ledger);
+  if (interrupted && !isAcquired(interrupted)) {
+    await storage.updateGameStatus(interrupted.id, { status: "shelved" });
+    await storage.updateGameSearchResultsAvailable(interrupted.id, false);
+  }
+  await storage.updateIntegrationRequest(userId, ledger.externalRequestId, {
+    errorMessage: null,
+  });
+}
+
+/** Stops the game's tracked downloads; returns why it could not, or null when all are stopped. */
+async function stopActiveDownloads(game: Game): Promise<CancelFailure | null> {
+  const downloads = await storage.getDownloadsByGameId(game.id);
+  const active = downloads.filter((download) =>
+    ACTIVE_DOWNLOAD_STATUSES.has(download.status.toLowerCase())
+  );
+  if (game.status === "downloading" && active.length === 0) {
+    return {
+      status: 409,
+      error: "Questarr reports an active download but cannot identify a tracked download to stop.",
+    };
+  }
+  for (const download of active) {
+    if (download.downloadHash.startsWith("questarr-add-")) {
+      return {
+        status: 409,
+        error:
+          "The download client is still confirming this download. Try cancelling again shortly.",
+      };
+    }
+    const downloader = await storage.getDownloader(download.downloaderId);
+    if (!downloader) {
+      return { status: 409, error: "The active download client is no longer configured." };
+    }
+    const removed = await DownloaderManager.removeDownload(
+      downloader,
+      download.downloadHash,
+      false
+    );
+    if (!removed.success) {
+      return { status: 502, error: "The active download could not be cancelled." };
+    }
+    await storage.updateGameDownloadStatus(download.id, "cancelled", "Cancelled through SeerrNG.");
+  }
+  return null;
+}
+
 seerrngRouter.post(
   "/requests/:externalRequestId/cancel",
   scope,
@@ -1583,14 +1634,7 @@ seerrngRouter.post(
         // Finish a cancellation that stopped before the game was shelved; the marker tells it
         // apart from a game someone wanted again afterwards.
         if (ledger.errorMessage === CANCEL_PENDING_MARKER) {
-          const interrupted = await findGame(userId, ledger);
-          if (interrupted && !isAcquired(interrupted)) {
-            await storage.updateGameStatus(interrupted.id, { status: "shelved" });
-            await storage.updateGameSearchResultsAvailable(interrupted.id, false);
-          }
-          await storage.updateIntegrationRequest(userId, ledger.externalRequestId, {
-            errorMessage: null,
-          });
+          await finishInterruptedCancel(userId, ledger);
         }
         return res.json(current);
       }
@@ -1600,43 +1644,8 @@ seerrngRouter.post(
 
       const game = await findGame(userId, ledger);
       if (game) {
-        const downloads = await storage.getDownloadsByGameId(game.id);
-        const active = downloads.filter((download) =>
-          ACTIVE_DOWNLOAD_STATUSES.has(download.status.toLowerCase())
-        );
-        if (game.status === "downloading" && active.length === 0) {
-          return res.status(409).json({
-            error:
-              "Questarr reports an active download but cannot identify a tracked download to stop.",
-          });
-        }
-        for (const download of active) {
-          if (download.downloadHash.startsWith("questarr-add-")) {
-            return res.status(409).json({
-              error:
-                "The download client is still confirming this download. Try cancelling again shortly.",
-            });
-          }
-          const downloader = await storage.getDownloader(download.downloaderId);
-          if (!downloader) {
-            return res
-              .status(409)
-              .json({ error: "The active download client is no longer configured." });
-          }
-          const removed = await DownloaderManager.removeDownload(
-            downloader,
-            download.downloadHash,
-            false
-          );
-          if (!removed.success) {
-            return res.status(502).json({ error: "The active download could not be cancelled." });
-          }
-          await storage.updateGameDownloadStatus(
-            download.id,
-            "cancelled",
-            "Cancelled through SeerrNG."
-          );
-        }
+        const failure = await stopActiveDownloads(game);
+        if (failure) return res.status(failure.status).json({ error: failure.error });
       }
       await shelvePendingAddons(userId, ledger);
       // An owned base game (the request only failed on its add-ons) keeps its library entry.

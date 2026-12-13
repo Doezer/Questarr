@@ -8,7 +8,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- **Non-root containers**: Questarr exited right after startup when the container ran as a user other than `questarr` (for example uid 568 on TrueNAS), because the server log could not be created in `/app`. The log now goes to `/app/data/server.log` in that case, and `LOG_FILE` sets the path explicitly.
+- **Non-root containers**: Questarr exited right after startup when the container ran as a user other than `questarr` (for example uid 568 on TrueNAS), because the server log could not be created in `/app`. The log now goes to `/app/data/server.log` in that case, and `LOG_FILE` sets the path explicitly. (#1541)
 
 ## [1.7.0] - 2026-12-13
 

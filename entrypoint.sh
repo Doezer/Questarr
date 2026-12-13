@@ -34,6 +34,11 @@ if [ "$(id -u)" != "0" ]; then
   if [ -z "$SQLITE_DB_PATH" ]; then
     export SQLITE_DB_PATH="/app/data/sqlite.db"
   fi
+  # The app directory belongs to the image user, so a different uid cannot create server.log
+  # there and the logger would fail at startup. Write the log to the data volume instead.
+  if [ -z "$LOG_FILE" ] && ! { [ -w /app/server.log ] || { [ ! -e /app/server.log ] && [ -w /app ]; }; }; then
+    export LOG_FILE="/app/data/server.log"
+  fi
   # A directory in SQLITE_DB_PATH means "sqlite.db inside it" (see server/db/sqlite-path.ts)
   _NR_DB_FILE="$SQLITE_DB_PATH"
   if [ -d "$_NR_DB_FILE" ]; then

@@ -39,6 +39,7 @@ import {
 } from "../shared/support-report.js";
 import { SUPPORT_WORKER_URL } from "../shared/support-config.js";
 import type { InsertNotification, NotificationPreferences, User } from "../shared/schema.js";
+import { getLogFilePath } from "./log-path.js";
 
 const ERROR_REPORT_COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes
 const LOG_CONTEXT_LINES = 150;
@@ -173,7 +174,7 @@ export async function sendPendingReport(
 
 async function buildScrubbedLogBundle(): Promise<{ logs: string; lineCount: number }> {
   try {
-    const logPath = path.resolve(process.cwd(), "server.log");
+    const logPath = getLogFilePath();
     const lines = await readLastLogLines(logPath, LOG_CONTEXT_LINES);
     return { logs: scrubLogLines(lines), lineCount: lines.length };
   } catch (err) {
@@ -190,7 +191,7 @@ async function buildScrubbedLogBundle(): Promise<{ logs: string; lineCount: numb
 async function buildDiagnosticsSection(): Promise<{ block: string; lines: string[] }> {
   let lines: string[] = [];
   try {
-    const logPath = path.resolve(process.cwd(), "server.log");
+    const logPath = getLogFilePath();
     lines = await readLastLogLines(logPath, DIAGNOSTICS_LOG_LINES).catch(() => []);
     return {
       block: formatDiagnosticsBlock(await buildDiagnosticsSnapshot({ logLines: lines })),

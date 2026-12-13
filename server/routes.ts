@@ -77,6 +77,7 @@ import {
 } from "./downloaders/debug-logging.js";
 import { z } from "zod";
 import { routesLogger } from "./logger.js";
+import { getLogFilePath } from "./log-path.js";
 import { getPendingReport, sendPendingReport } from "./error-telemetry.js";
 import { buildDiagnosticsSnapshot, formatDiagnosticsBlock } from "./diagnostics.js";
 import { scanBudgets } from "./scan-limits.js";
@@ -1371,7 +1372,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         typeof req.query.limit === "string" ? Number.parseInt(req.query.limit, 10) : 1000;
       const limit = Number.isNaN(rawLimit) || rawLimit < 1 ? 1000 : Math.min(rawLimit, 5000);
 
-      const logPath = path.resolve(process.cwd(), "server.log");
+      const logPath = getLogFilePath();
 
       let stat: fs.Stats;
       try {
@@ -1397,7 +1398,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // submissions (see server/diagnostics.ts). Returns the rendered text block.
   app.get("/api/diagnostics", authenticateToken, async (req, res) => {
     try {
-      const logPath = path.resolve(process.cwd(), "server.log");
+      const logPath = getLogFilePath();
       const logLines = await readLastLogLines(logPath, 1000).catch(() => [] as string[]);
       const snapshot = await buildDiagnosticsSnapshot({ logLines, userId: req.user!.id });
       return res.json({ report: formatDiagnosticsBlock(snapshot) });

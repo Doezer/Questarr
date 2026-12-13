@@ -1624,8 +1624,8 @@ export class ImportManager {
   }
 
   /** The archive resolution of a download, or null when auto-unpacking is off. */
-  private async resolveArchiveIfEnabled(autoUnpack: boolean, localPath: string) {
-    return autoUnpack ? await this.resolveArchive(localPath) : null;
+  private async resolveConfiguredArchive(config: { autoUnpack: boolean }, localPath: string) {
+    return config.autoUnpack ? await this.resolveArchive(localPath) : null;
   }
 
   /** Options for planning an import; a download still to extract is planned as a directory. */
@@ -1670,7 +1670,7 @@ export class ImportManager {
 
       if (await this.holdForSecurityScan(downloadId, game, localPath, config.libraryRoot)) return;
 
-      const archiveResolution = await this.resolveArchiveIfEnabled(config.autoUnpack, localPath);
+      const archiveResolution = await this.resolveConfiguredArchive(config, localPath);
       const needsExtraction = !!archiveResolution && !archiveResolution.alreadyExtracted;
 
       const strategy = new PCImportStrategy(await this.pathService.getConfiguredRoots());

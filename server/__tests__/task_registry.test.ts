@@ -66,6 +66,21 @@ describe("task registry", () => {
     expect(status.nextRunAt).not.toBeNull();
   });
 
+  it("records a skipped run with its reason instead of a plain success", async () => {
+    registerTask({
+      name: "t",
+      title: "T",
+      description: "",
+      intervalMs: HOUR,
+      run: () => Promise.resolve({ skipped: true, message: "nothing due" }),
+    });
+    await executeTask("t", "manual");
+    const status = getTaskStatus("t")!;
+    expect(status.lastResult).toBe("skipped");
+    expect(status.lastMessage).toBe("nothing due");
+    expect(status.lastError).toBeNull();
+  });
+
   it("refuses to run a task that is already running", async () => {
     let release!: () => void;
     registerTask({

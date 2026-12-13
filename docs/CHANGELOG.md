@@ -34,6 +34,10 @@ All notable changes to this project will be documented in this file.
 - **Steam Web API key in Settings**: the key for the library import, the play-time sync and the achievements can now be saved in **Settings → Steam** instead of only through `STEAM_API_KEY`. It is stored encrypted, never shown again, and overrides the environment variable until you remove it.
 - **Persistent classification cache**: release verdicts are now kept in the database as well as in memory (7 days, 20,000 rows, pruned hourly), for every classification mode and for the historical Jev check, so a restart or a Docker update no longer repeats paid cloud calls. A new model, provider endpoint or model, mode, confidence bar or pipeline version never reuses an older verdict, a failing layer's answer is never stored, and **Settings → Release classification → Clear classification cache** empties it (Questarr-mgmt#59).
 
+### Fixed
+
+- **Auto search task reports when nothing was searched**: when every user's own **Search interval** (Settings) has not elapsed yet, a run of **System Tasks → Auto search** no longer shows a plain "Success". It shows a "Skipped" result with the reason and the time until the next search, and the task description now explains the difference between the task schedule and the per-user interval. A manual run still respects the interval (#1533).
+
 ## [1.6.0] - 2026-10-31
 
 ### Added

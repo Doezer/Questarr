@@ -56,7 +56,12 @@ import {
 } from "../shared/version-utils.js";
 import { decideUpgrade, type UpgradeDecision } from "../shared/upgrade-decision.js";
 import { rssService } from "./rss.js";
-import { registerTask, startTaskScheduler, type TaskDefinition } from "./task-registry.js";
+import {
+  registerTask,
+  startTaskScheduler,
+  type TaskDefinition,
+  type TaskSkipOutcome,
+} from "./task-registry.js";
 import {
   activePreferredGroupFormat,
   isAutoEligible,
@@ -812,7 +817,8 @@ function registerCronTasks(): void {
     {
       name: "auto-search",
       title: "Auto search",
-      description: "Search indexers for wanted games and grab matching releases.",
+      description:
+        "Search indexers for wanted games and grab matching releases. The task checks on this schedule, but each user is only searched once their own Search interval (Settings) has elapsed.",
       intervalMs: AUTO_SEARCH_CHECK_INTERVAL_MS,
       runOnStartup: true,
       run: checkAutoSearch,
@@ -2447,8 +2453,11 @@ async function tryGrabCompanionUpdate(input: {
  * user's release filters (global blacklist, preferred groups, platform, download rules)
  * before notifying or auto-downloading.
  */
-export async function checkAutoSearch() {
+export async function checkAutoSearch(): Promise<TaskSkipOutcome | undefined> {
   igdbLogger.debug("Checking auto-search for wanted games...");
+  let usersSearched = 0;
+  let usersOnCooldown = 0;
+  let nextEligibleAt: number | null = null;
 
   try {
     // Get wanted games grouped by user directly from storage (optimized)
@@ -2478,8 +2487,13 @@ export async function checkAutoSearch() {
         const intervalMs = settings.searchIntervalHours * 60 * 60 * 1000;
 
         if (timeSinceLastSearch < intervalMs) {
+          usersOnCooldown++;
+          const eligibleAt = lastSearch + intervalMs;
+          nextEligibleAt =
+            nextEligibleAt === null ? eligibleAt : Math.min(nextEligibleAt, eligibleAt);
           continue;
         }
+        usersSearched++;
 
         // Games are already filtered for wanted and not hidden by the storage query
         const wantedGames = userGames;
@@ -3051,11 +3065,29 @@ export async function checkAutoSearch() {
         igdbLogger.error({ userId, error }, "Error processing auto-search for user");
       }
     }
+    // Every user was held back by their own "Search interval" setting, so no indexer was
+    // queried. Report that instead of a plain success.
+    if (usersSearched === 0 && usersOnCooldown > 0 && nextEligibleAt !== null) {
+      return {
+        skipped: true,
+        message: formatAutoSearchCooldownMessage(nextEligibleAt - Date.now()),
+      };
+    }
+    return undefined;
   } catch (error) {
     igdbLogger.error({ error }, "Error in checkAutoSearch");
     // Let the task registry record the run as failed.
     throw error;
   }
+}
+
+function formatAutoSearchCooldownMessage(remainingMs: number): string {
+  const minutes = Math.max(1, Math.ceil(remainingMs / 60_000));
+  const remaining =
+    minutes < 60
+      ? `${minutes} min`
+      : `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`;
+  return `No indexer was queried: every user's Search interval (Settings) has not elapsed yet. Next search is due in about ${remaining}.`;
 }
 
 export async function checkXrelReleases() {

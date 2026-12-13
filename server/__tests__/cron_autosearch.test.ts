@@ -358,9 +358,14 @@ describe("Cron - checkAutoSearch", () => {
     };
     mockGetUserSettings.mockResolvedValue(settings);
 
-    await checkAutoSearch();
+    const outcome = await checkAutoSearch();
 
     expect(mockSearchAllIndexers).not.toHaveBeenCalled();
+    // the task must report a skip with the reason, not a plain success
+    expect(outcome).toEqual({
+      skipped: true,
+      message: expect.stringContaining("Search interval"),
+    });
   });
 
   it("should search if interval has passed", async () => {
@@ -375,9 +380,10 @@ describe("Cron - checkAutoSearch", () => {
     };
     mockGetUserSettings.mockResolvedValue(settings);
 
-    await checkAutoSearch();
+    const outcome = await checkAutoSearch();
 
     expect(mockSearchAllIndexers).toHaveBeenCalled();
+    expect(outcome).toBeUndefined();
   });
 
   it("should not notify updates for wanted games", async () => {

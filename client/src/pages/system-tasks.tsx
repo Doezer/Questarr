@@ -18,8 +18,9 @@ interface SystemTask {
   lastStartedAt: number | null;
   lastFinishedAt: number | null;
   lastDurationMs: number | null;
-  lastResult: "success" | "error" | null;
+  lastResult: "success" | "error" | "skipped" | null;
   lastError: string | null;
+  lastMessage: string | null;
   nextRunAt: number | null;
 }
 
@@ -64,6 +65,14 @@ function ResultBadge({ task }: Readonly<{ task: SystemTask }>) {
       <Badge className="gap-1 border-emerald-700/50 bg-emerald-900/40 text-emerald-400">
         <CheckCircle className="h-3 w-3" aria-hidden="true" />
         Success
+      </Badge>
+    );
+  }
+  if (task.lastResult === "skipped") {
+    return (
+      <Badge className="gap-1 border-amber-700/50 bg-amber-900/40 text-amber-400">
+        <Clock className="h-3 w-3" aria-hidden="true" />
+        Skipped
       </Badge>
     );
   }
@@ -199,6 +208,9 @@ export default function SystemTasksPage() {
                   {task.lastError && (
                     <p className="mt-2 break-words text-xs text-red-400">{task.lastError}</p>
                   )}
+                  {task.lastResult === "skipped" && task.lastMessage && (
+                    <p className="mt-2 break-words text-xs text-amber-400">{task.lastMessage}</p>
+                  )}
                   <Button
                     className="mt-3 h-11 w-full"
                     variant="secondary"
@@ -241,6 +253,11 @@ export default function SystemTasksPage() {
                         <p className="text-xs text-muted-foreground">{task.description}</p>
                         {task.lastError && (
                           <p className="mt-1 break-words text-xs text-red-400">{task.lastError}</p>
+                        )}
+                        {task.lastResult === "skipped" && task.lastMessage && (
+                          <p className="mt-1 break-words text-xs text-amber-400">
+                            {task.lastMessage}
+                          </p>
                         )}
                       </td>
                       <td className="px-4 py-3 text-slate-300">

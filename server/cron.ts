@@ -812,7 +812,8 @@ function registerCronTasks(): void {
     {
       name: "auto-search",
       title: "Auto search",
-      description: "Search indexers for wanted games and grab matching releases.",
+      description:
+        "Search indexers for wanted games and grab matching releases. The task checks on this schedule, but each user is only searched once their own Search interval (Settings) has elapsed.",
       intervalMs: AUTO_SEARCH_CHECK_INTERVAL_MS,
       runOnStartup: true,
       run: checkAutoSearch,
@@ -2449,6 +2450,10 @@ async function tryGrabCompanionUpdate(input: {
  */
 export async function checkAutoSearch() {
   igdbLogger.debug("Checking auto-search for wanted games...");
+  let usersSearched = 0;
+  let usersOnCooldown = 0;
+  let usersFailed = 0;
+  let nextEligibleAt: number | null = null;
 
   try {
     // Get wanted games grouped by user directly from storage (optimized)
@@ -2478,8 +2483,13 @@ export async function checkAutoSearch() {
         const intervalMs = settings.searchIntervalHours * 60 * 60 * 1000;
 
         if (timeSinceLastSearch < intervalMs) {
+          usersOnCooldown++;
+          const eligibleAt = lastSearch + intervalMs;
+          nextEligibleAt =
+            nextEligibleAt === null ? eligibleAt : Math.min(nextEligibleAt, eligibleAt);
           continue;
         }
+        usersSearched++;
 
         // Games are already filtered for wanted and not hidden by the storage query
         const wantedGames = userGames;
@@ -3048,14 +3058,35 @@ export async function checkAutoSearch() {
         // Update last search time
         await storage.updateUserSettings(userId, { lastAutoSearch: new Date() });
       } catch (error) {
+        usersFailed++;
         igdbLogger.error({ userId, error }, "Error processing auto-search for user");
       }
     }
+    // Every user was held back by their own "Search interval" setting, so no indexer was
+    // queried. Report that instead of a plain success.
+    if (
+      usersSearched === 0 &&
+      usersFailed === 0 &&
+      usersOnCooldown > 0 &&
+      nextEligibleAt !== null
+    ) {
+      return {
+        skipped: true,
+        message: formatAutoSearchCooldownMessage(nextEligibleAt),
+      };
+    }
+    return undefined;
   } catch (error) {
     igdbLogger.error({ error }, "Error in checkAutoSearch");
     // Let the task registry record the run as failed.
     throw error;
   }
+}
+
+function formatAutoSearchCooldownMessage(nextEligibleAt: number): string {
+  // An absolute time stays correct however long the message is displayed afterwards.
+  const dueAt = new Date(nextEligibleAt).toISOString().slice(0, 16).replace("T", " ");
+  return `No indexer was queried: every user's Search interval (Settings) has not elapsed yet. The next search is due after ${dueAt} UTC.`;
 }
 
 export async function checkXrelReleases() {

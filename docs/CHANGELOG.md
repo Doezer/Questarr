@@ -120,6 +120,10 @@ All notable changes to this project will be documented in this file.
 
 - Dependency updates: #1297, #1298, #1299, #1313, #1319, #1321, #1328, #1329, #1330, #1327, #1332, #1333, #1334, #1465, #1467, #1468, #1472, #1475, #1514, #1522.
 
+### Fixed
+
+- **Auto search task reports when nothing was searched**: when every user's own **Search interval** (Settings) has not elapsed yet, a run of **System Tasks → Auto search** no longer shows a plain "Success". It shows a "Skipped" result with the reason and the time until the next search, and the task description now explains the difference between the task schedule and the per-user interval. A manual run still respects the interval (#1533).
+
 ## [1.6.0] - 2026-10-31
 
 ### Added

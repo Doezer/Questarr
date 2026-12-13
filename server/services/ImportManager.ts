@@ -1498,48 +1498,157 @@ export class ImportManager {
     }
   }
 
+  /**
+   * A download whose game row is gone: parks it for the user to pick a game.
+   */
+  private async flagGameLinkRequired(downloadId: string): Promise<void> {
+    logger.error({ downloadId }, "[ImportManager] Game not found for download");
+    // "error" is a dead end: unlike "manual_review_required", nothing ever
+    // re-polls or surfaces it in the UI (getDownloadingGameDownloads only
+    // selects status="downloading", and getPendingImportReviews only
+    // selects "manual_review_required") - a download that lands here would
+    // sit invisibly forever even if the underlying issue (e.g. a
+    // transiently missing game row) was momentary.
+    //
+    // This is deliberately its own status rather than "manual_review_required":
+    // that review flow (ImportReviewModal) only ever asks the user to confirm
+    // source/destination paths for an *existing* game — it has no way to
+    // recover from there being no game to import into at all. "game_link_required"
+    // is surfaced separately so the user is prompted to pick the right game first;
+    // relinking (POST /api/imports/:id/link) then drops the download back into the
+    // normal "manual_review_required" path-review flow once a game is attached.
+    await this.storage.updateGameDownloadStatus(
+      downloadId,
+      GAME_LINK_REQUIRED_STATUS,
+      "This download's linked game could not be found — select a game to continue importing it."
+    );
+  }
+
+  /**
+   * Scans the download; when the scan blocks or cannot finish, the import stops here.
+   * Returns true when the import was held back (quarantined or sent to manual review).
+   */
+  private async holdForSecurityScan(
+    downloadId: string,
+    game: Game,
+    localPath: string,
+    libraryRoot: string | undefined
+  ): Promise<boolean> {
+    const scanResult = await this.securityScanService.scan(localPath);
+    if (scanResult.blocked) {
+      await this.quarantineDownload(
+        downloadId,
+        game,
+        localPath,
+        scanResult,
+        libraryRoot || "/data"
+      );
+      return true;
+    }
+    if (scanResult.incomplete) {
+      // Not a detection, so the files stay where the client put them (seeding
+      // keeps working); the user decides from Pending Manual Imports.
+      logger.warn(
+        { downloadId, gameTitle: game.title, reason: scanResult.reason },
+        "[ImportManager] Security scan incomplete, holding the import for manual review"
+      );
+      await this.storage.updateGameDownloadStatus(
+        downloadId,
+        "manual_review_required",
+        scanResult.reason ?? "Security scan could not examine every file"
+      );
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * The download and its game, when there is something to import: a missing download is
+   * dropped, a missing game asks the user to pick one, and a disabled post-processing completes it.
+   */
+  private async loadQueuedImport(downloadId: string) {
+    const download = await this.storage.getGameDownload(downloadId);
+    if (!download) {
+      logger.warn({ downloadId }, "[ImportManager] Download not found");
+      return null;
+    }
+    const queuedGame = await this.storage.getGame(download.gameId);
+    if (!queuedGame) {
+      await this.flagGameLinkRequired(downloadId);
+      return null;
+    }
+    const queuedConfig = await this.storage.getImportConfig(queuedGame.userId ?? undefined);
+    if (!queuedConfig.enablePostProcessing) {
+      logger.info({ downloadId }, "[ImportManager] Post-processing disabled, skipping");
+      await this.storage.updateGameDownloadStatus(downloadId, "completed");
+      return null;
+    }
+    return { download, queuedGame };
+  }
+
+  /**
+   * The local path of a finished download, checked to sit inside the configured downloader
+   * roots and to be readable; null when it is not (the download is then already flagged).
+   */
+  private async resolveVerifiedLocalPath(
+    downloadId: string,
+    remoteDownloadPath: string,
+    downloaderId: string,
+    game: Game
+  ): Promise<string | null> {
+    const resolved = await this.resolveLocalPath(remoteDownloadPath, downloaderId);
+    const localPath = resolved.localPath;
+    const downloaderName = resolved.downloaderName;
+
+    // Before even probing for existence: verifyLocalPath's fs.pathExists() call
+    // below would otherwise leak whether an out-of-root path exists on disk to
+    // an import flow that should never have been allowed to look at it at all.
+    await assertWithinRoots(
+      localPath,
+      await this.pathService.getConfiguredRoots(),
+      "Refusing to process a path outside the configured downloader roots"
+    );
+
+    logger.debug({ localPath }, "[ImportManager] Checking path accessibility");
+    if (
+      !(await this.verifyLocalPath(downloadId, localPath, {
+        downloaderName,
+        remoteDownloadPath,
+        gameTitle: game.title,
+        userId: game.userId ?? undefined,
+      }))
+    ) {
+      return null;
+    }
+    return localPath;
+  }
+
+  /** The archive resolution of a download, or null when auto-unpacking is off. */
+  private async resolveArchiveIfEnabled(autoUnpack: boolean, localPath: string) {
+    return autoUnpack ? await this.resolveArchive(localPath) : null;
+  }
+
+  /** Options for planning an import; a download still to extract is planned as a directory. */
+  private planOptions(
+    download: NonNullable<Awaited<ReturnType<IStorage["getGameDownload"]>>>,
+    pendingArchive: { isDirectorySource: boolean } | null
+  ) {
+    return {
+      ...(pendingArchive && !pendingArchive.isDirectorySource ? { treatAsDirectory: true } : {}),
+      downloadTitle: download.downloadTitle,
+      releaseCategory: (download.category ||
+        inferReleaseCategory(download.downloadTitle || "")) as DownloadCategory,
+    };
+  }
+
   private async runImport(
     downloadId: string,
     remoteDownloadPath: string,
     password?: string
   ): Promise<void> {
-    const download = await this.storage.getGameDownload(downloadId);
-    if (!download) {
-      logger.warn({ downloadId }, "[ImportManager] Download not found");
-      return;
-    }
-
-    const queuedGame = await this.storage.getGame(download.gameId);
-    if (!queuedGame) {
-      logger.error({ downloadId }, "[ImportManager] Game not found for download");
-      // "error" is a dead end: unlike "manual_review_required", nothing ever
-      // re-polls or surfaces it in the UI (getDownloadingGameDownloads only
-      // selects status="downloading", and getPendingImportReviews only
-      // selects "manual_review_required") - a download that lands here would
-      // sit invisibly forever even if the underlying issue (e.g. a
-      // transiently missing game row) was momentary.
-      //
-      // This is deliberately its own status rather than "manual_review_required":
-      // that review flow (ImportReviewModal) only ever asks the user to confirm
-      // source/destination paths for an *existing* game — it has no way to
-      // recover from there being no game to import into at all. "game_link_required"
-      // is surfaced separately so the user is prompted to pick the right game first;
-      // relinking (POST /api/imports/:id/link) then drops the download back into the
-      // normal "manual_review_required" path-review flow once a game is attached.
-      await this.storage.updateGameDownloadStatus(
-        downloadId,
-        GAME_LINK_REQUIRED_STATUS,
-        "This download's linked game could not be found — select a game to continue importing it."
-      );
-      return;
-    }
-
-    const queuedConfig = await this.storage.getImportConfig(queuedGame.userId ?? undefined);
-    if (!queuedConfig.enablePostProcessing) {
-      logger.info({ downloadId }, "[ImportManager] Post-processing disabled, skipping");
-      await this.storage.updateGameDownloadStatus(downloadId, "completed");
-      return;
-    }
+    const queued = await this.loadQueuedImport(downloadId);
+    if (!queued) return;
+    const { download, queuedGame } = queued;
 
     // One import at a time per game: a second one must not land in a folder the first is
     // still replacing, or be swept away when the first rolls back.
@@ -1551,58 +1660,17 @@ export class ImportManager {
       const config = await this.storage.getImportConfig(game.userId ?? undefined);
       await this.storage.updateGameDownloadStatus(downloadId, "unpacking");
 
-      const resolved = await this.resolveLocalPath(remoteDownloadPath, download.downloaderId);
-      const localPath = resolved.localPath;
-      const downloaderName = resolved.downloaderName;
-
-      // Before even probing for existence: verifyLocalPath's fs.pathExists() call
-      // below would otherwise leak whether an out-of-root path exists on disk to
-      // an import flow that should never have been allowed to look at it at all.
-      await assertWithinRoots(
-        localPath,
-        await this.pathService.getConfiguredRoots(),
-        "Refusing to process a path outside the configured downloader roots"
+      const localPath = await this.resolveVerifiedLocalPath(
+        downloadId,
+        remoteDownloadPath,
+        download.downloaderId,
+        game
       );
+      if (!localPath) return;
 
-      logger.debug({ localPath }, "[ImportManager] Checking path accessibility");
-      if (
-        !(await this.verifyLocalPath(downloadId, localPath, {
-          downloaderName,
-          remoteDownloadPath,
-          gameTitle: game.title,
-          userId: game.userId ?? undefined,
-        }))
-      ) {
-        return;
-      }
+      if (await this.holdForSecurityScan(downloadId, game, localPath, config.libraryRoot)) return;
 
-      const scanResult = await this.securityScanService.scan(localPath);
-      if (scanResult.blocked) {
-        await this.quarantineDownload(
-          downloadId,
-          game,
-          localPath,
-          scanResult,
-          config.libraryRoot || "/data"
-        );
-        return;
-      }
-      if (scanResult.incomplete) {
-        // Not a detection, so the files stay where the client put them (seeding
-        // keeps working); the user decides from Pending Manual Imports.
-        logger.warn(
-          { downloadId, gameTitle: game.title, reason: scanResult.reason },
-          "[ImportManager] Security scan incomplete, holding the import for manual review"
-        );
-        await this.storage.updateGameDownloadStatus(
-          downloadId,
-          "manual_review_required",
-          scanResult.reason ?? "Security scan could not examine every file"
-        );
-        return;
-      }
-
-      const archiveResolution = config.autoUnpack ? await this.resolveArchive(localPath) : null;
+      const archiveResolution = await this.resolveArchiveIfEnabled(config.autoUnpack, localPath);
       const needsExtraction = !!archiveResolution && !archiveResolution.alreadyExtracted;
 
       const strategy = new PCImportStrategy(await this.pathService.getConfiguredRoots());
@@ -1627,14 +1695,14 @@ export class ImportManager {
         game,
         config.importPlatformIds
       );
-      const plan = await strategy.planImport(localPath, game, libraryRoot, config, platformDir, {
-        ...(needsExtraction && !archiveResolution!.isDirectorySource
-          ? { treatAsDirectory: true }
-          : {}),
-        downloadTitle: download.downloadTitle,
-        releaseCategory: (download.category ||
-          inferReleaseCategory(download.downloadTitle || "")) as DownloadCategory,
-      });
+      const plan = await strategy.planImport(
+        localPath,
+        game,
+        libraryRoot,
+        config,
+        platformDir,
+        this.planOptions(download, needsExtraction ? archiveResolution : null)
+      );
 
       // A new full release of a game that already has files in the library replaces them
       // when the user turned that on. Add-ons (DLC, updates, extras) never do.

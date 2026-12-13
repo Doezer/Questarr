@@ -56,12 +56,7 @@ import {
 } from "../shared/version-utils.js";
 import { decideUpgrade, type UpgradeDecision } from "../shared/upgrade-decision.js";
 import { rssService } from "./rss.js";
-import {
-  registerTask,
-  startTaskScheduler,
-  type TaskDefinition,
-  type TaskSkipOutcome,
-} from "./task-registry.js";
+import { registerTask, startTaskScheduler, type TaskDefinition } from "./task-registry.js";
 import {
   activePreferredGroupFormat,
   isAutoEligible,
@@ -2453,7 +2448,7 @@ async function tryGrabCompanionUpdate(input: {
  * user's release filters (global blacklist, preferred groups, platform, download rules)
  * before notifying or auto-downloading.
  */
-export async function checkAutoSearch(): Promise<TaskSkipOutcome | undefined> {
+export async function checkAutoSearch() {
   igdbLogger.debug("Checking auto-search for wanted games...");
   let usersSearched = 0;
   let usersOnCooldown = 0;
@@ -3082,12 +3077,13 @@ export async function checkAutoSearch(): Promise<TaskSkipOutcome | undefined> {
 }
 
 function formatAutoSearchCooldownMessage(remainingMs: number): string {
-  const minutes = Math.max(1, Math.ceil(remainingMs / 60_000));
-  const remaining =
-    minutes < 60
-      ? `${minutes} min`
-      : `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`;
-  return `No indexer was queried: every user's Search interval (Settings) has not elapsed yet. Next search is due in about ${remaining}.`;
+  const totalMinutes = Math.max(1, Math.ceil(remainingMs / 60_000));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  const parts: string[] = [];
+  if (hours > 0) parts.push(`${hours} h`);
+  if (minutes > 0) parts.push(`${minutes} min`);
+  return `No indexer was queried: every user's Search interval (Settings) has not elapsed yet. Next search is due in about ${parts.join(" ")}.`;
 }
 
 export async function checkXrelReleases() {

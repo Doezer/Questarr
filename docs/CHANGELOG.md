@@ -82,6 +82,7 @@ All notable changes to this project will be documented in this file.
 - **Needs Review**: manual IGDB search results are ordered by how well they match, and bracketed years, id tags and a trailing "-Men" no longer confuse the score (#1335).
 - **Add Game search**: when undated games are hidden, an announced game with no release date (for example a TBA remake) still shows if its title contains every word you typed; loosely related undated entries stay hidden (#1535).
 - **Phones**: the sort menu and the Steam key field no longer cut off their text on narrow screens (#1537).
+- **Backlog quests** count a game that goes straight from Wanted (or any other status) to Completed; only a game added directly as Completed is ignored (#1536).
 - **Dates and time zones**: IGDB release dates are formatted in UTC, so games no longer land a day early west of UTC (#1470, thanks to @mrbolton93).
 - **IGDB platform discovery** no longer breaks on platform names with punctuation (#1454, thanks to @mrbolton93).
 - **Download dialog**: ticked updates are tracked by release, so fresh results can no longer shift a tick onto another (even blacklisted) release.

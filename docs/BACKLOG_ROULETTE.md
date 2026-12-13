@@ -69,6 +69,6 @@ If you would rather be handed a goal than draw one, Questarr offers a few quests
 | **Retro Explorer**   | Month  | Play or finish a game released before 2005.                     |
 | **Monthly Finisher** | Month  | Finish 2 games from your backlog.                               |
 
-Each period gets up to two quests, and reloading the page does not change them. Progress follows your status changes and play sessions. A quest ends as **Completed**, or as **Missed** once its period is over, and stays in the history (the latest 30). Completing quests earns medals (Sprinter, Backlog Slayer, Retro Explorer, and Regular for five quests), and the card shows how much of the month's backlog you have cleared. Collapse the card to a single line if you prefer.
+Each period gets up to two quests, and reloading the page does not change them. Progress follows your status changes and play sessions. A game counts as finished when it moves to **Completed** from any other status, even straight from **Wanted**; a game added directly as **Completed** does not count. A quest ends as **Completed**, or as **Missed** once its period is over, and stays in the history (the latest 30). Completing quests earns medals (Sprinter, Backlog Slayer, Retro Explorer, and Regular for five quests), and the card shows how much of the month's backlog you have cleared. Collapse the card to a single line if you prefer.
 
 Turn the quests, medals and backlog progress off in **Settings → General → Backlog quests**.

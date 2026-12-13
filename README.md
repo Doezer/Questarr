@@ -8,6 +8,7 @@ A video game management application inspired by the -Arr apps (Sonarr, Radarr, P
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/doezer/questarr?logo=docker&logoColor=white)](https://hub.docker.com/r/doezer/questarr)
 [![GHCR](https://img.shields.io/badge/ghcr.io-questarr-blue?logo=github&logoColor=white)](https://github.com/Doezer/Questarr/pkgs/container/questarr)
+[![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/questarr)](https://artifacthub.io/packages/search?repo=questarr)
 [![License](https://img.shields.io/github/license/Doezer/Questarr)](https://github.com/Doezer/Questarr/blob/main/COPYING)
 [![GitHub release](https://img.shields.io/github/v/release/Doezer/Questarr)](https://github.com/Doezer/Questarr/releases)
 [![GitHub release date](https://img.shields.io/github/release-date/Doezer/Questarr)](https://github.com/Doezer/Questarr/releases)
@@ -39,331 +40,55 @@ A video game management application inspired by the -Arr apps (Sonarr, Radarr, P
 
 ## Table of Contents
 
-- [Questarr](#questarr)
-  - [Table of Contents](#table-of-contents)
-  - [List of features](#list-of-features)
-  - [Installation](#installation)
-  - [Screenshots](#screenshots)
-  - [Release classification](#release-classification)
-  - [Tech Stack](#tech-stack)
-  - [Configuration](#configuration)
-  - [Roadmap](#roadmap)
-  - [Troubleshooting](#troubleshooting)
-  - [Project Security \& Documentation](#project-security--documentation)
-  - [Contributing](#contributing)
-  - [License](#license)
-  - [Acknowledgments](#acknowledgments)
+- [What Questarr does](#what-questarr-does)
+- [Install](#install)
+- [Screenshots](#screenshots)
+- [Release classification](#release-classification)
+- [Tech Stack](#tech-stack)
+- [Roadmap](#roadmap)
+- [Troubleshooting](#troubleshooting)
+- [Contributing](#contributing)
+- [License](#license)
 
-## List of features
+## What Questarr does
 
-| Feature                     | Description                                                                                                                                                                                                                                                                                                                                                                            |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Backlog management**      | Track game status, ratings, notes, and your play journal. Keep [personal screenshots](docs/PERSONAL_SCREENSHOTS.md) in each game’s Media gallery. Use [Backlog roulette](docs/BACKLOG_ROULETTE.md) to pick a game from Library or Playing. Group games into manual or smart **Collections**.                                                                                           |
-| **Game Discovery**          | Browse IGDB, RSS, and xREL.to, manage ratings and visibility from game details, sync your Steam wishlist, or discover games on disk with [Library Import](docs/LIBRARY_IMPORT.md).                                                                                                                                                                                                     |
-| **Search & Filter**         | Find games by genre, platform, and keyword, with automatic search until a release is found, plus release blacklisting, [release scoring](docs/API.md#release-scoring) with custom formats, and preferred platforms. Settings → Appearance → Platforms scopes the app to your chosen platforms, with optional filters to hide shelved/owned games and age-restricted or erotic content. |
-| **Download Management**     | Automate downloads and [library imports](docs/LIBRARY_IMPORT.md), with archive updates that preserve unrelated installed files, manual review, optional security scanning, and experimental AI matching.                                                                                                                                                                               |
-| **Release Classification**  | A manually trained local machine-learning model tells the game from the patch, DLC, crack-only or demo release. The local model ships with Questarr and runs offline, no key needed. See [Release classification](#release-classification).                                                                                                                                            |
-| **Real-time Notifications** | Choose in-app and [Apprise alerts](docs/NOTIFICATIONS.md) to know when a game is out, an auto-download has fired...                                                                                                                                                                                                                                                                    |
-| **Rich Game Metadata**      | Game details enriched with IGDB, Steam, PCGamingWiki, ProtonDB and NexusMods. See time to beat, trending mods and ratings.                                                                                                                                                                                                                                                             |
-| **Statistics**              | Visualize collection statistics with Discord sharing support. 🚧                                                                                                                                                                                                                                                                                                                       |
-| **Security Focused**        | Security first design, SSL support, and [OpenSSF certified](https://www.bestpractices.dev/projects/13450) — see [SECURITY.md](docs/SECURITY.md) for the full process.                                                                                                                                                                                                                  |
-| **Integrations**            | One-click install on UNRAID, ZimaOS, CasaOS, Umbrel and Cosmos Cloud, a Home Assistant add-on, a Windows installer, a Linux tarball with a systemd service, a macOS tarball with a launchd agent, and a Helm chart for Kubernetes, plus a [Playnite extension](extensions/playnite-questarr/README.md) to sync your library and request games from the couch. 🚧                                                                                                     |
-| **Design**                  | Clean, minimalist, dark-first UI built with mobile usage in mind.                                                                                                                                                                                                                                                                                                                      |
+- **Track your backlog**: status, ratings, notes and a play journal for every game, plus collections, your own tags, [personal screenshots](docs/PERSONAL_SCREENSHOTS.md), [play time](docs/PLAY_TIME.md) with backlog burn-down, [Backlog roulette](docs/BACKLOG_ROULETTE.md) and weekly and monthly quests.
+- **Discover games**: browse IGDB, [RSS feeds](docs/RSS.md) (FitGirl and DODI included) and xREL.to, import your Steam wishlist and [library](docs/STEAM_LIBRARY.md), get [**Recommended for You**](docs/DISCOVER.md) picks, or find games already on disk with [Library Import](docs/LIBRARY_IMPORT.md).
+- **Find and download releases**: search your Torznab/Newznab indexers (or sync them from [Prowlarr](docs/INDEXERS.md)), score releases, auto-search until one appears, send it to your download client, and import the result into your library. Owned games can [upgrade themselves](docs/UPDATES.md) when a newer version is released.
+- **Use debrid services**: [Real-Debrid](docs/REAL-DEBRID.md) and [TorBox](docs/TORBOX.md) work as downloaders, and both accept file-hoster links. [AllDebrid](docs/ALLDEBRID.md) handles file-hoster links only.
+- **Skip the wrong files**: a [classifier](#release-classification) (a local model by default; the mode is your choice) tells the game from patches, DLC, demos and extras before anything downloads.
+- **Stay informed**: in-app and [Apprise](docs/NOTIFICATIONS.md) notifications, and signed [outbound webhooks](docs/WEBHOOKS.md) for your own automation. A [setup wizard and Diagnostics page](docs/DIAGNOSTICS.md) help when something is misconfigured.
+- **Connect your accounts**: Steam, Playnite (Steam, GOG and Epic libraries), RomM, and achievements from Steam, RetroAchievements, PlayStation and Xbox. See the [Playnite extension](extensions/playnite-questarr/README.md).
+- **Keep it safe**: [security-first design](docs/SECURITY.md) ([OpenSSF certified](https://www.bestpractices.dev/projects/13450)), HTTPS support, encrypted credentials and built-in [backups](docs/BACKUPS.md).
+- **Use it on your phone**: a dark-first interface designed for mobile as well as desktop.
 
-### Supported Indexers/Downloaders
+### Works with
 
-- Sync indexers from [Prowlarr](docs/INDEXERS.md).
-- G4u.to: the site offers an API to VIP members, which can be used in Questarr.
+| Indexers                                                                           | Download clients                                                                                                                         |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Torznab (torrents), FitGirl (built in)                                             | qBittorrent, Transmission, rTorrent, Deluge, Synology Download Station, [Real-Debrid](docs/REAL-DEBRID.md), [TorBox](docs/TORBOX.md)     |
+| Newznab (Usenet), G4U.to (VIP API)                                                 | SABnzbd, NZBGet                                                                                                                          |
+| [Direct-download RSS feeds](docs/RSS.md#direct-download-feeds) (file-hoster links) | [Real-Debrid](docs/REAL-DEBRID.md#direct-download-links), [TorBox](docs/TORBOX.md#direct-download-links), [AllDebrid](docs/ALLDEBRID.md) |
 
-| Indexers                   | Downloaders                                                                                                                                                                 |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Torznab protocol (Torrent) | - qBittorent<br>- Transmission<br>- rTorrent<br>- Deluge<br>- Synology Download Station<br>- Real-Debrid ([docs](docs/REAL-DEBRID.md))<br>- TorBox ([docs](docs/TORBOX.md))<br>- AllDebrid, file-hoster links only ([docs](docs/ALLDEBRID.md), [direct downloads](docs/DIRECT-DOWNLOADS.md)) |
-| Newznab protocol (Usenet)  | - Sabnzbd<br>- Nzbget                                                                                                                                                       |
-| G4U.to                     | Same as Newznab                                                                                                                                                             |
+## Install
 
-## Installation
-
-Docker is the easiest way to deploy Questarr with all dependencies included.
-Since 1.5.0, native Windows installation is also supported via the [Windows installer](#windows-installer).
-Questarr uses SQLite by default, with optional PostgreSQL support. Persist the
-`data` volume to retain the SQLite database, configuration, and encryption keys.
-
-**Supported architectures:** released Docker images are published for `linux/amd64` and `linux/arm64`, so Questarr runs on a Raspberry Pi 4/5 with a 64-bit OS, other 64-bit ARM SBCs, and ARM-based NAS boxes as well as on x86 hardware. Docker selects the right architecture automatically — the commands below are identical on every platform. (32-bit ARM, e.g. `armv7`/a 32-bit OS on Raspberry Pi 3 and earlier, is not supported. The [Home Assistant add-on](#home-assistant-add-on) is `amd64`-only.)
-
-### Option 1: One-liner (Simplest but minimal)
+The quickest way is Docker. Keep the `data` folder: it holds your database and settings.
 
 ```bash
 docker run -d -p 5000:5000 -v ./data:/app/data --name questarr ghcr.io/doezer/questarr:latest
 ```
 
-### Option 2: Docker Compose (more detailed)
+Then open `http://localhost:5000`, create your account and follow the [getting started guide](docs/QUICKSTART.md).
 
-1. **Use the [`docker-compose.yml`](https://github.com/Doezer/Questarr/blob/main/docker-compose.yml) file from the repo or create a minimal one:**
+**Other ways to install**: Docker Compose, a Windows installer, Linux and macOS tarballs, Proxmox, Unraid, ZimaOS, CasaOS, Umbrel, Cosmos Cloud, Kubernetes (Helm) and Home Assistant are all covered in [Install Questarr](docs/INSTALLATION.md). Docker images run on `amd64` and `arm64` (including Raspberry Pi 4 and 5).
 
-   ```yaml
-   services:
-     app:
-       image: ghcr.io/doezer/questarr:latest
-       ports:
-         - "5000:5000"
-       volumes:
-         - ./data:/app/data
-       environment:
-         - SQLITE_DB_PATH=/app/data/sqlite.db
-       restart: unless-stopped
-   ```
+**Install with an AI agent**: paste this into an agent that runs on your server (Claude Code, Codex, Gemini CLI...). It asks you a few questions, reuses your reverse proxy and download client, and does the setup. See [Install with an AI agent](docs/AGENT_INSTALL.md).
 
-2. **Start the application:**
-
-   ```bash
-   docker compose up -d
-   ```
-
-3. **Access the application:**
-   Open your browser to `http://localhost:5000`
-
-4. **Optional — use Postgres instead of SQLite:**
-
-   Questarr uses SQLite by default and needs no database configuration. If you
-   would rather run it against Postgres, use the bundled compose file:
-
-   ```bash
-   POSTGRES_PASSWORD=$(openssl rand -hex 32) docker compose -f docker-compose.postgres.yml up -d
-   ```
-
-   Keep whatever password you pick — the same value must be supplied on every
-   restart, and it must be safe to embed in a connection URL (a hex string
-   from `openssl rand -hex 32` always is).
-
-   Switching an existing SQLite install to Postgres does not move your data —
-   run `scripts/sqlite-to-pg.ts` to bring your library across. See
-   [docs/DATABASE.md](docs/DATABASE.md).
-
-### Windows (installer)
-
-<details>
-<summary><b>Install via the Windows installer (.exe)</b></summary>
-
-Prefer running Questarr as a native Windows service instead of Docker? Download
-`QuestarrSetup-<version>-windows-x64.exe` from the
-[GitHub releases](https://github.com/Doezer/Questarr/releases), choosing a 1.5.0
-or later release with the installer attached, and run it. The installer bundles Node.js, installs Questarr as a Windows service
-(`Questarr.Service.exe`), and starts it automatically — open
-`http://localhost:5000` once it finishes.
-
-</details>
-
-### Linux (tarball, systemd)
-
-<details>
-<summary><b>Install on any systemd-based Linux — no Docker, no Node.js to install</b></summary>
-
-Each release from the version that ships it on carries `questarr-<version>-linux-x64.tar.gz`
-and `questarr-<version>-linux-arm64.tar.gz` (with a `.sha256` file each) on the
-[GitHub releases](https://github.com/Doezer/Questarr/releases) page. The archive bundles Node.js, so
-only systemd and a recent distribution (glibc 2.35 or newer, for example Ubuntu 22.04 or Debian 12) are needed.
-
-```bash
-sha256sum -c questarr-<version>-linux-x64.tar.gz.sha256
-tar -xzf questarr-<version>-linux-x64.tar.gz
-cd questarr && sudo ./install.sh
+```text
+Read https://raw.githubusercontent.com/Doezer/Questarr/main/docs/AGENT_INSTALL.md and follow it to install and configure Questarr on this machine. Ask me before each decision and before anything that changes my system.
 ```
 
-The installer creates a `questarr` system user, puts the application in `/opt/questarr`, writes
-`/opt/questarr/.env` once (port 5000, SQLite in `/opt/questarr/data`) and enables the `questarr`
-service. Open `http://<host>:5000`. To update, extract the new archive and run `install.sh`
-again: your `.env` and `data/` are kept. Logs: `journalctl -u questarr -f`. Set `QUESTARR_PORT` or
-`QUESTARR_HOST` when running `install.sh` to change the defaults on first install.
-
-The service runs as `questarr` with a hardened unit: the application files are owned by root and only
-`/opt/questarr/data` is the only application path the service writes to by default. `ProtectSystem=full`
-does not restrict other paths under `/opt`; writes there depend on Unix permissions. Your library and
-download folders (for example under
-`/mnt` or `/srv`) must be writable by the `questarr` user through normal filesystem permissions. Folders
-under `/home` are read-only for the service; to allow them, run `sudo systemctl edit questarr`, add
-`[Service]` followed by `ReadWritePaths=/path/to/library`, then `sudo systemctl restart questarr`.
-
-For archive extraction and notifications, install `7zip`, `unrar` and `apprise` on the host if you use those features.
-
-</details>
-
-### macOS (tarball, launchd)
-
-<details>
-<summary><b>Install on a Mac — no Docker, no Node.js to install</b></summary>
-
-Each release from the version that ships it on carries `questarr-<version>-macos-arm64.tar.gz` (Apple silicon)
-and `questarr-<version>-macos-x64.tar.gz` (Intel) with a `.sha256` file each on the
-[GitHub releases](https://github.com/Doezer/Questarr/releases) page. The archive bundles Node.js.
-
-```bash
-shasum -a 256 -c questarr-<version>-macos-arm64.tar.gz.sha256
-tar -xzf questarr-<version>-macos-arm64.tar.gz
-cd questarr && ./install.sh
-```
-
-The installer runs as your user (no `sudo`), puts the application and its data in
-`~/Library/Application Support/Questarr`, writes a `.env` once (port 5000, listening on this Mac only) and starts a
-launchd agent that runs Questarr at login. Open `http://localhost:5000`. To reach it from other devices, run the
-installer with `QUESTARR_HOST=0.0.0.0` on first install, or edit `HOST` in the `.env`. To update, extract the new
-archive and run `install.sh` again: your `.env` and `data/` are kept. Logs: `~/Library/Logs/Questarr/questarr.log`.
-Run `./uninstall.sh` to remove the agent and the application files (your data stays).
-
-The archives are not signed or notarized. If you download them in a browser, `install.sh` clears the macOS quarantine flag
-on the extracted files; if Gatekeeper still blocks `node`, run `xattr -dr com.apple.quarantine questarr`. macOS may ask
-once for permission to access folders such as Downloads or an external drive.
-
-</details>
-
-### Proxmox VE (LXC)
-
-<details>
-<summary><b>Deploy as a Proxmox LXC container — no Docker</b></summary>
-
-Run this **on your Proxmox VE host**, as `root`, to create an LXC container with Questarr installed
-and running as a `systemd` service:
-
-```bash
-bash -c "$(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' https://raw.githubusercontent.com/Doezer/Questarr/main/scripts/proxmox/questarr-lxc.sh)"
-```
-
-The script picks the next free container ID, downloads a Debian template if needed, creates an
-unprivileged container, builds Questarr from source, and prints the URL to open. Every prompt has a
-default, so you can accept them all and be done in a few minutes.
-
-Update later with `pct exec <ctid> -- update`.
-
-See [docs/PROXMOX.md](docs/PROXMOX.md) for non-interactive installs, sizing guidance, configuration,
-and troubleshooting.
-
-</details>
-
-### UNRAID
-
-<details>
-<summary><b>Install via Community Applications</b></summary>
-
-Questarr is available in the Unraid **Apps** tab via Community Applications:
-
-1. Open the **Apps** tab and search for **Questarr**, then click **Install**.
-2. Set your **Data Path** (default `/mnt/user/appdata/questarr`), **PUID**/**PGID**, and ports (default `5000`
-   HTTP, `9898` HTTPS if using it).
-3. Optionally set **Library Path** to the same root your download client(s) write into (e.g.
-   `/mnt/user/data`) if you want Questarr to move completed downloads into your game library. This host path
-   is mounted at `/data` inside the container, so add a mapping under **Settings → Path Mappings** with
-   **Local Path** set to `/data` and **Remote Path** set to the exact path your download client reports for
-   that root. Leave Library Path blank if you manage imports manually.
-4. Apply, then open `http://<unraid-host>:5000` to access the UI.
-
-</details>
-
-### ZimaOS
-
-<details>
-<summary><b>Install from the Questarr store</b></summary>
-
-1. Open the **App Store** in ZimaOS and add a third-party store source (import a store link).
-2. Paste this URL:
-   `https://cdn.jsdelivr.net/gh/Doezer/questarr-zimaos-store@gh-pages/store.json`
-3. Open the new store, pick **Questarr** and click **Install**. The web interface is on port `5000`.
-4. Review the mounts — by default `/DATA/AppData/questarr` holds Questarr's data and
-   `/DATA/Downloads` is mounted at `/data` so Questarr can import finished downloads. If you keep
-   that second mount, add a matching entry under **Settings → Path Mappings**.
-
-The store is maintained in [Doezer/questarr-zimaos-store](https://github.com/Doezer/questarr-zimaos-store).
-On CasaOS (the predecessor of ZimaOS), use the legacy AppFile below instead.
-
-</details>
-
-### CasaOS (legacy)
-
-<details>
-<summary><b>Install via Custom Install (AppFile)</b></summary>
-
-ZimaOS is the successor of CasaOS, and the ZimaOS store above is the maintained option. Use this AppFile only on a CasaOS install.
-
-1. Open the **App Store** and click **Custom Install**.
-2. Click the **import** icon (top right) and paste this URL:
-   `https://raw.githubusercontent.com/Doezer/Questarr/main/casaos/docker-compose.yml`
-3. Review the mounts — by default `/DATA/AppData/questarr` holds Questarr's data and
-   `/DATA/Downloads` is mounted at `/data` so Questarr can import finished downloads. If you keep
-   that second mount, add a matching entry under **Settings → Path Mappings**.
-4. Click **Install**, then open Questarr from the CasaOS dashboard (port `5000`).
-
-</details>
-
-### Umbrel
-
-<details>
-<summary><b>Install via Community App Store</b></summary>
-
-1. In umbrelOS, open the **App Store**.
-2. Click the **⋮** menu (top right) → **Community App Stores**.
-3. Add this repository URL: `https://github.com/Doezer/Questarr`
-4. Open the **Doezer** store and install **Questarr** (app ID `doezer-questarr`), then open it from
-   your dashboard (`http://umbrel.local:5000`).
-
-</details>
-
-### Cosmos Cloud
-
-<details>
-<summary><b>Install as a ServApp</b></summary>
-
-1. Open **Market Place → Custom Install** (or **Servapps → Add**).
-2. Paste this URL:
-   `https://raw.githubusercontent.com/Doezer/Questarr/main/cosmos/questarr.cosmos-compose.json`
-3. Fill in the install form: **Data folder**, optional **Library folder** (the root your download
-   client writes into, mounted at `/data`), and `PUID`/`PGID`.
-4. Install. Cosmos creates the route `questarr.<your-server-hostname>` and handles HTTPS for you.
-
-</details>
-
-### Kubernetes (Helm)
-
-<details>
-<summary><b>Install with the bundled Helm chart</b></summary>
-
-A Helm chart lives in [`charts/questarr`](charts/questarr) and is published as an OCI chart on
-GitHub Container Registry:
-
-```bash
-helm install questarr oci://ghcr.io/doezer/charts/questarr --namespace questarr --create-namespace
-```
-
-You can also install it from a clone with
-`helm install questarr charts/questarr --namespace questarr --create-namespace`.
-
-Then port-forward (or enable the Ingress) and open the UI:
-
-```bash
-kubectl port-forward -n questarr svc/questarr 5000:5000
-```
-
-Questarr keeps its state in a single SQLite database on a ReadWriteOnce volume, so the
-chart never runs more than one replica. See [`charts/questarr/README.md`](charts/questarr/README.md)
-for the full option reference — persistence, media mounts, secrets, Ingress and
-subdirectory deployments.
-
-</details>
-
-### Home Assistant Add-on
-
-<details>
-<summary><b>Install as a Home Assistant add-on</b></summary>
-
-You can install Questarr as a Home Assistant add-on from this repository:
-
-1. In Home Assistant, open **Settings → Add-ons → Add-on Store**.
-2. Click the menu (⋮) and choose **Repositories**.
-3. Add this repository URL: `https://github.com/Doezer/Questarr`
-4. Install the **Questarr** add-on and start it.
-5. Open `http://<home-assistant-host>:5000` to access the UI.
-
-</details>
-
-All platform definitions live in the repository and share the same mounts and ports — see
-[docs/HOME_SERVER_APPS.md](docs/HOME_SERVER_APPS.md) for details.
+**Reverse proxy**: to serve Questarr from a path such as `https://example.com/Questarr`, or behind nginx, Traefik or Caddy, see [Reverse proxy](docs/REVERSE_PROXY.md).
 
 ## Screenshots
 
@@ -432,29 +157,13 @@ Configure indexers, downloaders, and application preferences.
 
 ## Release classification
 
-**Smart release filtering, built in and free.** Questarr recognizes patches, DLC, full games and non-game files (software, movies, soundtracks) right on your server, before anything is downloaded. No account, no API key, nothing leaves your network. Unsure cases can optionally be double-checked by a cloud model, and you stay in control: anything classified as a patch, DLC or non-game file is held for your review instead of being downloaded blindly (you can also hold releases the classifier cannot decide on).
+Indexers return a lot of look-alikes: the game, a day-one patch, a DLC, a crack-only folder, a demo, a soundtrack. Questarr tells them apart on your server with a small local model, before anything is downloaded. In `local` mode it needs no account or key, works offline and does not send release names to a cloud model. Cloud suggestions and label sharing are opt-in and off by default.
 
-Indexers return a lot of look-alikes: the game, a day-one patch, a DLC, a crack-only folder, a demo, a soundtrack. A fixed list of keywords cannot tell them apart reliably, because release names are inconsistent and the same words mean different things in different titles. Questarr classifies each release with a small machine-learning model and holds back the ones that are probably not the full game.
+- Releases it classifies as patches, DLC, demos, soundtracks or other extras are held for your review instead of being downloaded automatically (you can still send one to your downloader by hand), except that an automatic upgrade can still pick a patch. A release it cannot classify goes through unless you choose to hold those too, and with a cloud model a release whose file size looks implausible is held as well (the hold-unknown setting applies in `local` and `hybrid` modes, and a classifier failure can still let a release through).
+- An optional cloud model can double-check the cases the local model is unsure about. Choose the mode in **Settings → Release Scoring**: `hybrid` (default), `local` (classification runs on your server) or `cloud`. With a TypeSafe key, `hybrid` sends release names the local model cannot settle to the cloud model.
+- You can verify the cases it was unsure about and export your labels. Nothing is retrained or shared unless you choose to share it.
 
-**What you get**
-
-- **Fewer wrong grabs.** Before the automatic search sends a release to your download client, patches, DLC, expansions, crack-only releases, demos, soundtracks and other extras are held for your review instead of being downloaded.
-- **Works offline.** The second layer is a local model (tf-idf with logistic regression) that runs on your machine. No account, no API key, and release names are not sent anywhere.
-- **Learns from names, not only keywords.** It weighs the whole release name, so it handles spellings and group conventions that a hand-written rule list misses.
-- **Optional cloud model.** In `hybrid` mode, the TypeSafe cloud model only receives the releases the rules and the local model could not settle (or all unsettled releases, if the local model cannot be loaded). In `cloud` mode it handles them without the local model. Use `local` mode to keep release names on your server.
-- **Gets better with your input.** Optional active learning keeps the releases the classifier was unsure about so you can verify them in Settings and export the confirmed labels as CSV. Nothing is retrained automatically, a cloud suggestion is never stored as a verified label, and the labels and matches you provide stay on your server and are never sent to the cloud model. They are not sent anywhere else either, unless you tick **Share my verified labels automatically** in the review card (off by default, with a preview of the exact rows).
-
-**How it works**
-
-1. Fast rules catch the obvious cases.
-2. The local model decides when it is confident enough (threshold 70% by default).
-3. Only what is left can go to the cloud model, if you enabled it.
-
-The local model is bundled with Questarr (including the Docker image), so it works out of the box. To use your own, place a `release-classifier.json` in `<database folder>/models/` or point `CLASSIFIER_MODEL_PATH` at it; it takes priority over the bundled one (see [The local model](docs/RELEASE_CLASSIFICATION.md)). If no model can be loaded, only the rules run locally, and `hybrid` sends every release the rules cannot settle to the cloud model, if one is configured.
-
-Choose the mode in **Settings → Release classification**: `hybrid` (default), `local` (never leaves your machine) or `cloud`. The same card controls the confidence threshold, holding unclassified releases, and active learning. An environment variable, when set, wins over the saved setting and locks the field. The same pipeline types the manual search results and decides the automatic-download hold, so a release gets one type everywhere.
-
-Details, environment variables and the dataset are in [docs/RELEASE_CLASSIFICATION.md](docs/RELEASE_CLASSIFICATION.md).
+Details, environment variables and the dataset are in [Release classification](docs/RELEASE_CLASSIFICATION.md).
 
 ## Tech Stack
 
@@ -466,8 +175,8 @@ Details, environment variables and the dataset are in [docs/RELEASE_CLASSIFICATI
 ![SQLite](https://img.shields.io/badge/SQLite-07405E?style=flat&logo=sqlite&logoColor=white)
 [![Node.js](https://img.shields.io/badge/Node.js-22.19%2B-339933?logo=node.js&logoColor=white)](package.json)
 [![language](https://img.shields.io/badge/language-TypeScript-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![OS](https://img.shields.io/badge/OS-linux%2C%20windows%2C%20macOS-0078D4)](#installation)
-[![CPU](https://img.shields.io/badge/CPU-amd64%2C%20arm64-FF8C00)](#installation)
+[![OS](https://img.shields.io/badge/OS-linux%2C%20windows%2C%20macOS-0078D4)](docs/INSTALLATION.md)
+[![CPU](https://img.shields.io/badge/CPU-amd64%2C%20arm64-FF8C00)](docs/INSTALLATION.md)
 
 - **APIs**: IGDB (game metadata), Torznab/Newznab (indexer search), PCGamingWiki, NexusMods, xREL.to
 - **AIs usage**:
@@ -475,115 +184,15 @@ Details, environment variables and the dataset are in [docs/RELEASE_CLASSIFICATI
   - Gemini & Codex are used for automated code reviews, and brainstorming from time to time (as well as Perplexity for this usage).
   - Google Jules is used for light periodical refactoring.
 
-## Configuration
-
-1. **First-time setup:**
-
-- Create your admin account
-- Configure the IGDB credentials
-
-Once logged-in:
-
-- Configure indexers
-- Add downloaders
-- Add games!
-
-See [Configuration on the Wiki](https://github.com/Doezer/Questarr/wiki/Configuring-the-application#configure-app-behavior-in-settings--general) for more detailed info.
-
-<details>
-<summary><b>Getting IGDB API Credentials</b></summary>
-
-IGDB provides game metadata (covers, descriptions, ratings, release dates, etc.).
-
-1. Go to [Twitch Developer Console](https://dev.twitch.tv/console)
-2. Log in with your Twitch account (create one if needed)
-3. Click "Register Your Application"
-4. Fill in:
-   - **Name**: Questarr (or any name)
-   - **OAuth Redirect URLs**: `http://localhost` (not used, but required)
-   - **Category**: Application Integration
-5. Click "Create"
-6. Copy your **Client ID** and **Client Secret**
-7. Add them to your `.env` file
-
-</details>
-
-<details>
-<summary><b>Upgrading from v1.0 (PostgreSQL)</b></summary>
-
-If you are upgrading from an older version that used PostgreSQL, you need to migrate your data.
-
-The migration tooling was removed in v1.5.0 and is now run from the archived
-**v1.4.2** release. Follow [docs/MIGRATION.md](docs/MIGRATION.md), which inlines
-the pinned compose file and links the sources by tag permalink.
-
-> This is only for **pre-v1.1 PostgreSQL** installations. Running Questarr _on_
-> PostgreSQL as an opt-in backend is a separate feature — see
-> `docs/DATABASE.md`.
-
-See [docs/MIGRATION.md](docs/MIGRATION.md) for more details.
-
-</details>
-
-<details>
-<summary><b>Advanced usage</b></summary>
-
-### Docker compose
-
-This is mainly for users who want the latest commit (e.g when trying out fixes for an issue) or contributing users.
-
-1. **Clone the repository:**
-
-```bash
-git clone https://github.com/Doezer/Questarr.git
-cd Questarr
-```
-
-1. **Configure the application:**
-   Edit `docker-compose.yml` directly if you need to setup a specific environment.
-
-1. **Build and start the containers:**
-
-```bash
-docker-compose up -d
-```
-
-1. **Access the application:**
-   Open your browser to `http://localhost:5000`
-
-### Update to latest version for Docker
-
-Your database content will be kept.
-
-```bash
-git pull
-docker-compose down
-docker-compose build --no-cache
-docker-compose up -d
-```
-
-### Reverse proxy / subdirectory deployment
-
-Want to serve Questarr from a path like `https://xxx.domain.com/Questarr`
-instead of its own subdomain? Set `QUESTARR_BASE_PATH=/Questarr` on the
-container (or in `.env` for npm installs) and point your reverse proxy at it
-— no rebuild required. See [docs/REVERSE_PROXY.md](docs/REVERSE_PROXY.md) for
-full setup instructions (nginx, Traefik, Caddy).
-
-Behind any reverse proxy, also set `TRUST_PROXY=1` so rate limits see real
-client IPs (see the same doc).
-
-</details>
-
 ## Roadmap
 
-Based on the [Product Requirements Document](docs/PRD.md), here is the release status and remaining work, in priority order:
+Based on the [Product Requirements Document](docs/PRD.md), here is the release status. Everything below is done, and a new roadmap is coming soon:
 
 - ✅ **P0 — Post-Processing Pipeline** : Move/copy completed downloads to a destination path, extract archives — closing the "set it and forget it" loop.
-- **P1 — Smart Game Backlog**: Installed-version tracking and update filtering are available; configurable automatic upgrades remain a priority.
-- **P2 — Direct Download Support**: Add debrid services (Real-Debrid and similar) as a downloader option, no seeding required.
-- **P3 — External Library Sync**: ✅ Manual [owned Steam library import](docs/STEAM_LIBRARY.md) and local filesystem scans shipped; periodic owned-library reconciliation and GOG import remain planned.
-- **P4 — Integrations with External Tools**: ✅ Playnite extension shipped (library sync, request-to-download); ✅ RomM shipped (platform folders, rescan, ownership sync); Gameyfin and a generic webhook for anything not explicitly supported are still planned.
+- ✅ **P1 — Smart Game Backlog**: Installed-version tracking, update filtering, an update policy and automatic upgrades of owned games shipped.
+- ✅ **P2 — Direct Download Support**: Real-Debrid and TorBox are downloader options (torrents and file-hoster links), no seeding required.
+- ✅ **P3 — External Library Sync**: [Owned Steam library import](docs/STEAM_LIBRARY.md), local filesystem scans and the Playnite extension (which brings in your GOG and Epic libraries) shipped.
+- ✅ **P4 — Integrations with External Tools**: Playnite extension (library sync, request-to-download), RomM (platform folders, rescan, ownership sync) and signed [outbound webhooks](docs/WEBHOOKS.md) shipped, and a [Gameyfin setup guide](docs/GAMEYFIN.md) shows how to present the imported games there.
 - ✅ **P5 — Indexer Page Links**: A "View on indexer" link on search results and downloads.
 - ✅ **P6 — PostgreSQL Support**: PostgreSQL is available as an optional backend, with SQLite remaining the zero-config default.
 

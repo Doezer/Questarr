@@ -1,7 +1,8 @@
 # Home server app store integrations
 
 Questarr ships ready-made app definitions for the main self-hosting platforms, so it can be
-installed without hand-writing a Compose file. Every definition points at the same published image
+installed without hand-writing a Compose file. The install steps for each platform are in
+[Install Questarr](INSTALLATION.md); this page covers what they share. Every definition points at the same published image
 (`ghcr.io/doezer/questarr:latest`, `linux/amd64` + `linux/arm64`) and uses the same two mounts:
 
 | Container path | Purpose                                                                         |
@@ -60,7 +61,7 @@ Umbrel installs third-party apps from a _community app store_ — a Git reposito
 repository's root `umbrel-app-store.yml` (store ID `doezer`) and `doezer-questarr/` directory are
 exactly that; Umbrel requires app IDs to be prefixed with the store ID, hence `doezer-questarr`
 rather than `questarr` (which is already used by the
-[Home Assistant add-on](https://github.com/Doezer/Questarr/blob/main/README.md#home-assistant-add-on) directory).
+Home Assistant add-on directory).
 
 1. In umbrelOS, open the **App Store**.
 2. Click the **⋮** menu (top right) → **Community App Stores**.

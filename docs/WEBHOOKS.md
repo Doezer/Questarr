@@ -1,8 +1,13 @@
+---
+title: "Outbound webhooks"
+description: "Send signed JSON events to your own automation when a download, import or release changes."
+---
+
 # Outbound webhooks
 
 Questarr can POST a signed JSON event to your own automation (n8n, Home Assistant, a script) when something happens. Manage them in **Settings → Notifications → Outbound Webhooks**, or through the API (see [API](API.md#outbound-webhooks)) with a JWT session or an `admin`-scope API key.
 
-This is separate from [Apprise](../README.md) push notifications and from the Discord share on the Statistics page.
+This is separate from [Apprise](NOTIFICATIONS.md) push notifications and from the Discord share on the Statistics page.
 
 ## Events
 

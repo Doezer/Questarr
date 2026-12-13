@@ -22,7 +22,7 @@ In Docker, mount both locations and use their paths inside the container.
 | Auto-delete source after import   | After a successful copy or move import, remove the download from the client and delete source files.                                                                                                                                                                                                                                                                             |
 | Sort add-on files into subfolders | Organize detected DLC, updates, and extras in `dlc/`, `update/`, and `extra/` for directory imports.                                                                                                                                                                                                                                                                             |
 | Naming Pattern                    | Sets the path of the game folder, or the file of a single-file release, under the library root (include `{Platform}/` for a platform folder). See [Naming pattern](#naming-pattern).                                                                                                                                                                                             |
-| Platform Filter                   | Use **Settings → Appearance → Platforms** to limit eligible platforms; an empty list allows all platforms.                                                                                                                                                                                                                                                                       |
+| Platform Filter                   | Use **Settings → General → Platforms** to limit eligible platforms; an empty list allows all platforms.                                                                                                                                                                                                                                                                          |
 
 ### Naming pattern
 
@@ -97,7 +97,7 @@ refer to the same mounted files.
 The **Security** subtab optionally enables VirusTotal hash checks and/or ClamAV
 scanning before unpacking or transferring files. Configure each provider and use
 its connection test. A detection quarantines the download and produces a Security
-Alert instead of importing it. See [SECRETS.md](SECRETS.md) for archive limits and
+Alert instead of importing it. The extracted folder is scanned too, because ClamAV cannot look inside RAR volumes split across files. A detection moves the extracted folder to quarantine (if the target folder already held the detected file and the new files are clean, they are put back and the import goes to manual review). An incomplete scan completes the import with a warning notification. See [SECRETS.md](SECRETS.md) for archive limits and
 credential handling.
 
 ## RomM integration
@@ -119,6 +119,10 @@ Use **Test connection** to check the URL and token without saving them, and
 sent to the saved URL, so changing the URL means entering the token again.
 Questarr warns when the URL uses `http://`, because the token then travels
 unencrypted. The token is encrypted at rest and never returned by the API.
+
+### Fix games in the wrong platform folder
+
+If a game sits in a RomM platform folder that none of its platforms belongs to (for example a Switch 2 game in `win/`), choose **Check library folders** in **Settings → Import → RomM**. The list shows each game with its current and expected folder. Confirm the move and Questarr moves each game and updates its path and file records. It never overwrites an existing destination folder and refuses links that lead outside your library. If the database update fails, Questarr tries to roll the move back: after a failure, check your files and the server log. A RomM rescan is requested only when the RomM API and **Rescan RomM after an import** are on. This needs **RomM platform folders** to be on.
 
 ## How completed downloads are imported
 
@@ -209,13 +213,26 @@ configuration does not delete the directory itself.
   with its cover and release year.
 - A folder that stays in Needs Review is explained in the server log (search `Library scan: folder left in Needs Review`): the query sent to IGDB, how many candidates came back, and the best one with its score against the 0.85 threshold.
 - Under **Needs Review**, choose a suggested IGDB game or enter a different
-  name in **Not listed? Search IGDB by name**. Search alone does not import the
+  name in **Not listed? Search IGDB by name**. Search results are ordered by how well the
+  title matches what you typed. Search alone does not import the
   game; clicking a candidate confirms it and adds it to your library.
 - **Ignore** removes a folder from Needs Review for good, for example a Proton build
   next to your games. Later scans skip it before listing its files, unless it is
   already linked to a game. Ignored folders are listed under **Ignored Folders**, where
   **Restore** brings one back and queues a rescan of its root folder. Ignore and
   candidate matching are disabled while the other is in progress.
+
+### Import a game into the library
+
+Games found in an external root folder stay where they are. To bring one into your Library Root, choose **Import into library** on **Library Import**, pick **Copy**, **Move** or **Hardlink**, and confirm. Questarr names the folder with your [naming pattern](#naming-pattern), transfers the files, then points the game at the new location.
+
+- **Copy** is the safest and keeps the originals.
+- **Move** renames the files on the same disk. Across disks it copies, checks the copy, then removes the originals (a leftover original is logged as a warning and does not fail the import).
+- **Hardlink** copies instead when the source is on another disk or the filesystem refuses links. The preview does not warn about free space in this mode, so make sure there is room.
+
+### Automatic rescan
+
+**Auto rescan** on **Library Import** rescans all enabled root folders every hour, 6 hours, 12 hours, day or week. It is off by default, and a rescan only looks up new or unresolved folders on IGDB. The task is listed as **Library rescan** under **Activity → System Tasks**. That task checks every 15 minutes and only scans once your chosen interval has passed, so a successful check does not mean a scan ran.
 
 If a folder is inaccessible, check the mount and the service user's permissions,
 then use its health-recheck button. If IGDB search fails, the folder stays in

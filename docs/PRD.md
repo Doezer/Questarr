@@ -1,6 +1,6 @@
 # Questarr — Product Requirements Document
 
-**Version:** 1.7.0
+**Version:** 1.7.1
 
 **Date:** 2026-10-12
 

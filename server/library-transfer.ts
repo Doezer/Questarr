@@ -84,7 +84,7 @@ async function canonicalize(target: string): Promise<string> {
   let probe = resolved;
   for (;;) {
     try {
-      return path.join(await fs.realpath(probe), ...rest.reverse());
+      return path.join(await fs.realpath(probe), ...[...rest].reverse());
     } catch {
       const parent = path.dirname(probe);
       if (parent === probe) return resolved;

@@ -415,7 +415,9 @@ export class TorznabClient {
       }
 
       const channel = parsed.rss.channel;
-      const items = Array.isArray(channel.item) ? channel.item : channel.item ? [channel.item] : [];
+      let items: unknown[] = [];
+      if (Array.isArray(channel.item)) items = channel.item;
+      else if (channel.item) items = [channel.item];
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const torznabItems: TorznabItem[] = items.map((item: any) =>

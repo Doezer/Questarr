@@ -332,6 +332,182 @@ function buildSessionStats(realDurations: readonly number[]): PlayTimeStats["ses
   };
 }
 
+type GameTally = { minutes: number; sessions: number };
+
+/** The tally for a game, created on first use. */
+function gameTally(tallies: Map<string, GameTally>, gameId: string): GameTally {
+  let entry = tallies.get(gameId);
+  if (!entry) {
+    entry = { minutes: 0, sessions: 0 };
+    tallies.set(gameId, entry);
+  }
+  return entry;
+}
+
+function longerSession(
+  longest: { gameId: string; minutes: number } | null,
+  gameId: string,
+  minutes: number
+) {
+  return !longest || minutes > longest.minutes ? { gameId, minutes } : longest;
+}
+
+/** The day number of a YYYY-MM-DD date, or null when there is none. */
+function isoDayNumber(date: string | null | undefined): number | null {
+  return date ? Date.parse(`${date}T00:00:00Z`) / DAY_MS : null;
+}
+
+function isDayInRange(day: number, fromDay: number | null, toDay: number | null): boolean {
+  return (fromDay === null || day >= fromDay) && (toDay === null || day <= toDay);
+}
+
+/** Adds minutes to the weekday and hour-of-day totals (day 0 is a Thursday, hence the offset). */
+function addToClock(
+  perWeekday: number[],
+  perHour: number[],
+  day: number,
+  hour: number,
+  minutes: number
+) {
+  const weekday = (day + 3) % 7;
+  perWeekday[weekday] = (perWeekday[weekday] ?? 0) + minutes;
+  perHour[hour] = (perHour[hour] ?? 0) + minutes;
+}
+
+/** The last WEEKS_SHOWN weeks, oldest first, ending with the week that starts at `thisWeek`. */
+function trailingWeeks(thisWeek: number, weekMinutes: ReadonlyMap<number, number>) {
+  const buckets: PlayTimeBucket[] = [];
+  for (let i = WEEKS_SHOWN - 1; i >= 0; i--) {
+    const start = thisWeek - i * 7;
+    buckets.push({ start: dayToDateString(start), minutes: weekMinutes.get(start) ?? 0 });
+  }
+  return buckets;
+}
+
+/** The last MONTHS_SHOWN months, oldest first, ending with the month of `localNow`. */
+function trailingMonths(localNow: Date, monthMinutes: ReadonlyMap<number, number>) {
+  const buckets: PlayTimeBucket[] = [];
+  for (let i = MONTHS_SHOWN - 1; i >= 0; i--) {
+    const first = Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth() - i, 1) / DAY_MS;
+    buckets.push({ start: dayToDateString(first), minutes: monthMinutes.get(first) ?? 0 });
+  }
+  return buckets;
+}
+
+/** One bucket per day of the heatmap window, which ends at `today` or the range end. */
+function heatmapDays(
+  today: number,
+  fromDay: number | null,
+  toDay: number | null,
+  dayMinutes: ReadonlyMap<number, number>
+) {
+  const heatEnd = toDay === null ? today : Math.min(toDay, today);
+  const earliest = weekStart(new Date(heatEnd * DAY_MS)) - (HEATMAP_WEEKS - 1) * 7;
+  const heatStart = Math.max(fromDay ?? earliest, earliest);
+  const days: PlayTimeBucket[] = [];
+  for (let d = heatStart; d <= heatEnd; d++) {
+    days.push({ start: dayToDateString(d), minutes: dayMinutes.get(d) ?? 0 });
+  }
+  return days;
+}
+
+function describeLongest(
+  longest: { gameId: string; minutes: number } | null,
+  gameById: ReadonlyMap<string, PlayGameInput>
+) {
+  if (!longest) return null;
+  return {
+    gameId: longest.gameId,
+    title: gameById.get(longest.gameId)?.title ?? "Unknown game",
+    minutes: longest.minutes,
+  };
+}
+
+interface PlayAccumulator {
+  // `perGame` feeds the finish-by goals and so ignores the range; `rangeGame` feeds "most played".
+  perGame: Map<string, GameTally>;
+  rangeGame: Map<string, GameTally>;
+  perGenre: Map<string, number>;
+  perPlatform: Map<string, number>;
+  weekMinutes: Map<number, number>;
+  monthMinutes: Map<number, number>;
+  activeDays: Set<number>;
+  dayMinutes: Map<number, number>;
+  perWeekday: number[];
+  perHour: number[];
+  realDurations: number[];
+  totalMinutes: number;
+  sessionCount: number;
+  longest: { gameId: string; minutes: number } | null;
+}
+
+function newAccumulator(): PlayAccumulator {
+  return {
+    perGame: new Map(),
+    rangeGame: new Map(),
+    perGenre: new Map(),
+    perPlatform: new Map(),
+    weekMinutes: new Map(),
+    monthMinutes: new Map(),
+    activeDays: new Set(),
+    dayMinutes: new Map(),
+    perWeekday: new Array<number>(7).fill(0),
+    perHour: new Array<number>(24).fill(0),
+    realDurations: [],
+    totalMinutes: 0,
+    sessionCount: 0,
+    longest: null,
+  };
+}
+
+/** Adds one finished session to the running totals. */
+function recordSession(
+  acc: PlayAccumulator,
+  session: PlaySessionInput,
+  endedAt: Date,
+  local: Date,
+  inRange: boolean,
+  gameById: ReadonlyMap<string, PlayGameInput>
+): void {
+  const minutes = sessionMinutes(session.startedAt, endedAt);
+  const day = dayNumber(local);
+  // Every finished session counts, even one that rounds to zero minutes...
+  const entry = gameTally(acc.perGame, session.gameId);
+  entry.sessions++;
+  const rangeEntry = inRange ? gameTally(acc.rangeGame, session.gameId) : null;
+  if (rangeEntry) {
+    acc.sessionCount++;
+    rangeEntry.sessions++;
+  }
+  // ...but only real time feeds the time-based statistics.
+  const estimated = isEstimatedSource(session.source);
+  // A short timer rounds to zero minutes but is still a sitting, so it counts as a sample.
+  if (inRange && !estimated) acc.realDurations.push(minutes);
+  if (minutes <= 0) return;
+
+  entry.minutes += minutes;
+  // Hours played before tracking began belong to no particular week: they count in totals and
+  // per-game figures but stay out of the weekly and monthly charts.
+  if (session.source !== "steam_import") {
+    addToDays(acc.weekMinutes, new Date(weekStart(local) * DAY_MS), minutes);
+    addToDays(acc.monthMinutes, new Date(monthStart(local) * DAY_MS), minutes);
+  }
+  if (!estimated) acc.activeDays.add(day);
+
+  if (!rangeEntry) return;
+  acc.totalMinutes += minutes;
+  rangeEntry.minutes += minutes;
+  if (!estimated) acc.longest = longerSession(acc.longest, session.gameId, minutes);
+  const game = gameById.get(session.gameId);
+  addTagMinutes(acc.perGenre, game?.genres, minutes);
+  addTagMinutes(acc.perPlatform, game?.platforms, minutes);
+  // Estimates say nothing about when or how long one sitting lasted.
+  if (!estimated) {
+    acc.dayMinutes.set(day, (acc.dayMinutes.get(day) ?? 0) + minutes);
+    addToClock(acc.perWeekday, acc.perHour, day, local.getUTCHours(), minutes);
+  }
+}
+
 export function computePlayStats(
   sessions: readonly PlaySessionInput[],
   games: readonly PlayGameInput[],
@@ -341,86 +517,36 @@ export function computePlayStats(
 ): PlayTimeStats {
   const toLocal = localizer(zone);
   const gameById = new Map(games.map((g) => [g.id, g]));
-  // `perGame` feeds the finish-by goals and so ignores the range; `rangeGame` feeds "most played".
-  const perGame = new Map<string, { minutes: number; sessions: number }>();
-  const rangeGame = new Map<string, { minutes: number; sessions: number }>();
-  const perGenre = new Map<string, number>();
-  const perPlatform = new Map<string, number>();
-  const weekMinutes = new Map<number, number>();
-  const monthMinutes = new Map<number, number>();
-  const activeDays = new Set<number>();
-  const dayMinutes = new Map<number, number>();
-  const perWeekday: number[] = new Array<number>(7).fill(0);
-  const perHour: number[] = new Array<number>(24).fill(0);
-  const realDurations: number[] = [];
-  const fromDay = range.from ? Date.parse(`${range.from}T00:00:00Z`) / DAY_MS : null;
-  const toDay = range.to ? Date.parse(`${range.to}T00:00:00Z`) / DAY_MS : null;
-  let totalMinutes = 0;
-  let sessionCount = 0;
-  let longest: { gameId: string; minutes: number } | null = null;
-
+  const acc = newAccumulator();
+  const fromDay = isoDayNumber(range.from);
+  const toDay = isoDayNumber(range.to);
   for (const session of sessions) {
     if (!session.endedAt) continue;
-    const minutes = sessionMinutes(session.startedAt, session.endedAt);
     const local = toLocal(session.startedAt);
-    const day = dayNumber(local);
-    const inRange = (fromDay === null || day >= fromDay) && (toDay === null || day <= toDay);
-    // Every finished session counts, even one that rounds to zero minutes...
-    const entry = perGame.get(session.gameId) ?? { minutes: 0, sessions: 0 };
-    entry.sessions++;
-    perGame.set(session.gameId, entry);
-    const rangeEntry = rangeGame.get(session.gameId) ?? { minutes: 0, sessions: 0 };
-    if (inRange) {
-      sessionCount++;
-      rangeEntry.sessions++;
-      rangeGame.set(session.gameId, rangeEntry);
-    }
-    // ...but only real time feeds the time-based statistics.
-    const estimated = isEstimatedSource(session.source);
-    // A short timer rounds to zero minutes but is still a sitting, so it counts as a sample.
-    if (inRange && !estimated) realDurations.push(minutes);
-    if (minutes <= 0) continue;
-
-    entry.minutes += minutes;
-    // Hours played before tracking began belong to no particular week: they count in totals and
-    // per-game figures but stay out of the weekly and monthly charts.
-    if (session.source !== "steam_import") {
-      addToDays(weekMinutes, new Date(weekStart(local) * DAY_MS), minutes);
-      addToDays(monthMinutes, new Date(monthStart(local) * DAY_MS), minutes);
-    }
-    if (!estimated) activeDays.add(day);
-
-    if (!inRange) continue;
-    totalMinutes += minutes;
-    rangeEntry.minutes += minutes;
-    if (!estimated && (!longest || minutes > longest.minutes)) {
-      longest = { gameId: session.gameId, minutes };
-    }
-    const game = gameById.get(session.gameId);
-    addTagMinutes(perGenre, game?.genres, minutes);
-    addTagMinutes(perPlatform, game?.platforms, minutes);
-    // Estimates say nothing about when or how long one sitting lasted.
-    if (!estimated) {
-      dayMinutes.set(day, (dayMinutes.get(day) ?? 0) + minutes);
-      perWeekday[(day + 3) % 7] = (perWeekday[(day + 3) % 7] ?? 0) + minutes;
-      const hour = local.getUTCHours();
-      perHour[hour] = (perHour[hour] ?? 0) + minutes;
-    }
+    const inRange = isDayInRange(dayNumber(local), fromDay, toDay);
+    recordSession(acc, session, session.endedAt, local, inRange, gameById);
   }
+  const {
+    perGame,
+    rangeGame,
+    perGenre,
+    perPlatform,
+    weekMinutes,
+    monthMinutes,
+    activeDays,
+    dayMinutes,
+    perWeekday,
+    perHour,
+    realDurations,
+    totalMinutes,
+    sessionCount,
+    longest,
+  } = acc;
 
   const localNow = toLocal(now);
   const thisWeek = weekStart(localNow);
-  const perWeek: PlayTimeBucket[] = [];
-  for (let i = WEEKS_SHOWN - 1; i >= 0; i--) {
-    const start = thisWeek - i * 7;
-    perWeek.push({ start: dayToDateString(start), minutes: weekMinutes.get(start) ?? 0 });
-  }
-
-  const perMonth: PlayTimeBucket[] = [];
-  for (let i = MONTHS_SHOWN - 1; i >= 0; i--) {
-    const first = Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth() - i, 1) / DAY_MS;
-    perMonth.push({ start: dayToDateString(first), minutes: monthMinutes.get(first) ?? 0 });
-  }
+  const perWeek = trailingWeeks(thisWeek, weekMinutes);
+  const perMonth = trailingMonths(localNow, monthMinutes);
 
   const topGames = buildTopGames(rangeGame, gameById);
 
@@ -429,14 +555,7 @@ export function computePlayStats(
 
   const { current, longest: longestStreak } = streaks(activeDays, dayNumber(localNow));
 
-  const today = dayNumber(localNow);
-  const heatEnd = toDay === null ? today : Math.min(toDay, today);
-  const earliest = weekStart(new Date(heatEnd * DAY_MS)) - (HEATMAP_WEEKS - 1) * 7;
-  const heatStart = Math.max(fromDay ?? earliest, earliest);
-  const heatDays: PlayTimeBucket[] = [];
-  for (let d = heatStart; d <= heatEnd; d++) {
-    heatDays.push({ start: dayToDateString(d), minutes: dayMinutes.get(d) ?? 0 });
-  }
+  const heatDays = heatmapDays(dayNumber(localNow), fromDay, toDay, dayMinutes);
 
   const sessionStats = buildSessionStats(realDurations);
 
@@ -444,13 +563,7 @@ export function computePlayStats(
     range: { from: range.from ?? null, to: range.to ?? null },
     totalMinutes,
     sessionCount,
-    longestSession: longest
-      ? {
-          gameId: longest.gameId,
-          title: gameById.get(longest.gameId)?.title ?? "Unknown game",
-          minutes: longest.minutes,
-        }
-      : null,
+    longestSession: describeLongest(longest, gameById),
     currentStreakDays: current,
     longestStreakDays: longestStreak,
     topGames,
@@ -474,8 +587,8 @@ export function sessionsInRange<T extends PlaySessionInput>(
   range: PlayStatsRange
 ): T[] {
   const toLocal = localizer(zone);
-  const fromDay = range.from ? Date.parse(`${range.from}T00:00:00Z`) / DAY_MS : null;
-  const toDay = range.to ? Date.parse(`${range.to}T00:00:00Z`) / DAY_MS : null;
+  const fromDay = isoDayNumber(range.from);
+  const toDay = isoDayNumber(range.to);
   return sessions.filter((session) => {
     if (!session.endedAt) return false;
     const day = dayNumber(toLocal(session.startedAt));

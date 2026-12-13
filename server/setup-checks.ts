@@ -309,17 +309,16 @@ async function checkIndexer(indexer: Indexer): Promise<SetupCheck> {
   try {
     const result = await withTimeout(client.testConnection(indexer), PROBE_TIMEOUT_MS);
     if (!result.success) {
-      return {
-        ...base,
-        status: "fail",
-        message: result.message,
-        fix:
-          hint?.fix && !indexerAllowsApiKey(indexer)
-            ? hint.fix
-            : /40[13]|api key|unauthor/i.test(result.message)
-              ? "The indexer rejected the API key. Re-copy it without spaces or quotes."
-              : "Check the URL, that the indexer is up, and that Questarr can reach it (Docker network, TLS certificate, Prowlarr base URL).",
-      };
+      let fix: string;
+      if (hint?.fix && !indexerAllowsApiKey(indexer)) {
+        fix = hint.fix;
+      } else if (/40[13]|api key|unauthor/i.test(result.message)) {
+        fix = "The indexer rejected the API key. Re-copy it without spaces or quotes.";
+      } else {
+        fix =
+          "Check the URL, that the indexer is up, and that Questarr can reach it (Docker network, TLS certificate, Prowlarr base URL).";
+      }
+      return { ...base, status: "fail", message: result.message, fix };
     }
   } catch (error) {
     return {

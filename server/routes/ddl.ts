@@ -78,12 +78,12 @@ function clientFor(downloader: Downloader): DdlProviderClient {
   }
 }
 
-const providerName = (downloader: Downloader) =>
-  downloader.type === "torbox"
-    ? "TorBox"
-    : downloader.type === "alldebrid"
-      ? "AllDebrid"
-      : "Real-Debrid";
+const PROVIDER_NAMES: Record<string, string> = {
+  torbox: "TorBox",
+  alldebrid: "AllDebrid",
+};
+
+const providerName = (downloader: Downloader) => PROVIDER_NAMES[downloader.type] ?? "Real-Debrid";
 
 function decodeContainer(base64: string | undefined): Buffer | undefined {
   if (!base64) return undefined;

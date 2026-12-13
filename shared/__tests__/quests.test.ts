@@ -147,15 +147,19 @@ describe("completions that count", () => {
     gameId: null,
   };
   const at = (iso: string) => new Date(iso);
-  it("ignores games added as completed or taken from the wishlist", () => {
+  it("counts skipped steps such as wanted to completed, but not games added as completed", () => {
     const events = [
       { gameId: "a", status: "completed", at: at("2026-11-17T10:00:00Z") },
       { gameId: "b", status: "wanted", at: at("2026-11-01T10:00:00Z") },
       { gameId: "b", status: "completed", at: at("2026-11-17T11:00:00Z") },
       { gameId: "c", status: "playing", at: at("2026-11-01T10:00:00Z") },
       { gameId: "c", status: "completed", at: at("2026-11-17T12:00:00Z") },
+      { gameId: "d", status: "downloading", at: at("2026-11-01T10:00:00Z") },
+      { gameId: "d", status: "completed", at: at("2026-11-17T13:00:00Z") },
+      { gameId: "e", status: "completed", at: at("2026-11-16T10:00:00Z") },
+      { gameId: "e", status: "completed", at: at("2026-11-17T14:00:00Z") },
     ];
-    expect(questProgress(q, [], events, [])).toBe(1);
+    expect(questProgress(q, [], events, [])).toBe(3);
   });
 });
 

@@ -300,6 +300,46 @@ interface CacheEntry<T> {
   expiry: number;
 }
 
+function igdbWhereClause(conditions: string[] = []): string {
+  return conditions.length > 0 ? `where ${conditions.join(" & ")}; ` : "";
+}
+
+/** How many raw rows to ask IGDB for: more headroom when a local filter will discard some. */
+function rawRequestLimit(limit: number, options: SearchGamesOptions): number {
+  const hasLocalFilter = options.platformId != null || options.releaseYear != null;
+  return Math.min(limit * (hasLocalFilter ? 5 : 2), MAX_LIMIT);
+}
+
+/** The IGDB queries tried in turn for a title search, from the most to the least targeted. */
+function buildSearchApproaches(
+  foldedQuery: string,
+  sanitizedQuery: string,
+  requestLimit: number
+): string[] {
+  const withFilters = igdbWhereClause;
+  const hasAccents = foldedQuery !== sanitizedQuery;
+  const exactNameCondition = `name ~= "${foldedQuery}"`;
+  // When the user typed accents, also match the accented spelling verbatim, since IGDB
+  // titles such as "Pokémon" only match `~` with the accent present. Folded into the
+  // existing partial approach so the attempt budget (and word fallback) is unchanged.
+  const partialNameCondition = hasAccents
+    ? `(name ~ *"${foldedQuery}"* | name ~ *"${sanitizedQuery}"*)`
+    : `name ~ *"${foldedQuery}"*`;
+  return [
+    // Approach 1: Full text search without category filter
+    `search "${foldedQuery}"; fields ${IGDB_GAME_FIELDS}; ${withFilters()}limit ${requestLimit};`,
+
+    // Approach 2: Full text search with category filter
+    `search "${foldedQuery}"; fields ${IGDB_GAME_FIELDS}; ${withFilters(["category = 0"])}limit ${requestLimit};`,
+
+    // Approach 3: Case-insensitive name matching without category
+    `fields ${IGDB_GAME_FIELDS}; ${withFilters([exactNameCondition])}limit ${requestLimit};`,
+
+    // Approach 4: Partial name matching without category
+    `fields ${IGDB_GAME_FIELDS}; ${withFilters([partialNameCondition])}sort rating desc; limit ${requestLimit};`,
+  ];
+}
+
 class IGDBClient {
   private accessToken: string | null = null;
   private tokenExpiry: number = 0;
@@ -739,9 +779,6 @@ class IGDBClient {
     // postProcessSearchResults applies platformId/releaseYear filtering
     // locally, after canonicalization, against the resolved parent's
     // metadata.
-    const withFilters = (conditions: string[] = []) =>
-      conditions.length > 0 ? `where ${conditions.join(" & ")}; ` : "";
-
     // Request more raw results from IGDB than `limit` so there's enough
     // headroom left after canonicalizeVersionedGames collapses editions down
     // to their canonical parent (which can shrink the result count even for
@@ -751,36 +788,14 @@ class IGDBClient {
     // alone, so ask for more headroom when one is set. Still capped at
     // MAX_LIMIT (IGDB's own relevance ranking keeps this tractable without
     // needing an even larger multiplier).
-    const hasLocalFilter = options.platformId != null || options.releaseYear != null;
-    const headroomMultiplier = hasLocalFilter ? 5 : 2;
-    const requestLimit = Math.min(limit * headroomMultiplier, MAX_LIMIT);
+    const requestLimit = rawRequestLimit(limit, options);
 
     // Search on the accent-folded query so "pokémon" and "pokemon" behave identically;
     // IGDB name matching (~) is case-insensitive but not accent-insensitive.
     const foldedQuery = foldDiacritics(sanitizedQuery) || sanitizedQuery;
-    const hasAccents = foldedQuery !== sanitizedQuery;
-    const exactNameCondition = `name ~= "${foldedQuery}"`;
-    // When the user typed accents, also match the accented spelling verbatim, since IGDB
-    // titles such as "Pokémon" only match `~` with the accent present. Folded into the
-    // existing partial approach so the attempt budget (and word fallback) is unchanged.
-    const partialNameCondition = hasAccents
-      ? `(name ~ *"${foldedQuery}"* | name ~ *"${sanitizedQuery}"*)`
-      : `name ~ *"${foldedQuery}"*`;
 
     // Try multiple search approaches to maximize results
-    const searchApproaches = [
-      // Approach 1: Full text search without category filter
-      `search "${foldedQuery}"; fields ${IGDB_GAME_FIELDS}; ${withFilters()}limit ${requestLimit};`,
-
-      // Approach 2: Full text search with category filter
-      `search "${foldedQuery}"; fields ${IGDB_GAME_FIELDS}; ${withFilters(["category = 0"])}limit ${requestLimit};`,
-
-      // Approach 3: Case-insensitive name matching without category
-      `fields ${IGDB_GAME_FIELDS}; ${withFilters([exactNameCondition])}limit ${requestLimit};`,
-
-      // Approach 4: Partial name matching without category
-      `fields ${IGDB_GAME_FIELDS}; ${withFilters([partialNameCondition])}sort rating desc; limit ${requestLimit};`,
-    ];
+    const searchApproaches = buildSearchApproaches(foldedQuery, sanitizedQuery, requestLimit);
 
     for (let i = 0; i < searchApproaches.length && attemptCount < MAX_SEARCH_ATTEMPTS; i++) {
       const approach = searchApproaches[i];
@@ -837,6 +852,34 @@ class IGDBClient {
     }
 
     // If no full-phrase results, try individual words without category filter
+    const wordResults = await this.searchByWords(
+      query,
+      foldedQuery,
+      sanitizedQuery,
+      MAX_SEARCH_ATTEMPTS - attemptCount,
+      requestLimit,
+      limit,
+      options
+    );
+    if (wordResults) return wordResults;
+
+    igdbLogger.info({ query: sanitizedQuery }, `search found no results`);
+    return [];
+  }
+
+  /**
+   * Last-resort search on the individual words of the query, within the attempts left.
+   * Returns null when it found nothing to show.
+   */
+  private async searchByWords(
+    query: string,
+    foldedQuery: string,
+    sanitizedQuery: string,
+    remainingAttempts: number,
+    requestLimit: number,
+    limit: number,
+    options: SearchGamesOptions
+  ): Promise<IGDBGame[] | null> {
     const words = foldedQuery
       .toLowerCase()
       .split(" ")
@@ -845,7 +888,6 @@ class IGDBClient {
     // ⚡ Bolt: Sequential word search fallback was slow. Replaced with parallel execution
     // to improve response time for fallback queries.
     // We strictly respect the global attempt limit to prevent excessive API usage.
-    const remainingAttempts = MAX_SEARCH_ATTEMPTS - attemptCount;
     if (words.length > 0 && remainingAttempts > 0) {
       // Only take as many words as we have remaining attempts
       const wordsToSearch = words.slice(0, remainingAttempts);
@@ -856,7 +898,7 @@ class IGDBClient {
           if (!sanitizedWord) return [];
 
           const wordCondition = `name ~ *"${sanitizedWord}"*`;
-          const wordQuery = `fields ${IGDB_GAME_FIELDS}; ${withFilters([wordCondition])}sort rating desc; limit ${requestLimit};`;
+          const wordQuery = `fields ${IGDB_GAME_FIELDS}; ${igdbWhereClause([wordCondition])}sort rating desc; limit ${requestLimit};`;
           // Cache word search results for 15 minutes
           return await this.makeRequest<IGDBGame[]>("games", wordQuery, 15 * 60 * 1000);
         } catch (error) {
@@ -908,9 +950,7 @@ class IGDBClient {
         }
       }
     }
-
-    igdbLogger.info({ query: sanitizedQuery }, `search found no results`);
-    return [];
+    return null;
   }
 
   /**

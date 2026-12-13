@@ -301,9 +301,10 @@ async function notifyUnlocks(
     const { inApp, apprise } = prefs.achievementUnlocked;
     if (!inApp && !apprise) return;
     const first = games[0]!;
+    const plural = first.added === 1 ? "" : "s";
     const message =
       games.length === 1
-        ? `${first.added} new achievement${first.added === 1 ? "" : "s"} unlocked in ${first.title}.`
+        ? `${first.added} new achievement${plural} unlocked in ${first.title}.`
         : `${total} new achievements unlocked across ${games.length} games, including ${first.title}.`;
     const content = {
       userId,

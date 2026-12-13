@@ -222,8 +222,9 @@ export function generateQuests(
 }
 
 /**
- * Games completed within a period that were in the backlog just before: a game added as
- * completed, or taken from the wishlist straight to completed, never was in it.
+ * Games completed within a period after being in any other status (wanted, owned, downloading,
+ * playing...), so skipping steps such as wanted -> completed still counts. Only a game added
+ * directly as completed, with no earlier status, does not count.
  */
 export function eligibleCompletions(
   events: readonly QuestEventInput[],
@@ -233,7 +234,7 @@ export function eligibleCompletions(
   const previous = new Map<string, string>();
   for (const e of [...events].sort((a, b) => a.at.getTime() - b.at.getTime())) {
     const before = previous.get(e.gameId);
-    if (e.status === "completed" && within(e.at) && before && BACKLOG_STATUSES.includes(before)) {
+    if (e.status === "completed" && within(e.at) && before && before !== "completed") {
       completed.add(e.gameId);
     }
     previous.set(e.gameId, e.status);

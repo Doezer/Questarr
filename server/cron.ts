@@ -2452,6 +2452,7 @@ export async function checkAutoSearch() {
   igdbLogger.debug("Checking auto-search for wanted games...");
   let usersSearched = 0;
   let usersOnCooldown = 0;
+  let usersFailed = 0;
   let nextEligibleAt: number | null = null;
 
   try {
@@ -3057,15 +3058,21 @@ export async function checkAutoSearch() {
         // Update last search time
         await storage.updateUserSettings(userId, { lastAutoSearch: new Date() });
       } catch (error) {
+        usersFailed++;
         igdbLogger.error({ userId, error }, "Error processing auto-search for user");
       }
     }
     // Every user was held back by their own "Search interval" setting, so no indexer was
     // queried. Report that instead of a plain success.
-    if (usersSearched === 0 && usersOnCooldown > 0 && nextEligibleAt !== null) {
+    if (
+      usersSearched === 0 &&
+      usersFailed === 0 &&
+      usersOnCooldown > 0 &&
+      nextEligibleAt !== null
+    ) {
       return {
         skipped: true,
-        message: formatAutoSearchCooldownMessage(nextEligibleAt - Date.now()),
+        message: formatAutoSearchCooldownMessage(nextEligibleAt),
       };
     }
     return undefined;
@@ -3076,14 +3083,10 @@ export async function checkAutoSearch() {
   }
 }
 
-function formatAutoSearchCooldownMessage(remainingMs: number): string {
-  const totalMinutes = Math.max(1, Math.ceil(remainingMs / 60_000));
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  const parts: string[] = [];
-  if (hours > 0) parts.push(`${hours} h`);
-  if (minutes > 0) parts.push(`${minutes} min`);
-  return `No indexer was queried: every user's Search interval (Settings) has not elapsed yet. Next search is due in about ${parts.join(" ")}.`;
+function formatAutoSearchCooldownMessage(nextEligibleAt: number): string {
+  // An absolute time stays correct however long the message is displayed afterwards.
+  const dueAt = new Date(nextEligibleAt).toISOString().slice(0, 16).replace("T", " ");
+  return `No indexer was queried: every user's Search interval (Settings) has not elapsed yet. The next search is due after ${dueAt} UTC.`;
 }
 
 export async function checkXrelReleases() {

@@ -10,11 +10,13 @@ import {
 } from "./itch.js";
 import {
   getItchLibraryJob,
+  getResolvedItchGames,
   retryItchLibraryJob,
   startItchLibraryJob,
   itchLibrarySelectionSchema,
   ItchLibraryBusyError,
 } from "./itch-library-jobs.js";
+import { storage } from "./storage.js";
 import type { User } from "../shared/schema.js";
 
 export const itchLibraryRoutes = Router();
@@ -62,8 +64,18 @@ itchLibraryRoutes.get("/api/itch/library", async (req, res) => {
   try {
     const apiKey = await getItchApiKey(user.id);
     if (!apiKey) return res.status(400).json(noKey);
-    const games = await getItchOwnedGames(apiKey);
-    return res.json({ games });
+    const [games, resolved, library] = await Promise.all([
+      getItchOwnedGames(apiKey),
+      getResolvedItchGames(user.id),
+      storage.getUserGames(user.id, true),
+    ]);
+    const tracked = new Set(library.map((game) => game.igdbId));
+    return res.json({
+      games: games.map((game) => ({
+        ...game,
+        alreadyTracked: tracked.has(resolved.get(game.itchGameId) ?? null),
+      })),
+    });
   } catch (error) {
     if (error instanceof ItchAuthError) return res.status(400).json({ error: error.message });
     return res.status(502).json({ error: "Could not read your itch.io library. Try again." });

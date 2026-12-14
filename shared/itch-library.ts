@@ -7,10 +7,20 @@ export interface ItchOwnedGame {
   year?: number;
 }
 
+/** An owned game in the preview, flagged when its IGDB game is already in the library. */
+export interface ItchPreviewGame extends ItchOwnedGame {
+  alreadyTracked: boolean;
+}
+
 export interface ItchImportResult {
   itchGameId: number;
   title: string;
   outcome: ItchImportOutcome;
+}
+
+/** A result of the server-side batch, with the IGDB game an imported or duplicate game resolved to. */
+export interface ItchBatchResult extends ItchImportResult {
+  igdbId?: number;
 }
 
 export interface ItchStatus {

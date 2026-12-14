@@ -4,7 +4,7 @@ import { storage } from "./storage.js";
 import { getItchApiKey, getItchOwnedGames } from "./itch.js";
 import { importItchLibraryBatch, itchLibraryImporting } from "./itch-library-import.js";
 import { routesLogger } from "./logger.js";
-import type { ItchLibraryJobView } from "../shared/itch-library.js";
+import type { ItchBatchResult, ItchLibraryJobView } from "../shared/itch-library.js";
 
 const BATCH_SIZE = 20;
 const MAX_GAMES = 20_000;
@@ -34,6 +34,30 @@ const checkpoint = z.object({
   message: z.string().optional(),
 });
 type Checkpoint = z.infer<typeof checkpoint>;
+
+const resolvedKey = (userId: string) => `itch.library.resolved.${userId}`;
+
+/**
+ * The IGDB game each imported itch.io game resolved to (`{ [itchGameId]: igdbId }`), kept across
+ * jobs so a later preview can tell which owned games are already in the library.
+ */
+export async function getResolvedItchGames(userId: string): Promise<Map<number, number>> {
+  try {
+    const raw = await storage.getSystemConfig(resolvedKey(userId));
+    const parsed = z.record(z.string(), gameId).safeParse(raw ? JSON.parse(raw) : {});
+    return new Map(
+      Object.entries(parsed.success ? parsed.data : {}).map(([id, igdb]) => [Number(id), igdb])
+    );
+  } catch {
+    return new Map();
+  }
+}
+
+async function rememberResolved(userId: string, results: ItchBatchResult[]): Promise<void> {
+  const known = await getResolvedItchGames(userId);
+  for (const r of results) if (r.igdbId) known.set(r.itchGameId, r.igdbId);
+  await storage.setSystemConfig(resolvedKey(userId), JSON.stringify(Object.fromEntries(known)));
+}
 
 const configKey = (userId: string) => `itch.library.import.${userId}`;
 const isActive = (cp: Checkpoint) => cp.state === "queued" || cp.state === "running";
@@ -110,6 +134,7 @@ async function run(cp: Checkpoint): Promise<void> {
       const results = await importItchLibraryBatch(cp.userId, batch);
       for (const r of results) cp.outcomes[String(r.itchGameId)] = r.outcome;
       cp.recent = [...cp.recent, ...results].slice(-10);
+      await rememberResolved(cp.userId, results);
       await persist(cp);
       await new Promise<void>((resolve) => setImmediate(resolve));
     }

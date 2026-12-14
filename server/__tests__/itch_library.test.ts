@@ -132,6 +132,23 @@ describe.each(activeTestDialects())("itch.io owned-library (%s)", (dialect) => {
     expect(await waitForJob()).toMatchObject({ added: 0, duplicates: 2 });
   });
 
+  it("flags games already in the library in the preview", async () => {
+    await request(app)
+      .post("/api/itch/library/import/jobs")
+      .send({ gameIds: [10, 30] });
+    await waitForJob();
+    const { body } = await request(app).get("/api/itch/library");
+    const flags = Object.fromEntries(
+      body.games.map((g: { itchGameId: number; alreadyTracked: boolean }) => [
+        g.itchGameId,
+        g.alreadyTracked,
+      ])
+    );
+    // 10 resolved to an IGDB game in the library; 30 had no match.
+    expect(flags[10]).toBe(true);
+    expect(flags[30]).toBe(false);
+  });
+
   it("rejects an invalid selection", async () => {
     expect(
       (await request(app).post("/api/itch/library/import/jobs").send({ gameIds: [] })).status

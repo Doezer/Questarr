@@ -5,7 +5,7 @@ import { normalizeInitialReleaseStatus } from "./game-status.js";
 import { titleKeys } from "./achievement-matching.js";
 import { insertGameSchema } from "../shared/schema.js";
 import { notifyUser } from "./socket.js";
-import type { ItchImportResult, ItchOwnedGame } from "../shared/itch-library.js";
+import type { ItchBatchResult, ItchOwnedGame } from "../shared/itch-library.js";
 
 // One import operation per account, shared by synchronous and background imports.
 export const itchLibraryImporting = new Set<string>();
@@ -38,11 +38,11 @@ export function pickIgdbMatch(game: ItchOwnedGame, candidates: IGDBGame[]): IGDB
 export async function importItchLibraryBatch(
   userId: string,
   selected: ItchOwnedGame[]
-): Promise<ItchImportResult[]> {
+): Promise<ItchBatchResult[]> {
   const library = await storage.getUserGames(userId, true);
   const byIgdb = new Set(library.filter((g) => g.igdbId != null).map((g) => g.igdbId!));
   const filterFlags = await getContentFilterFlags(userId);
-  const results: ItchImportResult[] = [];
+  const results: ItchBatchResult[] = [];
   let changedGameId: string | undefined;
   for (const game of selected) {
     const base = { itchGameId: game.itchGameId, title: game.title };
@@ -53,7 +53,7 @@ export async function importItchLibraryBatch(
         continue;
       }
       if (byIgdb.has(match.id)) {
-        results.push({ ...base, outcome: "duplicate" });
+        results.push({ ...base, outcome: "duplicate", igdbId: match.id });
         continue;
       }
       const data = insertGameSchema.parse({
@@ -70,7 +70,7 @@ export async function importItchLibraryBatch(
       const added = await storage.addGame(normalizeInitialReleaseStatus(data));
       changedGameId ??= added.id;
       byIgdb.add(match.id);
-      results.push({ ...base, outcome: "added" });
+      results.push({ ...base, outcome: "added", igdbId: match.id });
     } catch {
       // Keep successful rows so the user can retry only the failures. Never log provider details.
       results.push({ ...base, outcome: "failed" });

@@ -28,6 +28,13 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import ReleaseScoreBadge, { XrelStatusBadge } from "@/components/ReleaseScoreBadge";
 import ReleaseTrustBadge from "@/components/ReleaseTrustBadge";
+import ReleaseStatusBadges from "@/components/ReleaseStatusBadges";
+import {
+  findGrabbedRelease,
+  grabbedState,
+  versionMarker,
+  type TrackedRelease,
+} from "@/lib/release-markers";
 import type { ReleaseEvaluation } from "@shared/release-scoring";
 import type { ReleaseTrust } from "@shared/release-trust";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -170,6 +177,7 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile";
 
 const SEARCH_DEBOUNCE_MS = 1000;
+const NO_TRACKED_RELEASES: TrackedRelease[] = [];
 
 type ReleaseMetadataBadgesProps = Readonly<{
   metadata: ReleaseMetadata;
@@ -474,6 +482,18 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
     queryKey: ["/api/downloaders/enabled"],
     enabled: open,
   });
+
+  // Releases already grabbed for this game, to mark them in the results. Same query as the
+  // game details page, and refreshed by the download mutations below. A Discover game that is
+  // not in the library yet has none.
+  const trackedGameId = libraryGameId ?? (game && !isDiscoveryId(game.id) ? game.id : null);
+  const { data: trackedData } = useQuery<TrackedRelease[]>({
+    queryKey: [`/api/games/${trackedGameId}/downloads`],
+    enabled: open && trackedGameId !== null,
+  });
+  // The markers are an extra: an unexpected response must not break the results.
+  const trackedReleases = Array.isArray(trackedData) ? trackedData : NO_TRACKED_RELEASES;
+  const installedVersion = game?.installedVersion;
 
   // A release no configured downloader can take (a Usenet result with only torrent clients, or
   // the opposite) is flagged and its download disabled, instead of failing at download time.
@@ -1359,6 +1379,9 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
                         const pubDate = new Date(download.pubDate);
                         const hoursOld = (Date.now() - pubDate.getTime()) / (1000 * 60 * 60);
                         const isNew = hoursOld <= 24;
+                        const grabbedRelease = findGrabbedRelease(download, trackedReleases);
+                        const grabbed = grabbedRelease ? grabbedState(grabbedRelease.status) : null;
+                        const version = versionMarker(download.title, installedVersion);
 
                         // ── Shared: actions dropdown ────────────────────────
                         const actionsDropdown = (
@@ -1511,6 +1534,12 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
                                     </div>
                                   </div>
 
+                                  <ReleaseStatusBadges
+                                    grabbed={grabbed}
+                                    version={version}
+                                    className="mt-1"
+                                  />
+
                                   {/* Metadata badges */}
                                   <ReleaseMetadataBadges
                                     metadata={metadata}
@@ -1617,6 +1646,12 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
                                       NEW
                                     </Badge>
                                   )}
+
+                                  <ReleaseStatusBadges
+                                    grabbed={grabbed}
+                                    version={version}
+                                    className="flex-shrink-0"
+                                  />
                                 </div>
 
                                 <ReleaseMetadataBadges

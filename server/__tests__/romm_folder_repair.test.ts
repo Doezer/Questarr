@@ -15,6 +15,7 @@ const { storageMock, managerMock, rommMock, scannerMock, pathSecurityMock } = vi
     getGamePlatformIds: vi.fn(),
     resolveLibraryPlatformFolder: vi.fn(),
     acquireGameLock: vi.fn(async () => () => undefined),
+    acquireDestinationLock: vi.fn(async () => () => undefined),
   },
   rommMock: {
     isRommPlatformFoldersEnabled: vi.fn<() => Promise<boolean>>(),
@@ -107,7 +108,8 @@ describe("RomM folder repair", () => {
     expect(scannerMock.rebaseGameFiles).toHaveBeenCalledWith(
       "g1",
       path.join(root, "switch-2", "Pokopia"),
-      path.join(root, "win", "Pokopia")
+      path.join(root, "win", "Pokopia"),
+      expect.objectContaining({ from: expect.any(String), to: expect.any(String) })
     );
     expect(rommMock.requestRommScanAfterImport).toHaveBeenCalledOnce();
   });

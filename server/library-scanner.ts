@@ -599,16 +599,22 @@ export async function replaceGameFilesFromPath(
 export async function rebaseGameFiles(
   gameId: string,
   absolutePath: string,
-  previousPath: string
+  previousPath: string,
+  // The same two folders spelled through symlinks: rows are stored under whichever spelling the
+  // scan or import saw, so both are followed.
+  canonical?: { from: string; to: string }
 ): Promise<number> {
-  const previous = path.resolve(previousPath);
-  const destination = path.resolve(absolutePath);
+  const moves = [{ from: path.resolve(previousPath), to: path.resolve(absolutePath) }];
+  if (canonical) moves.push({ from: path.resolve(canonical.from), to: path.resolve(canonical.to) });
   let updated = 0;
   for (const file of await storage.getGameFiles(gameId)) {
     const filePath = path.resolve(file.filePath);
-    if (filePath !== previous && !isStrictlyInside(previous, filePath)) continue;
-    const next = path.join(destination, path.relative(previous, filePath));
-    await storage.updateGameFilePath(file.id, next);
+    const move = moves.find((m) => filePath === m.from || isStrictlyInside(m.from, filePath));
+    if (!move) continue;
+    await storage.updateGameFilePath(
+      file.id,
+      path.join(move.to, path.relative(move.from, filePath))
+    );
     updated++;
   }
   return updated;

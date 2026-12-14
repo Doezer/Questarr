@@ -1148,4 +1148,27 @@ describe("library-scanner rebaseGameFiles", () => {
     );
     expect(storage.updateGameFilePath).toHaveBeenCalledTimes(2);
   });
+
+  it("also follows rows stored under the canonical spelling of a symlinked library", async () => {
+    const { storage } = await import("../storage.js");
+    vi.mocked(storage.updateGameFilePath).mockClear();
+    vi.mocked(storage.getGameFiles).mockResolvedValueOnce([
+      { id: "f1", filePath: "/mnt/real/PS2/Game/a.iso" },
+      { id: "f2", filePath: "/games/PS2/Game/b.iso" },
+      { id: "f3", filePath: "/mnt/real/PS2/Game-Update/u.iso" },
+    ] as never);
+    const updated = await rebaseGameFiles("g1", "/games/PC/Game", "/games/PS2/Game", {
+      from: "/mnt/real/PS2/Game",
+      to: "/mnt/real/PC/Game",
+    });
+    expect(updated).toBe(2);
+    expect(storage.updateGameFilePath).toHaveBeenCalledWith(
+      "f1",
+      path.join("/mnt/real/PC/Game", "a.iso")
+    );
+    expect(storage.updateGameFilePath).toHaveBeenCalledWith(
+      "f2",
+      path.join("/games/PC/Game", "b.iso")
+    );
+  });
 });

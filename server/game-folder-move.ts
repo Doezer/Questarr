@@ -14,6 +14,7 @@ import { routesLogger as logger } from "./logger.js";
 import { isStrictlyInside } from "./root-folders.js";
 import { isSensitivePath } from "./path-security.js";
 import { rebaseGameFiles } from "./library-scanner.js";
+import { importManager } from "./services/index.js";
 
 /** Real location of a path, resolving links through its nearest existing ancestor. */
 async function realLocation(target: string): Promise<string> {
@@ -85,6 +86,22 @@ export async function moveGameFolder(
   from: string,
   to: string
 ): Promise<string | null> {
+  // Two moves into one folder must not run side by side: the loser's cleanup would otherwise
+  // delete what the winner just moved there. Imports take the same lock on the same key.
+  const releaseDestination = await importManager.acquireDestinationLock(await realLocation(to));
+  try {
+    return await moveUnderLock(gameId, libraryRoot, from, to);
+  } finally {
+    releaseDestination();
+  }
+}
+
+async function moveUnderLock(
+  gameId: string,
+  libraryRoot: string,
+  from: string,
+  to: string
+): Promise<string | null> {
   if ((await isSensitivePath(from)) || (await isSensitivePath(to))) {
     return "Refusing to process a sensitive system path";
   }
@@ -93,6 +110,7 @@ export async function moveGameFolder(
   }
   if (!(await fs.pathExists(from))) return "The game's files are missing";
   if (await fs.pathExists(to)) return `Destination already exists: ${to}`;
+  const canonicalFrom = await realLocation(from);
   await fs.ensureDir(path.dirname(to));
   // fs-extra renames on one filesystem and copies then removes across filesystems.
   try {
@@ -103,12 +121,17 @@ export async function moveGameFolder(
   }
   try {
     await storage.updateGame(gameId, { libraryPath: to });
-    await rebaseGameFiles(gameId, to, from);
+    await rebaseGameFiles(gameId, to, from, {
+      from: canonicalFrom,
+      to: await realLocation(to),
+    });
   } catch (dbError) {
     await storage.updateGame(gameId, { libraryPath: from }).catch(() => undefined);
     await fs
       .move(to, from, { overwrite: false })
-      .then(() => rebaseGameFiles(gameId, from, to))
+      .then(async () =>
+        rebaseGameFiles(gameId, from, to, { from: await realLocation(to), to: canonicalFrom })
+      )
       .catch((rollbackError) =>
         logger.error({ error: rollbackError, gameId }, "Could not roll back a game folder move")
       );

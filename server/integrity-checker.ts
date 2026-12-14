@@ -283,11 +283,11 @@ export async function runIntegrityCheck(
   progress.done = 0;
   progress.currentFile = null;
   progress.startedAt = now();
-  // Stamp the attempt up front so cancelling a scheduled run does not restart it on the next tick.
-  await storage.setSystemConfig(INTEGRITY_LAST_RUN_KEY, String(progress.startedAt));
   let checked = 0;
   let problems = 0;
   try {
+    // Stamp the attempt up front so cancelling a scheduled run does not restart it on the next tick.
+    await storage.setSystemConfig(INTEGRITY_LAST_RUN_KEY, String(progress.startedAt));
     const [files, existing, throttle] = await Promise.all([
       storage.getAllGameFiles(),
       storage.getFileIntegrity(),

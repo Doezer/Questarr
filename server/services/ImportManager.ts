@@ -29,7 +29,11 @@ import { recordVersionFromInstallFolder } from "../game-version.js";
 import { resolvePrefs } from "../notification-prefs.js";
 import { appriseClient } from "../apprise.js";
 import { isRommPlatformFoldersEnabled, requestRommScanAfterImport } from "../romm.js";
-import { isValidRommSlug, rommSlugForPlatformId } from "../../shared/romm-platforms.js";
+import {
+  isValidRommSlug,
+  ROMM_SLUG_BY_IGDB_PLATFORM_ID,
+  rommSlugForPlatformId,
+} from "../../shared/romm-platforms.js";
 import { type SecurityScanService, type ScanResult } from "../security-scan.js";
 import type { ImportProgress } from "./ImportOperations.js";
 import { emitWebhookEvent } from "../webhooks.js";
@@ -69,6 +73,11 @@ const PLATFORM_FOLDER_NAMES: Record<string, string> = {
   "neo geo": "Neo Geo",
   pc: "PC",
 };
+
+const KNOWN_PLATFORM_FOLDERS: ReadonlySet<string> = new Set([
+  ...Object.values(PLATFORM_FOLDER_NAMES),
+  ...Object.values(ROMM_SLUG_BY_IGDB_PLATFORM_ID),
+]);
 
 const IGDB_ID_TO_PLATFORM_KEY: Record<number, string> = Object.fromEntries(
   PLATFORM_CATALOG.flatMap(({ canonical, igdbIds }) =>
@@ -237,6 +246,11 @@ export class ImportManager {
       if (slug && isValidRommSlug(slug)) return slug;
     }
     return this.resolvePlatformFolderName(downloadTitle, game, allowed);
+  }
+
+  /** True when a folder name is one this import manager creates for a platform. */
+  isPlatformFolderName(name: string): boolean {
+    return KNOWN_PLATFORM_FOLDERS.has(name);
   }
 
   /** Platform folder a game lands in under the library root (same rule as a download import). */

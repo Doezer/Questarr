@@ -9,6 +9,8 @@ import { useLocalStorageState } from "@/hooks/use-local-storage-state";
 import { useGridColumns } from "@/hooks/use-grid-columns";
 import EmptyState from "@/components/EmptyState";
 import GameFilterPills from "@/components/GameFilterPills";
+import LinuxFilterSelect from "@/components/LinuxFilterSelect";
+import { matchesLinuxFilter, type LinuxFilterMode } from "@shared/linux-support";
 import GridColumnsControl from "@/components/GridColumnsControl";
 import { Button } from "@/components/ui/button";
 import { useViewControls } from "@/hooks/use-view-controls";
@@ -57,6 +59,10 @@ export default function WishlistPage() {
   const [showDownloadsOnly, setShowDownloadsOnly] = useState(false);
   const downloadSummaries = useDownloadSummary();
   const [showSearchResultsOnly, setShowSearchResultsOnly] = useState(false);
+  const [linuxFilter, setLinuxFilter] = useLocalStorageState<LinuxFilterMode>(
+    "wishlistLinuxFilter",
+    "all"
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const { gridColumns: safeGridColumns, handleGridColumnsChange } =
     useGridColumns("wishlistGridColumns");
@@ -82,6 +88,7 @@ export default function WishlistPage() {
       // Apply filters
       if (showSearchResultsOnly && !game.searchResultsAvailable) continue;
       if (showDownloadsOnly && !downloadSummaries?.[game.id]) continue;
+      if (!matchesLinuxFilter(game.platforms, linuxFilter)) continue;
       if (searchQuery && !game.title.toLowerCase().includes(lowercaseQuery)) continue;
 
       count++;
@@ -102,7 +109,14 @@ export default function WishlistPage() {
       tbaGames: tba,
       filteredCount: count,
     };
-  }, [games, showSearchResultsOnly, showDownloadsOnly, downloadSummaries, searchQuery]);
+  }, [
+    games,
+    showSearchResultsOnly,
+    showDownloadsOnly,
+    downloadSummaries,
+    searchQuery,
+    linuxFilter,
+  ]);
 
   // 笞｡ Bolt: Memoize the sorted arrays to prevent re-sorting on every render
   const sortedUpcomingGames = useMemo(() => {
@@ -359,6 +373,11 @@ export default function WishlistPage() {
                 setShowSearchResultsOnly={setShowSearchResultsOnly}
                 showDownloadsOnly={showDownloadsOnly}
                 setShowDownloadsOnly={setShowDownloadsOnly}
+              />
+              <LinuxFilterSelect
+                value={linuxFilter}
+                onChange={setLinuxFilter}
+                className="h-7 w-auto gap-1.5 text-xs"
               />
               {showSearchResultsOnly && showDownloadsOnly && (
                 <p className="text-xs text-muted-foreground">Multiple filters active</p>

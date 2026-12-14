@@ -21,6 +21,13 @@ import {
 } from "lucide-react";
 import { type Game, type UserSettings } from "@shared/schema";
 import { isPlatformNameSelected, selectedPlatformNames } from "@shared/platforms";
+import {
+  isLinuxFilterMode,
+  LINUX_FILTER_LABELS,
+  matchesLinuxFilter,
+  type LinuxFilterMode,
+} from "@shared/linux-support";
+import LinuxFilterSelect from "./LinuxFilterSelect";
 import { type GameStatus } from "./StatusBadge";
 import { useHiddenMutation } from "@/hooks/use-hidden-mutation";
 import { useToast } from "@/hooks/use-toast";
@@ -77,6 +84,7 @@ type LibraryListState = {
   statusFilter: GameStatus | "all";
   genreFilter: string;
   platformFilter: string;
+  linuxFilter?: LinuxFilterMode;
   tagFilter?: string;
   showSearchResultsOnly: boolean;
   showDownloadsOnly: boolean;
@@ -99,6 +107,9 @@ export default function Library() {
   );
   const [genreFilter, setGenreFilter] = useState<string>(restored?.genreFilter ?? "all");
   const [platformFilter, setPlatformFilter] = useState<string>(restored?.platformFilter ?? "all");
+  const [linuxFilter, setLinuxFilter] = useState<LinuxFilterMode>(
+    isLinuxFilterMode(restored?.linuxFilter) ? restored.linuxFilter : "all"
+  );
   // A tag id, or "all". Resolved to the tagged game ids by the server.
   const [tagFilter, setTagFilter] = useState<string>(restored?.tagFilter ?? "all");
   const [showSearchResultsOnly, setShowSearchResultsOnly] = useState(
@@ -130,6 +141,7 @@ export default function Library() {
       statusFilter,
       genreFilter,
       platformFilter,
+      linuxFilter,
       tagFilter,
       showSearchResultsOnly,
       showDownloadsOnly,
@@ -145,6 +157,7 @@ export default function Library() {
     statusFilter,
     genreFilter,
     platformFilter,
+    linuxFilter,
     tagFilter,
     showSearchResultsOnly,
     showDownloadsOnly,
@@ -159,6 +172,7 @@ export default function Library() {
     setStatusFilter("all");
     setGenreFilter("all");
     setPlatformFilter("all");
+    setLinuxFilter("all");
     setShowSearchResultsOnly(false);
     setShowDownloadsOnly(false);
     setShowUpdateAvailableOnly(false);
@@ -327,6 +341,7 @@ export default function Library() {
       if (hideShelvedByDefault && statusFilter === "all" && game.status === "shelved") return false;
       if (genreFilter !== "all" && !game.genres?.includes(genreFilter)) return false;
       if (platformFilter !== "all" && !game.platforms?.includes(platformFilter)) return false;
+      if (!matchesLinuxFilter(game.platforms, linuxFilter)) return false;
       if (showSearchResultsOnly && !game.searchResultsAvailable) return false;
       // Owned games are skipped by the Has Results filter by default (you
       // already own them), unless the user explicitly filters by Owned status.
@@ -350,6 +365,7 @@ export default function Library() {
     statusFilter,
     genreFilter,
     platformFilter,
+    linuxFilter,
     tagFilter,
     taggedIds,
     showSearchResultsOnly,
@@ -373,6 +389,11 @@ export default function Library() {
       filters.push({
         label: `Platform: ${platformFilter}`,
         onRemove: () => setPlatformFilter("all"),
+      });
+    if (linuxFilter !== "all")
+      filters.push({
+        label: `Linux: ${LINUX_FILTER_LABELS[linuxFilter]}`,
+        onRemove: () => setLinuxFilter("all"),
       });
     if (tagFilter !== "all")
       filters.push({
@@ -410,6 +431,7 @@ export default function Library() {
     statusFilter,
     genreFilter,
     platformFilter,
+    linuxFilter,
     tagFilter,
     activeTag,
     showSearchResultsOnly,
@@ -752,6 +774,14 @@ export default function Library() {
                       ))}
                     </SelectContent>
                   </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="library-linux-filter">Linux</Label>
+                  <LinuxFilterSelect
+                    id="library-linux-filter"
+                    value={linuxFilter}
+                    onChange={setLinuxFilter}
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="library-tag-filter">Tag</Label>

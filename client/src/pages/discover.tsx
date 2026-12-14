@@ -29,6 +29,8 @@ import { ACQUIRED_GAME_STATUSES, type Game, type Config, type UserSettings } fro
 import { type GameStatus } from "@/components/StatusBadge";
 import type { Recommendation } from "@shared/recommendations";
 import { primaryRecommendationReason } from "@/lib/recommendation-reasons";
+import LinuxFilterSelect from "@/components/LinuxFilterSelect";
+import { matchesLinuxFilter, type LinuxFilterMode } from "@shared/linux-support";
 
 type RecommendedGame = Game & { recommendation?: Recommendation };
 
@@ -116,6 +118,10 @@ export default function DiscoverPage() {
   const [showSettings, setShowSettings] = useState(false);
   const [hideOwned, setHideOwned] = useLocalStorageState("discoverHideOwned", false);
   const [hideWanted, setHideWanted] = useLocalStorageState("discoverHideWanted", false);
+  const [linuxFilter, setLinuxFilter] = useLocalStorageState<LinuxFilterMode>(
+    "discoverLinuxFilter",
+    "all"
+  );
 
   // ⚡ Bolt: Using the useDebounce hook to limit the frequency of API calls
   const debouncedGenre = useDebounce(selectedGenre, 300);
@@ -187,12 +193,15 @@ export default function DiscoverPage() {
       signature(hiddenIgdbIds),
       hideOwned ? signature(ownedIgdbIds) : "owned-shown",
       hideWanted ? signature(wantedIgdbIds) : "wanted-shown",
+      ...(linuxFilter === "all" ? [] : [`linux-${linuxFilter}`]),
     ];
-  }, [hiddenIgdbIds, ownedIgdbIds, wantedIgdbIds, hideOwned, hideWanted]);
+  }, [hiddenIgdbIds, ownedIgdbIds, wantedIgdbIds, hideOwned, hideWanted, linuxFilter]);
 
   const filterGames = useCallback(
     (games: Game[]) => {
       return games.filter((g: Game) => {
+        if (!matchesLinuxFilter(g.platforms, linuxFilter)) return false;
+
         if (!g.igdbId) return true;
 
         if (hiddenIgdbIds.has(g.igdbId)) return false;
@@ -205,7 +214,7 @@ export default function DiscoverPage() {
       });
     },
 
-    [hiddenIgdbIds, ownedIgdbIds, wantedIgdbIds, hideOwned, hideWanted]
+    [hiddenIgdbIds, ownedIgdbIds, wantedIgdbIds, hideOwned, hideWanted, linuxFilter]
   );
 
   // Fetch available genres with caching and error handling
@@ -614,7 +623,12 @@ export default function DiscoverPage() {
           </div>
 
           <TabsContent value="igdb" className="space-y-8">
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <LinuxFilterSelect
+                value={linuxFilter}
+                onChange={setLinuxFilter}
+                className="h-9 w-auto gap-2"
+              />
               <Button
                 variant="outline"
                 size="sm"

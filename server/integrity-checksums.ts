@@ -1,0 +1,174 @@
+import { createHash, type Hash } from "crypto";
+import { createReadStream, promises as fsp } from "fs";
+import { crc32 } from "zlib";
+import path from "path";
+
+/** Algorithms a checksum file shipped with a release can use. */
+export type ChecksumAlgorithm = "crc32" | "md5" | "sha1" | "sha256";
+
+export interface ExpectedChecksum {
+  algorithm: ChecksumAlgorithm;
+  /** Lower-case hex digest. */
+  digest: string;
+  /** The checksum file the value came from. */
+  source: string;
+}
+
+const CHECKSUM_EXTENSIONS: Record<string, ChecksumAlgorithm | "auto"> = {
+  ".sfv": "crc32",
+  ".md5": "md5",
+  ".sha1": "sha1",
+  ".sha256": "sha256",
+  // sha256sum-style files are named after the tool, with no fixed extension.
+  ".sha256sum": "sha256",
+  ".sha256sums": "sha256",
+  ".md5sum": "md5",
+  ".md5sums": "md5",
+};
+
+const HEX_LENGTH: Record<number, ChecksumAlgorithm> = {
+  8: "crc32",
+  32: "md5",
+  40: "sha1",
+  64: "sha256",
+};
+
+/** Checksum files larger than this are ignored (a real one is a few KB). */
+const MAX_CHECKSUM_FILE_BYTES = 4 * 1024 * 1024;
+
+function normaliseName(name: string): string {
+  return name.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+}
+
+/**
+ * Parses an SFV file (`name CRC32`, `;` comments) or an md5sum / sha1sum / sha256sum style
+ * file (`digest *name` or `digest  name`). Returns lower-cased file name -> digest. Entries
+ * with a digest length that does not fit the file's algorithm are skipped.
+ */
+export function parseChecksumFile(
+  text: string,
+  algorithm: ChecksumAlgorithm
+): Map<string, { algorithm: ChecksumAlgorithm; digest: string }> {
+  const entries = new Map<string, { algorithm: ChecksumAlgorithm; digest: string }>();
+  for (const rawLine of (text.codePointAt(0) === 0xfeff ? text.slice(1) : text).split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith(";") || line.startsWith("#")) continue;
+    if (algorithm === "crc32") {
+      const match = /^(.+?)\s+([0-9a-fA-F]{8})$/.exec(line);
+      if (match?.[1] && match[2]) {
+        entries.set(normaliseName(match[1].replace(/^"|"$/g, "")), {
+          algorithm: "crc32",
+          digest: match[2].toLowerCase(),
+        });
+      }
+      continue;
+    }
+    const match = /^([0-9a-fA-F]+)\s+[* ]?(.+)$/.exec(line);
+    if (!match?.[1] || !match[2]) continue;
+    const digest = match[1].toLowerCase();
+    if (HEX_LENGTH[digest.length] !== algorithm) continue;
+    entries.set(normaliseName(match[2]), { algorithm, digest });
+  }
+  return entries;
+}
+
+function checksumAlgorithmFor(fileName: string): ChecksumAlgorithm | null {
+  const algorithm = CHECKSUM_EXTENSIONS[path.extname(fileName).toLowerCase()];
+  return algorithm && algorithm !== "auto" ? algorithm : null;
+}
+
+/** Per-directory cache so a folder with many files only parses its checksum files once. */
+export type ChecksumDirCache = Map<
+  string,
+  Promise<Array<{ file: string; entries: ReturnType<typeof parseChecksumFile> }>>
+>;
+
+async function loadDirChecksums(dir: string) {
+  let names: string[];
+  try {
+    names = await fsp.readdir(dir);
+  } catch {
+    return [];
+  }
+  const loaded: Array<{ file: string; entries: ReturnType<typeof parseChecksumFile> }> = [];
+  for (const name of names) {
+    const algorithm = checksumAlgorithmFor(name);
+    if (!algorithm) continue;
+    const full = path.join(dir, name);
+    try {
+      const stat = await fsp.stat(full);
+      if (!stat.isFile() || stat.size > MAX_CHECKSUM_FILE_BYTES) continue;
+      loaded.push({
+        file: full,
+        entries: parseChecksumFile(await fsp.readFile(full, "utf8"), algorithm),
+      });
+    } catch {
+      // An unreadable checksum file is the same as no checksum file.
+    }
+  }
+  return loaded;
+}
+
+/**
+ * Looks next to `filePath` for an SFV / MD5 / SHA1 / SHA256 file that lists it, and returns the
+ * expected digest. A checksum file is never matched against itself.
+ */
+export async function findExpectedChecksum(
+  filePath: string,
+  cache: ChecksumDirCache = new Map()
+): Promise<ExpectedChecksum | null> {
+  const dir = path.dirname(filePath);
+  let pending = cache.get(dir);
+  if (!pending) {
+    pending = loadDirChecksums(dir);
+    cache.set(dir, pending);
+  }
+  if (checksumAlgorithmFor(filePath)) return null;
+  const key = normaliseName(path.basename(filePath));
+  for (const { file, entries } of await pending) {
+    const entry = entries.get(key);
+    if (entry) return { ...entry, source: file };
+  }
+  return null;
+}
+
+export interface HashOptions {
+  /** Limits read speed in bytes per second; 0 or undefined is unlimited. */
+  bytesPerSecond?: number;
+  signal?: AbortSignal | undefined;
+}
+
+/** Streams a file once and returns the requested digests (hex, lower-case). */
+export async function hashFile(
+  filePath: string,
+  algorithms: readonly ChecksumAlgorithm[],
+  options: HashOptions = {}
+): Promise<Record<string, string>> {
+  const hashes = new Map<ChecksumAlgorithm, Hash>();
+  let crc = 0;
+  const wantsCrc = algorithms.includes("crc32");
+  for (const algorithm of algorithms) {
+    if (algorithm !== "crc32") hashes.set(algorithm, createHash(algorithm));
+  }
+  const limit = options.bytesPerSecond && options.bytesPerSecond > 0 ? options.bytesPerSecond : 0;
+  const started = Date.now();
+  let read = 0;
+  const stream = createReadStream(filePath, { highWaterMark: 1024 * 1024 });
+  for await (const chunk of stream) {
+    options.signal?.throwIfAborted();
+    const buffer = chunk as Buffer;
+    for (const hash of hashes.values()) hash.update(buffer);
+    if (wantsCrc) crc = crc32(buffer, crc);
+    read += buffer.length;
+    if (limit) {
+      // Sleep until the average speed falls back under the limit, so a NAS is not saturated.
+      const due = started + (read / limit) * 1000;
+      const wait = due - Date.now();
+      if (wait > 5) await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+  const result: Record<string, string> = {};
+  for (const [algorithm, hash] of hashes) result[algorithm] = hash.digest("hex");
+  if (wantsCrc) result.crc32 = (crc >>> 0).toString(16).padStart(8, "0");
+  return result;
+}

@@ -1,3 +1,4 @@
+import { GameIntegrityNotice } from "@/components/GameIntegrityNotice";
 import React, { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -2044,6 +2045,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                 innerRef={filesRef}
               >
                 <div>
+                  <GameIntegrityNotice gameId={game.id} enabled={filesWanted} />
                   {filesLoading ? (
                     <div className="flex items-center justify-center py-8 text-muted-foreground">
                       <Loader2 className="w-5 h-5 animate-spin mr-2" />

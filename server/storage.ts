@@ -48,6 +48,8 @@ import {
   importConfigSchema,
   type GameFile,
   type InsertGameFile,
+  type FileIntegrity,
+  type InsertFileIntegrity,
   type GameFileCategory,
   type ApiKey,
   DEFAULT_API_KEY_SCOPE,
@@ -124,6 +126,7 @@ import {
   downloadEvents,
   aiAutoDownloadHolds,
   gameFiles,
+  fileIntegrity,
   apiKeys,
   integrationRequests,
   rootFolders,
@@ -687,6 +690,12 @@ export interface IStorage {
   updateGameFilePath(id: string, filePath: string): Promise<GameFile | undefined>;
   removeGameFile(id: string): Promise<boolean>;
   removeGameFilesByGameId(gameId: string): Promise<number>;
+  /** Every game file across the library (integrity scans walk all of them). */
+  getAllGameFiles(): Promise<GameFile[]>;
+
+  // File integrity results (one row per game file)
+  getFileIntegrity(gameId?: string): Promise<FileIntegrity[]>;
+  upsertFileIntegrity(row: InsertFileIntegrity): Promise<void>;
 
   // RootFolder methods (extra directories scanned for games already on disk)
   getAllRootFolders(): Promise<RootFolder[]>;
@@ -807,6 +816,7 @@ export class MemStorage implements IStorage {
   private downloadEventLog: DownloadEvent[];
   private aiAutoDownloadHolds: Map<string, AiAutoDownloadHold>;
   private gameFiles: Map<string, GameFile>;
+  private fileIntegrity = new Map<string, FileIntegrity>();
   private rootFolders: Map<string, RootFolder>;
   private ignoredScanFolders: Map<string, LibraryScanIgnored>;
   private classificationCandidates: Map<string, ClassificationCandidate>;
@@ -2849,6 +2859,25 @@ export class MemStorage implements IStorage {
       this.gameFiles.delete(f.id);
     }
     return toDelete.length;
+  }
+
+  async getAllGameFiles(): Promise<GameFile[]> {
+    return Array.from(this.gameFiles.values());
+  }
+
+  async getFileIntegrity(gameId?: string): Promise<FileIntegrity[]> {
+    const rows = Array.from(this.fileIntegrity.values());
+    return gameId ? rows.filter((r) => r.gameId === gameId) : rows;
+  }
+
+  async upsertFileIntegrity(row: InsertFileIntegrity): Promise<void> {
+    this.fileIntegrity.set(row.gameFileId, {
+      ...row,
+      checksum: row.checksum ?? null,
+      sizeBytes: row.sizeBytes ?? null,
+      mtimeMs: row.mtimeMs ?? null,
+      detail: row.detail ?? null,
+    });
   }
 
   // Import task history — not implemented in MemStorage (tests use DatabaseStorage)
@@ -5636,6 +5665,23 @@ export class DatabaseStorage implements IStorage {
   async removeGameFilesByGameId(gameId: string): Promise<number> {
     const result = await db.delete(gameFiles).where(eq(gameFiles.gameId, gameId));
     return affectedRows(result);
+  }
+
+  async getAllGameFiles(): Promise<GameFile[]> {
+    return db.select().from(gameFiles);
+  }
+
+  async getFileIntegrity(gameId?: string): Promise<FileIntegrity[]> {
+    const query = db.select().from(fileIntegrity);
+    return gameId ? query.where(eq(fileIntegrity.gameId, gameId)) : query;
+  }
+
+  async upsertFileIntegrity(row: InsertFileIntegrity): Promise<void> {
+    const { gameFileId: _id, ...rest } = row;
+    await db
+      .insert(fileIntegrity)
+      .values(row)
+      .onConflictDoUpdate({ target: fileIntegrity.gameFileId, set: rest });
   }
 
   // Import task history methods

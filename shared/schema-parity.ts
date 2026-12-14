@@ -263,6 +263,12 @@ export type _SelectDdlJobs = Expect<
 export type _InsertDdlJobs = Expect<
   Equal<typeof sqliteSchema.ddlJobs.$inferInsert, typeof pgSchema.ddlJobs.$inferInsert>
 >;
+export type _SelectFileIntegrity = Expect<
+  Equal<typeof sqliteSchema.fileIntegrity.$inferSelect, typeof pgSchema.fileIntegrity.$inferSelect>
+>;
+export type _InsertFileIntegrity = Expect<
+  Equal<typeof sqliteSchema.fileIntegrity.$inferInsert, typeof pgSchema.fileIntegrity.$inferInsert>
+>;
 export type _SelectDdlHosterUsage = Expect<
   Equal<
     typeof sqliteSchema.ddlHosterUsage.$inferSelect,

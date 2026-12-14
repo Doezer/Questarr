@@ -146,7 +146,13 @@ async function moveUnderLock(
   }
   // A link can resolve through itself, so the check made before the move is not conclusive.
   if (movesLink && (await realLocation(to)) !== canonicalFrom) {
-    await fs.move(to, from, { overwrite: false });
+    await fs.move(to, from, { overwrite: false }).catch((restoreError) => {
+      logger.error(
+        { error: restoreError, gameId, from, to },
+        "Could not restore a moved game link"
+      );
+      throw restoreError;
+    });
     return "The game's folder is a relative link that would break when moved";
   }
   try {

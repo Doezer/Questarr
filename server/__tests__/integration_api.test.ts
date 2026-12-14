@@ -946,6 +946,63 @@ describe("integration API", () => {
     });
   });
 
+  describe("POST /api/integration/wishlist/import", () => {
+    const post = (body: unknown) =>
+      withKey(request(app).post("/api/integration/wishlist/import")).send(body as object);
+
+    beforeEach(async () => {
+      const { igdbClient } = await import("../igdb.js");
+      (igdbClient.searchGames as Mock).mockResolvedValue([{ id: 1 }]);
+      (igdbClient.formatGameData as Mock).mockReturnValue({
+        title: "Hades",
+        igdbId: 113112,
+        platforms: ["PC"],
+        releaseDate: "2020-09-17",
+        isAdultContent: false,
+        isAgeRestricted: false,
+      });
+      (storage.getUserGames as Mock).mockResolvedValue([
+        { id: "g1", userId: USER.id, title: "Celeste", igdbId: 1, status: "owned" },
+      ]);
+      (storage.addGame as Mock).mockImplementation(async (game: Record<string, unknown>) => ({
+        ...game,
+        id: "new-game",
+      }));
+    });
+
+    it("adds a missing game as wanted with the store as its source", async () => {
+      const res = await post({ store: "gog", games: [{ title: "Hades", externalId: "p1" }] });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ store: "gog", added: 1, existing: 0, notFound: 0 });
+      expect(storage.addGame).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "wanted", source: "gog", userId: USER.id })
+      );
+    });
+
+    it("leaves a game already in the library untouched", async () => {
+      const res = await post({ store: "epic", games: [{ title: "celeste" }] });
+      expect(res.body).toMatchObject({ added: 0, existing: 1 });
+      expect(storage.addGame).not.toHaveBeenCalled();
+      expect(storage.updateGame).not.toHaveBeenCalled();
+    });
+
+    it("keeps one game when two stores wishlist the same title", async () => {
+      const res = await post({
+        store: "epic",
+        games: [{ title: "Hades" }, { title: "Hades" }],
+      });
+      expect(res.body).toMatchObject({ added: 1, existing: 1 });
+      expect(storage.addGame).toHaveBeenCalledTimes(1);
+    });
+
+    it("rejects an unknown store and an empty list, and needs the write scope", async () => {
+      expect((await post({ store: "itch", games: [{ title: "Hades" }] })).status).toBe(400);
+      expect((await post({ store: "gog", games: [] })).status).toBe(400);
+      keyOverrides.scope = "read";
+      expect((await post({ store: "gog", games: [{ title: "Hades" }] })).status).toBe(403);
+    });
+  });
+
   describe("POST /api/integration/play-sessions", () => {
     const game = { id: "game-1", userId: USER.id, title: "Hades", steamAppId: 1145360 };
     const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();

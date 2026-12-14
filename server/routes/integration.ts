@@ -791,7 +791,6 @@ const importSchema = z.object({
     .max(MAX_IMPORT_GAMES),
 });
 
-type LibraryImportEntry = z.infer<typeof importSchema>["games"][number];
 type LibraryImportResult = {
   externalId?: string | undefined;
   title: string;
@@ -810,10 +809,13 @@ function buildKnownLibrary(library: Game[]): KnownLibrary {
   return known;
 }
 
+type ImportTarget = { status: "owned" | "wanted"; source?: string };
+
 async function importLibraryEntry(
-  entry: LibraryImportEntry,
+  entry: { title: string; steamAppId?: number | undefined; platform?: string | undefined },
   known: KnownLibrary,
-  userId: string
+  userId: string,
+  target?: ImportTarget
 ): Promise<Omit<LibraryImportResult, "externalId" | "title">> {
   const key = normalizeTitle(entry.title);
   if (
@@ -825,8 +827,8 @@ async function importLibraryEntry(
 
   const syncSource = toSyncSource(entry.platform);
   const result = await quickAddGameByTitle(userId, entry.title, {
-    status: "owned",
-    source: syncSource === "playnite" ? "api" : syncSource,
+    status: target?.status ?? "owned",
+    source: target?.source ?? (syncSource === "playnite" ? "api" : syncSource),
     acceptMatch: (matched) => libraryTitlesAgree(entry.title, matched),
   });
   if (result.outcome === "not_found") return { result: "not_found" };
@@ -876,6 +878,68 @@ integrationRouter.post(
       logger.error({ error }, "Integration library import failed");
       await recordPlayniteSyncError(req.user!.id, "libraryImport");
       return res.status(500).json({ error: "Failed to import the library" });
+    }
+  }
+);
+
+// ── Import a store wishlist as wanted games ──────────────────────────────────
+// Same matching as the library import, but a new game is added as "wanted" and a game Questarr
+// already holds is left exactly as it is, whatever its status: a wishlist never overwrites a status
+// set by hand or by a sync. Wishlist entries are never removed here, since the remote list is only
+// one of the places a tracked game can come from. A game wishlisted on two stores resolves to one
+// game, because the second entry finds the first one.
+const WISHLIST_STORES = ["gog", "epic", "other"] as const;
+const wishlistImportSchema = z.object({
+  store: z.enum(WISHLIST_STORES),
+  games: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(500),
+        externalId: z.string().trim().max(200).optional(),
+      })
+    )
+    .min(1)
+    .max(MAX_IMPORT_GAMES),
+});
+
+integrationRouter.post(
+  "/wishlist/import",
+  requireScope("library:write"),
+  async (req: Request, res: Response) => {
+    try {
+      const parsed = wishlistImportSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res
+          .status(400)
+          .json({ error: "Invalid wishlist payload", issues: parsed.error.issues });
+      }
+      const { store, games: incoming } = parsed.data;
+      const userId = req.user!.id;
+
+      const library = await storage.getUserGames(userId, true);
+      const known = buildKnownLibrary(library);
+      const counts = { added: 0, existing: 0, notFound: 0 };
+      const results: LibraryImportResult[] = [];
+
+      for (const entry of incoming) {
+        const outcome = await importLibraryEntry(entry, known, userId, {
+          status: "wanted",
+          source: store === "other" ? "api" : store,
+        });
+        if (outcome.result === "added") counts.added += 1;
+        else if (outcome.result === "existing") counts.existing += 1;
+        else counts.notFound += 1;
+        results.push({ externalId: entry.externalId, title: entry.title, ...outcome });
+      }
+
+      logger.info(
+        { userId, store, received: incoming.length, ...counts },
+        "Wishlist import received through the integration API"
+      );
+      return res.json({ store, received: incoming.length, ...counts, results });
+    } catch (error) {
+      logger.error({ error }, "Integration wishlist import failed");
+      return res.status(500).json({ error: "Failed to import the wishlist" });
     }
   }
 );

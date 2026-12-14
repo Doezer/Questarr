@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, EyeOff, Library, Loader2, Plus, Gamepad2 } from "lucide-react";
 import { type Game } from "@shared/schema";
@@ -67,8 +67,18 @@ export default function GameFranchise({ igdbId }: GameFranchiseProps) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  // Leaving the page (or logging out, which unmounts it) must stop a batch that is waiting on
+  // the rate limiter, so it can never add games under another account.
+  const unmountedRef = useRef(false);
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
+
   const {
-    data: libraryGames = [],
+    data: libraryData,
     isPending: libraryPending,
     isError: libraryError,
     refetch: refetchLibrary,
@@ -81,9 +91,9 @@ export default function GameFranchise({ igdbId }: GameFranchiseProps) {
   });
   const libraryByIgdbId = useMemo(() => {
     const map = new Map<number, Game>();
-    for (const g of libraryGames) if (g.igdbId != null) map.set(g.igdbId, g);
+    for (const g of libraryData ?? []) if (g.igdbId != null) map.set(g.igdbId, g);
     return map;
-  }, [libraryGames]);
+  }, [libraryData]);
 
   const missing = useMemo(() => {
     const seen = new Set<number>();
@@ -105,6 +115,7 @@ export default function GameFranchise({ igdbId }: GameFranchiseProps) {
       // Sequential: the add endpoint is rate limited and does duplicate detection.
       for (const game of games) {
         for (let attempt = 0; ; attempt++) {
+          if (unmountedRef.current) return { added, failed, status };
           try {
             await addDiscoveryGameToLibrary(game, status);
             added += 1;
@@ -113,7 +124,7 @@ export default function GameFranchise({ igdbId }: GameFranchiseProps) {
             const throttled = error instanceof ApiError && error.status === 429;
             if (throttled && attempt < RATE_LIMIT_MAX_RETRIES) {
               await sleep(RATE_LIMIT_RETRY_MS);
-              continue;
+              continue; // the next pass checks for cancellation before it sends anything
             }
             failed += 1;
             break;
@@ -139,7 +150,8 @@ export default function GameFranchise({ igdbId }: GameFranchiseProps) {
     },
   });
 
-  if (libraryError) {
+  // A failed background refetch keeps the library data already loaded.
+  if (libraryError && libraryData === undefined) {
     return (
       <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
         <span>Could not check your library.</span>

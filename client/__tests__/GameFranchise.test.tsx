@@ -103,6 +103,31 @@ describe("GameFranchise", () => {
     await waitFor(() => expect(posts).toBe(2));
   });
 
+  it("stops retrying once the section unmounts", async () => {
+    let posts = 0;
+    const base = apiRequest.getMockImplementation()!;
+    apiRequest.mockImplementation(async (method: string, url: string, body?: unknown) => {
+      if (method === "POST") {
+        posts += 1;
+        throw new ApiError(429, "Too many requests");
+      }
+      return base(method, url, body);
+    });
+    const { unmount } = renderFranchise();
+    fireEvent.click(await screen.findByRole("button", { name: "Add all missing (1)" }));
+    const confirm = await screen.findByRole("button", { name: "Add 1 to wishlist" });
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      fireEvent.click(confirm);
+      await vi.advanceTimersByTimeAsync(10);
+      unmount();
+      await vi.advanceTimersByTimeAsync(30000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(posts).toBe(1);
+  });
+
   it("offers a retry when the library lookup fails", async () => {
     let failing = true;
     const base = apiRequest.getMockImplementation()!;

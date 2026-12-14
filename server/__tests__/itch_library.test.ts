@@ -149,6 +149,104 @@ describe.each(activeTestDialects())("itch.io owned-library (%s)", (dialect) => {
     expect(flags[30]).toBe(false);
   });
 
+  it("reports the key status and saves, rejects and removes keys", async () => {
+    expect((await request(app).get("/api/itch")).body).toEqual({ configured: true });
+    const bad = await request(app).put("/api/itch/credentials").send({ apiKey: "short" });
+    expect(bad.status).toBe(400);
+    expect((await request(app).put("/api/itch/credentials").send({})).status).toBe(400);
+    const ok = await request(app)
+      .put("/api/itch/credentials")
+      .send({ apiKey: "abcdefghijklmnop1234" });
+    expect(ok.body).toEqual({ configured: true });
+    expect(fixtures.save).toHaveBeenCalledWith(userId, "abcdefghijklmnop1234");
+    expect((await request(app).put("/api/itch/credentials").send({ apiKey: "" })).body).toEqual({
+      configured: false,
+    });
+
+    const { ItchAuthError, ItchRequestError } = await import("../itch.js");
+    fixtures.save.mockRejectedValueOnce(new ItchAuthError());
+    const key = { apiKey: "abcdefghijklmnop1234" };
+    expect((await request(app).put("/api/itch/credentials").send(key)).status).toBe(400);
+    fixtures.save.mockRejectedValueOnce(new ItchRequestError("down"));
+    expect((await request(app).put("/api/itch/credentials").send(key)).status).toBe(502);
+    fixtures.save.mockRejectedValueOnce(new Error("boom"));
+    expect((await request(app).put("/api/itch/credentials").send(key)).status).toBe(500);
+  });
+
+  it("maps library read errors", async () => {
+    const { ItchAuthError } = await import("../itch.js");
+    fixtures.owned.mockRejectedValueOnce(new ItchAuthError());
+    expect((await request(app).get("/api/itch/library")).status).toBe(400);
+    fixtures.owned.mockRejectedValueOnce(new Error("network"));
+    expect((await request(app).get("/api/itch/library")).status).toBe(502);
+  });
+
+  it("retries only failed games and refuses overlapping jobs", async () => {
+    fixtures.search.mockRejectedValue(new Error("igdb down"));
+    await request(app)
+      .post("/api/itch/library/import/jobs")
+      .send({ gameIds: [10, 20] });
+    expect(await waitForJob()).toMatchObject({ failed: 2, canRetry: true });
+
+    fixtures.search.mockImplementation(async (title: string) =>
+      title === "First" ? [igdb(100, "First")] : []
+    );
+    const retry = await request(app).post("/api/itch/library/import/jobs/retry");
+    expect(retry.status).toBe(202);
+    expect(await waitForJob()).toMatchObject({ total: 2, failed: 0, canRetry: false });
+    expect((await request(app).post("/api/itch/library/import/jobs/retry")).status).toBe(400);
+
+    const { itchLibraryImporting } = await import("../itch-library-import.js");
+    itchLibraryImporting.add(userId);
+    try {
+      const busy = await request(app)
+        .post("/api/itch/library/import/jobs")
+        .send({ gameIds: [10] });
+      expect(busy.status).toBe(409);
+    } finally {
+      itchLibraryImporting.delete(userId);
+    }
+  });
+
+  it("fails the job when the key is removed or the library changed", async () => {
+    fixtures.key.mockResolvedValueOnce("secret-key").mockResolvedValue(null);
+    await request(app)
+      .post("/api/itch/library/import/jobs")
+      .send({ gameIds: [10] });
+    expect((await waitForJob()).message).toMatch(/key was removed/);
+
+    fixtures.key.mockResolvedValue("secret-key");
+    await request(app)
+      .post("/api/itch/library/import/jobs")
+      .send({ gameIds: [999] });
+    expect((await waitForJob()).message).toMatch(/library changed/);
+  });
+
+  it("resumes saved imports and shows orphaned ones as interrupted", async () => {
+    const { resumeItchLibraryImports, getItchLibraryJob } = await import("../itch-library-jobs.js");
+    const { itchLibraryImporting } = await import("../itch-library-import.js");
+    const checkpoint = {
+      id: "6f1c0c1e-0000-4000-8000-000000000001",
+      userId,
+      gameIds: [10],
+      outcomes: {},
+      recent: [],
+      state: "running",
+    };
+    await ctx.storage.setSystemConfig(`itch.library.import.${userId}`, JSON.stringify(checkpoint));
+    expect(await getItchLibraryJob(userId)).toMatchObject({ state: "failed", canRetry: true });
+
+    await resumeItchLibraryImports();
+    expect(itchLibraryImporting.has(userId) || (await waitForJob()).state === "completed").toBe(
+      true
+    );
+    expect(await waitForJob()).toMatchObject({ state: "completed" });
+
+    await ctx.storage.setSystemConfig(`itch.library.import.${userId}`, "{bad");
+    await expect(getItchLibraryJob(userId)).rejects.toThrow();
+    await resumeItchLibraryImports();
+  });
+
   it("rejects an invalid selection", async () => {
     expect(
       (await request(app).post("/api/itch/library/import/jobs").send({ gameIds: [] })).status

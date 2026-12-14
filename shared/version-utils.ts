@@ -57,6 +57,15 @@ const QUALIFIED_VERSION = new RegExp(
   String.raw`\d[\s._-]?${QUALIFIER}(?![a-z])|(?<![a-z])${QUALIFIER}[\s._-]?v?\s?\d`,
   "i"
 );
+// The number a qualified version is built on: "v1.2.Hotfix.3", "v.1.2 hotfix 3", "v1 2 Hotfix"
+// (spaced), "1.2 hotfix 3", or "Hotfix.v1.2" with the qualifier first. Without a "v" the number
+// needs a dot and must come right before the qualifier, so a hotfix count ("Hotfix 3") or a
+// sequel number is never taken for it.
+const QUALIFIED_BASE = new RegExp(
+  String.raw`${NOT_PRECEDED_BY_ALNUM}(?:v[\s.]?(\d+(?:[._ ]\d+)*)|(\d+(?:\.\d+)+))[\s._-]?${QUALIFIER}(?![a-z])` +
+    String.raw`|(?<![a-z])${QUALIFIER}[\s._-]?v[\s.]?(\d+(?:\.\d+)*)${VERSION_END}`,
+  "i"
+);
 const BUILD_VERSION_ALL = new RegExp(BUILD_VERSION.source, "gi");
 // The far end of a range, "to.1.1" or "to.v1.1". Without a "v" a number only counts there, so
 // a platform or other number elsewhere ("Game.Update.v1.2.Win.11.0") is never taken for it.
@@ -219,11 +228,43 @@ export function isReleasePossiblyNewer(
   releaseName: string,
   installedVersion: string | null | undefined
 ): boolean {
-  if (!parseVersion(installedVersion)) return true;
+  const installed = parseVersion(installedVersion);
+  if (!installed) return true;
   const releaseVersion = extractVersionFromReleaseName(releaseName);
-  if (!releaseVersion) return true;
+  if (!releaseVersion) return !isQualifiedReleaseBehind(releaseName, installed);
   const cmp = compareVersions(releaseVersion, installedVersion);
   return cmp === null || cmp > 0;
+}
+
+/**
+ * Whether a release with a qualified version ("v7.10.Hotfix.2", "v2.0.RC1") is provably older
+ * than the installed version, though its version can't be read (extractVersionFromReleaseName
+ * stays null for it, so nothing is ever grabbed on this basis).
+ *
+ * Whatever the qualifier means, the release sits next to the number it is built on: a
+ * pre-release before it, a hotfix after it. A hotfix of 7.10 may be numbered 7.10.1 or even
+ * 7.11, but not 8.0, so only the parts above the base's last one are compared: an installed
+ * v9.00 is past "v7.10 hotfix 2", an installed v7.11 is not known to be. A single-part base
+ * ("v5 hotfix") is compared by itself.
+ */
+function isQualifiedReleaseBehind(releaseName: string, installed: ParsedVersion): boolean {
+  if (installed.kind !== "version") return false;
+  const name = joinSpacedVersions(releaseName);
+  const match = QUALIFIED_BASE.exec(name);
+  const raw = match?.[1] ?? match?.[2] ?? match?.[3];
+  if (!match || !raw) return false;
+  // An update or patch after the qualified version doesn't say where it leads ("Game.v1.2.
+  // Hotfix.Update"), as for an unqualified one.
+  if (UPDATE_MARKER.test(name.slice(match.index + match[0].length))) return false;
+  const base = raw.split(/[._ ]/).map(Number);
+  // A large single number is a date or build id, not a major version (see compareByMajor).
+  if ((base[0] ?? 0) >= 1000 || (installed.parts[0] ?? 0) >= 1000) return false;
+  const depth = Math.max(1, base.length - 1);
+  for (let i = 0; i < depth; i++) {
+    const diff = (installed.parts[i] ?? 0) - (base[i] ?? 0);
+    if (diff !== 0) return diff > 0;
+  }
+  return false;
 }
 
 /**

@@ -254,6 +254,20 @@ describe("platform relocation", () => {
     expect(storageMock.updateGame).not.toHaveBeenCalled();
   });
 
+  it("moves a relative link when both locations reach the same target", async () => {
+    await fs.remove(oldDir());
+    const payload = path.join(root, "payload", "Halo");
+    await fs.ensureDir(payload);
+    for (const platformFolder of [path.dirname(oldDir()), path.dirname(newDir())]) {
+      await fs.ensureDir(platformFolder);
+      await fs.symlink(path.join("..", "payload"), path.join(platformFolder, "data"));
+    }
+    await fs.symlink(path.join("data", "Halo"), oldDir());
+    const result = await changeGameTargetPlatform("g1", "u1", target, true);
+    expect(result.relocatedTo).not.toBeNull();
+    expect(await fs.pathExists(newDir())).toBe(true);
+  });
+
   it("saves the target and moves nothing for a game without a movable path", async () => {
     storageMock.getGame.mockResolvedValue(game({ libraryPath: null }));
     const result = await changeGameTargetPlatform("g1", "u1", target, true);

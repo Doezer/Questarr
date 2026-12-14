@@ -86,7 +86,15 @@ async function linkSurvivesMove(from: string, to: string): Promise<boolean> {
   if (!stat.isSymbolicLink()) return true;
   const target = await fs.readlink(from);
   if (path.isAbsolute(target)) return true;
-  return path.resolve(path.dirname(to), target) === path.resolve(path.dirname(from), target);
+  const atSource = path.resolve(path.dirname(from), target);
+  const atDestination = path.resolve(path.dirname(to), target);
+  if (atSource === atDestination) return true;
+  // Different spellings can still reach one folder when parents are links themselves.
+  const [sourceReal, destinationReal] = await Promise.all([
+    fs.realpath(atSource).catch(() => null),
+    fs.realpath(atDestination).catch(() => null),
+  ]);
+  return sourceReal !== null && sourceReal === destinationReal;
 }
 
 /**

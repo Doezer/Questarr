@@ -883,8 +883,9 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
       targetPlatformName: string | null;
       relocateFiles?: boolean;
     }) => {
-      await apiRequest("PATCH", `/api/games/${game.id}/target-platform`, target);
-      return target.relocateFiles === true;
+      const res = await apiRequest("PATCH", `/api/games/${game.id}/target-platform`, target);
+      const body = (await res.json()) as { relocatedTo?: string | null };
+      return Boolean(body.relocatedTo);
     },
     onSuccess: (moved) => {
       queryClient.invalidateQueries({ queryKey: ["/api/games"] });
@@ -1572,9 +1573,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                             Change platform only
                           </Button>
                           {!pendingPlatformMove?.destinationExists && (
-                            <AlertDialogAction onClick={() => confirmPlatformMove(true)}>
-                              Move files
-                            </AlertDialogAction>
+                            <Button onClick={() => confirmPlatformMove(true)}>Move files</Button>
                           )}
                         </AlertDialogFooter>
                       </AlertDialogContent>

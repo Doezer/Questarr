@@ -171,9 +171,9 @@ Questarr is in the **Apps** tab (Community Applications).
 Questarr is in the TrueNAS community app catalog (`truenas/apps`, train `community`).
 
 1. Open **Apps → Discover Apps** and search for **Questarr**.
-2. Click **Install**. The web interface is on port `5000`.
+2. Click **Install**. The catalog publishes the web interface on port `30666` by default. Open it from the app's **Web UI** button in TrueNAS, or use the port you set under **Network**.
 3. Keep the default **Data** storage (mounted at `/app/data`). The app runs as user `568` and sets the folder permissions for you.
-4. Optional: add **Additional Storage** for the root your download client writes into, mounted at `/data`, then add a matching entry under **Settings → Path Mappings**.
+4. Optional: add **Additional Storage** for the root your download client writes into, mounted at `/data`, then add a matching entry under **Settings → Path Mappings**. An ixVolume gets its permissions set for you. A Host Path keeps its existing permissions, so make that directory readable and writable by UID and GID `568` first.
 
 Questarr needs v1.7.1 or later to run as the non-root TrueNAS user.
 

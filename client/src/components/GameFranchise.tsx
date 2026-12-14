@@ -59,7 +59,7 @@ export default function GameFranchise({ igdbId }: GameFranchiseProps) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const { data: libraryGames = [] } = useQuery<Game[]>({
+  const { data: libraryGames = [], isPending: libraryPending } = useQuery<Game[]>({
     queryKey: ["/api/games", "", true],
     queryFn: async () => {
       const res = await apiRequest("GET", "/api/games?includeHidden=true");
@@ -117,7 +117,8 @@ export default function GameFranchise({ igdbId }: GameFranchiseProps) {
     },
   });
 
-  if (isLoading) {
+  // Wait for the library too, so owned games never flash as missing or get re-added.
+  if (isLoading || libraryPending) {
     return (
       <div className="h-24 animate-pulse rounded-lg bg-muted" aria-label="Loading franchise" />
     );

@@ -219,7 +219,7 @@
     "qs": "^6.17.1",
     "minimatch": "^10.2.6",
     "readdir-glob": {
-      "minimatch": "^11.0.1"
+      "minimatch": "^11.0.10"
     },
     "ip-address": "^10.7.5",
     "node-gyp": {

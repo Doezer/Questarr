@@ -185,19 +185,17 @@ Details, environment variables and the dataset are in [Release classification](d
 
 ## Roadmap
 
-The [Product Requirements Document](docs/PRD.md) roadmap (P0 to P6: post-processing, smart backlog, direct downloads, external library sync, integrations, indexer links, PostgreSQL) has shipped. Library import beyond Steam is partial: GOG and Epic libraries come in through the Windows-only Playnite extension, and there is no direct GOG or Epic import. What comes next is tracked in the management backlog, by milestone:
+The core loop of discovering, tracking, downloading and organizing games has shipped, along with Steam library import, local filesystem scans, the Playnite extension (which brings in GOG and Epic libraries on Windows), RomM and Gameyfin integration, direct download services, webhooks and optional PostgreSQL.
 
-- **1.8.0 (next)**
-  - **Library and import**: Grouvee CSV import, Playnite wishlist for GOG and Epic, GOG/Epic achievements, multiple versions of a game and platform correction with file relocation.
-  - **Integrations**: Retrom, Gaseous, GameVault, LANCommander and Drop, plus RAWG as a second metadata provider, Hydra catalogs and TorBox usenet.
-  - **Distribution**: TrueNAS Apps and the Umbrel App Store.
-  - **Play**: save and config backup, multiplayer planning and a Linux compatibility filter.
-- **2.0.0**: localization, multi-user accounts, OIDC, game requests, a multi-store wishlist sync and the Proxmox helper-scripts submission.
-- **Not scheduled yet**: itch.io and Watcharr imports, a plugin system, an integrity checker, hardware compatibility profiles and a Discord bot.
+**Q1 2027**, subject to change:
+
+- More library import sources and integrations with other self-hosted game tools
+- Additional metadata and download options
+- Play, backup and discovery improvements
+- Easier installation on more home server platforms
+- Sign-in options and translations
 
 **Ongoing:** mobile responsiveness, search UX, performance, and security improvements.
-
-See the full [PRD](docs/PRD.md) for problem statements, detailed scope, and non-goals.
 
 ## Troubleshooting
 

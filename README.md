@@ -250,4 +250,5 @@ GPL-3.0-only - see [COPYING](COPYING) for the full license text.
 - Game metadata powered by [IGDB API](https://www.igdb.com/)
 - UI components from [shadcn/ui](https://ui.shadcn.com/)
 - Security scanning supported by [Snyk](https://snyk.io) through the Snyk Open Source program
+- Code quality analysis by [SonarCloud](https://sonarcloud.io), free for open source
 - AI code reviews by [CodeRabbit](https://coderabbit.ai) and [Gitar](https://gitar.ai), free for open source

@@ -270,8 +270,8 @@ describe("platform relocation", () => {
 
   it("restores a link that only resolved through itself before the move", async () => {
     await fs.remove(oldDir());
-    const payload = path.join(root, "payload", "Halo");
-    await fs.ensureDir(payload);
+    const gameName = path.basename(oldDir());
+    await fs.ensureDir(path.join(root, "payload", gameName));
     const sourceFolder = path.dirname(oldDir());
     const destinationFolder = path.dirname(newDir());
     await fs.symlink(path.join("..", "payload"), path.join(sourceFolder, "data"));
@@ -280,7 +280,7 @@ describe("platform relocation", () => {
       path.join("..", path.basename(sourceFolder)),
       path.join(destinationFolder, "data")
     );
-    await fs.symlink(path.join("data", "Halo"), oldDir());
+    await fs.symlink(path.join("data", gameName), oldDir());
     await expect(changeGameTargetPlatform("g1", "u1", target, true)).rejects.toThrow(
       /relative link/
     );

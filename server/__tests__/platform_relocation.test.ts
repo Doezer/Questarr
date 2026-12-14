@@ -12,14 +12,14 @@ const { storageMock, managerMock, scannerMock, pathSecurityMock, rommMock } = vi
   storageMock: {
     getImportConfig: vi.fn(),
     getGame: vi.fn(),
-    updateGame: vi.fn().mockResolvedValue(undefined),
+    updateGame: vi.fn(),
   },
   managerMock: {
     isPlatformFolderName: vi.fn<(n: string) => boolean>(),
     resolveLibraryPlatformFolder: vi.fn(),
     acquireGameLock: vi.fn(async () => () => undefined),
   },
-  scannerMock: { replaceGameFilesFromPath: vi.fn().mockResolvedValue(1) },
+  scannerMock: { rebaseGameFiles: vi.fn().mockResolvedValue(1) },
 }));
 
 vi.mock("../storage.js", () => ({ storage: storageMock }));
@@ -31,7 +31,7 @@ vi.mock("../path-security.js", () => pathSecurityMock);
 import {
   PlatformRelocationError,
   previewPlatformRelocation,
-  relocateGameToPlatform,
+  changeGameTargetPlatform,
 } from "../platform-relocation.js";
 
 let root: string;
@@ -56,6 +56,8 @@ describe("platform relocation", () => {
     rommMock.isRommPlatformFoldersEnabled.mockResolvedValue(false);
     storageMock.getImportConfig.mockResolvedValue({ libraryRoot: root, importPlatformIds: [] });
     storageMock.getGame.mockImplementation(async () => game());
+    storageMock.updateGame.mockReset();
+    storageMock.updateGame.mockImplementation(async () => game());
     managerMock.isPlatformFolderName.mockImplementation((n) => ["Xbox 360", "PC"].includes(n));
     managerMock.resolveLibraryPlatformFolder.mockResolvedValue("PC");
   });
@@ -92,51 +94,118 @@ describe("platform relocation", () => {
     expect(await previewPlatformRelocation(outside, "u1", 6)).toBeNull();
   });
 
-  it("moves the files and updates the stored paths", async () => {
-    const to = await relocateGameToPlatform("g1", "u1", 6);
-    expect(to).toBe(path.join(root, "PC", "Halo (EU)"));
-    expect(await fs.pathExists(path.join(root, "PC", "Halo (EU)", "a.iso"))).toBe(true);
-    expect(await fs.pathExists(path.join(root, "Xbox 360", "Halo (EU)"))).toBe(false);
-    expect(storageMock.updateGame).toHaveBeenCalledWith("g1", { libraryPath: to });
-    expect(scannerMock.replaceGameFilesFromPath).toHaveBeenCalledWith(
-      "g1",
-      to,
-      path.join(root, "Xbox 360", "Halo (EU)")
+  const target = { targetPlatformId: 6, targetPlatformName: "PC (Microsoft Windows)" };
+  const oldDir = () => path.join(root, "Xbox 360", "Halo (EU)");
+  const newDir = () => path.join(root, "PC", "Halo (EU)");
+
+  it("moves the files, rebases their rows and saves the target", async () => {
+    const result = await changeGameTargetPlatform("g1", "u1", target, true);
+    expect(result.relocatedTo).toBe(newDir());
+    expect(await fs.pathExists(path.join(newDir(), "a.iso"))).toBe(true);
+    expect(await fs.pathExists(oldDir())).toBe(false);
+    expect(storageMock.updateGame).toHaveBeenCalledWith("g1", { libraryPath: newDir() });
+    expect(storageMock.updateGame).toHaveBeenCalledWith("g1", target);
+    expect(scannerMock.rebaseGameFiles).toHaveBeenCalledWith("g1", newDir(), oldDir());
+  });
+
+  it("only saves the target when no move is asked for", async () => {
+    const result = await changeGameTargetPlatform("g1", "u1", target, false);
+    expect(result.relocatedTo).toBeNull();
+    expect(await fs.pathExists(oldDir())).toBe(true);
+    expect(storageMock.updateGame).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds the game lock until the target is saved", async () => {
+    const events: string[] = [];
+    managerMock.acquireGameLock.mockImplementationOnce(async () => () => events.push("release"));
+    storageMock.updateGame.mockImplementation(
+      async (_id: string, data: Record<string, unknown>) => {
+        if ("targetPlatformId" in data) events.push("target saved");
+        return game();
+      }
     );
+    await changeGameTargetPlatform("g1", "u1", target, true);
+    expect(events).toEqual(["target saved", "release"]);
   });
 
   it("asks RomM to rescan after a move when platform folders are on", async () => {
     rommMock.isRommPlatformFoldersEnabled.mockResolvedValue(true);
-    await relocateGameToPlatform("g1", "u1", 6);
+    await changeGameTargetPlatform("g1", "u1", target, true);
     expect(rommMock.requestRommScanAfterImport).toHaveBeenCalledTimes(1);
   });
 
-  it("never overwrites an existing destination", async () => {
-    await fs.ensureDir(path.join(root, "PC", "Halo (EU)"));
-    await expect(relocateGameToPlatform("g1", "u1", 6)).rejects.toThrow(/already exists/);
-    expect(await fs.pathExists(path.join(root, "Xbox 360", "Halo (EU)", "a.iso"))).toBe(true);
+  it("never overwrites an existing destination and leaves the target alone", async () => {
+    await fs.ensureDir(newDir());
+    await expect(changeGameTargetPlatform("g1", "u1", target, true)).rejects.toThrow(
+      /already exists/
+    );
+    expect(await fs.pathExists(path.join(oldDir(), "a.iso"))).toBe(true);
     expect(storageMock.updateGame).not.toHaveBeenCalled();
   });
 
   it("refuses another user's game and sensitive paths", async () => {
     storageMock.getGame.mockResolvedValue(game({ userId: "someone-else" }));
-    await expect(relocateGameToPlatform("g1", "u1", 6)).rejects.toBeInstanceOf(
+    await expect(changeGameTargetPlatform("g1", "u1", target, true)).rejects.toBeInstanceOf(
       PlatformRelocationError
     );
     storageMock.getGame.mockImplementation(async () => game());
     pathSecurityMock.isSensitivePath.mockResolvedValue(true);
-    await expect(relocateGameToPlatform("g1", "u1", 6)).rejects.toThrow(/sensitive/);
+    await expect(changeGameTargetPlatform("g1", "u1", target, true)).rejects.toThrow(/sensitive/);
   });
 
-  it("moves everything back when the database write fails", async () => {
-    scannerMock.replaceGameFilesFromPath.mockRejectedValueOnce(new Error("db down"));
-    await expect(relocateGameToPlatform("g1", "u1", 6)).rejects.toThrow("db down");
-    expect(await fs.pathExists(path.join(root, "Xbox 360", "Halo (EU)", "a.iso"))).toBe(true);
-    expect(await fs.pathExists(path.join(root, "PC", "Halo (EU)"))).toBe(false);
+  it("moves everything back when recording the new paths fails", async () => {
+    scannerMock.rebaseGameFiles.mockRejectedValueOnce(new Error("db down"));
+    await expect(changeGameTargetPlatform("g1", "u1", target, true)).rejects.toThrow("db down");
+    expect(await fs.pathExists(path.join(oldDir(), "a.iso"))).toBe(true);
+    expect(await fs.pathExists(newDir())).toBe(false);
   });
 
-  it("does nothing for a game without a movable path", async () => {
+  it("moves everything back when saving the target fails", async () => {
+    storageMock.updateGame.mockImplementation(
+      async (_id: string, data: Record<string, unknown>) => {
+        if ("targetPlatformId" in data) throw new Error("target write failed");
+        return game();
+      }
+    );
+    await expect(changeGameTargetPlatform("g1", "u1", target, true)).rejects.toThrow(
+      "target write failed"
+    );
+    expect(await fs.pathExists(path.join(oldDir(), "a.iso"))).toBe(true);
+    expect(await fs.pathExists(newDir())).toBe(false);
+  });
+
+  it("removes a partial copy left by a failed transfer so a retry can run", async () => {
+    await fs.writeFile(path.join(oldDir(), "b.iso"), "y".repeat(50));
+    const realMove = fs.move.bind(fs);
+    const move = vi.spyOn(fs, "move").mockImplementationOnce(async (from, to) => {
+      await fs.ensureDir(to as string);
+      await fs.copyFile(path.join(from as string, "a.iso"), path.join(to as string, "a.iso"));
+      throw new Error("EFBIG");
+    });
+    await expect(changeGameTargetPlatform("g1", "u1", target, true)).rejects.toThrow("EFBIG");
+    expect(await fs.pathExists(newDir())).toBe(false);
+    expect(await fs.pathExists(path.join(oldDir(), "b.iso"))).toBe(true);
+    move.mockRestore();
+    expect(realMove).toBeDefined();
+    await expect(changeGameTargetPlatform("g1", "u1", target, true)).resolves.toMatchObject({
+      relocatedTo: newDir(),
+    });
+  });
+
+  it("keeps a complete copy when only removing the source failed", async () => {
+    vi.spyOn(fs, "move").mockImplementationOnce(async (from, to) => {
+      await fs.copy(from as string, to as string);
+      throw new Error("EBUSY");
+    });
+    await expect(changeGameTargetPlatform("g1", "u1", target, true)).rejects.toThrow("EBUSY");
+    expect(await fs.pathExists(path.join(newDir(), "a.iso"))).toBe(true);
+    expect(await fs.pathExists(path.join(oldDir(), "a.iso"))).toBe(true);
+  });
+
+  it("saves the target and moves nothing for a game without a movable path", async () => {
     storageMock.getGame.mockResolvedValue(game({ libraryPath: null }));
-    expect(await relocateGameToPlatform("g1", "u1", 6)).toBeNull();
+    const result = await changeGameTargetPlatform("g1", "u1", target, true);
+    expect(result.relocatedTo).toBeNull();
+    expect(storageMock.updateGame).toHaveBeenCalledWith("g1", target);
   });
 });

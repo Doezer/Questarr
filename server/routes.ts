@@ -399,7 +399,7 @@ import { rommRouter } from "./routes/romm.js";
 import {
   PlatformRelocationError,
   previewPlatformRelocation,
-  relocateGameToPlatform,
+  changeGameTargetPlatform,
 } from "./platform-relocation.js";
 import { importTasksRouter } from "./routes/import-tasks.js";
 import { systemRouter } from "./routes/system.js";
@@ -2511,17 +2511,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
         if (!(await resolveOwnedGame(id, userId, res))) return;
 
-        // Move first: a refused move leaves both the files and the target untouched.
-        const movedTo = relocateFiles
-          ? await relocateGameToPlatform(id, userId, target.targetPlatformId)
-          : null;
+        const { game: updatedGame, relocatedTo } = await changeGameTargetPlatform(
+          id,
+          userId,
+          target,
+          relocateFiles === true
+        );
 
-        const updatedGame = await storage.updateGame(id, target);
-        if (!updatedGame) {
-          return res.status(404).json({ error: "Game not found" });
-        }
-
-        return res.json({ ...updatedGame, relocatedTo: movedTo });
+        return res.json({ ...updatedGame, relocatedTo });
       } catch (error) {
         if (error instanceof PlatformRelocationError) {
           return res.status(error.status).json({ error: error.message });

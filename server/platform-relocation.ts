@@ -66,34 +66,55 @@ export async function previewPlatformRelocation(
   };
 }
 
+export interface TargetPlatformChange {
+  targetPlatformId: number | null;
+  targetPlatformName: string | null;
+}
+
 /**
- * Moves the game's folder to the folder of its new platform. Resolves to the new library path,
- * or null when there is nothing to move. Throws a PlatformRelocationError when the move is
- * refused, in which case nothing has changed.
+ * Saves a game's target platform and, when asked, moves its folder to the folder of that
+ * platform. Both happen under the game's lock, so two requests never interleave. The move comes
+ * first: a refused move leaves files and target untouched (PlatformRelocationError), and a
+ * failed target write puts the files back where they were.
  */
-export async function relocateGameToPlatform(
+export async function changeGameTargetPlatform(
   gameId: string,
   userId: string,
-  newTargetPlatformId: NewTargetPlatform
-): Promise<string | null> {
+  target: TargetPlatformChange,
+  relocateFiles: boolean
+): Promise<{ game: Game; relocatedTo: string | null }> {
   const release = await importManager.acquireGameLock(gameId);
   try {
     // Read after the lock: an import that just finished may have changed the game's path.
     const game = await storage.getGame(gameId);
     if (game?.userId !== userId) throw new PlatformRelocationError("Game not found", 404);
-    const proposal = await previewPlatformRelocation(game, userId, newTargetPlatformId);
-    if (!proposal) return null;
-    const config = await storage.getImportConfig(userId);
-    const error = await moveGameFolder(
-      game.id,
-      path.resolve(config.libraryRoot || "/data"),
-      proposal.from,
-      proposal.to
-    );
-    if (error) throw new PlatformRelocationError(error);
+
+    let moved: { from: string; to: string; libraryRoot: string } | null = null;
+    if (relocateFiles) {
+      const proposal = await previewPlatformRelocation(game, userId, target.targetPlatformId);
+      if (proposal) {
+        const config = await storage.getImportConfig(userId);
+        const libraryRoot = path.resolve(config.libraryRoot || "/data");
+        const error = await moveGameFolder(game.id, libraryRoot, proposal.from, proposal.to);
+        if (error) throw new PlatformRelocationError(error);
+        moved = { from: proposal.from, to: proposal.to, libraryRoot };
+      }
+    }
+
+    let updated: Game | undefined;
+    try {
+      updated = await storage.updateGame(gameId, target);
+    } catch (error) {
+      if (moved) await moveGameFolder(gameId, moved.libraryRoot, moved.to, moved.from);
+      throw error;
+    }
+    if (!updated) {
+      if (moved) await moveGameFolder(gameId, moved.libraryRoot, moved.to, moved.from);
+      throw new PlatformRelocationError("Game not found", 404);
+    }
     // RomM keeps the game under its old platform until it scans the new folder.
-    if (await isRommPlatformFoldersEnabled()) requestRommScanAfterImport();
-    return proposal.to;
+    if (moved && (await isRommPlatformFoldersEnabled())) requestRommScanAfterImport();
+    return { game: updated, relocatedTo: moved?.to ?? null };
   } finally {
     release();
   }

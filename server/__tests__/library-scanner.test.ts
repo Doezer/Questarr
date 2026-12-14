@@ -14,6 +14,7 @@ import {
   scanAllEnabledRootFolders,
   getScanProgress,
   getAllUnmatched,
+  rebaseGameFiles,
 } from "../library-scanner.js";
 import type { RootFolder, Game } from "../../shared/schema.js";
 
@@ -45,6 +46,7 @@ vi.mock("../storage.js", () => ({
     updateGameStatus: vi.fn(),
     getGameFiles: vi.fn().mockResolvedValue([]),
     addGameFile: vi.fn(),
+    updateGameFilePath: vi.fn().mockResolvedValue(undefined),
   },
 }));
 
@@ -1122,5 +1124,28 @@ describe("scanRootFolderById IGDB matching hints", () => {
 
     const entry = getAllUnmatched().find((e) => e.rootFolderId === "rf-hints");
     expect(entry?.candidates.map((c) => c.igdbId)).toEqual([42, 41]);
+  });
+});
+
+describe("library-scanner rebaseGameFiles", () => {
+  it("switches the path prefix of the rows under the old folder and leaves the others alone", async () => {
+    const { storage } = await import("../storage.js");
+    vi.mocked(storage.getGameFiles).mockResolvedValueOnce([
+      { id: "f1", filePath: "/lib/Xbox/Halo/disc/a.iso" },
+      { id: "f2", filePath: "/lib/Xbox/Halo/b.iso" },
+      { id: "f3", filePath: "/lib/Xbox/Halo-Update/u.iso" },
+      { id: "f4", filePath: "/elsewhere/dlc.zip" },
+    ] as never);
+    const updated = await rebaseGameFiles("g1", "/lib/PC/Halo", "/lib/Xbox/Halo");
+    expect(updated).toBe(2);
+    expect(storage.updateGameFilePath).toHaveBeenCalledWith(
+      "f1",
+      path.join("/lib/PC/Halo", "disc", "a.iso")
+    );
+    expect(storage.updateGameFilePath).toHaveBeenCalledWith(
+      "f2",
+      path.join("/lib/PC/Halo", "b.iso")
+    );
+    expect(storage.updateGameFilePath).toHaveBeenCalledTimes(2);
   });
 });

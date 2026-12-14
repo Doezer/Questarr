@@ -684,6 +684,7 @@ export interface IStorage {
   addGameFilesBatch(files: InsertGameFile[]): Promise<GameFile[]>;
   /** Sets a user-chosen category and marks it so later scans keep it. */
   updateGameFileCategory(id: string, category: GameFileCategory): Promise<GameFile | undefined>;
+  updateGameFilePath(id: string, filePath: string): Promise<GameFile | undefined>;
   removeGameFile(id: string): Promise<boolean>;
   removeGameFilesByGameId(gameId: string): Promise<number>;
 
@@ -2826,6 +2827,14 @@ export class MemStorage implements IStorage {
     const existing = this.gameFiles.get(id);
     if (!existing) return undefined;
     const updated: GameFile = { ...existing, category, categoryOverridden: true };
+    this.gameFiles.set(id, updated);
+    return updated;
+  }
+
+  async updateGameFilePath(id: string, filePath: string): Promise<GameFile | undefined> {
+    const existing = this.gameFiles.get(id);
+    if (!existing) return undefined;
+    const updated: GameFile = { ...existing, filePath };
     this.gameFiles.set(id, updated);
     return updated;
   }
@@ -5605,6 +5614,15 @@ export class DatabaseStorage implements IStorage {
     const [updated] = await db
       .update(gameFiles)
       .set({ category, categoryOverridden: true })
+      .where(eq(gameFiles.id, id))
+      .returning();
+    return updated;
+  }
+
+  async updateGameFilePath(id: string, filePath: string): Promise<GameFile | undefined> {
+    const [updated] = await db
+      .update(gameFiles)
+      .set({ filePath })
       .where(eq(gameFiles.id, id))
       .returning();
     return updated;

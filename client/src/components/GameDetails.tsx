@@ -906,8 +906,12 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     },
   });
 
+  // Only the newest selection may open the dialog or save: an older preview can finish last.
+  const latestPlatformSelection = useRef(0);
+
   const handleTargetPlatformChange = useCallback(
     async (value: string) => {
+      const selection = ++latestPlatformSelection.current;
       setTargetPlatformValue(value);
       const selected = supportedTargetPlatformOptions.find(({ id }) => String(id) === value);
       const target = selected
@@ -927,6 +931,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
               destinationExists: boolean;
             } | null;
           };
+          if (selection !== latestPlatformSelection.current) return;
           if (proposal) {
             setPendingPlatformMove({ target, ...proposal });
             return;
@@ -934,6 +939,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
         } catch {
           // The preview is optional: fall back to changing the target only.
         }
+        if (selection !== latestPlatformSelection.current) return;
       }
       targetPlatformMutation.mutate(target);
     },

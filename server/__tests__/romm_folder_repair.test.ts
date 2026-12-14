@@ -20,7 +20,7 @@ const { storageMock, managerMock, rommMock, scannerMock, pathSecurityMock } = vi
     isRommPlatformFoldersEnabled: vi.fn<() => Promise<boolean>>(),
     requestRommScanAfterImport: vi.fn(),
   },
-  scannerMock: { replaceGameFilesFromPath: vi.fn().mockResolvedValue(1) },
+  scannerMock: { rebaseGameFiles: vi.fn().mockResolvedValue(1) },
 }));
 
 vi.mock("../storage.js", () => ({ storage: storageMock }));
@@ -104,7 +104,7 @@ describe("RomM folder repair", () => {
     expect(storageMock.updateGame).toHaveBeenCalledWith("g1", {
       libraryPath: path.join(root, "switch-2", "Pokopia"),
     });
-    expect(scannerMock.replaceGameFilesFromPath).toHaveBeenCalledWith(
+    expect(scannerMock.rebaseGameFiles).toHaveBeenCalledWith(
       "g1",
       path.join(root, "switch-2", "Pokopia"),
       path.join(root, "win", "Pokopia")

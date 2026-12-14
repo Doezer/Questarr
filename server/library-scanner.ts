@@ -591,6 +591,29 @@ export async function replaceGameFilesFromPath(
   return added;
 }
 
+/**
+ * Follows a moved folder: the game's file rows under `previousPath` get their path prefix
+ * switched to `absolutePath`. Rows keep their id, download link, names, category and dates, so
+ * moving a folder loses nothing recorded about its files. Returns the number of rows updated.
+ */
+export async function rebaseGameFiles(
+  gameId: string,
+  absolutePath: string,
+  previousPath: string
+): Promise<number> {
+  const previous = path.resolve(previousPath);
+  const destination = path.resolve(absolutePath);
+  let updated = 0;
+  for (const file of await storage.getGameFiles(gameId)) {
+    const filePath = path.resolve(file.filePath);
+    if (filePath !== previous && !isStrictlyInside(previous, filePath)) continue;
+    const next = path.join(destination, path.relative(previous, filePath));
+    await storage.updateGameFilePath(file.id, next);
+    updated++;
+  }
+  return updated;
+}
+
 /** Force-assign an unmatched folder to a specific IGDB game (user override). */
 /**
  * Search IGDB with a name the user typed for a folder awaiting review, when

@@ -178,6 +178,8 @@ describe("isReleasePossiblyNewer", () => {
     ["Game.v1.0.Beta.to.v2.1-GOG", "v2.0"],
     ["Game.v1.0.Beta.to.2.1-GOG", "v2.0"],
     ["Game.v1.0.Beta.v2.1-GOG", "v2.0"], // another version after the qualified one
+    ["Game.Update.Build.42.50.Hotfix.1-RUNE", "v43.0"], // a dotted build number is no base
+    ["Game.Build.1491.50.Hotfix-RUNE", "v2.0"],
   ])("stays true for %s against %s", (name, installed) => {
     expect(isReleasePossiblyNewer(name, installed)).toBe(true);
   });

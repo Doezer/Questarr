@@ -59,10 +59,10 @@ const QUALIFIED_VERSION = new RegExp(
 );
 // The number a qualified version is built on: "v1.2.Hotfix.3", "v.1.2 hotfix 3", "v1 2 Hotfix"
 // (spaced), "1.2 hotfix 3", or "Hotfix.v1.2" with the qualifier first. Without a "v" the number
-// needs a dot and must come right before the qualifier, so a hotfix count ("Hotfix 3") or a
-// sequel number is never taken for it.
+// needs a dot, must come right before the qualifier and must not be a dotted build number
+// ("Build.42.50.Hotfix"), so a hotfix count ("Hotfix 3") or a sequel number is never taken for it.
 const QUALIFIED_BASE = new RegExp(
-  String.raw`${NOT_PRECEDED_BY_ALNUM}(?:v[\s.]?(\d+(?:[._ ]\d+)*)|(\d+(?:\.\d+)+))[\s._-]?${QUALIFIER}(?![a-z])` +
+  String.raw`${NOT_PRECEDED_BY_ALNUM}(?:v[\s.]?(\d+(?:[._ ]\d+)*)|(?<!build[\s._-]?(?:\d+\.)*)(\d+(?:\.\d+)+))[\s._-]?${QUALIFIER}(?![a-z])` +
     String.raw`|(?<![a-z])${QUALIFIER}[\s._-]?v[\s.]?(\d+(?:\.\d+)*)${VERSION_END}`,
   "i"
 );

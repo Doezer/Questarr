@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/queryClient";
+import { ApiError, apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LibraryImportPanel, type LibraryImportConfig } from "@/components/LibraryImportPanel";
@@ -24,6 +24,8 @@ const ITCH_IMPORT: LibraryImportConfig = {
 export function ItchLibraryImport() {
   const queryClient = useQueryClient();
   const [keyInput, setKeyInput] = useState("");
+  // Bumped when the key changes, so a preview of the previous account is discarded.
+  const [keyVersion, setKeyVersion] = useState(0);
   const status = useQuery<{ configured: boolean }>({
     queryKey: ["/api/itch"],
     queryFn: async () => (await apiRequest("GET", "/api/itch")).json(),
@@ -34,12 +36,14 @@ export function ItchLibraryImport() {
       (await apiRequest("PUT", "/api/itch/credentials", { apiKey })).json(),
     onSuccess: () => {
       setKeyInput("");
+      setKeyVersion((version) => version + 1);
       queryClient.invalidateQueries({ queryKey: ["/api/itch"] });
     },
   });
   const configured = Boolean(status.data?.configured);
   return (
     <LibraryImportPanel
+      key={keyVersion}
       config={ITCH_IMPORT}
       canPreview={configured}
       header={
@@ -81,7 +85,9 @@ export function ItchLibraryImport() {
           </form>
           {saveKey.error && (
             <p role="alert" className="text-sm text-destructive">
-              {saveKey.error.message}
+              {saveKey.error instanceof ApiError
+                ? saveKey.error.message
+                : "Could not save the itch.io API key. Try again."}
             </p>
           )}
         </>

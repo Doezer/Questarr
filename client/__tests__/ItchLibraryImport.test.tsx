@@ -79,8 +79,11 @@ describe("itch.io import", () => {
       apiKey: "k".repeat(20),
     });
 
-    await waitFor(() => expect(preview).toBeEnabled());
-    fireEvent.click(preview);
+    // Saving a key remounts the panel, so find the button again.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Preview owned games" })).toBeEnabled()
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Preview owned games" }));
     await screen.findByText("2 games on itch.io · 1 selected");
     fireEvent.click(screen.getByRole("button", { name: "Import selected (1)" }));
     await waitFor(() =>

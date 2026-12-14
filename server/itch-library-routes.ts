@@ -69,12 +69,12 @@ itchLibraryRoutes.get("/api/itch/library", async (req, res) => {
       getResolvedItchGames(user.id),
       storage.getUserGames(user.id, true),
     ]);
-    const tracked = new Set(library.map((game) => game.igdbId));
+    const tracked = new Set(library.flatMap((game) => (game.igdbId == null ? [] : [game.igdbId])));
     return res.json({
-      games: games.map((game) => ({
-        ...game,
-        alreadyTracked: tracked.has(resolved.get(game.itchGameId) ?? null),
-      })),
+      games: games.map((game) => {
+        const igdbId = resolved.get(game.itchGameId);
+        return { ...game, alreadyTracked: igdbId !== undefined && tracked.has(igdbId) };
+      }),
     });
   } catch (error) {
     if (error instanceof ItchAuthError) return res.status(400).json({ error: error.message });

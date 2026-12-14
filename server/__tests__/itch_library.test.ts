@@ -147,6 +147,17 @@ describe.each(activeTestDialects())("itch.io owned-library (%s)", (dialect) => {
     // 10 resolved to an IGDB game in the library; 30 had no match.
     expect(flags[10]).toBe(true);
     expect(flags[30]).toBe(false);
+
+    // A library game without an IGDB id must not mark unresolved games as tracked.
+    await ctx.storage.addGame({
+      userId,
+      title: "Manual entry",
+      status: "owned",
+      source: "manual",
+    } as Parameters<typeof ctx.storage.addGame>[0]);
+    fixtures.owned.mockResolvedValueOnce([{ itchGameId: 77, title: "Never imported" }]);
+    const next = await request(app).get("/api/itch/library");
+    expect(next.body.games[0].alreadyTracked).toBe(false);
   });
 
   it("reports the key status and saves, rejects and removes keys", async () => {

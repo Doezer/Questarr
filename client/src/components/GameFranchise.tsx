@@ -44,7 +44,9 @@ export function useGameFranchise(igdbId: number | null | undefined) {
     queryKey: ["/api/igdb/game", igdbId, "franchise"],
     queryFn: async () => {
       const res = await apiRequest("GET", `/api/igdb/game/${igdbId}/franchise`);
-      return res.json();
+      const data: unknown = await res.json();
+      // Anything but a list of groups means no franchise data.
+      return Array.isArray(data) ? (data as FranchiseGroup[]) : [];
     },
     enabled: typeof igdbId === "number",
     staleTime: 10 * 60 * 1000,

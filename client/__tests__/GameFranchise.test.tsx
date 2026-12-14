@@ -100,6 +100,12 @@ describe("GameFranchise", () => {
     expect(screen.getByText("Game 7")).toBeInTheDocument();
   });
 
+  it("ignores a response that is not a list of groups", async () => {
+    groups = { id: "igdb-1" } as unknown as unknown[];
+    const { container } = renderFranchise();
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
+  });
+
   it("renders nothing without franchise games", async () => {
     groups = [];
     const { container } = renderFranchise();

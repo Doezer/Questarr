@@ -67,7 +67,6 @@ maintainer procedures. This map follows the tabs, groups, and page order in
 
 ### Planning
 
-- [Product requirements and remaining roadmap](PRD.md)
 - [Development priorities](TODO.md)
 - [Documentation map](GITHUB_DOCUMENTATION.md)
 

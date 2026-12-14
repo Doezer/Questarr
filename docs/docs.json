@@ -96,7 +96,7 @@
         "groups": [
           {
             "group": "Planning",
-            "pages": ["PRD", "TODO", "GITHUB_DOCUMENTATION"]
+            "pages": ["TODO", "GITHUB_DOCUMENTATION"]
           },
           {
             "group": "Maintainers",

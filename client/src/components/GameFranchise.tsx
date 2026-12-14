@@ -1,0 +1,268 @@
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, EyeOff, Library, Loader2, Plus, Gamepad2 } from "lucide-react";
+import { type Game } from "@shared/schema";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { coverSrc } from "@/lib/cover";
+import { apiRequest } from "@/lib/queryClient";
+import { addDiscoveryGameToLibrary } from "@/lib/discover-hidden-mutation";
+import { useToast } from "@/hooks/use-toast";
+
+/** Franchise groups longer than this are collapsed behind a "Show more" button. */
+const COLLAPSED_COUNT = 6;
+
+export interface FranchiseGroup {
+  name: string;
+  games: Game[];
+}
+
+type AddStatus = "wanted" | "owned";
+
+interface GameFranchiseProps {
+  readonly igdbId: number;
+}
+
+export function useGameFranchise(igdbId: number | null | undefined) {
+  return useQuery<FranchiseGroup[]>({
+    queryKey: ["/api/igdb/game", igdbId, "franchise"],
+    queryFn: async () => {
+      const res = await apiRequest("GET", `/api/igdb/game/${igdbId}/franchise`);
+      return res.json();
+    },
+    enabled: typeof igdbId === "number",
+    staleTime: 10 * 60 * 1000,
+  });
+}
+
+/** "Same franchise" section: other games of the franchise with per-game and bulk add. */
+export default function GameFranchise({ igdbId }: GameFranchiseProps) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const { data: groups = [], isLoading } = useGameFranchise(igdbId);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const { data: libraryGames = [] } = useQuery<Game[]>({
+    queryKey: ["/api/games", "", true],
+    queryFn: async () => {
+      const res = await apiRequest("GET", "/api/games?includeHidden=true");
+      return res.json();
+    },
+  });
+  const libraryByIgdbId = useMemo(() => {
+    const map = new Map<number, Game>();
+    for (const g of libraryGames) if (g.igdbId != null) map.set(g.igdbId, g);
+    return map;
+  }, [libraryGames]);
+
+  const missing = useMemo(() => {
+    const seen = new Set<number>();
+    const list: Game[] = [];
+    for (const group of groups) {
+      for (const g of group.games) {
+        if (g.igdbId == null || seen.has(g.igdbId) || libraryByIgdbId.has(g.igdbId)) continue;
+        seen.add(g.igdbId);
+        list.push(g);
+      }
+    }
+    return list;
+  }, [groups, libraryByIgdbId]);
+
+  const addMutation = useMutation({
+    mutationFn: async ({ games, status }: { games: Game[]; status: AddStatus }) => {
+      let added = 0;
+      let failed = 0;
+      // Sequential: the add endpoint is rate limited and does duplicate detection.
+      for (const game of games) {
+        try {
+          await addDiscoveryGameToLibrary(game, status);
+          added += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      return { added, failed, status };
+    },
+    onSuccess: ({ added, failed, status }) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/games"] });
+      const where = status === "wanted" ? "your wishlist" : "your library";
+      if (failed > 0) {
+        toast({
+          description: `Added ${added} to ${where}, ${failed} failed`,
+          variant: "destructive",
+        });
+      } else {
+        toast({ description: `Added ${added} ${added === 1 ? "game" : "games"} to ${where}` });
+      }
+    },
+    onError: () => {
+      toast({ description: "Failed to add games", variant: "destructive" });
+    },
+  });
+
+  if (isLoading) {
+    return (
+      <div className="h-24 animate-pulse rounded-lg bg-muted" aria-label="Loading franchise" />
+    );
+  }
+  if (groups.length === 0) return null;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          {missing.length > 0
+            ? `${missing.length} ${missing.length === 1 ? "game is" : "games are"} not in your library yet.`
+            : "All the other games of this franchise are already in your library."}
+        </p>
+        {missing.length > 0 && (
+          <Button
+            size="sm"
+            className="min-h-11 sm:min-h-9"
+            disabled={addMutation.isPending}
+            onClick={() => setConfirmOpen(true)}
+          >
+            {addMutation.isPending ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Plus className="mr-2 h-4 w-4" />
+            )}
+            Add all missing ({missing.length})
+          </Button>
+        )}
+      </div>
+
+      {groups.map((group) => {
+        const isExpanded = expanded[group.name] ?? false;
+        const shown = isExpanded ? group.games : group.games.slice(0, COLLAPSED_COUNT);
+        return (
+          <div key={group.name} className="space-y-2">
+            {groups.length > 1 && (
+              <h3 className="text-sm font-medium text-muted-foreground">{group.name}</h3>
+            )}
+            <ul className="divide-y divide-border rounded-lg border border-border">
+              {shown.map((g) => {
+                const local = g.igdbId != null ? libraryByIgdbId.get(g.igdbId) : undefined;
+                const year = g.releaseDate ? g.releaseDate.slice(0, 4) : "TBA";
+                return (
+                  <li key={g.id} className="flex items-center gap-3 p-3">
+                    {g.coverUrl ? (
+                      <img
+                        src={coverSrc(g.coverUrl)}
+                        alt=""
+                        loading="lazy"
+                        className="h-16 w-12 shrink-0 rounded object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-16 w-12 shrink-0 items-center justify-center rounded bg-muted">
+                        <Gamepad2 className="h-5 w-5 text-muted-foreground" />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium">{g.title}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {year}
+                        {g.platforms?.length ? ` · ${g.platforms.slice(0, 3).join(", ")}` : ""}
+                      </p>
+                    </div>
+                    {local ? (
+                      <Badge variant="secondary" className="shrink-0 gap-1">
+                        {local.hidden ? (
+                          <EyeOff className="h-3 w-3" />
+                        ) : (
+                          <Check className="h-3 w-3" />
+                        )}
+                        {local.hidden
+                          ? "Hidden"
+                          : local.status === "wanted"
+                            ? "Wishlist"
+                            : "In library"}
+                      </Badge>
+                    ) : (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="min-h-11 shrink-0 sm:min-h-9"
+                            disabled={addMutation.isPending}
+                            aria-label={`Add ${g.title}`}
+                          >
+                            <Plus className="mr-1 h-4 w-4" />
+                            Add
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            className="min-h-11 sm:min-h-8"
+                            onSelect={() => addMutation.mutate({ games: [g], status: "wanted" })}
+                          >
+                            Add to wishlist
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            className="min-h-11 sm:min-h-8"
+                            onSelect={() => addMutation.mutate({ games: [g], status: "owned" })}
+                          >
+                            <Library className="mr-2 h-4 w-4" />
+                            Add to library
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {group.games.length > COLLAPSED_COUNT && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="min-h-11 sm:min-h-9"
+                onClick={() => setExpanded((prev) => ({ ...prev, [group.name]: !isExpanded }))}
+              >
+                {isExpanded ? "Show less" : `Show all ${group.games.length}`}
+              </Button>
+            )}
+          </div>
+        );
+      })}
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Add all missing games?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {missing.length} {missing.length === 1 ? "game" : "games"} from this franchise will be
+              added to your wishlist. Games already in your library, wishlist or hidden are skipped.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => addMutation.mutate({ games: missing, status: "wanted" })}
+            >
+              Add {missing.length} to wishlist
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

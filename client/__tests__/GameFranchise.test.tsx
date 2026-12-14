@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createTestQueryClient } from "./test-utils";
 import GameFranchise from "../src/components/GameFranchise";
+import { ApiError } from "../src/lib/queryClient";
 
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
@@ -77,6 +78,46 @@ describe("GameFranchise", () => {
         expect.objectContaining({ igdbId: 2, status: "wanted" })
       )
     );
+  });
+
+  it("retries the same game after a rate-limit response", async () => {
+    let posts = 0;
+    const base = apiRequest.getMockImplementation()!;
+    apiRequest.mockImplementation(async (method: string, url: string, body?: unknown) => {
+      if (method === "POST") {
+        posts += 1;
+        if (posts === 1) throw new ApiError(429, "Too many requests");
+      }
+      return base(method, url, body);
+    });
+    renderFranchise();
+    fireEvent.click(await screen.findByRole("button", { name: "Add all missing (1)" }));
+    const confirm = await screen.findByRole("button", { name: "Add 1 to wishlist" });
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      fireEvent.click(confirm);
+      await vi.advanceTimersByTimeAsync(6000);
+    } finally {
+      vi.useRealTimers();
+    }
+    await waitFor(() => expect(posts).toBe(2));
+  });
+
+  it("offers a retry when the library lookup fails", async () => {
+    let failing = true;
+    const base = apiRequest.getMockImplementation()!;
+    apiRequest.mockImplementation(async (method: string, url: string, body?: unknown) => {
+      if (failing && method === "GET" && url.includes("includeHidden")) {
+        throw new ApiError(500, "boom");
+      }
+      return base(method, url, body);
+    });
+    renderFranchise();
+    expect(await screen.findByText("Could not check your library.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Add all missing/ })).not.toBeInTheDocument();
+    failing = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Two")).toBeInTheDocument();
   });
 
   it("says so when everything is already in the library", async () => {

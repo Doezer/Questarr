@@ -21,9 +21,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { coverSrc } from "@/lib/cover";
-import { apiRequest } from "@/lib/queryClient";
+import { ApiError, apiRequest } from "@/lib/queryClient";
 import { addDiscoveryGameToLibrary } from "@/lib/discover-hidden-mutation";
 import { useToast } from "@/hooks/use-toast";
+
+/** The write limiter allows 30 adds a minute: wait out the window, then retry the same game. */
+const RATE_LIMIT_RETRY_MS = 5000;
+const RATE_LIMIT_MAX_RETRIES = 13;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Franchise groups longer than this are collapsed behind a "Show more" button. */
 const COLLAPSED_COUNT = 6;
@@ -61,7 +67,12 @@ export default function GameFranchise({ igdbId }: GameFranchiseProps) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const { data: libraryGames = [], isPending: libraryPending } = useQuery<Game[]>({
+  const {
+    data: libraryGames = [],
+    isPending: libraryPending,
+    isError: libraryError,
+    refetch: refetchLibrary,
+  } = useQuery<Game[]>({
     queryKey: ["/api/games", "", true],
     queryFn: async () => {
       const res = await apiRequest("GET", "/api/games?includeHidden=true");
@@ -93,11 +104,20 @@ export default function GameFranchise({ igdbId }: GameFranchiseProps) {
       let failed = 0;
       // Sequential: the add endpoint is rate limited and does duplicate detection.
       for (const game of games) {
-        try {
-          await addDiscoveryGameToLibrary(game, status);
-          added += 1;
-        } catch {
-          failed += 1;
+        for (let attempt = 0; ; attempt++) {
+          try {
+            await addDiscoveryGameToLibrary(game, status);
+            added += 1;
+            break;
+          } catch (error) {
+            const throttled = error instanceof ApiError && error.status === 429;
+            if (throttled && attempt < RATE_LIMIT_MAX_RETRIES) {
+              await sleep(RATE_LIMIT_RETRY_MS);
+              continue;
+            }
+            failed += 1;
+            break;
+          }
         }
       }
       return { added, failed, status };
@@ -118,6 +138,22 @@ export default function GameFranchise({ igdbId }: GameFranchiseProps) {
       toast({ description: "Failed to add games", variant: "destructive" });
     },
   });
+
+  if (libraryError) {
+    return (
+      <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+        <span>Could not check your library.</span>
+        <Button
+          size="sm"
+          variant="outline"
+          className="min-h-11 sm:min-h-9"
+          onClick={() => void refetchLibrary()}
+        >
+          Retry
+        </Button>
+      </div>
+    );
+  }
 
   // Wait for the library too, so owned games never flash as missing or get re-added.
   if (isLoading || libraryPending) {

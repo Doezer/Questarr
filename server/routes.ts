@@ -3959,7 +3959,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
               ),
           }))
           .filter((group) => group.games.length > 0);
-        res.set("Cache-Control", CC_IGDB_GAME_LIST_PRIVATE);
+        // Filtered per user, so the browser must not reuse it after a content filter changes.
+        res.set("Cache-Control", CC_NO_STORE);
         return res.json(visible);
       } catch (error) {
         routesLogger.error({ error }, "error fetching game franchise");

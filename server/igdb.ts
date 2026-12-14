@@ -21,7 +21,7 @@ const IGDB_GAME_FIELDS =
 
 // Fields fetched for each member of a franchise or collection.
 const FRANCHISE_MEMBER_FIELDS =
-  "name, summary, cover.url, first_release_date, rating, platforms.name, genres.name, themes.name, age_ratings.category, age_ratings.rating, game_type, status";
+  "name, summary, cover.url, first_release_date, rating, aggregated_rating, aggregated_rating_count, platforms.name, genres.name, themes.name, age_ratings.category, age_ratings.rating, screenshots.url, videos.name, videos.video_id, websites.url, websites.category, game_modes.name, game_type, status";
 
 // IGDB game_type values kept in a franchise list: main game, standalone expansion, remake,
 // remaster and expanded game. DLC, bundles, mods, seasons and ports are left out as noise.

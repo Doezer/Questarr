@@ -232,9 +232,26 @@ describe("platform relocation", () => {
       changeGameTargetPlatform("g1", "u1", target, true),
       changeGameTargetPlatform("g2", "u1", target, true),
     ]);
-    expect(results.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
-    expect(await fs.pathExists(path.join(newDir(), "a.iso"))).toBe(true);
-    expect(await fs.pathExists(path.join(root, "PS2", "Halo (EU)", "other.iso"))).toBe(true);
+    // Either move may take the lock first: exactly one wins and the other leaves it untouched.
+    const [first, second] = results;
+    expect([first?.status, second?.status].sort()).toEqual(["fulfilled", "rejected"]);
+    const winnerIsG1 = first?.status === "fulfilled";
+    expect(await fs.pathExists(path.join(newDir(), winnerIsG1 ? "a.iso" : "other.iso"))).toBe(true);
+    const loserSource = winnerIsG1
+      ? path.join(root, "PS2", "Halo (EU)", "other.iso")
+      : path.join(oldDir(), "a.iso");
+    expect(await fs.pathExists(loserSource)).toBe(true);
+  });
+
+  it("refuses to move a relative link that would break at the destination", async () => {
+    await fs.remove(oldDir());
+    await fs.ensureDir(path.join(root, "Xbox 360", "data", "Halo"));
+    await fs.symlink(path.join("data", "Halo"), oldDir());
+    await expect(changeGameTargetPlatform("g1", "u1", target, true)).rejects.toThrow(
+      /relative link/
+    );
+    expect(await fs.pathExists(path.join(root, "PC"))).toBe(false);
+    expect(storageMock.updateGame).not.toHaveBeenCalled();
   });
 
   it("saves the target and moves nothing for a game without a movable path", async () => {

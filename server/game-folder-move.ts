@@ -77,6 +77,19 @@ async function discardIncompleteCopy(from: string, to: string): Promise<void> {
 }
 
 /**
+ * Moving a link keeps its text, so a relative link would point somewhere else (or nowhere) from
+ * the new place. A real folder, an absolute link, or a relative link that still leads to the same
+ * target from the destination can move.
+ */
+async function linkSurvivesMove(from: string, to: string): Promise<boolean> {
+  const stat = await fs.lstat(from);
+  if (!stat.isSymbolicLink()) return true;
+  const target = await fs.readlink(from);
+  if (path.isAbsolute(target)) return true;
+  return path.resolve(path.dirname(to), target) === path.resolve(path.dirname(from), target);
+}
+
+/**
  * Moves a game's folder and updates its stored path and file rows. Returns an error message
  * when nothing was moved, or null on success. The caller holds the game's import lock.
  */
@@ -110,6 +123,9 @@ async function moveUnderLock(
   }
   if (!(await fs.pathExists(from))) return "The game's files are missing";
   if (await fs.pathExists(to)) return `Destination already exists: ${to}`;
+  if (!(await linkSurvivesMove(from, to))) {
+    return "The game's folder is a relative link that would break when moved";
+  }
   const canonicalFrom = await realLocation(from);
   await fs.ensureDir(path.dirname(to));
   // fs-extra renames on one filesystem and copies then removes across filesystems.

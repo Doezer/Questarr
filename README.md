@@ -80,7 +80,7 @@ docker run -d -p 5000:5000 -v ./data:/app/data --name questarr ghcr.io/doezer/qu
 
 Then open `http://localhost:5000`, create your account and follow the [getting started guide](docs/QUICKSTART.md).
 
-**Other ways to install**: Docker Compose, a Windows installer, Linux and macOS tarballs, Proxmox, Unraid, ZimaOS, CasaOS, Umbrel, Cosmos Cloud, Kubernetes (Helm) and Home Assistant are all covered in [Install Questarr](docs/INSTALLATION.md). Docker images run on `amd64` and `arm64` (including Raspberry Pi 4 and 5).
+**Other ways to install**: Docker Compose, a Windows installer, Linux and macOS tarballs, Proxmox, Unraid, TrueNAS, ZimaOS, CasaOS, Umbrel, Cosmos Cloud, Kubernetes (Helm) and Home Assistant are all covered in [Install Questarr](docs/INSTALLATION.md). Docker images run on `amd64` and `arm64` (including Raspberry Pi 4 and 5).
 
 **Install with an AI agent**: paste this into an agent that runs on your server (Claude Code, Codex, Gemini CLI...). It asks you a few questions, reuses your reverse proxy and download client, and does the setup. See [Install with an AI agent](docs/AGENT_INSTALL.md).
 

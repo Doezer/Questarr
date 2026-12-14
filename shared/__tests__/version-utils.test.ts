@@ -174,6 +174,10 @@ describe("isReleasePossiblyNewer", () => {
     ["Game.v7.10.hotfix.2-GOG", "Build 1234"], // other numbering schemes
     ["Game.v7.10.hotfix.2-GOG", "v20231005"],
     ["Game.v20231005.hotfix-GOG", "v9.00"],
+    ["Game.v0.9.Early.Access.to.v1.2-GOG", "v1.0"], // a range may lead past the installed one
+    ["Game.v1.0.Beta.to.v2.1-GOG", "v2.0"],
+    ["Game.v1.0.Beta.to.2.1-GOG", "v2.0"],
+    ["Game.v1.0.Beta.v2.1-GOG", "v2.0"], // another version after the qualified one
   ])("stays true for %s against %s", (name, installed) => {
     expect(isReleasePossiblyNewer(name, installed)).toBe(true);
   });

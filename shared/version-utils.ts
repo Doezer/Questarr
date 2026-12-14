@@ -254,8 +254,16 @@ function isQualifiedReleaseBehind(releaseName: string, installed: ParsedVersion)
   const raw = match?.[1] ?? match?.[2] ?? match?.[3];
   if (!match || !raw) return false;
   // An update or patch after the qualified version doesn't say where it leads ("Game.v1.2.
-  // Hotfix.Update"), as for an unqualified one.
-  if (UPDATE_MARKER.test(name.slice(match.index + match[0].length))) return false;
+  // Hotfix.Update"), as for an unqualified one. A range or another version after it may lead
+  // past the installed one ("Game.v1.0.Beta.to.v2.1").
+  const rest = name.slice(match.index + match[0].length);
+  if (
+    UPDATE_MARKER.test(rest) ||
+    countMatches(rest, RANGE_TARGET_ALL) > 0 ||
+    countMatches(rest, V_VERSION_ALL) > 0
+  ) {
+    return false;
+  }
   const base = raw.split(/[._ ]/).map(Number);
   // A large single number is a date or build id, not a major version (see compareByMajor).
   if ((base[0] ?? 0) >= 1000 || (installed.parts[0] ?? 0) >= 1000) return false;

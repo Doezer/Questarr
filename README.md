@@ -182,19 +182,18 @@ Details, environment variables and the dataset are in [Release classification](d
 - **AIs usage**:
   - Claude and Github Copilot are used for AI-Assisted coding, internal code reviews, PR cleanup. Eventually automated coding and troubleshooting for small tasks and bug reports.
   - Gemini & Codex are used for automated code reviews, and brainstorming from time to time (as well as Perplexity for this usage).
-  - Google Jules is used for light periodical refactoring.
 
 ## Roadmap
 
-Based on the [Product Requirements Document](docs/PRD.md), here is the release status. Everything below is done, and a new roadmap is coming soon:
+The [Product Requirements Document](docs/PRD.md) roadmap (P0 to P6: post-processing, smart backlog, direct downloads, external library sync, integrations, indexer links, PostgreSQL) has shipped. Library import beyond Steam is partial: GOG and Epic libraries come in through the Windows-only Playnite extension, and there is no direct GOG or Epic import. What comes next is tracked in the management backlog, by milestone:
 
-- ✅ **P0 — Post-Processing Pipeline** : Move/copy completed downloads to a destination path, extract archives — closing the "set it and forget it" loop.
-- ✅ **P1 — Smart Game Backlog**: Installed-version tracking, update filtering, an update policy and automatic upgrades of owned games shipped.
-- ✅ **P2 — Direct Download Support**: Real-Debrid and TorBox are downloader options (torrents and file-hoster links), no seeding required.
-- ✅ **P3 — External Library Sync**: [Owned Steam library import](docs/STEAM_LIBRARY.md), local filesystem scans and the Playnite extension (which brings in your GOG and Epic libraries) shipped.
-- ✅ **P4 — Integrations with External Tools**: Playnite extension (library sync, request-to-download), RomM (platform folders, rescan, ownership sync) and signed [outbound webhooks](docs/WEBHOOKS.md) shipped, and a [Gameyfin setup guide](docs/GAMEYFIN.md) shows how to present the imported games there.
-- ✅ **P5 — Indexer Page Links**: A "View on indexer" link on search results and downloads.
-- ✅ **P6 — PostgreSQL Support**: PostgreSQL is available as an optional backend, with SQLite remaining the zero-config default.
+- **1.8.0 (next)**
+  - **Library and import**: Grouvee CSV import, Playnite wishlist for GOG and Epic, GOG/Epic achievements, multiple versions of a game and platform correction with file relocation.
+  - **Integrations**: Retrom, Gaseous, GameVault, LANCommander and Drop, plus RAWG as a second metadata provider, Hydra catalogs and TorBox usenet.
+  - **Distribution**: TrueNAS Apps and the Umbrel App Store.
+  - **Play**: save and config backup, multiplayer planning and a Linux compatibility filter.
+- **2.0.0**: localization, multi-user accounts, OIDC, game requests, a multi-store wishlist sync and the Proxmox helper-scripts submission.
+- **Not scheduled yet**: itch.io and Watcharr imports, a plugin system, an integrity checker, hardware compatibility profiles and a Discord bot.
 
 **Ongoing:** mobile responsiveness, search UX, performance, and security improvements.
 
@@ -253,5 +252,4 @@ GPL-3.0-only - see [COPYING](COPYING) for the full license text.
 - Game metadata powered by [IGDB API](https://www.igdb.com/)
 - UI components from [shadcn/ui](https://ui.shadcn.com/)
 - Security scanning supported by [Snyk](https://snyk.io) through the Snyk Open Source program
-- AI code reviews by [CodeRabbit](https://coderabbit.ai), free for open source
-- This project is tested with BrowserStack
+- AI code reviews by [CodeRabbit](https://coderabbit.ai) and [Gitar](https://gitar.ai), free for open source

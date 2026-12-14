@@ -1548,102 +1548,7 @@ async function runDownloadStatusCheck() {
               remoteDownload.status !== "repairing");
 
           if (isComplete) {
-            igdbLogger.info(
-              {
-                item: download.downloadTitle,
-                status: remoteDownload.status,
-                progress: remoteDownload.progress,
-              },
-              "Download completed"
-            );
-
-            // Fetch game title for notification
-            const game = await storage.getGame(download.gameId);
-            const gameTitle = game ? game.title : download.downloadTitle;
-            const importConfig = await storage.getImportConfig(game?.userId ?? undefined);
-
-            let shouldSendCompletionNotification = true;
-
-            if (importConfig.enablePostProcessing && !remoteDownload.linkOnly) {
-              const details = await DownloaderManager.getDownloadDetails(
-                downloader,
-                download.downloadHash
-              );
-              if (details?.downloadDir) {
-                const remoteImportPath = resolveRemoteImportPath({
-                  ...details,
-                  downloadDir: details.downloadDir,
-                });
-                // Not awaited: an extraction can take many minutes, and this tick
-                // still has other downloads to check. ImportManager tracks the
-                // running import, which the next ticks skip.
-                importManager.processImport(download.id, remoteImportPath).catch((error) => {
-                  igdbLogger.error(
-                    { error, downloadId: download.id, remoteImportPath },
-                    "Failed to start import pipeline after download completion"
-                  );
-                });
-              } else {
-                shouldSendCompletionNotification = false;
-                await storage.updateGameDownloadStatus(download.id, "manual_review_required");
-                igdbLogger.warn(
-                  { downloadId: download.id, downloadHash: download.downloadHash, downloaderId },
-                  "Download completed but no remote path was available for import"
-                );
-                try {
-                  const notification = await storage.addNotification({
-                    type: "warning",
-                    title: "Import needs attention",
-                    message: `"${gameTitle}" finished downloading but the file path could not be resolved from the download client. Check Settings → Path Mappings or trigger the import manually.`,
-                    link: "/downloads",
-                    userId: game?.userId ?? undefined,
-                  });
-                  notifyUser("notification", notification, notification.userId);
-                } catch (notifErr) {
-                  igdbLogger.error(
-                    { notifErr, downloadId: download.id },
-                    "Failed to create path-unavailable notification"
-                  );
-                }
-              }
-            } else {
-              // Update DB - mark as completed
-              await storage.updateGameDownloadStatus(download.id, "completed");
-              // With post-processing on, the import records it once the files are in place
-              // (a link-only download is never imported: the user fetches it from the link).
-              await recordDeliveredVersion(storage, download);
-
-              // Update Game status to 'owned' (which means we have the files), unless
-              // the user already moved it past that (e.g. an update for a game they're playing).
-              await applyDeliveredStatus(storage, download, game);
-
-              igdbLogger.info(
-                { gameId: download.gameId, downloadId: download.id },
-                "Updated game status to 'owned' after completion"
-              );
-            }
-
-            // Notify frontend to refresh downloads for this game.
-            // TODO: scope this to a per-user socket room once multi-user socket auth is wired up.
-            notifyUser("downloadUpdate", download.gameId);
-
-            // Send notification
-            const message = `Download finished for ${gameTitle}`;
-            // The webhook means "finished in the client": it does not depend on the in-app flag.
-            emitDownloadCompleted(download, gameTitle, game?.userId);
-            const dlSettings = await storage.getUserSettings(game?.userId ?? "");
-            const dlPrefs = resolvePrefs(dlSettings);
-            if (shouldSendCompletionNotification && dlPrefs.downloadCompleted.inApp) {
-              const notification = await storage.addNotification({
-                type: "success",
-                title: "Download Completed",
-                message,
-                link: `/games/${encodeURIComponent(download.gameId)}`,
-                userId: game?.userId ?? undefined,
-              });
-              notifyUser("notification", notification, notification.userId);
-              if (dlPrefs.downloadCompleted.apprise) void appriseClient.send(notification);
-            }
+            await handleCompletedDownload(download, downloader, remoteDownload);
           } else {
             // Sync download status with actual status from downloader
             let newDownloadStatus: "downloading" | "paused" | "failed" | "completed" =
@@ -1931,6 +1836,115 @@ async function failDisappearedDownload(download: GameDownload): Promise<void> {
           "(game status left unchanged — an active sibling download or an " +
           "already-non-owned status)"
   );
+}
+
+/**
+ * Handles a download the client reports as finished: starts the import pipeline when
+ * post-processing is on (or flags it for manual review when no remote path is known),
+ * otherwise marks it delivered, then notifies the frontend, webhook and user.
+ */
+async function handleCompletedDownload(
+  download: GameDownload,
+  downloader: Downloader,
+  remoteDownload: DownloadStatus
+): Promise<void> {
+  igdbLogger.info(
+    {
+      item: download.downloadTitle,
+      status: remoteDownload.status,
+      progress: remoteDownload.progress,
+    },
+    "Download completed"
+  );
+
+  // Fetch game title for notification
+  const game = await storage.getGame(download.gameId);
+  const gameTitle = game ? game.title : download.downloadTitle;
+  const importConfig = await storage.getImportConfig(game?.userId ?? undefined);
+
+  let shouldSendCompletionNotification = true;
+
+  if (importConfig.enablePostProcessing && !remoteDownload.linkOnly) {
+    const details = await DownloaderManager.getDownloadDetails(downloader, download.downloadHash);
+    if (details?.downloadDir) {
+      const remoteImportPath = resolveRemoteImportPath({
+        ...details,
+        downloadDir: details.downloadDir,
+      });
+      // Not awaited: an extraction can take many minutes, and this tick
+      // still has other downloads to check. ImportManager tracks the
+      // running import, which the next ticks skip.
+      importManager.processImport(download.id, remoteImportPath).catch((error) => {
+        igdbLogger.error(
+          { error, downloadId: download.id, remoteImportPath },
+          "Failed to start import pipeline after download completion"
+        );
+      });
+    } else {
+      shouldSendCompletionNotification = false;
+      await storage.updateGameDownloadStatus(download.id, "manual_review_required");
+      igdbLogger.warn(
+        {
+          downloadId: download.id,
+          downloadHash: download.downloadHash,
+          downloaderId: downloader.id,
+        },
+        "Download completed but no remote path was available for import"
+      );
+      try {
+        const notification = await storage.addNotification({
+          type: "warning",
+          title: "Import needs attention",
+          message: `"${gameTitle}" finished downloading but the file path could not be resolved from the download client. Check Settings → Path Mappings or trigger the import manually.`,
+          link: "/downloads",
+          userId: game?.userId ?? undefined,
+        });
+        notifyUser("notification", notification, notification.userId);
+      } catch (notifErr) {
+        igdbLogger.error(
+          { notifErr, downloadId: download.id },
+          "Failed to create path-unavailable notification"
+        );
+      }
+    }
+  } else {
+    // Update DB - mark as completed
+    await storage.updateGameDownloadStatus(download.id, "completed");
+    // With post-processing on, the import records it once the files are in place
+    // (a link-only download is never imported: the user fetches it from the link).
+    await recordDeliveredVersion(storage, download);
+
+    // Update Game status to 'owned' (which means we have the files), unless
+    // the user already moved it past that (e.g. an update for a game they're playing).
+    await applyDeliveredStatus(storage, download, game);
+
+    igdbLogger.info(
+      { gameId: download.gameId, downloadId: download.id },
+      "Updated game status to 'owned' after completion"
+    );
+  }
+
+  // Notify frontend to refresh downloads for this game.
+  // TODO: scope this to a per-user socket room once multi-user socket auth is wired up.
+  notifyUser("downloadUpdate", download.gameId);
+
+  // Send notification
+  const message = `Download finished for ${gameTitle}`;
+  // The webhook means "finished in the client": it does not depend on the in-app flag.
+  emitDownloadCompleted(download, gameTitle, game?.userId);
+  const dlSettings = await storage.getUserSettings(game?.userId ?? "");
+  const dlPrefs = resolvePrefs(dlSettings);
+  if (shouldSendCompletionNotification && dlPrefs.downloadCompleted.inApp) {
+    const notification = await storage.addNotification({
+      type: "success",
+      title: "Download Completed",
+      message,
+      link: `/games/${encodeURIComponent(download.gameId)}`,
+      userId: game?.userId ?? undefined,
+    });
+    notifyUser("notification", notification, notification.userId);
+    if (dlPrefs.downloadCompleted.apprise) void appriseClient.send(notification);
+  }
 }
 
 /**

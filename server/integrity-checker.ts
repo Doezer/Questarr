@@ -110,9 +110,9 @@ export async function checkGameFile(
         detail: "The file is no longer on disk",
       };
     }
-    return unverifiable(base, `Cannot read the file: ${code ?? "unknown error"}`);
+    return unverifiable(base, `Cannot read the file: ${code ?? "unknown error"}`, previous);
   }
-  if (!stat.isFile()) return unverifiable(base, "Not a regular file");
+  if (!stat.isFile()) return unverifiable(base, "Not a regular file", previous);
   const sizeBytes = stat.size;
   const mtimeMs = Math.round(stat.mtimeMs);
 
@@ -190,21 +190,26 @@ export async function checkGameFile(
   } catch (error) {
     if (context.signal?.aborted) throw error;
     const code = (error as NodeJS.ErrnoException).code;
-    return unverifiable(base, `Cannot read the file: ${code ?? "unknown error"}`);
+    return unverifiable(base, `Cannot read the file: ${code ?? "unknown error"}`, previous);
   }
 }
 
+/**
+ * A file that cannot be read keeps the reference recorded earlier: a read error must not erase
+ * the baseline, or corruption that follows would be recorded as the new normal.
+ */
 function unverifiable(
   base: Pick<InsertFileIntegrity, "gameFileId" | "gameId" | "checkedAt">,
-  detail: string
+  detail: string,
+  previous?: FileIntegrity
 ): InsertFileIntegrity {
   return {
     ...base,
     status: "unverifiable",
-    source: "baseline",
-    checksum: null,
-    sizeBytes: null,
-    mtimeMs: null,
+    source: previous?.source ?? "baseline",
+    checksum: previous?.checksum ?? null,
+    sizeBytes: previous?.sizeBytes ?? null,
+    mtimeMs: previous?.mtimeMs ?? null,
     detail,
   };
 }
@@ -316,7 +321,16 @@ export async function runIntegrityCheck(
         if (controller.signal.aborted) break;
         throw error;
       }
-      await storage.upsertFileIntegrity(result);
+      try {
+        await storage.upsertFileIntegrity(result);
+      } catch (error) {
+        // The file's row can be deleted mid-run (library rescan, game removal): skip it.
+        log.warn(
+          { err: error, gameFileId: file.id },
+          "Skipping integrity result for a removed file"
+        );
+        continue;
+      }
       checked++;
       progress.done = checked;
       const list = after.get(file.gameId) ?? [];

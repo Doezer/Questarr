@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, writeFileSync, rmSync, utimesSync, statSync } from "fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync, utimesSync, statSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 import { crc32 } from "zlib";
@@ -157,6 +157,22 @@ describe("checkGameFile", () => {
     const split = await checkGameFile(gameFile("g.part01.rar"), undefined, context());
     expect(split).toMatchObject({ status: "incomplete", source: "archive" });
     expect(split.detail).toContain("2");
+  });
+});
+
+describe("unreadable files", () => {
+  it("keeps the recorded baseline when the file cannot be read", async () => {
+    writeFileSync(path.join(dir, "game.bin"), "aaaa");
+    const first = await checkGameFile(gameFile("game.bin"), undefined, context());
+    const stored = { ...first, checkedAt: new Date() } as never;
+    mkdirSync(path.join(dir, "sub")); // a directory is not a regular file
+    const result = await checkGameFile(
+      gameFile("sub"),
+      { ...(stored as object), gameFileId: "sub" } as never,
+      context()
+    );
+    expect(result.status).toBe("unverifiable");
+    expect(result.checksum).toBe(first.checksum);
   });
 });
 

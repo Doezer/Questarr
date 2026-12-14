@@ -15,6 +15,7 @@ import { storage } from "./storage.js";
 import { isStrictlyInside } from "./root-folders.js";
 import { moveGameFolder } from "./game-folder-move.js";
 import { importManager } from "./services/index.js";
+import { isRommPlatformFoldersEnabled, requestRommScanAfterImport } from "./romm.js";
 
 export class PlatformRelocationError extends Error {
   constructor(
@@ -90,6 +91,8 @@ export async function relocateGameToPlatform(
       proposal.to
     );
     if (error) throw new PlatformRelocationError(error);
+    // RomM keeps the game under its old platform until it scans the new folder.
+    if (await isRommPlatformFoldersEnabled()) requestRommScanAfterImport();
     return proposal.to;
   } finally {
     release();

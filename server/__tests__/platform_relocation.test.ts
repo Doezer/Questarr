@@ -3,7 +3,11 @@ import fs from "fs-extra";
 import os from "node:os";
 import path from "node:path";
 
-const { storageMock, managerMock, scannerMock, pathSecurityMock } = vi.hoisted(() => ({
+const { storageMock, managerMock, scannerMock, pathSecurityMock, rommMock } = vi.hoisted(() => ({
+  rommMock: {
+    isRommPlatformFoldersEnabled: vi.fn<() => Promise<boolean>>(),
+    requestRommScanAfterImport: vi.fn(),
+  },
   pathSecurityMock: { isSensitivePath: vi.fn<(p: string) => Promise<boolean>>() },
   storageMock: {
     getImportConfig: vi.fn(),
@@ -20,6 +24,7 @@ const { storageMock, managerMock, scannerMock, pathSecurityMock } = vi.hoisted((
 
 vi.mock("../storage.js", () => ({ storage: storageMock }));
 vi.mock("../services/index.js", () => ({ importManager: managerMock }));
+vi.mock("../romm.js", () => rommMock);
 vi.mock("../library-scanner.js", () => scannerMock);
 vi.mock("../path-security.js", () => pathSecurityMock);
 
@@ -48,6 +53,7 @@ describe("platform relocation", () => {
     await fs.writeFile(path.join(root, "Xbox 360", "Halo (EU)", "a.iso"), "x");
     vi.clearAllMocks();
     pathSecurityMock.isSensitivePath.mockResolvedValue(false);
+    rommMock.isRommPlatformFoldersEnabled.mockResolvedValue(false);
     storageMock.getImportConfig.mockResolvedValue({ libraryRoot: root, importPlatformIds: [] });
     storageMock.getGame.mockImplementation(async () => game());
     managerMock.isPlatformFolderName.mockImplementation((n) => ["Xbox 360", "PC"].includes(n));
@@ -97,6 +103,12 @@ describe("platform relocation", () => {
       to,
       path.join(root, "Xbox 360", "Halo (EU)")
     );
+  });
+
+  it("asks RomM to rescan after a move when platform folders are on", async () => {
+    rommMock.isRommPlatformFoldersEnabled.mockResolvedValue(true);
+    await relocateGameToPlatform("g1", "u1", 6);
+    expect(rommMock.requestRommScanAfterImport).toHaveBeenCalledTimes(1);
   });
 
   it("never overwrites an existing destination", async () => {

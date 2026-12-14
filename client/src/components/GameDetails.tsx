@@ -870,35 +870,88 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     },
   });
 
+  const [pendingPlatformMove, setPendingPlatformMove] = useState<{
+    target: { targetPlatformId: number | null; targetPlatformName: string | null };
+    currentFolder: string;
+    newFolder: string;
+    destinationExists: boolean;
+  } | null>(null);
+
   const targetPlatformMutation = useMutation({
     mutationFn: async (target: {
       targetPlatformId: number | null;
       targetPlatformName: string | null;
+      relocateFiles?: boolean;
     }) => {
       await apiRequest("PATCH", `/api/games/${game.id}/target-platform`, target);
+      return target.relocateFiles === true;
     },
-    onSuccess: () => {
+    onSuccess: (moved) => {
       queryClient.invalidateQueries({ queryKey: ["/api/games"] });
-      toast({ description: "Download target updated" });
+      queryClient.invalidateQueries({ queryKey: [`/api/games/${game.id}/files`] });
+      toast({
+        description: moved ? "Platform updated and files moved" : "Download target updated",
+      });
     },
-    onError: () => {
+    onError: (error) => {
       setTargetPlatformValue(getTargetPlatformSelectValue(game));
-      toast({ description: "Failed to update download target", variant: "destructive" });
+      toast({
+        description:
+          error instanceof Error && error.message
+            ? `Failed to update the platform: ${error.message}`
+            : "Failed to update download target",
+        variant: "destructive",
+      });
     },
   });
 
   const handleTargetPlatformChange = useCallback(
-    (value: string) => {
+    async (value: string) => {
       setTargetPlatformValue(value);
       const selected = supportedTargetPlatformOptions.find(({ id }) => String(id) === value);
-      targetPlatformMutation.mutate(
-        selected
-          ? { targetPlatformId: selected.id, targetPlatformName: selected.name }
-          : { targetPlatformId: null, targetPlatformName: null }
-      );
+      const target = selected
+        ? { targetPlatformId: selected.id, targetPlatformName: selected.name }
+        : { targetPlatformId: null, targetPlatformName: null };
+      // An imported game may sit in the folder of the old platform: offer to move it.
+      if (game.libraryPath) {
+        try {
+          const query = target.targetPlatformId
+            ? `?targetPlatformId=${target.targetPlatformId}`
+            : "";
+          const res = await apiRequest("GET", `/api/games/${game.id}/platform-relocation${query}`);
+          const { proposal } = (await res.json()) as {
+            proposal: {
+              currentFolder: string;
+              newFolder: string;
+              destinationExists: boolean;
+            } | null;
+          };
+          if (proposal) {
+            setPendingPlatformMove({ target, ...proposal });
+            return;
+          }
+        } catch {
+          // The preview is optional: fall back to changing the target only.
+        }
+      }
+      targetPlatformMutation.mutate(target);
     },
-    [supportedTargetPlatformOptions, targetPlatformMutation]
+    [supportedTargetPlatformOptions, targetPlatformMutation, game.id, game.libraryPath]
   );
+
+  const confirmPlatformMove = useCallback(
+    (relocateFiles: boolean) => {
+      if (!pendingPlatformMove) return;
+      targetPlatformMutation.mutate({ ...pendingPlatformMove.target, relocateFiles });
+      setPendingPlatformMove(null);
+    },
+    [pendingPlatformMove, targetPlatformMutation]
+  );
+
+  const cancelPlatformMove = useCallback(() => {
+    setPendingPlatformMove(null);
+    setTargetPlatformValue(getTargetPlatformSelectValue(game));
+  }, [game]);
 
   const hiddenMutation = useHiddenMutation({
     hiddenSuccessMessage: "Game hidden from library",
@@ -1498,6 +1551,34 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                     <p className="mt-1 text-xs text-muted-foreground">
                       Overrides the account platform for automatic release matching.
                     </p>
+                    <AlertDialog
+                      open={pendingPlatformMove !== null}
+                      onOpenChange={(open) => {
+                        if (!open) cancelPlatformMove();
+                      }}
+                    >
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Move the game's files?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            {pendingPlatformMove?.destinationExists
+                              ? `The "${pendingPlatformMove.newFolder}" folder already contains this game, so its files cannot be moved from "${pendingPlatformMove.currentFolder}". You can still change the platform only.`
+                              : `The files are in the "${pendingPlatformMove?.currentFolder}" folder. Move them to "${pendingPlatformMove?.newFolder}" and update the game's path?`}
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Cancel</AlertDialogCancel>
+                          <Button variant="outline" onClick={() => confirmPlatformMove(false)}>
+                            Change platform only
+                          </Button>
+                          {!pendingPlatformMove?.destinationExists && (
+                            <AlertDialogAction onClick={() => confirmPlatformMove(true)}>
+                              Move files
+                            </AlertDialogAction>
+                          )}
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
                   </div>
                 )}
                 {isLibraryGame && (

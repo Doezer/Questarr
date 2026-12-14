@@ -933,6 +933,8 @@ export const updateGameTargetPlatformSchema = z
   .object({
     targetPlatformId: z.number().int().positive().nullable(),
     targetPlatformName: z.string().trim().min(1).max(100).nullable(),
+    // Also move the game's files to the folder of the new platform.
+    relocateFiles: z.boolean().optional(),
   })
   .superRefine((target, ctx) => {
     const hasTargetId = target.targetPlatformId != null;

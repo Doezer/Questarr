@@ -135,6 +135,7 @@ async function moveUnderLock(
     return "The game's folder is a relative link that would break when moved";
   }
   const canonicalFrom = await realLocation(from);
+  const movesLink = (await fs.lstat(from)).isSymbolicLink();
   await fs.ensureDir(path.dirname(to));
   // fs-extra renames on one filesystem and copies then removes across filesystems.
   try {
@@ -142,6 +143,11 @@ async function moveUnderLock(
   } catch (moveError) {
     await discardIncompleteCopy(from, to);
     throw moveError;
+  }
+  // A link can resolve through itself, so the check made before the move is not conclusive.
+  if (movesLink && (await realLocation(to)) !== canonicalFrom) {
+    await fs.move(to, from, { overwrite: false });
+    return "The game's folder is a relative link that would break when moved";
   }
   try {
     await storage.updateGame(gameId, { libraryPath: to });

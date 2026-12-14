@@ -268,6 +268,27 @@ describe("platform relocation", () => {
     expect(await fs.pathExists(newDir())).toBe(true);
   });
 
+  it("restores a link that only resolved through itself before the move", async () => {
+    await fs.remove(oldDir());
+    const payload = path.join(root, "payload", "Halo");
+    await fs.ensureDir(payload);
+    const sourceFolder = path.dirname(oldDir());
+    const destinationFolder = path.dirname(newDir());
+    await fs.symlink(path.join("..", "payload"), path.join(sourceFolder, "data"));
+    await fs.ensureDir(destinationFolder);
+    await fs.symlink(
+      path.join("..", path.basename(sourceFolder)),
+      path.join(destinationFolder, "data")
+    );
+    await fs.symlink(path.join("data", "Halo"), oldDir());
+    await expect(changeGameTargetPlatform("g1", "u1", target, true)).rejects.toThrow(
+      /relative link/
+    );
+    expect(await fs.lstat(oldDir()).then((stat) => stat.isSymbolicLink())).toBe(true);
+    expect(await fs.pathExists(newDir())).toBe(false);
+    expect(storageMock.updateGame).not.toHaveBeenCalled();
+  });
+
   it("saves the target and moves nothing for a game without a movable path", async () => {
     storageMock.getGame.mockResolvedValue(game({ libraryPath: null }));
     const result = await changeGameTargetPlatform("g1", "u1", target, true);

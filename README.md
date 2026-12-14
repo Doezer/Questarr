@@ -185,7 +185,7 @@ Details, environment variables and the dataset are in [Release classification](d
 
 ## Roadmap
 
-The core loop of discovering, tracking, downloading and organizing games has shipped, along with Steam library import, local filesystem scans, the Playnite extension (which brings in GOG and Epic libraries on Windows), RomM and Gameyfin integration, direct download services, webhooks and optional PostgreSQL.
+The core loop of discovering, tracking, downloading and organizing games has shipped, along with Steam library import, local filesystem scans, the Playnite extension (which brings in GOG and Epic libraries on Windows), RomM integration (with a Gameyfin setup guide), direct download services, webhooks and optional PostgreSQL.
 
 **Q1 2027**, subject to change:
 

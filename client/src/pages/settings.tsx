@@ -100,6 +100,12 @@ import {
   resolveUpgradePolicy,
 } from "@shared/schema";
 import { parseJsonStringArray, CANONICAL_PLATFORMS } from "@shared/title-utils";
+import {
+  isLinuxAutoSearchPolicy,
+  LINUX_AUTO_SEARCH_POLICIES,
+  LINUX_AUTO_SEARCH_POLICY_LABELS,
+  type LinuxAutoSearchPolicy,
+} from "@shared/linux-support";
 import PlatformsSettings from "@/components/PlatformsSettings";
 import ImportSettings from "@/components/ImportSettings";
 import { IgdbHelpPopover, IgdbTestConnectionButton } from "@/components/IgdbCredentialsHelper";
@@ -430,6 +436,7 @@ export default function SettingsPage() {
   const [downloadRules, setDownloadRules] = useState<DownloadRules | null>(null);
   const [releaseNameBlacklist, setReleaseNameBlacklist] = useState<string[]>([]);
   const [preferredPlatform, setPreferredPlatform] = useState<string>("");
+  const [linuxAutoSearchPolicy, setLinuxAutoSearchPolicy] = useState<LinuxAutoSearchPolicy>("off");
   const [xrelSceneReleases, setXrelSceneReleases] = useState(true);
   const [xrelP2pReleases, setXrelP2pReleases] = useState(false);
   const [hideAdultContent, setHideAdultContent] = useState(true);
@@ -492,6 +499,11 @@ export default function SettingsPage() {
       }
       setReleaseNameBlacklist(parseJsonStringArray(userSettings.releaseNameBlacklist));
       setPreferredPlatform(userSettings.preferredPlatform ?? "");
+      setLinuxAutoSearchPolicy(
+        isLinuxAutoSearchPolicy(userSettings.linuxAutoSearchPolicy)
+          ? userSettings.linuxAutoSearchPolicy
+          : "off"
+      );
       setXrelSceneReleases(userSettings.xrelSceneReleases ?? true);
       setXrelP2pReleases(userSettings.xrelP2pReleases ?? false);
       setSteamSyncEnabled(userSettings.steamSyncEnabled ?? false);
@@ -1243,7 +1255,8 @@ export default function SettingsPage() {
           upgradePolicy !== resolveUpgradePolicy(undefined, saved.upgradePolicy) ||
           autoDownloadEnabled !== saved.autoDownloadEnabled ||
           searchIntervalHours !== saved.searchIntervalHours ||
-          preferredPlatform !== (saved.preferredPlatform ?? ""),
+          preferredPlatform !== (saved.preferredPlatform ?? "") ||
+          linuxAutoSearchPolicy !== (saved.linuxAutoSearchPolicy ?? "off"),
         updates: {
           autoSearchEnabled,
           autoSearchUnreleased,
@@ -1251,6 +1264,7 @@ export default function SettingsPage() {
           autoDownloadEnabled,
           searchIntervalHours,
           preferredPlatform: preferredPlatform || null,
+          linuxAutoSearchPolicy,
         },
         successMessage: "Your auto-search preferences have been saved.",
         reset: () => {
@@ -1260,6 +1274,11 @@ export default function SettingsPage() {
           setAutoDownloadEnabled(saved.autoDownloadEnabled);
           setSearchIntervalHours(saved.searchIntervalHours);
           setPreferredPlatform(saved.preferredPlatform ?? "");
+          setLinuxAutoSearchPolicy(
+            isLinuxAutoSearchPolicy(saved.linuxAutoSearchPolicy)
+              ? saved.linuxAutoSearchPolicy
+              : "off"
+          );
         },
       },
       {
@@ -1328,6 +1347,7 @@ export default function SettingsPage() {
     autoDownloadEnabled,
     searchIntervalHours,
     preferredPlatform,
+    linuxAutoSearchPolicy,
     hideAdultContent,
     hideAgeRestrictedContent,
     hideShelvedByDefault,
@@ -1808,6 +1828,34 @@ export default function SettingsPage() {
                     {CANONICAL_PLATFORMS.map((p) => (
                       <SelectItem key={p} value={p}>
                         {p}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Linux compatibility */}
+              <div className="space-y-2 pt-4 border-t">
+                <Label htmlFor="linux-auto-search-policy" className="text-sm font-medium">
+                  Linux compatibility
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Skip wanted games that are not playable on Linux during auto-search. Games with no
+                  platform data are never skipped. Proton-playable means ProtonDB Platinum or Gold,
+                  or Steam Deck Verified or Playable. To prefer Linux releases of the games that are
+                  searched, set the preferred platform above to Linux.
+                </p>
+                <Select
+                  value={linuxAutoSearchPolicy}
+                  onValueChange={(v) => isLinuxAutoSearchPolicy(v) && setLinuxAutoSearchPolicy(v)}
+                >
+                  <SelectTrigger id="linux-auto-search-policy" className="w-full sm:w-96">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {LINUX_AUTO_SEARCH_POLICIES.map((policy) => (
+                      <SelectItem key={policy} value={policy}>
+                        {LINUX_AUTO_SEARCH_POLICY_LABELS[policy]}
                       </SelectItem>
                     ))}
                   </SelectContent>

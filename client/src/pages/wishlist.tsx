@@ -95,7 +95,7 @@ export default function WishlistPage() {
         if (searchQuery && game.title.toLowerCase().includes(lowercaseQuery)) searchMatches++;
         if (showSearchResultsOnly && !game.searchResultsAvailable) continue;
         if (showDownloadsOnly && !downloadSummaries?.[game.id]) continue;
-        if (!matchesLinuxFilter(game.platforms, linuxFilter)) continue;
+        if (!matchesLinuxFilter(game, linuxFilter)) continue;
         if (searchQuery && !game.title.toLowerCase().includes(lowercaseQuery)) continue;
 
         // Bucketize. Only games that can render count, so hidden unreleased games never

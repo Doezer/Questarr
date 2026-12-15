@@ -285,6 +285,38 @@ describe("Cron - checkAutoSearch", () => {
     expect(mockSearchAllIndexers).not.toHaveBeenCalled();
   });
 
+  it("skips Windows-only games when the Linux policy is native", async () => {
+    const game = {
+      ...baseGame,
+      releaseStatus: "released" as const,
+      platforms: ["PC (Microsoft Windows)"],
+    };
+    mockGetWantedGamesGroupedByUser.mockResolvedValue(new Map([[userId, [game]]]));
+    mockGetUserSettings.mockResolvedValue({ ...baseSettings, linuxAutoSearchPolicy: "native" });
+
+    await checkAutoSearch();
+
+    expect(mockSearchAllIndexers).not.toHaveBeenCalled();
+  });
+
+  it("still searches Proton-playable games under the native-or-proton policy", async () => {
+    const game = {
+      ...baseGame,
+      releaseStatus: "released" as const,
+      platforms: ["PC (Microsoft Windows)"],
+      protonTier: "gold",
+    };
+    mockGetWantedGamesGroupedByUser.mockResolvedValue(new Map([[userId, [game]]]));
+    mockGetUserSettings.mockResolvedValue({
+      ...baseSettings,
+      linuxAutoSearchPolicy: "native-or-proton",
+    });
+
+    await checkAutoSearch();
+
+    expect(mockSearchAllIndexers).toHaveBeenCalled();
+  });
+
   it("should search for released games when autoSearchUnreleased is true", async () => {
     // Setup: Game is released. Settings enabled (autoSearchUnreleased = true).
     const game = { ...baseGame, releaseStatus: "released" as const };

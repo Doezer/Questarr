@@ -200,7 +200,7 @@ export default function DiscoverPage() {
   const filterGames = useCallback(
     (games: Game[]) => {
       return games.filter((g: Game) => {
-        if (!matchesLinuxFilter(g.platforms, linuxFilter)) return false;
+        if (!matchesLinuxFilter(g, linuxFilter)) return false;
 
         if (!g.igdbId) return true;
 

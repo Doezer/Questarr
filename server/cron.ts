@@ -38,6 +38,8 @@ import {
 } from "./integrity-checker.js";
 import { appriseClient } from "./apprise.js";
 import { emitWebhookEvent, purgeWebhookDeliveries } from "./webhooks.js";
+import { refreshStaleLinuxCompat } from "./linux-compat.js";
+import { isLinuxAutoSearchPolicy, shouldSkipForLinux } from "../shared/linux-support.js";
 import { importManager } from "./services/index.js";
 import {
   downloadRulesSchema,
@@ -793,6 +795,7 @@ export function startCronJobs() {
 const IMPORT_TASK_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const DOWNLOAD_EVENT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const IMPORT_TASK_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const LINUX_COMPAT_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const BACKUP_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 const LABEL_SHARE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
@@ -974,6 +977,14 @@ function registerCronTasks(): void {
         await storage.deleteImportTasksOlderThan(Date.now() - IMPORT_TASK_RETENTION_MS);
         await storage.deleteDownloadEventsOlderThan(Date.now() - DOWNLOAD_EVENT_RETENTION_MS);
       },
+    },
+    {
+      name: "linux-compat-refresh",
+      title: "Linux compatibility",
+      description:
+        "Look up ProtonDB tiers and Steam Deck status for games with a Steam app id, and refresh them every two weeks.",
+      intervalMs: LINUX_COMPAT_CHECK_INTERVAL_MS,
+      run: refreshStaleLinuxCompat,
     },
     {
       name: "webhook-deliveries-purge",
@@ -2575,6 +2586,18 @@ export async function checkAutoSearch() {
               igdbLogger.debug(
                 { gameTitle: game.title, status: game.releaseStatus },
                 "Skipping auto-search for unreleased game"
+              );
+              continue;
+            }
+
+            // Skip games that are not playable on Linux, if the user asked for that
+            if (
+              isLinuxAutoSearchPolicy(settings.linuxAutoSearchPolicy) &&
+              shouldSkipForLinux(game, settings.linuxAutoSearchPolicy)
+            ) {
+              igdbLogger.debug(
+                { gameTitle: game.title, policy: settings.linuxAutoSearchPolicy },
+                "Skipping auto-search for game not playable on Linux"
               );
               continue;
             }

@@ -58,9 +58,14 @@ export function parseGogWishlistPage(html: string): GogWishlistPage {
   if (!Array.isArray(data.products)) {
     throw new GogWishlistError("GOG wishlist data has no product list", "unreadable");
   }
-  const titles = (data.products as { title?: unknown; isGame?: unknown }[])
-    .filter((p) => typeof p.title === "string" && p.title.trim() && p.isGame !== false)
-    .map((p) => (p.title as string).trim());
+  const titles: string[] = [];
+  for (const product of data.products as unknown[]) {
+    if (typeof product !== "object" || product === null) {
+      throw new GogWishlistError("GOG wishlist has an invalid product", "unreadable");
+    }
+    const { title, isGame } = product as { title?: unknown; isGame?: unknown };
+    if (typeof title === "string" && title.trim() && isGame !== false) titles.push(title.trim());
+  }
   const totalPages = typeof data.totalPages === "number" ? data.totalPages : 1;
   return { totalPages, titles };
 }
@@ -82,7 +87,13 @@ export async function fetchGogWishlist(username: string): Promise<string[]> {
     }
     if (response.status === 404) throw new GogWishlistError("GOG user not found", "not_found");
     if (!response.ok) throw new GogWishlistError(`GOG answered ${response.status}`, "unavailable");
-    const parsed = parseGogWishlistPage(await response.text());
+    let html: string;
+    try {
+      html = await response.text();
+    } catch {
+      throw new GogWishlistError("Could not read the GOG response", "unavailable");
+    }
+    const parsed = parseGogWishlistPage(html);
     totalPages = parsed.totalPages;
     titles.push(...parsed.titles);
   }

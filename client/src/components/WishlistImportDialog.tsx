@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { useLocalStorageState } from "@/hooks/use-local-storage-state";
 import { apiRequest } from "@/lib/queryClient";
-import { parseWishlistText } from "@/lib/wishlist-import";
+import { parseWishlistCsv, parseWishlistText } from "@/lib/wishlist-import";
 
 type Store = "gog" | "epic" | "other";
 interface ImportSummary {
@@ -26,7 +26,7 @@ interface ImportSummary {
   existing: number;
   notFound: number;
   truncated?: boolean;
-  totalOnWishlist?: number;
+  remaining?: number;
 }
 
 const STORE_LABELS: Record<Store, string> = { gog: "GOG", epic: "Epic Games", other: "Other" };
@@ -80,8 +80,21 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
 
   const busy = gogMutation.isPending || pasteMutation.isPending;
 
+  // A slow file read must not overwrite what the user typed or picked after it started.
+  const readGeneration = useRef(0);
+  const editText = (value: string) => {
+    readGeneration.current += 1;
+    setText(value);
+  };
   const readFile = async (file: File | undefined) => {
-    if (file) setText(await file.text());
+    if (!file) return;
+    readGeneration.current += 1;
+    const generation = readGeneration.current;
+    const content = await file.text();
+    if (generation !== readGeneration.current) return;
+    // A CSV file is reduced to its title column here, so the box always holds a plain list.
+    const isCsv = file.name.toLowerCase().endsWith(".csv");
+    setText((isCsv ? parseWishlistCsv(content) : parseWishlistText(content)).join("\n"));
   };
 
   return (
@@ -148,7 +161,7 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
               <Textarea
                 id="wishlist-text"
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => editText(e.target.value)}
                 rows={6}
                 placeholder={"Hades II\nCeleste"}
               />
@@ -187,8 +200,7 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
             {result.truncated && (
               <>
                 {" "}
-                Only the first {result.received} of {result.totalOnWishlist} wishlist games were
-                imported; run it again to continue.
+                {result.remaining} more wishlist games are left; run the import again to continue.
               </>
             )}
           </p>

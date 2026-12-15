@@ -55,6 +55,25 @@ export async function importLibraryEntry(
   return { result: "added", gameId: result.game.id };
 }
 
+const importLocks = new Map<string, Promise<unknown>>();
+
+/**
+ * Runs imports for one user one after another. The duplicate check and the insert are separate
+ * storage calls, so two imports of the same title running at once (a GOG sync and a paste, say)
+ * would both add it. Serializing them makes the second one find the first one's game.
+ */
+export async function withUserImportLock<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+  const previous = importLocks.get(userId) ?? Promise.resolve();
+  const run = previous.then(fn, fn);
+  const tail = run.catch(() => undefined);
+  importLocks.set(userId, tail);
+  try {
+    return await run;
+  } finally {
+    if (importLocks.get(userId) === tail) importLocks.delete(userId);
+  }
+}
+
 export const WISHLIST_STORES = ["gog", "epic", "other"] as const;
 export type WishlistStore = (typeof WISHLIST_STORES)[number];
 
@@ -67,6 +86,14 @@ export type WishlistImportCounts = { added: number; existing: number; notFound: 
  * finds the first.
  */
 export async function importWishlist(
+  userId: string,
+  store: WishlistStore,
+  entries: { title: string; externalId?: string | undefined }[]
+): Promise<{ counts: WishlistImportCounts; results: LibraryImportResult[] }> {
+  return withUserImportLock(userId, () => runWishlistImport(userId, store, entries));
+}
+
+async function runWishlistImport(
   userId: string,
   store: WishlistStore,
   entries: { title: string; externalId?: string | undefined }[]

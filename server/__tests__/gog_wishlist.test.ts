@@ -26,6 +26,10 @@ describe("parseGogWishlistPage", () => {
     expect(parseGogWishlistPage(page([{ title: "Soundtrack", isGame: false }])).titles).toEqual([]);
   });
 
+  it("rejects a product list that holds a non-object", () => {
+    expect(() => parseGogWishlistPage(page([null]))).toThrow(/invalid product/);
+  });
+
   it("fails as unreadable when the page has no data", () => {
     expect(() => parseGogWishlistPage("<html></html>")).toThrow(GogWishlistError);
     expect(() => parseGogWishlistPage("gogData = {}")).toThrow(/product list/);
@@ -47,6 +51,13 @@ describe("fetchGogWishlist", () => {
       .mockResolvedValueOnce(new Response(page([{ title: "B" }, { title: "C" }], 2)));
     await expect(fetchGogWishlist("Doezer")).resolves.toEqual(["A", "B", "C"]);
     expect(vi.mocked(safeFetch).mock.calls[1]?.[0]).toContain("page=2");
+  });
+
+  it("maps a body that fails mid-read to unavailable", async () => {
+    const broken = new Response("x");
+    vi.spyOn(broken, "text").mockRejectedValueOnce(new Error("reset"));
+    vi.mocked(safeFetch).mockResolvedValueOnce(broken);
+    await expect(fetchGogWishlist("Doezer")).rejects.toMatchObject({ code: "unavailable" });
   });
 
   it("maps a 404 to not_found and other failures to unavailable", async () => {

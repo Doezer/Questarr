@@ -12,6 +12,7 @@ import {
   buildKnownLibrary,
   importLibraryEntry,
   importWishlist,
+  withUserImportLock,
   WISHLIST_STORES,
   type LibraryImportResult,
 } from "../library-import.js";
@@ -811,18 +812,20 @@ integrationRouter.post(
       const { games: incoming } = parsed.data;
       const userId = req.user!.id;
 
-      const library = await storage.getUserGames(userId, true);
-      const known = buildKnownLibrary(library);
-      const counts = { added: 0, existing: 0, notFound: 0 };
-      const results: LibraryImportResult[] = [];
-
-      for (const entry of incoming) {
-        const outcome = await importLibraryEntry(entry, known, userId);
-        if (outcome.result === "added") counts.added += 1;
-        else if (outcome.result === "existing") counts.existing += 1;
-        else counts.notFound += 1;
-        results.push({ externalId: entry.externalId, title: entry.title, ...outcome });
-      }
+      const { counts, results } = await withUserImportLock(userId, async () => {
+        const library = await storage.getUserGames(userId, true);
+        const known = buildKnownLibrary(library);
+        const counts = { added: 0, existing: 0, notFound: 0 };
+        const results: LibraryImportResult[] = [];
+        for (const entry of incoming) {
+          const outcome = await importLibraryEntry(entry, known, userId);
+          if (outcome.result === "added") counts.added += 1;
+          else if (outcome.result === "existing") counts.existing += 1;
+          else counts.notFound += 1;
+          results.push({ externalId: entry.externalId, title: entry.title, ...outcome });
+        }
+        return { counts, results };
+      });
 
       logger.info(
         { userId, received: incoming.length, ...counts },

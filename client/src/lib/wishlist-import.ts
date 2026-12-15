@@ -17,21 +17,27 @@ function firstField(line: string): string {
   return out.trim();
 }
 
-/**
- * Turns pasted text or a CSV/TXT file into game titles: one per line, blanks and duplicates removed.
- * A plain list keeps each line whole, because titles contain commas ("Hello, Neighbor"). Only text
- * that opens with a CSV header row ("Title,Price") is read as CSV: first column of each row, header
- * dropped. A line that starts with a double quote is also read as a quoted CSV field.
- */
-export function parseWishlistText(text: string): string[] {
-  const lines = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
+function cleanLines(text: string): string[] {
+  return (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
-  const first = lines[0];
-  const hasHeader =
-    first !== undefined && first.includes(",") && HEADER_WORDS.has(firstField(first).toLowerCase());
-  const titles = lines.map((l) => (hasHeader || l.startsWith('"') ? firstField(l) : l));
-  if (hasHeader) titles.shift();
+}
+
+/**
+ * Pasted text: one title per line, blanks and duplicates removed. Each line is kept whole, because
+ * titles contain commas ("Hello, Neighbor") and nothing in plain text says which format it is.
+ */
+export function parseWishlistText(text: string): string[] {
+  return [...new Set(cleanLines(text))];
+}
+
+/**
+ * A CSV file the user picked: the first column of each row, with a leading header row (Title, Name,
+ * Game...) dropped. Only used for files named .csv, where the format is not a guess.
+ */
+export function parseWishlistCsv(text: string): string[] {
+  const titles = cleanLines(text).map(firstField);
+  if (titles[0] && HEADER_WORDS.has(titles[0].toLowerCase())) titles.shift();
   return [...new Set(titles.filter(Boolean))];
 }

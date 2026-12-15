@@ -4,7 +4,9 @@ import { authenticateToken } from "./auth.js";
 import { igdbRateLimiter } from "./middleware.js";
 import { routesLogger } from "./logger.js";
 import { fetchGogWishlist, GogWishlistError } from "./gog-wishlist.js";
-import { importWishlist, WISHLIST_STORES } from "./library-import.js";
+import { buildKnownLibrary, importWishlist, WISHLIST_STORES } from "./library-import.js";
+import { storage } from "./storage.js";
+import { normalizeTitle } from "../shared/title-utils.js";
 
 const router = Router();
 
@@ -52,24 +54,29 @@ router.post("/api/wishlist/gog/sync", authenticateToken, igdbRateLimiter, async 
   if (!parsed.success) return res.status(400).json({ error: "A GOG username is required" });
   try {
     const all = await fetchGogWishlist(parsed.data.username);
-    // Every title costs an IGDB lookup, so one request stays as bounded as a pasted list.
-    const titles = all.slice(0, MAX_PASTED_TITLES);
-    if (titles.length === 0) {
+    if (all.length === 0) {
       return res.status(404).json({
         error: "No games found. The wishlist is empty, or the profile or wishlist is not public.",
       });
     }
+    // Every title that is new to the library costs an IGDB lookup, so one request takes at most
+    // MAX_PASTED_TITLES of those. Titles the library already holds cost nothing and are skipped
+    // first, which lets a repeated sync move on to the rest of a long wishlist.
+    const known = buildKnownLibrary(await storage.getUserGames(req.user!.id, true));
+    const fresh = all.filter((title) => !known.byTitle.has(normalizeTitle(title)));
+    const batch = fresh.slice(0, MAX_PASTED_TITLES);
     const { counts, results } = await importWishlist(
       req.user!.id,
       "gog",
-      titles.map((title) => ({ title }))
+      batch.map((title) => ({ title }))
     );
     return res.json({
       store: "gog",
-      received: titles.length,
-      truncated: all.length > titles.length,
-      totalOnWishlist: all.length,
+      received: all.length,
+      truncated: fresh.length > batch.length,
+      remaining: fresh.length - batch.length,
       ...counts,
+      existing: counts.existing + (all.length - fresh.length),
       results,
     });
   } catch (error) {

@@ -81,7 +81,7 @@ describe("lookupLinuxCompat", () => {
       proton: () => json({ tier: "silver" }),
       deck: () => new Response("", { status: 500 }),
     });
-    expect(await lookupLinuxCompat(1)).toEqual({ protonTier: "silver", deckStatus: null });
+    expect(await lookupLinuxCompat(1)).toEqual({ protonTier: "silver", deckStatus: undefined });
   });
   it("throws when both sources fail", async () => {
     route({
@@ -105,6 +105,18 @@ describe("refreshGameLinuxCompat", () => {
       expect.objectContaining({ protonTier: "platinum", deckStatus: "verified" })
     );
     expect(updateGame.mock.calls[0]?.[1].linuxCompatCheckedAt).toBeInstanceOf(Date);
+  });
+  it("keeps the stored value of a source that failed", async () => {
+    route({
+      proton: () => json({ tier: "gold" }),
+      deck: () => new Response("", { status: 500 }),
+    });
+    updateGame.mockResolvedValue({ id: "g1" });
+    await refreshGameLinuxCompat({ id: "g1", steamAppId: 10, deckStatus: "verified" } as Game);
+    expect(updateGame).toHaveBeenCalledWith(
+      "g1",
+      expect.objectContaining({ protonTier: "gold", deckStatus: "verified" })
+    );
   });
   it("does nothing for a game without a Steam app id", async () => {
     await refreshGameLinuxCompat({ id: "g1", steamAppId: null } as Game);

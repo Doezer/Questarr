@@ -73,9 +73,16 @@ export function isProtonPlayable(game: LinuxCompatInput): boolean {
   );
 }
 
-/** Whether ProtonDB or Steam Deck data has been stored for the game. */
+/**
+ * Whether ProtonDB or Steam Deck data that says something about the game has been stored.
+ * ProtonDB "pending" (too few reports) and Deck "unknown" (not rated) are placeholders: they
+ * carry no information, so a game with only those still counts as unknown.
+ */
 export function hasCompatData(game: LinuxCompatInput): boolean {
-  return isProtonTier(game.protonTier) || isDeckStatus(game.deckStatus);
+  return (
+    (isProtonTier(game.protonTier) && game.protonTier !== "pending") ||
+    (isDeckStatus(game.deckStatus) && game.deckStatus !== "unknown")
+  );
 }
 
 export type LinuxBadgeTone = "good" | "ok" | "bad" | "neutral";

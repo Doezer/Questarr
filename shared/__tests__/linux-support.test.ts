@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   getLinuxBadges,
   getLinuxSupport,
+  hasCompatData,
   isProtonPlayable,
   matchesLinuxFilter,
   shouldSkipForLinux,
@@ -63,6 +64,14 @@ describe("Proton and Steam Deck data", () => {
     expect(matchesLinuxFilter({ platforms: ["PC (Microsoft Windows)"] }, mode)).toBe(false);
     expect(matchesLinuxFilter({ platforms: null }, mode)).toBe(true);
     expect(matchesLinuxFilter({ platforms: null, protonTier: "borked" }, mode)).toBe(false);
+  });
+
+  it("treats Proton pending and Deck unknown as no information", () => {
+    const placeholder = { platforms: null, protonTier: "pending", deckStatus: "unknown" };
+    expect(matchesLinuxFilter(placeholder, "native-or-proton")).toBe(true);
+    expect(shouldSkipForLinux(placeholder, "native-or-proton")).toBe(false);
+    expect(hasCompatData(placeholder)).toBe(false);
+    expect(hasCompatData({ deckStatus: "unsupported" })).toBe(true);
   });
 
   it("builds badges in display order", () => {

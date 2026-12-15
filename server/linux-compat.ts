@@ -11,9 +11,10 @@ const REFRESH_BATCH_SIZE = 40;
 const REQUEST_TIMEOUT_MS = 10_000;
 const REQUEST_GAP_MS = 400;
 
+/** `undefined` means that source could not be reached; `null` means it answered with nothing usable. */
 export interface LinuxCompatLookup {
-  protonTier: ProtonTier | null;
-  deckStatus: DeckStatus | null;
+  protonTier: ProtonTier | null | undefined;
+  deckStatus: DeckStatus | null | undefined;
 }
 
 /**
@@ -64,8 +65,8 @@ export async function lookupLinuxCompat(steamAppId: number): Promise<LinuxCompat
     throw new Error("Both ProtonDB and Steam lookups failed");
   }
   return {
-    protonTier: proton.status === "fulfilled" ? proton.value : null,
-    deckStatus: deck.status === "fulfilled" ? deck.value : null,
+    protonTier: proton.status === "fulfilled" ? proton.value : undefined,
+    deckStatus: deck.status === "fulfilled" ? deck.value : undefined,
   };
 }
 
@@ -74,8 +75,9 @@ export async function refreshGameLinuxCompat(game: Game): Promise<Game | undefin
   if (game.steamAppId == null) return game;
   const lookup = await lookupLinuxCompat(game.steamAppId);
   return storage.updateGame(game.id, {
-    protonTier: lookup.protonTier,
-    deckStatus: lookup.deckStatus,
+    // A source that failed keeps its stored value, so a temporary outage does not erase it.
+    protonTier: lookup.protonTier === undefined ? game.protonTier : lookup.protonTier,
+    deckStatus: lookup.deckStatus === undefined ? game.deckStatus : lookup.deckStatus,
     linuxCompatCheckedAt: new Date(),
   });
 }

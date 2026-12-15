@@ -30,7 +30,7 @@ function json(body: unknown, status = 200): Response {
 
 function route(handlers: { proton: () => Response; deck: () => Response }) {
   safeFetch.mockImplementation(async (url: string) =>
-    url.includes("protondb.com") ? handlers.proton() : handlers.deck()
+    new URL(url).hostname === "www.protondb.com" ? handlers.proton() : handlers.deck()
   );
 }
 

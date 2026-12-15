@@ -1,5 +1,6 @@
 import { safeFetch } from "./ssrf.js";
 import { storage } from "./storage.js";
+import { notifyUser } from "./socket.js";
 import { igdbLogger } from "./logger.js";
 import { isProtonTier, type DeckStatus, type ProtonTier } from "../shared/linux-support.js";
 import type { Game } from "../shared/schema.js";
@@ -8,6 +9,8 @@ import type { Game } from "../shared/schema.js";
 export const LINUX_COMPAT_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 /** Games looked up per scheduled run, so the first run on a big library stays gentle. */
 const REFRESH_BATCH_SIZE = 40;
+/** A game with only one source answered is re-checked after this long. */
+const RETRY_DELAY_MS = 24 * 60 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 10_000;
 const REQUEST_GAP_MS = 400;
 
@@ -74,12 +77,20 @@ export async function lookupLinuxCompat(steamAppId: number): Promise<LinuxCompat
 export async function refreshGameLinuxCompat(game: Game): Promise<Game | undefined> {
   if (game.steamAppId == null) return game;
   const lookup = await lookupLinuxCompat(game.steamAppId);
-  return storage.updateGame(game.id, {
-    // A source that failed keeps its stored value, so a temporary outage does not erase it.
-    protonTier: lookup.protonTier === undefined ? game.protonTier : lookup.protonTier,
-    deckStatus: lookup.deckStatus === undefined ? game.deckStatus : lookup.deckStatus,
-    linuxCompatCheckedAt: new Date(),
+  const partial = lookup.protonTier === undefined || lookup.deckStatus === undefined;
+  const updated = await storage.updateGame(game.id, {
+    // A source that failed is left out of the update, so a temporary outage neither erases its
+    // stored value nor overwrites a newer one written by a concurrent refresh.
+    ...(lookup.protonTier !== undefined ? { protonTier: lookup.protonTier } : {}),
+    ...(lookup.deckStatus !== undefined ? { deckStatus: lookup.deckStatus } : {}),
+    // After a partial failure the check time is set back so the game is retried the next day
+    // instead of waiting out the full refresh interval.
+    linuxCompatCheckedAt: new Date(
+      Date.now() - (partial ? LINUX_COMPAT_TTL_MS - RETRY_DELAY_MS : 0)
+    ),
   });
+  if (updated?.userId) notifyUser("gameUpdated", updated.id, updated.userId);
+  return updated;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

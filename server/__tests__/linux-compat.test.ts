@@ -11,11 +11,13 @@ vi.mock("../storage.js", () => ({
     getAllGames: () => getAllGames(),
   },
 }));
+vi.mock("../socket.js", () => ({ notifyUser: vi.fn() }));
 vi.mock("../logger.js", () => ({
   igdbLogger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
 import {
+  LINUX_COMPAT_TTL_MS,
   fetchDeckStatus,
   fetchProtonTier,
   lookupLinuxCompat,
@@ -113,10 +115,19 @@ describe("refreshGameLinuxCompat", () => {
     });
     updateGame.mockResolvedValue({ id: "g1" });
     await refreshGameLinuxCompat({ id: "g1", steamAppId: 10, deckStatus: "verified" } as Game);
-    expect(updateGame).toHaveBeenCalledWith(
-      "g1",
-      expect.objectContaining({ protonTier: "gold", deckStatus: "verified" })
-    );
+    expect(updateGame).toHaveBeenCalledWith("g1", expect.objectContaining({ protonTier: "gold" }));
+    // The failed source is left out of the update entirely.
+    expect(updateGame.mock.calls[0]?.[1]).not.toHaveProperty("deckStatus");
+  });
+  it("sets the check time back after a partial failure so the game is retried soon", async () => {
+    route({
+      proton: () => json({ tier: "gold" }),
+      deck: () => new Response("", { status: 500 }),
+    });
+    updateGame.mockResolvedValue({ id: "g1" });
+    await refreshGameLinuxCompat({ id: "g1", steamAppId: 10 } as Game);
+    const checkedAt = updateGame.mock.calls[0]?.[1].linuxCompatCheckedAt as Date;
+    expect(Date.now() - checkedAt.getTime()).toBeGreaterThan(LINUX_COMPAT_TTL_MS - 2 * 86_400_000);
   });
   it("does nothing for a game without a Steam app id", async () => {
     await refreshGameLinuxCompat({ id: "g1", steamAppId: null } as Game);

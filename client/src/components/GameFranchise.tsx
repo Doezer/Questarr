@@ -115,7 +115,9 @@ export default function GameFranchise({ igdbId }: GameFranchiseProps) {
       // Sequential: the add endpoint is rate limited and does duplicate detection.
       for (const game of games) {
         for (let attempt = 0; ; attempt++) {
-          if (unmountedRef.current) return { added, failed, status };
+          if (unmountedRef.current) {
+            return { added, failed, status, skipped: games.length - added - failed };
+          }
           try {
             await addDiscoveryGameToLibrary(game, status);
             added += 1;
@@ -131,11 +133,15 @@ export default function GameFranchise({ igdbId }: GameFranchiseProps) {
           }
         }
       }
-      return { added, failed, status };
+      return { added, failed, status, skipped: 0 };
     },
-    onSuccess: ({ added, failed, status }) => {
+    onSuccess: ({ added, failed, status, skipped }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/games"] });
       const where = status === "wanted" ? "your wishlist" : "your library";
+      if (skipped > 0) {
+        toast({ description: `Added ${added} to ${where}; ${skipped} not added (cancelled)` });
+        return;
+      }
       if (failed > 0) {
         toast({
           description: `Added ${added} to ${where}, ${failed} failed`,

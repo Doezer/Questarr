@@ -9,6 +9,7 @@ const fixtures = vi.hoisted(() => ({
   key: vi.fn(),
   save: vi.fn(),
   search: vi.fn(),
+  igdbConfigured: vi.fn(),
   notify: vi.fn(),
   user: { id: "" },
 }));
@@ -31,6 +32,7 @@ vi.mock("../itch.js", async (importOriginal) => ({
 vi.mock("../socket.js", () => ({ notifyUser: fixtures.notify }));
 vi.mock("../igdb.js", () => ({
   igdbClient: {
+    isConfigured: fixtures.igdbConfigured,
     searchGames: fixtures.search,
     formatGameData: (game: { id: number; name: string }) => ({
       igdbId: game.id,
@@ -63,6 +65,15 @@ describe("pickIgdbMatch", () => {
       pickIgdbMatch({ itchGameId: 2, title: "Pokémon Quest" }, [igdb(3, "Pokemon Quest")])?.id
     ).toBe(3);
   });
+
+  it("prefers the closest year and never matches one part of a bundle title", async () => {
+    const { pickIgdbMatch } = await import("../itch-library-import.js");
+    const echo = { itchGameId: 3, title: "Echo", year: 2018 };
+    expect(pickIgdbMatch(echo, [igdb(1, "Echo", 2019), igdb(2, "Echo", 2018)])?.id).toBe(2);
+    expect(pickIgdbMatch(echo, [igdb(1, "Echo", 2017), igdb(2, "Echo", 2019)])).toBeNull();
+    const bundle = { itchGameId: 4, title: "Doom | Doom II" };
+    expect(pickIgdbMatch(bundle, [igdb(5, "Doom")])).toBeNull();
+  });
 });
 
 describe.each(activeTestDialects())("itch.io owned-library (%s)", (dialect) => {
@@ -84,6 +95,7 @@ describe.each(activeTestDialects())("itch.io owned-library (%s)", (dialect) => {
     vi.clearAllMocks();
     fixtures.user.id = userId;
     fixtures.key.mockResolvedValue("secret-key");
+    fixtures.igdbConfigured.mockResolvedValue(true);
     fixtures.owned.mockResolvedValue([
       { itchGameId: 10, title: "First" },
       { itchGameId: 20, title: "Second" },
@@ -219,7 +231,7 @@ describe.each(activeTestDialects())("itch.io owned-library (%s)", (dialect) => {
     }
   });
 
-  it("fails the job when the key is removed or the library changed", async () => {
+  it("fails the job when the key is removed and skips games no longer owned", async () => {
     fixtures.key.mockResolvedValueOnce("secret-key").mockResolvedValue(null);
     await request(app)
       .post("/api/itch/library/import/jobs")
@@ -229,8 +241,35 @@ describe.each(activeTestDialects())("itch.io owned-library (%s)", (dialect) => {
     fixtures.key.mockResolvedValue("secret-key");
     await request(app)
       .post("/api/itch/library/import/jobs")
-      .send({ gameIds: [999] });
-    expect((await waitForJob()).message).toMatch(/library changed/);
+      .send({ gameIds: [999, 20] });
+    expect(await waitForJob()).toMatchObject({ state: "completed", skipped: 1, total: 2 });
+  });
+
+  it("refuses to start or retry without IGDB, and records lookup failures as failed", async () => {
+    fixtures.igdbConfigured.mockResolvedValue(false);
+    const start = await request(app)
+      .post("/api/itch/library/import/jobs")
+      .send({ gameIds: [10] });
+    expect(start.status).toBe(400);
+    expect(start.body.error).toMatch(/IGDB/);
+    expect((await request(app).post("/api/itch/library/import/jobs/retry")).status).toBe(400);
+
+    fixtures.igdbConfigured.mockResolvedValue(true);
+    fixtures.search.mockRejectedValue(new Error("IGDB search failed"));
+    await request(app)
+      .post("/api/itch/library/import/jobs")
+      .send({ gameIds: [10] });
+    expect(await waitForJob()).toMatchObject({ failed: 1, skipped: 0, canRetry: true });
+    expect(fixtures.search).toHaveBeenCalledWith("First", 8, { strict: true });
+  });
+
+  it("keeps the saved results when a start fails on a key lookup error", async () => {
+    fixtures.key.mockRejectedValueOnce(new Error("db down"));
+    const response = await request(app)
+      .post("/api/itch/library/import/jobs")
+      .send({ gameIds: [10] });
+    expect(response.status).toBe(500);
+    expect(response.body.error).toBe("Could not start the import. Try again.");
   });
 
   it("resumes saved imports and shows orphaned ones as interrupted", async () => {

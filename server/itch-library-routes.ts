@@ -17,6 +17,7 @@ import {
   ItchLibraryBusyError,
 } from "./itch-library-jobs.js";
 import { storage } from "./storage.js";
+import { igdbClient } from "./igdb.js";
 import type { User } from "../shared/schema.js";
 
 export const itchLibraryRoutes = Router();
@@ -82,13 +83,21 @@ itchLibraryRoutes.get("/api/itch/library", async (req, res) => {
   }
 });
 
+/** The key and IGDB prerequisites of an import; the answer to send when one is missing. */
+async function importBlocker(userId: string): Promise<string | null> {
+  if (!(await getItchApiKey(userId))) return noKey.error;
+  if (!(await igdbClient.isConfigured())) return "Configure IGDB in Settings first.";
+  return null;
+}
+
 itchLibraryRoutes.post("/api/itch/library/import/jobs", async (req, res) => {
   const parsed = itchLibrarySelectionSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Select between 1 and 20,000 games." });
-  const user = req.user as User;
-  if (!(await getItchApiKey(user.id))) return res.status(400).json(noKey);
+  const userId = (req.user as User).id;
   try {
-    return res.status(202).json({ job: await startItchLibraryJob(user.id, parsed.data.gameIds) });
+    const blocker = await importBlocker(userId);
+    if (blocker) return res.status(400).json({ error: blocker });
+    return res.status(202).json({ job: await startItchLibraryJob(userId, parsed.data.gameIds) });
   } catch (error) {
     const busy = error instanceof ItchLibraryBusyError;
     return res.status(busy ? 409 : 500).json({
@@ -100,8 +109,12 @@ itchLibraryRoutes.post("/api/itch/library/import/jobs", async (req, res) => {
 });
 
 itchLibraryRoutes.post("/api/itch/library/import/jobs/retry", async (req, res) => {
+  const userId = (req.user as User).id;
   try {
-    const job = await retryItchLibraryJob((req.user as User).id);
+    // Checked first so a rejected request leaves the saved results untouched.
+    const blocker = await importBlocker(userId);
+    if (blocker) return res.status(400).json({ error: blocker });
+    const job = await retryItchLibraryJob(userId);
     return job
       ? res.status(202).json({ job })
       : res.status(400).json({ error: "No unfinished games to retry." });

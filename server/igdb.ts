@@ -171,6 +171,8 @@ interface SearchGamesOptions {
   releaseYear?: number;
   /** The typed query. When set, an exact title match and base games rank ahead of the date order. */
   rankQuery?: string;
+  /** Throw when IGDB is not configured or a lookup fails, instead of reporting no result. */
+  strict?: boolean;
 }
 
 // IGDB game_type values for a game you can own on its own: main game, remake, remaster,
@@ -583,6 +585,11 @@ class IGDBClient {
     };
   }
 
+  /** Whether IGDB credentials are set (in the environment or in Settings). */
+  async isConfigured(): Promise<boolean> {
+    return this.ensureConfigured();
+  }
+
   private async ensureConfigured(): Promise<boolean> {
     if (config.igdb.isConfigured) return true;
     const { clientId, clientSecret } = await this.getCredentials();
@@ -759,6 +766,7 @@ class IGDBClient {
     options: SearchGamesOptions = {}
   ): Promise<IGDBGame[]> {
     if (!(await this.ensureConfigured())) {
+      if (options.strict) throw new Error("IGDB is not configured");
       this.warnNotConfiguredOnce();
       return [];
     }
@@ -834,11 +842,12 @@ class IGDBClient {
             return processedResults;
           }
         }
-      } catch {
+      } catch (error) {
         igdbLogger.warn(
           { approach: i + 1, query: sanitizedQuery },
           `search approach ${i + 1} failed`
         );
+        if (options.strict) throw new Error("IGDB search failed", { cause: error });
       }
     }
 

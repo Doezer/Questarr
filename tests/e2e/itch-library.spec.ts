@@ -22,6 +22,8 @@ test("saves an itch.io key, previews the library and follows the import job", as
     route.fulfill({ json: { job } })
   );
   await page.route("**/api/itch/library/import/jobs", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ gameIds: [1, 2, 3, 4, 5, 6] });
     job = {
       id: "itch-job",
       state: "completed",

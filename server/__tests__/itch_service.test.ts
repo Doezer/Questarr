@@ -37,4 +37,22 @@ describe("getItchOwnedGames", () => {
     expect(error).toBeInstanceOf(ItchRequestError);
     expect((error as Error).message).not.toContain("secret");
   });
+
+  it("keeps reading past a page of rejected entries and rejects an unfinished library", async () => {
+    const { getItchOwnedGames, saveItchApiKey, ItchRequestError } = await import("../itch.js");
+    fetchMock
+      .mockResolvedValueOnce(json({ owned_keys: [{ bad: true }] }))
+      .mockResolvedValueOnce(json({ owned_keys: [key(2, "B")] }))
+      .mockResolvedValueOnce(json({ owned_keys: [] }));
+    expect(await getItchOwnedGames("k")).toEqual([{ itchGameId: 2, title: "B" }]);
+
+    fetchMock.mockImplementation(async () => json({ owned_keys: [key(1, "A")] }));
+    await expect(getItchOwnedGames("k")).rejects.toBeInstanceOf(ItchRequestError);
+
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(new Response("<html>", { status: 200 }));
+    await expect(saveItchApiKey("user", "abcdefghijklmnop1234")).rejects.toBeInstanceOf(
+      ItchRequestError
+    );
+  });
 });

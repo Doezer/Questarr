@@ -36,7 +36,13 @@ const pageSchema = z.object({
   owned_keys: z.union([z.array(z.unknown()), z.record(z.string(), z.unknown())]).optional(),
 });
 
-function parsePage(body: unknown): ItchOwnedGame[] | null {
+interface ItchPage {
+  /** Entries the page holds, rejected ones included: only an empty page ends the library. */
+  entries: number;
+  games: ItchOwnedGame[];
+}
+
+function parsePage(body: unknown): ItchPage | null {
   const page = pageSchema.safeParse(body);
   if (!page.success) return null;
   const raw = page.data.owned_keys ?? [];
@@ -54,10 +60,10 @@ function parsePage(body: unknown): ItchOwnedGame[] | null {
       ...(Number.isFinite(year) ? { year } : {}),
     });
   }
-  return games;
+  return { entries: items.length, games };
 }
 
-async function fetchPage(apiKey: string, page: number): Promise<ItchOwnedGame[] | null> {
+async function fetchPage(apiKey: string, page: number): Promise<ItchPage | null> {
   let response: Response;
   try {
     response = await safeFetch(`${OWNED_KEYS_URL}?page=${page}`, {
@@ -82,12 +88,14 @@ async function fetchPage(apiKey: string, page: number): Promise<ItchOwnedGame[] 
 export async function getItchOwnedGames(apiKey: string): Promise<ItchOwnedGame[]> {
   const byId = new Map<number, ItchOwnedGame>();
   for (let page = 1; page <= MAX_PAGES; page++) {
-    const games = await fetchPage(apiKey, page);
-    if (games === null) throw new ItchRequestError("itch.io sent an unexpected answer.");
-    if (games.length === 0) break;
-    for (const game of games) if (!byId.has(game.itchGameId)) byId.set(game.itchGameId, game);
+    const result = await fetchPage(apiKey, page);
+    if (result === null) throw new ItchRequestError("itch.io sent an unexpected answer.");
+    if (result.entries === 0) return [...byId.values()];
+    for (const game of result.games)
+      if (!byId.has(game.itchGameId)) byId.set(game.itchGameId, game);
   }
-  return [...byId.values()];
+  // The safety bound stopped the read before an empty page: the library may be incomplete.
+  throw new ItchRequestError("Your itch.io library is too large to read completely.");
 }
 
 const keyConfig = (userId: string) => `itch.apiKey.${userId}`;
@@ -106,6 +114,8 @@ export async function getItchApiKey(userId: string): Promise<string | null> {
 /** Check the key against itch.io, then save it encrypted. An empty key removes it. */
 export async function saveItchApiKey(userId: string, key: string | null): Promise<void> {
   const trimmed = key?.trim() ?? "";
-  if (trimmed) await fetchPage(trimmed, 1);
+  if (trimmed && (await fetchPage(trimmed, 1)) === null) {
+    throw new ItchRequestError("itch.io sent an unexpected answer.");
+  }
   await storage.setSystemConfig(keyConfig(userId), trimmed ? await encryptCredential(trimmed) : "");
 }

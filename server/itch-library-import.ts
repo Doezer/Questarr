@@ -13,22 +13,26 @@ export const itchLibraryImporting = new Set<string>();
 const yearOf = (game: IGDBGame) =>
   game.first_release_date ? new Date(game.first_release_date * 1000).getUTCFullYear() : null;
 
+/** One comparable key for the whole title: a "A | B" bundle must not match A alone. */
+const wholeTitleKey = (title: string) => titleKeys(title.replaceAll("|", " ")).join(" ");
+
 /**
  * The IGDB game that is the same title as the itch.io one. Only an exact title (after dropping
  * case, accents and punctuation) counts, and a published year more than a year apart rules a
- * candidate out. Several equally good candidates are ambiguous: none is picked, so a wrong game
- * is never added.
+ * candidate out. Among the rest, the one closest in year wins; equally close candidates are
+ * ambiguous and none is picked, so a wrong game is never added.
  */
 export function pickIgdbMatch(game: ItchOwnedGame, candidates: IGDBGame[]): IGDBGame | null {
-  const wanted = new Set(titleKeys(game.title));
-  const exact = candidates.filter(
-    (candidate) =>
-      titleKeys(candidate.name).some((key) => wanted.has(key)) &&
-      (game.year === undefined ||
-        yearOf(candidate) === null ||
-        Math.abs(yearOf(candidate)! - game.year) <= 1)
-  );
-  return exact.length === 1 ? exact[0]! : null;
+  const wanted = wholeTitleKey(game.title);
+  const gap = (candidate: IGDBGame) => {
+    const year = yearOf(candidate);
+    return game.year === undefined || year === null ? 0 : Math.abs(year - game.year);
+  };
+  const exact = candidates
+    .filter((candidate) => wholeTitleKey(candidate.name) === wanted && gap(candidate) <= 1)
+    .sort((a, b) => gap(a) - gap(b));
+  if (exact.length === 0) return null;
+  return exact.length === 1 || gap(exact[0]!) < gap(exact[1]!) ? exact[0]! : null;
 }
 
 /**
@@ -47,7 +51,10 @@ export async function importItchLibraryBatch(
   for (const game of selected) {
     const base = { itchGameId: game.itchGameId, title: game.title };
     try {
-      const match = pickIgdbMatch(game, await igdbClient.searchGames(game.title, 8));
+      const match = pickIgdbMatch(
+        game,
+        await igdbClient.searchGames(game.title, 8, { strict: true })
+      );
       if (!match) {
         results.push({ ...base, outcome: "not_found" });
         continue;

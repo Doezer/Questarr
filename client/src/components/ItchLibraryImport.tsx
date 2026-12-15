@@ -13,7 +13,7 @@ const ITCH_IMPORT: LibraryImportConfig = {
   description:
     "Import the games you own on itch.io. New games are added as Owned; existing progress, statuses and files stay unchanged. This action does not start downloads.",
   requirements:
-    "Requires an itch.io API key (itch.io → Settings → API keys) and configured IGDB. Only games whose title exactly matches one IGDB game are imported; the others are skipped and listed in the results.",
+    "Requires an itch.io API key (itch.io → Settings → API keys) and configured IGDB. Only games whose title exactly matches one IGDB game are imported; the others are skipped. The results list the latest games processed.",
   apiBase: "/api/itch/library",
   idKey: "itchGameId",
   bodyKey: "gameIds",
@@ -41,6 +41,7 @@ export function ItchLibraryImport() {
     },
   });
   const configured = Boolean(status.data?.configured);
+  const statusFailed = status.isError;
   return (
     <LibraryImportPanel
       key={keyVersion}
@@ -63,7 +64,10 @@ export function ItchLibraryImport() {
                 configured ? "API key saved — enter a new one to replace it" : "itch.io API key"
               }
               value={keyInput}
-              onChange={(event) => setKeyInput(event.target.value)}
+              onChange={(event) => {
+                saveKey.reset();
+                setKeyInput(event.target.value);
+              }}
             />
             <Button
               type="submit"
@@ -83,6 +87,14 @@ export function ItchLibraryImport() {
               </Button>
             )}
           </form>
+          {statusFailed && (
+            <p role="alert" className="text-sm text-destructive">
+              Could not load the itch.io key status.{" "}
+              <button type="button" className="underline" onClick={() => status.refetch()}>
+                Retry
+              </button>
+            </p>
+          )}
           {saveKey.error && (
             <p role="alert" className="text-sm text-destructive">
               {saveKey.error instanceof ApiError

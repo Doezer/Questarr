@@ -41,22 +41,17 @@ const resolvedKey = (userId: string) => `itch.library.resolved.${userId}`;
  * The IGDB game each imported itch.io game resolved to (`{ [itchGameId]: igdbId }`), kept across
  * jobs so a later preview can tell which owned games are already in the library.
  */
-export async function getResolvedItchGames(userId: string): Promise<Map<number, number>> {
-  try {
-    const raw = await storage.getSystemConfig(resolvedKey(userId));
-    const parsed = z.record(z.string(), gameId).safeParse(raw ? JSON.parse(raw) : {});
-    return new Map(
-      Object.entries(parsed.success ? parsed.data : {}).map(([id, igdb]) => [Number(id), igdb])
-    );
-  } catch {
-    return new Map();
-  }
+async function readResolved(userId: string): Promise<Map<number, number>> {
+  const raw = await storage.getSystemConfig(resolvedKey(userId));
+  const parsed = z.record(z.string(), gameId).safeParse(raw ? JSON.parse(raw) : {});
+  return new Map(
+    Object.entries(parsed.success ? parsed.data : {}).map(([id, igdb]) => [Number(id), igdb])
+  );
 }
 
-async function rememberResolved(userId: string, results: ItchBatchResult[]): Promise<void> {
-  const known = await getResolvedItchGames(userId);
-  for (const r of results) if (r.igdbId) known.set(r.itchGameId, r.igdbId);
-  await storage.setSystemConfig(resolvedKey(userId), JSON.stringify(Object.fromEntries(known)));
+/** For previews: a map that cannot be read counts as empty. Updates use `readResolved` instead. */
+export async function getResolvedItchGames(userId: string): Promise<Map<number, number>> {
+  return readResolved(userId).catch(() => new Map());
 }
 
 const configKey = (userId: string) => `itch.library.import.${userId}`;
@@ -115,6 +110,25 @@ export async function getItchLibraryJob(userId: string): Promise<ItchLibraryJobV
   );
 }
 
+/**
+ * Record a batch. The resolved map and the checkpoint are written together, and the checkpoint
+ * in memory only changes once the write succeeded: a failed write leaves the games pending, so a
+ * retry recovers them through duplicate detection.
+ */
+async function recordBatch(cp: Checkpoint, results: ItchBatchResult[]): Promise<void> {
+  const known = await readResolved(cp.userId);
+  for (const r of results) if (r.igdbId) known.set(r.itchGameId, r.igdbId);
+  const outcomes = { ...cp.outcomes };
+  for (const r of results) outcomes[String(r.itchGameId)] = r.outcome;
+  const recent = [...cp.recent, ...results].slice(-10);
+  await storage.setSystemConfigBatch([
+    { key: resolvedKey(cp.userId), value: JSON.stringify(Object.fromEntries(known)) },
+    { key: configKey(cp.userId), value: JSON.stringify({ ...cp, outcomes, recent }) },
+  ]);
+  cp.outcomes = outcomes;
+  cp.recent = recent;
+}
+
 async function run(cp: Checkpoint): Promise<void> {
   try {
     cp.state = "running";
@@ -123,19 +137,12 @@ async function run(cp: Checkpoint): Promise<void> {
     if (!apiKey) throw new ItchLibraryJobError("Your itch.io API key was removed. Save it again.");
     // Read itch.io once per run, restarts included, before any write.
     const owned = new Map((await getItchOwnedGames(apiKey)).map((g) => [g.itchGameId, g]));
+    // A game that is no longer owned is skipped; it must not stop the others.
+    for (const id of pending(cp)) if (!owned.has(id)) cp.outcomes[String(id)] = "not_found";
     const todo = pending(cp);
-    if (todo.some((id) => !owned.has(id))) {
-      throw new ItchLibraryJobError(
-        "Your itch.io library changed. Preview it again to select games that are still available."
-      );
-    }
     for (let at = 0; at < todo.length; at += BATCH_SIZE) {
       const batch = todo.slice(at, at + BATCH_SIZE).map((id) => owned.get(id)!);
-      const results = await importItchLibraryBatch(cp.userId, batch);
-      for (const r of results) cp.outcomes[String(r.itchGameId)] = r.outcome;
-      cp.recent = [...cp.recent, ...results].slice(-10);
-      await rememberResolved(cp.userId, results);
-      await persist(cp);
+      await recordBatch(cp, await importItchLibraryBatch(cp.userId, batch));
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
     cp.state = "completed";

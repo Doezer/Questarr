@@ -192,7 +192,7 @@ export async function checkArchiveStructure(
   if (ext === ".zip") {
     const disk = await zipEndRecordDisk(filePath, size);
     if (disk === null) return "The zip archive is truncated (no end of central directory)";
-    if (disk > 0 && disk <= 99) {
+    if (disk > 0) {
       // The end record names the last disk, so volumes .z01 ... .z<disk> must all exist.
       const names = new Set((await listSiblings(filePath)).map((n) => n.toLowerCase()));
       const stem = lowerName.slice(0, -4);

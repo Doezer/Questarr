@@ -300,4 +300,14 @@ describe("review follow-ups", () => {
     await runIntegrityCheck();
     expect(notifications).toHaveLength(1);
   });
+
+  it("checks split zips with more than 99 volumes", async () => {
+    const eocd = Buffer.alloc(22);
+    eocd.set([0x50, 0x4b, 0x05, 0x06]);
+    eocd.writeUInt16LE(100, 4);
+    writeFileSync(path.join(dir, "big.zip"), eocd);
+    const result = await checkGameFile(gameFile("big.zip"), undefined, context());
+    expect(result.status).toBe("incomplete");
+    expect(result.detail).toContain("1");
+  });
 });

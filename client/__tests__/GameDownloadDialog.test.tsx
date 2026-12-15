@@ -270,6 +270,9 @@ const createFetchMock = (overrides: FetchOverrides = {}) =>
           },
       };
     }
+    if (urlString.includes(`/api/games/${mockGame.id}/downloads`)) {
+      return { ok: true, json: async () => [] };
+    }
     if (urlString.includes("/api/downloads")) {
       return {
         ok: true,
@@ -555,6 +558,34 @@ describe("GameDownloadDialog", () => {
 
     act(() => socketHandlers.get("downloadUpdate")?.("another-game"));
     act(() => socketHandlers.get("downloadUpdate")?.(mockGame.id));
+    await waitFor(() => expect(trackedCalls()).toBe(2));
+  });
+
+  it("reloads the tracked downloads each time the dialog opens", async () => {
+    const view = renderComponent();
+    // The app caches queries for good (staleTime: Infinity); the dialog must reload anyway.
+    queryClient.setDefaultOptions({
+      queries: { ...queryClient.getDefaultOptions().queries, staleTime: Infinity },
+    });
+    const trackedCalls = () =>
+      vi
+        .mocked(globalThis.fetch)
+        .mock.calls.filter(([url]) =>
+          getRequestUrl(url).includes(`/api/games/${mockGame.id}/downloads`)
+        ).length;
+    await waitFor(() => expect(trackedCalls()).toBe(1));
+
+    const rerender = (open: boolean) =>
+      view.rerender(
+        <QueryClientProvider client={queryClient}>
+          <TooltipProvider>
+            <GameDownloadDialog game={mockGame} open={open} onOpenChange={mockOnOpenChange} />
+            <Toaster />
+          </TooltipProvider>
+        </QueryClientProvider>
+      );
+    rerender(false);
+    rerender(true);
     await waitFor(() => expect(trackedCalls()).toBe(2));
   });
 

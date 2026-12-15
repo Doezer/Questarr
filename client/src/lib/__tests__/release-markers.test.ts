@@ -9,10 +9,10 @@ import {
 const HASH = "21E6994EC05175DD0B48AED6F64ED7F63C75ED57";
 
 describe("extractInfoHash", () => {
-  it("reads the hex or base32 hash of a magnet link, upper-cased", () => {
+  it("reads the hex or base32 hash of a magnet link, as upper-case hex", () => {
     expect(extractInfoHash(`magnet:?xt=urn:btih:${HASH.toLowerCase()}&dn=Game`)).toBe(HASH);
-    expect(extractInfoHash("magnet:?dn=Game&xt=urn:btih:abcdefghijklmnopqrstuvwxyz234567")).toBe(
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+    expect(extractInfoHash("magnet:?dn=Game&xt=urn:btih:ehtjstwakf252c2iv3lpmtwx6y6hl3kx")).toBe(
+      HASH
     );
   });
 
@@ -37,6 +37,14 @@ describe("findGrabbedRelease", () => {
   it("matches by title, ignoring case and surrounding spaces", () => {
     const release = { title: " game.update.v1.1-group ", link: "https://indexer.example/1.nzb" };
     expect(findGrabbedRelease(release, tracked)?.status).toBe("downloading");
+  });
+
+  it("matches a base32 magnet hash with the hex hash the client reports", () => {
+    const release = {
+      title: "Game v1.0 [renamed]",
+      link: "magnet:?xt=urn:btih:EHTJSTWAKF252C2IV3LPMTWX6Y6HL3KX&dn=Game",
+    };
+    expect(findGrabbedRelease(release, tracked)?.status).toBe("imported");
   });
 
   it("does not match a torrent with the same title but another hash", () => {

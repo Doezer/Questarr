@@ -491,6 +491,9 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
   const { data: trackedData } = useQuery<TrackedRelease[]>({
     queryKey: [`/api/games/${trackedGameId}/downloads`],
     enabled: open && trackedGameId !== null,
+    // Reload on every open: a download may have finished while the dialog was closed and its
+    // listener below was gone.
+    staleTime: 0,
   });
   // The dialog also opens from game cards, without the details page's listener: follow the
   // download status pushed by the server here too, so a marker doesn't stay on "Downloading".

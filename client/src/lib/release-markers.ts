@@ -34,19 +34,36 @@ export type VersionMarker = "newer" | "maybe_newer";
 // "xt=urn:btih:<40 hex>" or the 32-character base32 form, in a magnet link or a guid.
 const INFO_HASH = /(?:^|[?&])xt=urn:btih:([a-f0-9]{40}|[a-z2-7]{32})(?:&|$)/i;
 
-/** The torrent info hash in a magnet link or guid, upper-cased, or null. */
+const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+/** An info hash as 40 upper-case hex digits: the base32 form is converted, hex is upper-cased. */
+function toHexInfoHash(hash: string): string {
+  const upper = hash.toUpperCase();
+  if (upper.length !== 32) return upper;
+  let bits = "";
+  for (const char of upper) bits += BASE32_ALPHABET.indexOf(char).toString(2).padStart(5, "0");
+  let hex = "";
+  for (let i = 0; i < bits.length; i += 4) hex += parseInt(bits.slice(i, i + 4), 2).toString(16);
+  return hex.toUpperCase();
+}
+
+/**
+ * The torrent info hash in a magnet link or guid, as 40 upper-case hex digits (a base32 hash is
+ * converted, so it compares with the hex one download clients report), or null.
+ */
 export function extractInfoHash(value: string | null | undefined): string | null {
   if (!value) return null;
   const query = value.slice(value.indexOf("?") + 1);
-  return INFO_HASH.exec(query)?.[1]?.toUpperCase() ?? null;
+  const hash = INFO_HASH.exec(query)?.[1];
+  return hash ? toHexInfoHash(hash) : null;
 }
 
 const BARE_INFO_HASH = /^(?:[a-f0-9]{40}|[a-z2-7]{32})$/i;
 
-/** A tracked download's hash, upper-cased, when it is a torrent info hash (not a Usenet id). */
+/** A tracked download's hash in hex, when it is a torrent info hash (not a Usenet id). */
 function trackedInfoHash(downloadHash: string): string | null {
   const trimmed = downloadHash.trim();
-  return BARE_INFO_HASH.test(trimmed) ? trimmed.toUpperCase() : null;
+  return BARE_INFO_HASH.test(trimmed) ? toHexInfoHash(trimmed) : null;
 }
 
 function normalizeReleaseTitle(title: string): string {

@@ -3936,6 +3936,45 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Other games of the same franchise/collection as an IGDB game
+  app.get(
+    "/api/igdb/game/:id/franchise",
+    igdbRateLimiter,
+    sanitizeIgdbId,
+    validateRequest,
+    async (req: Request, res: Response) => {
+      try {
+        const { id } = req.params as { id: string };
+        const igdbId = parseInt(id);
+        if (isNaN(igdbId)) {
+          return res.status(400).json({ error: "Invalid game ID" });
+        }
+        const groups = await igdbClient.getGameFranchises(igdbId);
+        const filterFlags = await getContentFilterFlags(req.user!.id);
+        const visible = groups
+          .map((group) => ({
+            name: group.name,
+            games: group.games
+              .map((g) => igdbClient.formatGameData(g))
+              .filter(
+                (g) =>
+                  !isContentFiltered(
+                    g as { isAdultContent?: boolean; isAgeRestricted?: boolean },
+                    filterFlags
+                  )
+              ),
+          }))
+          .filter((group) => group.games.length > 0);
+        // Filtered per user, so the browser must not reuse it after a content filter changes.
+        res.set("Cache-Control", CC_NO_STORE);
+        return res.json(visible);
+      } catch (error) {
+        routesLogger.error({ error }, "error fetching game franchise");
+        return res.status(500).json({ error: "Failed to fetch franchise games" });
+      }
+    }
+  );
+
   // Get game details by IGDB ID
   app.get(
     "/api/igdb/game/:id",

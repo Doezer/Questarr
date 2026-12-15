@@ -319,4 +319,17 @@ describe("review follow-ups", () => {
     const result = await checkGameFile(gameFile("zip64.zip"), undefined, context());
     expect(result.status).toBe("ok");
   });
+  it("accepts a complete two-volume zip whose directory starts on the first volume", async () => {
+    // Directory at offset 60000 on disk 0, 10000 bytes long, end record on disk 1.
+    const eocd = Buffer.alloc(22);
+    eocd.set([0x50, 0x4b, 0x05, 0x06]);
+    eocd.writeUInt16LE(1, 4);
+    eocd.writeUInt16LE(0, 6);
+    eocd.writeUInt32LE(10_000, 12);
+    eocd.writeUInt32LE(60_000, 16);
+    writeFileSync(path.join(dir, "two.zip"), eocd);
+    writeFileSync(path.join(dir, "two.z01"), "x");
+    const result = await checkGameFile(gameFile("two.zip"), undefined, context());
+    expect(result.status).toBe("ok");
+  });
 });

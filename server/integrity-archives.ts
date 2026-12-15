@@ -121,7 +121,11 @@ async function zipEndRecordDisk(filePath: string, size: number): Promise<number 
     // 0xFFFFFFFF means zip64: the real values live elsewhere, so only the record is checked.
     if (directoryOffset === 0xffffffff || directorySize === 0xffffffff)
       return tail.readUInt16LE(at + 4);
-    if (directoryOffset + directorySize <= recordStart) return tail.readUInt16LE(at + 4);
+    const disk = tail.readUInt16LE(at + 4);
+    const directoryDisk = tail.readUInt16LE(at + 6);
+    // The offset is relative to the disk the directory starts on; the bound against the record
+    // only holds when that is the final volume (a directory spanning volumes ends before it).
+    if (directoryDisk !== disk || directoryOffset + directorySize <= recordStart) return disk;
   }
   return null;
 }

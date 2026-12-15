@@ -95,53 +95,19 @@ export async function checkGameFile(
     gameId: file.gameId,
     checkedAt: new Date(now),
   };
-  let stat;
-  try {
-    stat = await fsp.stat(file.filePath);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT" || code === "ENOTDIR") {
-      return {
-        ...base,
-        status: "missing",
-        source: previous?.source ?? "baseline",
-        checksum: previous?.checksum ?? null,
-        sizeBytes: previous?.sizeBytes ?? null,
-        mtimeMs: previous?.mtimeMs ?? null,
-        detail: "The file is no longer on disk",
-      };
-    }
-    return unverifiable(base, `Cannot read the file: ${code ?? "unknown error"}`, previous);
-  }
-  if (!stat.isFile()) return unverifiable(base, "Not a regular file", previous);
-  const sizeBytes = stat.size;
-  const mtimeMs = Math.round(stat.mtimeMs);
+  const statResult = await statGameFile(file.filePath, base, previous);
+  if ("result" in statResult) return statResult.result;
+  const { sizeBytes, mtimeMs } = statResult;
 
   try {
     const expected = await findExpectedChecksum(file.filePath, context.checksumCache);
     if (expected) {
-      const actual = (
-        await hashFile(file.filePath, [expected.algorithm], {
-          bytesPerSecond: context.bytesPerSecond,
-          signal: context.signal,
-        })
-      )[expected.algorithm];
-      if (await changedDuringHash(file.filePath, sizeBytes, mtimeMs)) {
-        return unverifiable(base, "The file changed while it was being checked", previous);
-      }
-      const algorithm = expected.algorithm.toUpperCase();
-      const matches = actual === expected.digest;
-      return {
-        ...base,
-        status: matches ? "ok" : "corrupt",
-        source: "sidecar",
-        checksum: actual ?? null,
-        sizeBytes,
-        mtimeMs,
-        detail: matches
-          ? `${algorithm} matches ${path.basename(expected.source)}`
-          : `${algorithm} mismatch: ${path.basename(expected.source)} lists ${expected.digest}, the file is ${actual}`,
-      };
+      return await verifyAgainstChecksumFile(
+        file,
+        expected,
+        { base, previous, context },
+        statResult
+      );
     }
 
     const structure = await checkArchiveStructure(file.filePath, sizeBytes);
@@ -158,48 +124,129 @@ export async function checkGameFile(
       };
     }
 
-    const sha256 = (
-      await hashFile(file.filePath, ["sha256"], {
-        bytesPerSecond: context.bytesPerSecond,
-        signal: context.signal,
-      })
-    ).sha256;
-    if (await changedDuringHash(file.filePath, sizeBytes, mtimeMs)) {
-      return unverifiable(base, "The file changed while it was being checked", previous);
-    }
-    const unchanged =
-      previous?.source === "baseline" &&
-      previous.checksum &&
-      previous.sizeBytes === sizeBytes &&
-      previous.mtimeMs === mtimeMs;
-    if (unchanged && previous.checksum !== sha256) {
-      // Keep the recorded baseline: the next scan must still compare against the original bytes.
-      return {
-        ...base,
-        status: "corrupt",
-        source: "baseline",
-        checksum: previous.checksum,
-        sizeBytes,
-        mtimeMs,
-        detail: `Content changed while size and date stayed the same (expected ${previous.checksum}, now ${sha256})`,
-      };
-    }
-    return {
-      ...base,
-      status: "ok",
-      source: "baseline",
-      checksum: sha256 ?? null,
-      sizeBytes,
-      mtimeMs,
-      detail: unchanged
-        ? "SHA-256 matches the one recorded earlier"
-        : "No checksum file found: SHA-256 recorded as a baseline for later scans",
-    };
+    return await verifyAgainstBaseline(file, { base, previous, context }, statResult);
   } catch (error) {
     if (context.signal?.aborted) throw error;
     const code = (error as NodeJS.ErrnoException).code;
     return unverifiable(base, `Cannot read the file: ${code ?? "unknown error"}`, previous);
   }
+}
+
+type CheckBase = Pick<InsertFileIntegrity, "gameFileId" | "gameId" | "checkedAt">;
+interface CheckInputs {
+  base: CheckBase;
+  previous: FileIntegrity | undefined;
+  context: CheckContext;
+}
+interface FileStat {
+  sizeBytes: number;
+  mtimeMs: number;
+}
+
+/** Stats the file, or returns the final result when it is missing or not checkable. */
+async function statGameFile(
+  filePath: string,
+  base: CheckBase,
+  previous: FileIntegrity | undefined
+): Promise<FileStat | { result: InsertFileIntegrity }> {
+  let stat;
+  try {
+    stat = await fsp.stat(filePath);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      return {
+        result: {
+          ...base,
+          status: "missing",
+          source: previous?.source ?? "baseline",
+          checksum: previous?.checksum ?? null,
+          sizeBytes: previous?.sizeBytes ?? null,
+          mtimeMs: previous?.mtimeMs ?? null,
+          detail: "The file is no longer on disk",
+        },
+      };
+    }
+    return {
+      result: unverifiable(base, `Cannot read the file: ${code ?? "unknown error"}`, previous),
+    };
+  }
+  if (!stat.isFile()) return { result: unverifiable(base, "Not a regular file", previous) };
+  return { sizeBytes: stat.size, mtimeMs: Math.round(stat.mtimeMs) };
+}
+
+async function verifyAgainstChecksumFile(
+  file: GameFile,
+  expected: NonNullable<Awaited<ReturnType<typeof findExpectedChecksum>>>,
+  { base, previous, context }: CheckInputs,
+  { sizeBytes, mtimeMs }: FileStat
+): Promise<InsertFileIntegrity> {
+  const actual = (
+    await hashFile(file.filePath, [expected.algorithm], {
+      bytesPerSecond: context.bytesPerSecond,
+      signal: context.signal,
+    })
+  )[expected.algorithm];
+  if (await changedDuringHash(file.filePath, sizeBytes, mtimeMs)) {
+    return unverifiable(base, "The file changed while it was being checked", previous);
+  }
+  const algorithm = expected.algorithm.toUpperCase();
+  const matches = actual === expected.digest;
+  return {
+    ...base,
+    status: matches ? "ok" : "corrupt",
+    source: "sidecar",
+    checksum: actual ?? null,
+    sizeBytes,
+    mtimeMs,
+    detail: matches
+      ? `${algorithm} matches ${path.basename(expected.source)}`
+      : `${algorithm} mismatch: ${path.basename(expected.source)} lists ${expected.digest}, the file is ${actual}`,
+  };
+}
+
+async function verifyAgainstBaseline(
+  file: GameFile,
+  { base, previous, context }: CheckInputs,
+  { sizeBytes, mtimeMs }: FileStat
+): Promise<InsertFileIntegrity> {
+  const sha256 = (
+    await hashFile(file.filePath, ["sha256"], {
+      bytesPerSecond: context.bytesPerSecond,
+      signal: context.signal,
+    })
+  ).sha256;
+  if (await changedDuringHash(file.filePath, sizeBytes, mtimeMs)) {
+    return unverifiable(base, "The file changed while it was being checked", previous);
+  }
+  const unchanged =
+    previous?.source === "baseline" &&
+    previous.checksum &&
+    previous.sizeBytes === sizeBytes &&
+    previous.mtimeMs === mtimeMs;
+  if (unchanged && previous.checksum !== sha256) {
+    // Keep the recorded baseline: the next scan must still compare against the original bytes.
+    return {
+      ...base,
+      status: "corrupt",
+      source: "baseline",
+      checksum: previous.checksum,
+      sizeBytes,
+      mtimeMs,
+      detail: `Content changed while size and date stayed the same (expected ${previous.checksum}, now ${sha256})`,
+    };
+  }
+  return {
+    ...base,
+    status: "ok",
+    source: "baseline",
+    checksum: sha256 ?? null,
+    sizeBytes,
+    mtimeMs,
+    detail: unchanged
+      ? "SHA-256 matches the one recorded earlier"
+      : "No checksum file found: SHA-256 recorded as a baseline for later scans",
+  };
 }
 
 /** True when the file was replaced or written to while it was being hashed. */
@@ -303,6 +350,37 @@ async function saveNotifiedGames(games: Set<string>): Promise<void> {
   await storage.setSystemConfig(NOTIFIED_KEY, JSON.stringify([...games]));
 }
 
+/**
+ * Delivery is tracked apart from the verdict, so a notification that failed is retried on the
+ * next run, and a game that recovered can raise a new one if it breaks again. Returns the number
+ * of games with a problem.
+ */
+async function deliverNotifications(
+  worst: Map<string, { status: FileIntegrityStatus; detail: string }>,
+  after: Map<string, FileIntegrityStatus[]>,
+  filesPerGame: Map<string, number>
+): Promise<number> {
+  const notified = await loadNotifiedGames();
+  const before = notified.size;
+  for (const [gameId, problem] of worst) {
+    if (notified.has(gameId)) continue;
+    try {
+      await notifyProblem(gameId, problem.status, problem.detail);
+      notified.add(gameId);
+    } catch (error) {
+      log.warn({ err: error, gameId }, "Failed to send integrity notification");
+    }
+  }
+  for (const [gameId, statuses] of after) {
+    // Only a fully verified scan counts as recovery: unverifiable is not evidence of a repair.
+    if (statuses.length === filesPerGame.get(gameId) && statuses.every((s) => s === "ok")) {
+      notified.delete(gameId);
+    }
+  }
+  if (notified.size !== before || worst.size > 0) await saveNotifiedGames(notified);
+  return worst.size;
+}
+
 export interface IntegrityRunResult {
   checked: number;
   problems: number;
@@ -325,7 +403,6 @@ export async function runIntegrityCheck(
   progress.currentFile = null;
   progress.startedAt = now();
   let checked = 0;
-  let problems = 0;
   try {
     // Stamp the attempt up front so cancelling a scheduled run does not restart it on the next tick.
     await storage.setSystemConfig(INTEGRITY_LAST_RUN_KEY, String(progress.startedAt));
@@ -386,27 +463,7 @@ export async function runIntegrityCheck(
         }
       }
     }
-    // Delivery is tracked apart from the verdict, so a notification that failed is retried on the
-    // next run, and a game that recovered can raise a new one if it breaks again.
-    const notified = await loadNotifiedGames();
-    const before = notified.size;
-    for (const [gameId, problem] of worst) {
-      problems++;
-      if (notified.has(gameId)) continue;
-      try {
-        await notifyProblem(gameId, problem.status, problem.detail);
-        notified.add(gameId);
-      } catch (error) {
-        log.warn({ err: error, gameId }, "Failed to send integrity notification");
-      }
-    }
-    for (const [gameId, statuses] of after) {
-      // Only a fully verified scan counts as recovery: unverifiable is not evidence of a repair.
-      if (statuses.length === filesPerGame.get(gameId) && statuses.every((s) => s === "ok")) {
-        notified.delete(gameId);
-      }
-    }
-    if (notified.size !== before || worst.size > 0) await saveNotifiedGames(notified);
+    const problems = await deliverNotifications(worst, after, filesPerGame);
     log.info({ checked, problems }, "Integrity check finished");
     return { checked, problems, cancelled: controller.signal.aborted };
   } finally {

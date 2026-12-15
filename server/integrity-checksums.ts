@@ -40,6 +40,27 @@ function normaliseName(name: string): string {
   return name.replace(/\\/g, "/").replace(/^\.\//, "");
 }
 
+/** Parses an SFV line (`name CRC32`). The CRC is the last 8 hex digits, preceded by whitespace. */
+function parseSfvLine(line: string): { name: string; digest: string } | null {
+  // Slicing keeps this linear.
+  const digest = line.slice(-8);
+  const rawName = line.slice(0, -8);
+  if (!/^[0-9a-fA-F]{8}$/.test(digest) || !/\s$/.test(rawName)) return null;
+  const name = rawName.trim().replace(/^"|"$/g, "");
+  return name ? { name, digest: digest.toLowerCase() } : null;
+}
+
+/** Parses an md5sum / sha*sum line (`digest *name` or `digest  name`) for the given algorithm. */
+function parseDigestLine(
+  line: string,
+  algorithm: ChecksumAlgorithm
+): { name: string; digest: string } | null {
+  const match = /^([0-9a-fA-F]+)\s+[* ]?(.+)$/.exec(line);
+  if (!match?.[1] || !match[2]) return null;
+  const digest = match[1].toLowerCase();
+  return HEX_LENGTH[digest.length] === algorithm ? { name: match[2], digest } : null;
+}
+
 /**
  * Parses an SFV file (`name CRC32`, `;` comments) or an md5sum / sha1sum / sha256sum style
  * file (`digest *name` or `digest  name`). Returns file name (case kept) -> digest. Entries
@@ -50,26 +71,12 @@ export function parseChecksumFile(
   algorithm: ChecksumAlgorithm
 ): Map<string, { algorithm: ChecksumAlgorithm; digest: string }> {
   const entries = new Map<string, { algorithm: ChecksumAlgorithm; digest: string }>();
-  for (const rawLine of (text.codePointAt(0) === 0xfeff ? text.slice(1) : text).split(/\r?\n/)) {
+  const body = text.codePointAt(0) === 0xfeff ? text.slice(1) : text;
+  for (const rawLine of body.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith(";") || line.startsWith("#")) continue;
-    if (algorithm === "crc32") {
-      // The CRC is the last 8 hex digits, preceded by whitespace; slicing keeps this linear.
-      const digest = line.slice(-8);
-      const name = line.slice(0, -8);
-      if (/^[0-9a-fA-F]{8}$/.test(digest) && /\s$/.test(name)) {
-        const trimmed = name.trim().replace(/^"|"$/g, "");
-        if (trimmed) {
-          entries.set(normaliseName(trimmed), { algorithm: "crc32", digest: digest.toLowerCase() });
-        }
-      }
-      continue;
-    }
-    const match = /^([0-9a-fA-F]+)\s+[* ]?(.+)$/.exec(line);
-    if (!match?.[1] || !match[2]) continue;
-    const digest = match[1].toLowerCase();
-    if (HEX_LENGTH[digest.length] !== algorithm) continue;
-    entries.set(normaliseName(match[2]), { algorithm, digest });
+    const parsed = algorithm === "crc32" ? parseSfvLine(line) : parseDigestLine(line, algorithm);
+    if (parsed) entries.set(normaliseName(parsed.name), { algorithm, digest: parsed.digest });
   }
   return entries;
 }
@@ -134,21 +141,33 @@ export async function findExpectedChecksum(
   }
   // Windows-made lists may differ in case: accept that only when exactly one entry matches.
   const lowerKey = key.toLowerCase();
+  const matches = collectCaseInsensitiveMatches(loaded, lowerKey);
+  if (matches.length !== 1) return null;
+  // Only now list the folder: never accept the fallback when another file differs only in case.
+  if (!(await isUniqueOnDiskIgnoringCase(dir, lowerKey))) return null;
+  return matches[0] ?? null;
+}
+
+function collectCaseInsensitiveMatches(
+  loaded: Array<{ file: string; entries: ReturnType<typeof parseChecksumFile> }>,
+  lowerKey: string
+): ExpectedChecksum[] {
   const matches: ExpectedChecksum[] = [];
   for (const { file, entries } of loaded) {
     for (const [name, entry] of entries) {
       if (name.toLowerCase() === lowerKey) matches.push({ ...entry, source: file });
     }
   }
-  if (matches.length !== 1) return null;
-  // Only now list the folder: never accept the fallback when another file differs only in case.
+  return matches;
+}
+
+async function isUniqueOnDiskIgnoringCase(dir: string, lowerKey: string): Promise<boolean> {
   try {
     const onDisk = (await fsp.readdir(dir)).filter((n) => n.toLowerCase() === lowerKey);
-    if (onDisk.length > 1) return null;
+    return onDisk.length <= 1;
   } catch {
-    return null;
+    return false;
   }
-  return matches[0] ?? null;
 }
 
 export interface HashOptions {

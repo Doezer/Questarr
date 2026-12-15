@@ -1,6 +1,6 @@
 ---
 title: "Discover and recommendations"
-description: "Find games with Recommended for You, game modes and a search that ignores case and accents."
+description: "Find games with Recommended for You, a Linux filter, game modes, same-franchise games and a search that ignores case and accents."
 ---
 
 # Discover and recommendations
@@ -17,6 +17,20 @@ Questarr asks IGDB for candidates that match your taste, so the row needs your I
 ## Game modes
 
 IGDB game modes (single player, co-op, multiplayer...) are shown on each game. You can use a mode as a rule in a smart collection, for example "co-op games I own". Games added before this release have no game modes until you run **Settings → System → Refresh Metadata → Refresh All** once, and smart collections that use modes skip them until then. Refresh All only updates games that have an IGDB ID, and modes stay empty for games where IGDB has no mode data.
+
+## Linux support filter
+
+The **Library** filter panel has a **Linux** select, and **Wishlist** and **Discover** have a compact one. Questarr reads the platforms IGDB lists for each game:
+
+- **Native Linux only** keeps games IGDB lists for Linux or SteamOS.
+- **Native Linux or unknown** also keeps games with no platform data, and hides only the games IGDB lists for other platforms.
+- **Any platform support** (the default) turns the filter off.
+
+A game with no platform data is never treated as incompatible. Wishlist and Discover remember your choice in the browser. This shows native support only: it does not know about Proton or Steam Deck status.
+
+## Same franchise
+
+A game's page has a **Same franchise** section when IGDB lists other games in its franchises or collections. It shows the main games, standalone expansions, remakes, remasters and expanded editions (not DLC, bundles or mods), with the cover, year, platforms and whether you already have each one (**In library**, **Wishlist** or **Hidden**). Use a game's **Add** menu to put it on your wishlist or in your library, or **Add all missing** to add every game you do not have to the wishlist (hidden games are included; games already present are skipped). Several franchises show under their own headings, and a long list collapses after 6 games. Your content filters apply.
 
 ## Search
 

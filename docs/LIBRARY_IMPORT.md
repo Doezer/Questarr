@@ -124,6 +124,16 @@ unencrypted. The token is encrypted at rest and never returned by the API.
 
 If a game sits in a RomM platform folder that none of its platforms belongs to (for example a Switch 2 game in `win/`), choose **Check library folders** in **Settings → Import → RomM**. The list shows each game with its current and expected folder. Confirm the move and Questarr moves each game and updates its path and file records. It never overwrites an existing destination folder and refuses links that lead outside your library. If the database update fails, Questarr tries to roll the move back: after a failure, check your files and the server log. A RomM rescan is requested only when the RomM API and **Rescan RomM after an import** are on. This needs **RomM platform folders** to be on.
 
+## Change the platform of an imported game
+
+Changing a game's platform can move its files with it. On the game's page, choose another platform in **Automatic download target**. If the game was imported, Questarr asks:
+
+- **Move files** moves the game to the new platform's folder under your library root (it works with both RomM slugs such as `snes` and readable folder names) and updates the stored path. The rest of the path is kept.
+- **Change platform only** changes the platform and leaves the files where they are.
+- **Cancel** changes nothing.
+
+Questarr refuses the move, and changes neither the files nor the platform, if the destination already holds the game, if the path leaves the library root or follows a symbolic link out of it, or if it is a protected system path. The files and the stored path are rolled back together if the move fails halfway. See the [API reference](API.md) for `PATCH /api/games/:id/target-platform` and `GET /api/games/:id/platform-relocation`.
+
 ## How completed downloads are imported
 
 Questarr checks completed downloads, translates their paths, determines the

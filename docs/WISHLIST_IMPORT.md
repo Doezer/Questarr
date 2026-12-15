@@ -1,0 +1,47 @@
+---
+title: "Import a store wishlist"
+description: "Add the games on your GOG wishlist, or any list of titles, to Questarr as Wanted."
+---
+
+# Import a store wishlist
+
+Questarr can fill your wishlist from a store wishlist or from a plain list of titles. It only adds games: it
+does not download anything and never removes a game.
+
+Open **Wishlist** and choose **Import**. The dialog has two tabs.
+
+## GOG profile
+
+1. In GOG, make your wishlist public: Questarr reads `gog.com/u/<name>/wishlist` without logging in.
+2. In the **GOG profile** tab, type your GOG username and choose **Import GOG wishlist**.
+
+Questarr remembers the username in your browser (not on the server), so the next import is one click.
+GOG documents no wishlist API, so this reads the public page. If GOG changes the page, the import fails with
+an "unreadable" message and the paste tab still works. A profile that does not exist, or whose wishlist is
+empty or private, gives a "not found" message.
+
+## Paste or file
+
+Epic Games and most other stores have no public wishlist. Copy the titles from your wishlist page instead:
+
+1. Open the **Paste or file** tab and pick the **Store** (GOG, Epic Games or Other). The store is recorded as the
+   source of each new game.
+2. Paste one title per line, or choose **Or load a .txt / .csv file**. In a CSV file, Questarr reads the first column of each
+   row and skips a header row such as `Title` or `Name`.
+3. Choose the import button. Up to 200 titles at a time.
+
+## What happens to each title
+
+- Each title is matched on IGDB the same way as the library import. A title IGDB does not know is counted as
+  **not found**.
+- A new game is added as **Wanted**.
+- A game that is already in your library is left untouched, whatever its status, even if you removed it from the
+  store wishlist. A title on two stores becomes one game.
+- Nothing is removed when a game leaves the store wishlist.
+
+The result says how many games were added, how many were already in your library and how many were not found.
+
+## From a script
+
+The same import is available to scripts and other tools at `POST /api/integration/wishlist/import`, with an API
+key that has the `library:write` access (up to 25 titles per call). See the [API reference](API.md#wishlist-import-browser).

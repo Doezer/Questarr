@@ -6,6 +6,37 @@ All notable changes to this project will be documented in this file.
 
 ## [1.8.0] - Unreleased
 
+### Added
+
+**Library and import**
+
+- **Library integrity checker**: **Settings → System → Maintenance → Check File Integrity** checks the files of every game for silent corruption and incomplete archives. It uses a checksum file next to the file (`.sfv`, `.md5`, `.sha1`, `.sha256`), an archive check (a missing volume of a split archive, a truncated `.zip` or `.7z`) or a recorded SHA-256 baseline, never changes a file, and reads at a limited speed (50 MB/s by default) so a NAS is not saturated. It is off by default; **Check Now** runs it on demand, and a game that turns corrupted, incomplete or missing raises one notification with a **Search for a new copy** action (Questarr-mgmt#122, #1557). See [Library integrity checker](INTEGRITY.md).
+- **Change a game's platform and move its files**: changing the **Automatic download target** of an imported game offers to move its files to the new platform's folder and update the stored path, with a **Move files**, **Change platform only** or **Cancel** choice. A move that cannot be done safely changes nothing (Questarr-mgmt#139, #1553). See [Library import](LIBRARY_IMPORT.md#change-the-platform-of-an-imported-game).
+- **Linux support filter**: a **Linux** filter in the Library, and a compact one in Wishlist and Discover, keeps games IGDB lists for Linux or SteamOS (**Native Linux only**), or those plus games with no platform data (**Native Linux or unknown**) (Questarr-mgmt#127, #1554). See [Discover](DISCOVER.md#linux-support-filter).
+
+**Discover and wishlist**
+
+- **Store wishlist import**: **Wishlist → Import** adds the games on a public GOG wishlist (by username) or a pasted or loaded list of titles (Epic Games or any store, `.txt` or `.csv`, up to 200 at a time) as **Wanted**. Games already in your library are left untouched and nothing is ever removed. The same import is available to scripts at `POST /api/integration/wishlist/import` (Questarr-mgmt#123, #1559). See [Import a store wishlist](WISHLIST_IMPORT.md).
+- **Same franchise**: a game's page lists the other games of its IGDB franchises and collections, with a per-game **Add** menu and **Add all missing** (Questarr-mgmt#140, #1555). See [Discover](DISCOVER.md#same-franchise).
+
+**Packaging**
+
+- **TrueNAS**: Questarr is in the TrueNAS community app catalog (needs v1.7.1 or later). See [Installation](INSTALLATION.md) and [Home server apps](HOME_SERVER_APPS.md) (#1551).
+
+### Fixed
+
+- **Update badge for old hotfixes**: a hotfix, beta or other qualified release of a version older than the one installed (for example `v7.10 hotfix 2` when `v9.00` is installed) no longer flags the game as having an update (#1550, thanks to @MrHoroX). See [Updates for owned games](UPDATES.md).
+
+### Vulnerabilities Addressed
+
+#### Production dependencies
+
+- **minimatch** 10.2.6/11.0.9 → 10.2.6/11.0.12 (npm `overrides` pin, because `readdir-glob` still resolved 11.0.9) — fixes **CVE-2026-141514** (LOW, CWE-1321): a prototype key bypasses cache-key weighting in minimatch's shared matcher cache (#1552).
+
+### Dependencies
+
+- Dependency updates: #1546, #1547, #1548, #1549, #1558.
+
 ## [1.7.1] - 2026-12-13
 
 ### Fixed

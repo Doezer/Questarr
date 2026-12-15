@@ -28,6 +28,8 @@ A download that replaces a working install needs proof. For a version upgrade, Q
 
 Anything it cannot prove, such as a release with no readable version, is left alone. When update searches find it, it can show as a possible update so you can decide, but an unversioned main release may simply be skipped. The installed version is read from your files when it can be: `version.txt`, a GOG `goggame-*.info`, a Steam `appmanifest_*.acf` or an `.nfo` file. A version you typed yourself is kept until a strictly newer download replaces it.
 
+A hotfix, beta or other qualified release of an older version does not count as a possible update. A release named `v7.10 hotfix 2` is built on 7.10, so if you have `v9.00` installed it is not flagged. If you have `v7.10.5` or `v7.11` installed, it still might be newer, so the badge stays.
+
 Each automatic upgrade appears in **Activity → History** and sends an "Upgrade Started" [notification](NOTIFICATIONS.md) when your notification settings allow it.
 
 ## Auto-download rules

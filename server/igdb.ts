@@ -366,7 +366,7 @@ class IGDBClient {
     // function, even when its canonical parent would. Truncation to
     // `limit` happens only once, at the very end, after filtering and
     // ordering are finalized.
-    const canonicalResults = await this.canonicalizeVersionedGames(results);
+    const canonicalResults = await this.canonicalizeVersionedGames(results, options.strict);
 
     let yearRange: { start: number; end: number } | null = null;
     if (options.releaseYear) {
@@ -447,7 +447,10 @@ class IGDBClient {
    * Never throws: if fetching parent games fails, this logs and falls back
    * to the original (uncanonicalized) entries.
    */
-  private async canonicalizeVersionedGames(results: IGDBGame[]): Promise<IGDBGame[]> {
+  private async canonicalizeVersionedGames(
+    results: IGDBGame[],
+    strict = false
+  ): Promise<IGDBGame[]> {
     const resultById = new Map(results.map((game) => [game.id, game] as const));
     const parentIdsToFetch = Array.from(
       new Set(
@@ -477,6 +480,7 @@ class IGDBClient {
           { error, parentIdsToFetch },
           "failed to fetch version_parent games for canonicalization; falling back to uncanonicalized results"
         );
+        if (strict) throw new Error("IGDB parent lookup failed", { cause: error });
         return results;
       }
     }
@@ -912,6 +916,7 @@ class IGDBClient {
           return await this.makeRequest<IGDBGame[]>("games", wordQuery, 15 * 60 * 1000);
         } catch (error) {
           igdbLogger.warn({ word, error }, `word search failed`);
+          if (options.strict) throw new Error("IGDB word search failed", { cause: error });
           return [];
         }
       });
@@ -955,6 +960,7 @@ class IGDBClient {
             { error, query: sanitizedQuery },
             "post-processing failed for word search fallback results; returning uncanonicalized results"
           );
+          if (options.strict) throw new Error("IGDB post-processing failed", { cause: error });
           return uniqueResults.slice(0, limit);
         }
       }

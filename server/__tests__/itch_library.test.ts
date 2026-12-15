@@ -73,7 +73,9 @@ describe("pickIgdbMatch", () => {
     expect(pickIgdbMatch(echo, [igdb(1, "Echo", 2017), igdb(2, "Echo", 2019)])).toBeNull();
     const undated = { ...igdb(9, "Echo"), first_release_date: undefined };
     expect(pickIgdbMatch(echo, [undated, igdb(1, "Echo", 2018)])?.id).toBe(1);
-    expect(pickIgdbMatch(echo, [undated, igdb(2, "Echo", 2019)])).toBeNull();
+    expect(pickIgdbMatch(echo, [undated, igdb(2, "Echo", 2019)])?.id).toBe(2);
+    expect(pickIgdbMatch(echo, [undated, { ...undated, id: 8 }])).toBeNull();
+    expect(pickIgdbMatch({ itchGameId: 5, title: "Echo" }, [igdb(6, "Echo (Disc 1)")])).toBeNull();
     const bundle = { itchGameId: 4, title: "Doom | Doom II" };
     expect(pickIgdbMatch(bundle, [igdb(5, "Doom")])).toBeNull();
   });

@@ -2,7 +2,6 @@ import { storage } from "./storage.js";
 import { igdbClient, type IGDBGame } from "./igdb.js";
 import { getContentFilterFlags, isContentFiltered } from "./content-filter.js";
 import { normalizeInitialReleaseStatus } from "./game-status.js";
-import { titleKeys } from "./achievement-matching.js";
 import { insertGameSchema } from "../shared/schema.js";
 import { notifyUser } from "./socket.js";
 import type { ItchBatchResult, ItchOwnedGame } from "../shared/itch-library.js";
@@ -14,7 +13,15 @@ const yearOf = (game: IGDBGame) =>
   game.first_release_date ? new Date(game.first_release_date * 1000).getUTCFullYear() : null;
 
 /** One comparable key for the whole title: a "A | B" bundle must not match A alone. */
-const wholeTitleKey = (title: string) => titleKeys(title.replaceAll("|", " ")).join(" ");
+const wholeTitleKey = (title: string) =>
+  title
+    .normalize("NFD")
+    .replaceAll(/[\u0300-\u036f]/g, "")
+    .replaceAll(/[™®©]/g, " ")
+    .toLowerCase()
+    .replaceAll(/[^\p{L}\p{N}\s]/gu, " ")
+    .replaceAll(/\s+/g, " ")
+    .trim();
 
 /**
  * The IGDB game that is the same title as the itch.io one. Only an exact title (after dropping
@@ -27,11 +34,11 @@ export function pickIgdbMatch(game: ItchOwnedGame, candidates: IGDBGame[]): IGDB
   const gap = (candidate: IGDBGame) => {
     const year = yearOf(candidate);
     if (game.year === undefined) return 0;
-    // An undated candidate is allowed but never preferred over a dated one.
-    return year === null ? 1 : Math.abs(year - game.year);
+    // An undated candidate stays eligible but ranks after every dated one within the limit.
+    return year === null ? 1.5 : Math.abs(year - game.year);
   };
   const exact = candidates
-    .filter((candidate) => wholeTitleKey(candidate.name) === wanted && gap(candidate) <= 1)
+    .filter((candidate) => wholeTitleKey(candidate.name) === wanted && gap(candidate) <= 1.5)
     .sort((a, b) => gap(a) - gap(b));
   if (exact.length === 0) return null;
   return exact.length === 1 || gap(exact[0]!) < gap(exact[1]!) ? exact[0]! : null;

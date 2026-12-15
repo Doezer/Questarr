@@ -65,7 +65,7 @@ export function ItchLibraryImport() {
               }
               value={keyInput}
               onChange={(event) => {
-                saveKey.reset();
+                if (!saveKey.isPending) saveKey.reset();
                 setKeyInput(event.target.value);
               }}
             />

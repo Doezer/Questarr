@@ -256,4 +256,13 @@ describe("review follow-ups", () => {
     await runIntegrityCheck();
     expect(notifications).toHaveLength(1);
   });
+
+  it("does not loop on a zip whose first bytes look like a broken end record", async () => {
+    const bytes = Buffer.alloc(30);
+    bytes.set([0x50, 0x4b, 0x05, 0x06]);
+    bytes.writeUInt16LE(500, 20);
+    writeFileSync(path.join(dir, "evil.zip"), bytes);
+    const result = await checkGameFile(gameFile("evil.zip"), undefined, context());
+    expect(result.status).toBe("incomplete");
+  });
 });

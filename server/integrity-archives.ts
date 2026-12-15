@@ -105,7 +105,12 @@ async function zipLooksComplete(filePath: string, size: number): Promise<boolean
   const tail = await readAt(filePath, tailStart, size - tailStart);
   const signature = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
   // Walk back over signature look-alikes inside the comment until a record fits the file.
-  for (let at = tail.lastIndexOf(signature); at !== -1; at = tail.lastIndexOf(signature, at - 1)) {
+  for (
+    let at = tail.lastIndexOf(signature);
+    at !== -1;
+    // Stop at 0: a negative offset would count from the end and restart the walk.
+    at = at === 0 ? -1 : tail.lastIndexOf(signature, at - 1)
+  ) {
     if (at + 22 > tail.length) continue;
     const commentLength = tail.readUInt16LE(at + 20);
     if (at + 22 + commentLength > tail.length) continue;
@@ -115,7 +120,6 @@ async function zipLooksComplete(filePath: string, size: number): Promise<boolean
     // 0xFFFFFFFF means zip64: the real values live elsewhere, so only the record is checked.
     if (directoryOffset === 0xffffffff || directorySize === 0xffffffff) return true;
     if (directoryOffset + directorySize <= recordStart) return true;
-    if (at === 0) break;
   }
   return false;
 }

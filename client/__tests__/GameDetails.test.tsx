@@ -88,6 +88,7 @@ vi.mock("../src/components/GameJournalTab", () => ({
 }));
 
 vi.mock("lucide-react", () => ({
+  RefreshCw: (props: Record<string, unknown>) => <div {...props} />,
   ArrowUpCircle: (props: Record<string, unknown>) => <div {...props} />,
   Timer: (props: Record<string, unknown>) => <div data-testid="icon-timer" {...props} />,
   Trophy: (props: Record<string, unknown>) => <div data-testid="icon-trophy" {...props} />,

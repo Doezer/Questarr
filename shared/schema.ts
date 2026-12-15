@@ -6,6 +6,7 @@ import type { FormatSpec, ReleaseProfile } from "./release-scoring.js";
 import { resolveTargetPlatform } from "./title-utils.js";
 import { isValidFinishByDate } from "./play-goal.js";
 import { getTorBoxFetchMode } from "./downloader-types.js";
+import { isLinuxAutoSearchPolicy } from "./linux-support.js";
 import { hasReversedYearRange, isEmptyCollectionRules } from "./collection-rules.js";
 
 export const users = sqliteTable("users", {
@@ -65,6 +66,8 @@ export const userSettings = sqliteTable("user_settings", {
   // so a matching release never reaches the user or the AI in the first place.
   releaseNameBlacklist: text("release_name_blacklist"),
   preferredPlatform: text("preferred_platform"),
+  // What auto-search does with games that are not playable on Linux (LINUX_AUTO_SEARCH_POLICIES).
+  linuxAutoSearchPolicy: text("linux_auto_search_policy").notNull().default("off"),
   hideAdultContent: integer("hide_adult_content", { mode: "boolean" }).notNull().default(true),
   hideAgeRestrictedContent: integer("hide_age_restricted_content", { mode: "boolean" })
     .notNull()
@@ -287,6 +290,11 @@ export const games = sqliteTable("games", {
   installedVersion: text("installed_version"),
   // Where installedVersion came from (INSTALLED_VERSION_SOURCES); null while it is unset.
   installedVersionSource: text("installed_version_source"),
+  // ProtonDB tier ("platinum".."borked") and Steam Deck status ("verified" | "playable" |
+  // "unsupported" | "unknown"), looked up from the Steam app id. Null until first checked.
+  protonTier: text("proton_tier"),
+  deckStatus: text("deck_status"),
+  linuxCompatCheckedAt: integer("linux_compat_checked_at", { mode: "timestamp_ms" }),
   // Per-game override of the account default upgrade policy; null = use the default.
   upgradePolicy: text("upgrade_policy"), // UPGRADE_POLICIES
   // Personal target day ("finish by"), `YYYY-MM-DD` in the user's local calendar; null = no goal.
@@ -1374,6 +1382,22 @@ export const insertXrelNotifiedReleaseSchema = createInsertSchema(xrelNotifiedRe
   createdAt: true,
 });
 
+function validateLinuxAutoSearchPolicy(
+  value: Record<string, unknown>,
+  ctx: { addIssue: (issue: { code: "custom"; path: string[]; message: string }) => void }
+) {
+  if (
+    value.linuxAutoSearchPolicy !== undefined &&
+    !isLinuxAutoSearchPolicy(value.linuxAutoSearchPolicy)
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["linuxAutoSearchPolicy"],
+      message: "Invalid Linux auto-search policy",
+    });
+  }
+}
+
 function validateUserSettingsEnums(
   value: Record<string, unknown>,
   ctx: {
@@ -1401,6 +1425,8 @@ function validateUserSettingsEnums(
       message: "Invalid upgrade policy",
     });
   }
+
+  validateLinuxAutoSearchPolicy(value, ctx);
 
   // JSON array columns round-trip through the client, so a malformed payload
   // (

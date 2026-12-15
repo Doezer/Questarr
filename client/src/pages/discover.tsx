@@ -150,39 +150,51 @@ export default function DiscoverPage() {
   });
 
   // ⚡ Bolt: Consolidate multiple O(N) array traversals into a single pass
-  const { hiddenIgdbIds, ownedIgdbIds, wantedIgdbIds, igdbToLocalIdMap, hiddenGames } =
-    useMemo(() => {
-      const hidden = new Set<number>();
-      const owned = new Set<number>();
-      const wanted = new Set<number>();
-      const idMap = new Map<number, string>();
-      const hiddenList: Game[] = [];
+  const {
+    hiddenIgdbIds,
+    ownedIgdbIds,
+    wantedIgdbIds,
+    igdbToLocalIdMap,
+    hiddenGames,
+    linuxCompatByIgdbId,
+  } = useMemo(() => {
+    const hidden = new Set<number>();
+    const owned = new Set<number>();
+    const wanted = new Set<number>();
+    const idMap = new Map<number, string>();
+    const hiddenList: Game[] = [];
+    // Stored ProtonDB / Steam Deck data of tracked games; Discover results carry none.
+    const compat = new Map<number, { protonTier: string | null; deckStatus: string | null }>();
 
-      for (const g of localGames) {
-        if (g.hidden) hiddenList.push(g);
+    for (const g of localGames) {
+      if (g.hidden) hiddenList.push(g);
 
-        if (!g.igdbId) continue;
+      if (!g.igdbId) continue;
 
-        idMap.set(g.igdbId, g.id);
-
-        if (g.hidden) hidden.add(g.igdbId);
-        if (
-          g.status === "downloading" ||
-          (ACQUIRED_GAME_STATUSES as readonly string[]).includes(g.status)
-        ) {
-          owned.add(g.igdbId);
-        }
-        if (g.status === "wanted" && !g.hidden) wanted.add(g.igdbId);
+      idMap.set(g.igdbId, g.id);
+      if (g.protonTier || g.deckStatus) {
+        compat.set(g.igdbId, { protonTier: g.protonTier, deckStatus: g.deckStatus });
       }
 
-      return {
-        hiddenIgdbIds: hidden,
-        ownedIgdbIds: owned,
-        wantedIgdbIds: wanted,
-        igdbToLocalIdMap: idMap,
-        hiddenGames: hiddenList,
-      };
-    }, [localGames]);
+      if (g.hidden) hidden.add(g.igdbId);
+      if (
+        g.status === "downloading" ||
+        (ACQUIRED_GAME_STATUSES as readonly string[]).includes(g.status)
+      ) {
+        owned.add(g.igdbId);
+      }
+      if (g.status === "wanted" && !g.hidden) wanted.add(g.igdbId);
+    }
+
+    return {
+      hiddenIgdbIds: hidden,
+      ownedIgdbIds: owned,
+      wantedIgdbIds: wanted,
+      igdbToLocalIdMap: idMap,
+      hiddenGames: hiddenList,
+      linuxCompatByIgdbId: compat,
+    };
+  }, [localGames]);
 
   // Carousels cache their already-filtered lists, so their keys carry what the
   // filter depends on: tracking, hiding or changing a game's status refetches them.
@@ -193,14 +205,31 @@ export default function DiscoverPage() {
       signature(hiddenIgdbIds),
       hideOwned ? signature(ownedIgdbIds) : "owned-shown",
       hideWanted ? signature(wantedIgdbIds) : "wanted-shown",
-      ...(linuxFilter === "all" ? [] : [`linux-${linuxFilter}`]),
+      ...(linuxFilter === "all"
+        ? []
+        : [
+            `linux-${linuxFilter}`,
+            [...linuxCompatByIgdbId]
+              .sort(([a], [b]) => a - b)
+              .map(([id, c]) => `${id}:${c.protonTier ?? ""}:${c.deckStatus ?? ""}`)
+              .join(","),
+          ]),
     ];
-  }, [hiddenIgdbIds, ownedIgdbIds, wantedIgdbIds, hideOwned, hideWanted, linuxFilter]);
+  }, [
+    hiddenIgdbIds,
+    ownedIgdbIds,
+    wantedIgdbIds,
+    hideOwned,
+    hideWanted,
+    linuxFilter,
+    linuxCompatByIgdbId,
+  ]);
 
   const filterGames = useCallback(
     (games: Game[]) => {
       return games.filter((g: Game) => {
-        if (!matchesLinuxFilter(g.platforms, linuxFilter)) return false;
+        const stored = g.igdbId ? linuxCompatByIgdbId.get(g.igdbId) : undefined;
+        if (!matchesLinuxFilter(stored ? { ...g, ...stored } : g, linuxFilter)) return false;
 
         if (!g.igdbId) return true;
 
@@ -214,7 +243,15 @@ export default function DiscoverPage() {
       });
     },
 
-    [hiddenIgdbIds, ownedIgdbIds, wantedIgdbIds, hideOwned, hideWanted, linuxFilter]
+    [
+      hiddenIgdbIds,
+      ownedIgdbIds,
+      wantedIgdbIds,
+      hideOwned,
+      hideWanted,
+      linuxFilter,
+      linuxCompatByIgdbId,
+    ]
   );
 
   // Fetch available genres with caching and error handling

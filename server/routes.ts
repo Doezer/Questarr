@@ -384,6 +384,7 @@ import {
 } from "./recommendations-cache.js";
 import { collectionRoutes } from "./collection-routes.js";
 import { gameJournalRoutes, screenshotDirForGame } from "./game-journal-routes.js";
+import { linuxCompatRoutes } from "./linux-compat-routes.js";
 import { playSessionRoutes } from "./play-session-routes.js";
 import { backlogRoutes } from "./backlog-routes.js";
 import { questRoutes } from "./quest-routes.js";
@@ -1366,6 +1367,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use(classificationCandidatesRoutes);
   app.use(classificationSettingsRoutes);
   app.use(gameJournalRoutes);
+  app.use(linuxCompatRoutes);
   app.use(playSessionRoutes);
   app.use(backlogRoutes);
   app.use(questRoutes);

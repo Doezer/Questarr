@@ -265,4 +265,11 @@ describe("review follow-ups", () => {
     const result = await checkGameFile(gameFile("evil.zip"), undefined, context());
     expect(result.status).toBe("incomplete");
   });
+
+  it("refuses the case-insensitive fallback when two files differ only in case", async () => {
+    writeFileSync(path.join(dir, "Game.bin"), "a");
+    writeFileSync(path.join(dir, "game.bin"), "b");
+    writeFileSync(path.join(dir, "x.sfv"), "Game.bin 11111111\n");
+    expect(await findExpectedChecksum(path.join(dir, "game.bin"))).toBeNull();
+  });
 });

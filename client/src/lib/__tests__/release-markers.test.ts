@@ -39,6 +39,20 @@ describe("findGrabbedRelease", () => {
     expect(findGrabbedRelease(release, tracked)?.status).toBe("downloading");
   });
 
+  it("does not match a torrent with the same title but another hash", () => {
+    const other = "B".repeat(40);
+    const release = { title: "Game.v1.0-GROUP", link: `magnet:?xt=urn:btih:${other}` };
+    expect(findGrabbedRelease(release, tracked)).toBeNull();
+  });
+
+  it("falls back to the title when the tracked download has no torrent hash", () => {
+    const release = {
+      title: "Game.Update.v1.1-GROUP",
+      link: `magnet:?xt=urn:btih:${"C".repeat(40)}&dn=Game.Update`,
+    };
+    expect(findGrabbedRelease(release, tracked)?.status).toBe("downloading");
+  });
+
   it("is null for a release that was never grabbed", () => {
     const release = { title: "Game.v1.2-GROUP", link: "https://indexer.example/2.nzb" };
     expect(findGrabbedRelease(release, tracked)).toBeNull();

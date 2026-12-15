@@ -41,6 +41,14 @@ export function extractInfoHash(value: string | null | undefined): string | null
   return INFO_HASH.exec(query)?.[1]?.toUpperCase() ?? null;
 }
 
+const BARE_INFO_HASH = /^(?:[a-f0-9]{40}|[a-z2-7]{32})$/i;
+
+/** A tracked download's hash, upper-cased, when it is a torrent info hash (not a Usenet id). */
+function trackedInfoHash(downloadHash: string): string | null {
+  const trimmed = downloadHash.trim();
+  return BARE_INFO_HASH.test(trimmed) ? trimmed.toUpperCase() : null;
+}
+
 function normalizeReleaseTitle(title: string): string {
   return title.trim().toLowerCase();
 }
@@ -56,11 +64,12 @@ export function findGrabbedRelease<T extends TrackedRelease>(
 ): T | null {
   const hash = extractInfoHash(release.link) ?? extractInfoHash(release.guid);
   const title = normalizeReleaseTitle(release.title);
-  const matches = tracked.filter(
-    (download) =>
-      (hash !== null && download.downloadHash.toUpperCase() === hash) ||
-      normalizeReleaseTitle(download.downloadTitle) === title
-  );
+  const matches = tracked.filter((download) => {
+    const trackedHash = trackedInfoHash(download.downloadHash);
+    // Two torrents with the same title but different hashes are different releases.
+    if (hash !== null && trackedHash !== null) return trackedHash === hash;
+    return normalizeReleaseTitle(download.downloadTitle) === title;
+  });
   return matches.reduce<T | null>(
     (best, download) =>
       best === null ||

@@ -79,6 +79,7 @@ import {
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
 import { cn, copyToClipboard, safeUrl, isDiscoveryId, mapGameToInsertGame } from "@/lib/utils";
+import { getSocket } from "@/lib/socket";
 import {
   type Game,
   type Indexer,
@@ -491,6 +492,21 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
     queryKey: [`/api/games/${trackedGameId}/downloads`],
     enabled: open && trackedGameId !== null,
   });
+  // The dialog also opens from game cards, without the details page's listener: follow the
+  // download status pushed by the server here too, so a marker doesn't stay on "Downloading".
+  useEffect(() => {
+    if (!open || trackedGameId === null) return;
+    const socket = getSocket();
+    const handler = (gameId: string) => {
+      if (gameId === trackedGameId) {
+        queryClient.invalidateQueries({ queryKey: [`/api/games/${trackedGameId}/downloads`] });
+      }
+    };
+    socket.on("downloadUpdate", handler);
+    return () => {
+      socket.off("downloadUpdate", handler);
+    };
+  }, [open, trackedGameId, queryClient]);
   // The markers are an extra: an unexpected response must not break the results.
   const trackedReleases = Array.isArray(trackedData) ? trackedData : NO_TRACKED_RELEASES;
   const installedVersion = game?.installedVersion;

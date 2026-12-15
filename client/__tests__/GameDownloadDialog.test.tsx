@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import React from "react";
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import GameDownloadDialog from "../src/components/GameDownloadDialog";
@@ -32,6 +32,16 @@ vi.mock("@/lib/queryClient", () => ({
     if (!res.ok) throw new Error("Request failed");
     return res;
   },
+}));
+
+// Socket handlers the dialog registers, so a test can push a server event to them.
+const socketHandlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => void>());
+vi.mock("@/lib/socket", () => ({
+  getSocket: () => ({
+    on: (event: string, handler: (...args: unknown[]) => void) =>
+      socketHandlers.set(event, handler),
+    off: (event: string) => socketHandlers.delete(event),
+  }),
 }));
 
 // Mocking external dependencies
@@ -529,6 +539,23 @@ describe("GameDownloadDialog", () => {
         })
       );
     });
+  });
+
+  it("refetches the game's tracked downloads when the server reports a download update", async () => {
+    renderComponent();
+    await waitFor(() => expect(socketHandlers.has("downloadUpdate")).toBe(true));
+
+    const trackedCalls = () =>
+      vi
+        .mocked(globalThis.fetch)
+        .mock.calls.filter(([url]) =>
+          getRequestUrl(url).includes(`/api/games/${mockGame.id}/downloads`)
+        ).length;
+    await waitFor(() => expect(trackedCalls()).toBe(1));
+
+    act(() => socketHandlers.get("downloadUpdate")?.("another-game"));
+    act(() => socketHandlers.get("downloadUpdate")?.(mockGame.id));
+    await waitFor(() => expect(trackedCalls()).toBe(2));
   });
 
   it("keeps dialog open and shows toast after successful download", async () => {

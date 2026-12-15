@@ -27,7 +27,7 @@ export interface TaskDefinition {
   intervalMs: number;
   /** Run once shortly after startup, before the first interval elapses. */
   runOnStartup?: boolean;
-  run: () => Promise<unknown>;
+  run: (trigger?: TaskTrigger) => Promise<unknown>;
 }
 
 export interface TaskStatus {
@@ -175,7 +175,7 @@ export async function executeTask(
 
   const startedAt = entry.state.lastStartedAt;
   try {
-    const outcome = await entry.def.run();
+    const outcome = await entry.def.run(trigger);
     if (isTaskSkipOutcome(outcome)) {
       entry.state.lastResult = "skipped";
       entry.state.lastMessage = outcome.message.slice(0, MAX_ERROR_LENGTH);

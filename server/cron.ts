@@ -31,6 +31,11 @@ import { runScheduledSteamPlaytimeSync } from "./steam-playtime.js";
 import { runScheduledSteamAchievementsSync } from "./steam-achievements.js";
 import { runScheduledRommSync } from "./romm-sync.js";
 import { runScheduledLibraryRescan, LIBRARY_RESCAN_TICK_MS } from "./library-rescan.js";
+import {
+  runIntegrityCheck,
+  runScheduledIntegrityCheck,
+  INTEGRITY_TICK_MS,
+} from "./integrity-checker.js";
 import { appriseClient } from "./apprise.js";
 import { emitWebhookEvent, purgeWebhookDeliveries } from "./webhooks.js";
 import { importManager } from "./services/index.js";
@@ -906,6 +911,25 @@ function registerCronTasks(): void {
       runOnStartup: true,
       run: async () => {
         await runScheduledLibraryRescan();
+      },
+    },
+    {
+      name: "integrity-check",
+      title: "Library integrity check",
+      description:
+        "Verify the files of every game against their SFV/MD5/SHA256 file or a recorded checksum, at the interval set in Library Import (off by default).",
+      intervalMs: INTEGRITY_TICK_MS,
+      run: async (trigger) => {
+        // "Run now" always runs; the schedule honours the configured interval.
+        if (trigger === "manual") {
+          const result = await runIntegrityCheck();
+          if (result === null) return { skipped: true, message: "A check is already running" };
+          return undefined;
+        }
+        if (!(await runScheduledIntegrityCheck())) {
+          return { skipped: true, message: "Not due yet, or the schedule is off" };
+        }
+        return undefined;
       },
     },
     {

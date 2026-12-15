@@ -521,6 +521,43 @@ describe.each(activeTestDialects())("storage behaviour on %s", (dialect) => {
       expect(stored).toMatchObject({ category: "dlc", categoryOverridden: true });
     });
 
+    it("upserts one integrity row per game file and cascades it away with the file", async () => {
+      const [user] = await storage().getAllUsers();
+      const [game] = await storage().getUserGames(user.id);
+      const file = await storage().addGameFile({
+        gameId: game.id,
+        downloadId: null,
+        originalName: "Game.iso",
+        storedName: "Game.iso",
+        category: "main",
+        filePath: "/library/Game/Game.iso",
+        fileSize: 1,
+      });
+      const row = {
+        gameFileId: file.id,
+        gameId: game.id,
+        status: "ok" as const,
+        source: "baseline" as const,
+        checksum: "abc",
+        sizeBytes: 9_663_676_416,
+        mtimeMs: 1_796_580_189_240,
+        detail: null,
+        checkedAt: new Date(1_796_580_189_240),
+      };
+      await storage().upsertFileIntegrity(row);
+      await storage().upsertFileIntegrity({ ...row, status: "corrupt", detail: "changed" });
+      const stored = await storage().getFileIntegrity(game.id);
+      expect(stored).toHaveLength(1);
+      expect(stored[0]).toMatchObject({
+        status: "corrupt",
+        sizeBytes: 9_663_676_416,
+        mtimeMs: 1_796_580_189_240,
+      });
+      expect(stored[0]?.checkedAt.getTime()).toBe(1_796_580_189_240);
+      await storage().removeGameFile(file.id);
+      expect(await storage().getFileIntegrity(game.id)).toHaveLength(0);
+    });
+
     it("resolves a concurrent claim-race unique conflict the same way on both dialects", async () => {
       const [user] = await storage().getAllUsers();
       const [game] = await storage().getUserGames(user.id);

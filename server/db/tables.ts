@@ -29,6 +29,7 @@ export const {
   downloaders,
   gameDownloads,
   gameFiles,
+  fileIntegrity,
   games,
   gameJournalEntries,
   gameMilestones,

@@ -57,3 +57,5 @@ when using a configuration key). See the
 options of your service, including Telegram. A preview also depends on whether
 the service can access the linked page; an authenticated Questarr page will not
 necessarily produce a public preview. The link itself remains usable after login.
+
+Library integrity problems (corrupted, incomplete or missing game files) use their own _Library Integrity Problem_ event; see [INTEGRITY.md](INTEGRITY.md).

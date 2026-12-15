@@ -1,3 +1,4 @@
+import { LibraryIntegrityCard } from "@/components/LibraryIntegrityCard";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { SteamLibraryImport } from "@/components/SteamLibraryImport";
 import { SteamPlaytimeSync } from "@/components/SteamPlaytimeSync";
@@ -124,6 +125,7 @@ const NOTIFICATION_EVENT_ROWS: { key: NotificationEvent; label: string; group: s
   { key: "steamSync", label: "Steam Wishlist Synced", group: "integrations" },
   { key: "achievementUnlocked", label: "Achievements Unlocked", group: "integrations" },
   { key: "errorDetected", label: "Error Detected", group: "system" },
+  { key: "libraryIntegrity", label: "Library Integrity Problem", group: "library" },
 ];
 
 function isHttpUrl(value: string): boolean {
@@ -2937,6 +2939,7 @@ export default function SettingsPage() {
                     </div>
                   )}
               </div>
+              <LibraryIntegrityCard />
             </CardContent>
           </Card>
 

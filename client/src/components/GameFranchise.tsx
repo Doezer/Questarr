@@ -139,7 +139,11 @@ export default function GameFranchise({ igdbId }: GameFranchiseProps) {
       queryClient.invalidateQueries({ queryKey: ["/api/games"] });
       const where = status === "wanted" ? "your wishlist" : "your library";
       if (skipped > 0) {
-        toast({ description: `Added ${added} to ${where}; ${skipped} not added (cancelled)` });
+        const failedPart = failed > 0 ? `${failed} failed, ` : "";
+        toast({
+          description: `Added ${added} to ${where}; ${failedPart}${skipped} not added (cancelled)`,
+          variant: failed > 0 ? "destructive" : undefined,
+        });
         return;
       }
       if (failed > 0) {

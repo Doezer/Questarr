@@ -241,6 +241,45 @@ export class TransmissionClient implements DownloaderClient {
     }
   }
 
+  /** Download directory, label and priority options of an add request. */
+  private applyAddOptions(args: TransmissionAddArguments, request: DownloadRequest): void {
+    // Handle download path with category subdirectory
+    let downloadPath = request.downloadPath || this.downloader.downloadPath;
+    const category = request.category || this.downloader.category;
+
+    if (downloadPath && category) {
+      // Transmission doesn't have native category support, but we can create subdirectories
+      downloadPath = `${downloadPath}/${category}`;
+    }
+    if (downloadPath) args["download-dir"] = downloadPath;
+
+    // Add label/category if supported (Transmission 2.8+)
+    if (category) args["labels"] = [category];
+
+    if (request.priority) {
+      args["priority-high"] = request.priority > 3;
+      args["priority-low"] = request.priority < 2;
+    }
+  }
+
+  /** The torrent hash, fetched separately when an older Transmission omits it from the reply. */
+  private async resolveAddedHash(torrent: TransmissionAddedTorrent): Promise<string | undefined> {
+    if (torrent.hashString || !torrent.id) return torrent.hashString;
+    try {
+      const details = await this.makeRequest("torrent-get", {
+        ids: [torrent.id],
+        fields: ["hashString"],
+      });
+      return details.arguments.torrents?.[0]?.hashString;
+    } catch (error) {
+      downloadersLogger.warn(
+        { error, torrentId: torrent.id },
+        "Failed to fetch hashString for new download"
+      );
+      return undefined;
+    }
+  }
+
   async addDownload(
     request: DownloadRequest
   ): Promise<{ success: boolean; id?: string; message: string }> {
@@ -251,51 +290,13 @@ export class TransmissionClient implements DownloaderClient {
       if ("blocked" in source) return { success: false, message: source.blocked };
       Object.assign(args, source);
 
-      // Handle download path with category subdirectory
-      let downloadPath = request.downloadPath || this.downloader.downloadPath;
-      const category = request.category || this.downloader.category;
-
-      if (downloadPath && category) {
-        // Transmission doesn't have native category support, but we can create subdirectories
-        downloadPath = `${downloadPath}/${category}`;
-      }
-
-      if (downloadPath) {
-        args["download-dir"] = downloadPath;
-      }
-
-      // Add label/category if supported (Transmission 2.8+)
-      if (category) {
-        args["labels"] = [category];
-      }
-
-      if (request.priority) {
-        args["priority-high"] = request.priority > 3;
-        args["priority-low"] = request.priority < 2;
-      }
+      this.applyAddOptions(args, request);
 
       const response = await this.makeRequest("torrent-add", args);
 
       if (response.arguments["torrent-added"]) {
         const torrent = response.arguments["torrent-added"];
-        let id = torrent.hashString;
-
-        // If hashString is missing (older Transmission versions), try to fetch it
-        if (!id && torrent.id) {
-          try {
-            const details = await this.makeRequest("torrent-get", {
-              ids: [torrent.id],
-              fields: ["hashString"],
-            });
-            id = details.arguments.torrents?.[0]?.hashString;
-          } catch (error) {
-            downloadersLogger.warn(
-              { error, torrentId: torrent.id },
-              "Failed to fetch hashString for new download"
-            );
-          }
-        }
-
+        const id = await this.resolveAddedHash(torrent);
         const resolvedId = id || torrent.id?.toString();
         return {
           success: true,
@@ -551,79 +552,69 @@ export class TransmissionClient implements DownloaderClient {
     };
   }
 
+  private mapFiles(torrent: TransmissionTorrent): DownloadFile[] {
+    const files: DownloadFile[] = [];
+    if (!torrent.files || !torrent.fileStats) return files;
+    for (let i = 0; i < torrent.files.length; i++) {
+      const file = torrent.files[i];
+      const stats = torrent.fileStats[i];
+      if (!file || !stats) continue;
+
+      // Transmission priority: -1=low, 0=normal, 1=high
+      // If file is not wanted, mark as 'off'
+      let priority: DownloadFile["priority"] = "normal";
+      if (!stats.wanted) {
+        priority = "off";
+      } else if (stats.priority === -1) {
+        priority = "low";
+      } else if (stats.priority === 1) {
+        priority = "high";
+      }
+
+      files.push({
+        name: file.name,
+        size: file.length,
+        progress: file.length > 0 ? Math.round((stats.bytesCompleted / file.length) * 100) : 0,
+        priority,
+        wanted: stats.wanted,
+      });
+    }
+    return files;
+  }
+
+  private mapTrackers(torrent: TransmissionTorrent): DownloadTracker[] {
+    const toIso = (seconds: number | undefined) =>
+      seconds && seconds > 0 ? new Date(seconds * 1000).toISOString() : undefined;
+    return (torrent.trackerStats ?? []).map((tracker) => {
+      const failed = !!tracker.lastAnnounceResult && tracker.lastAnnounceResult !== "Success";
+      // Transmission tracker status: 0=inactive, 1=waiting, 2=queued, 3=active
+      let status: DownloadTracker["status"] = "inactive";
+      if (tracker.lastAnnounceSucceeded) {
+        status = "working";
+      } else if (!tracker.isBackup) {
+        // A backup tracker stays inactive.
+        if (failed) status = "error";
+        else if (tracker.announceState === 1 || tracker.announceState === 2) status = "updating";
+      }
+      return {
+        url: tracker.announce,
+        tier: tracker.tier,
+        status,
+        seeders: tracker.seederCount >= 0 ? tracker.seederCount : undefined,
+        leechers: tracker.leecherCount >= 0 ? tracker.leecherCount : undefined,
+        lastAnnounce: toIso(tracker.lastAnnounceTime),
+        nextAnnounce: toIso(tracker.nextAnnounceTime),
+        error: failed ? tracker.lastAnnounceResult : undefined,
+      };
+    });
+  }
+
   private mapTransmissionDetails(torrent: TransmissionTorrent): DownloadDetails {
     // Get base status first
     const baseStatus = this.mapTransmissionStatus(torrent);
 
-    // Map files
-    const files: DownloadFile[] = [];
-    if (torrent.files && torrent.fileStats) {
-      for (let i = 0; i < torrent.files.length; i++) {
-        const file = torrent.files[i];
-        const stats = torrent.fileStats[i];
-        if (!file || !stats) continue;
-
-        // Transmission priority: -1=low, 0=normal, 1=high
-        // If file is not wanted, mark as 'off'
-        let priority: DownloadFile["priority"] = "normal";
-        if (!stats.wanted) {
-          priority = "off";
-        } else if (stats.priority === -1) {
-          priority = "low";
-        } else if (stats.priority === 1) {
-          priority = "high";
-        }
-
-        const fileProgress =
-          file.length > 0 ? Math.round((stats.bytesCompleted / file.length) * 100) : 0;
-
-        files.push({
-          name: file.name,
-          size: file.length,
-          progress: fileProgress,
-          priority,
-          wanted: stats.wanted,
-        });
-      }
-    }
-
-    // Map trackers
-    const trackers: DownloadTracker[] = [];
-    if (torrent.trackerStats) {
-      for (const tracker of torrent.trackerStats) {
-        // Transmission tracker status: 0=inactive, 1=waiting, 2=queued, 3=active
-        let trackerStatus: DownloadTracker["status"] = "inactive";
-        if (tracker.lastAnnounceSucceeded) {
-          trackerStatus = "working";
-        } else if (tracker.isBackup) {
-          trackerStatus = "inactive";
-        } else if (tracker.lastAnnounceResult && tracker.lastAnnounceResult !== "Success") {
-          trackerStatus = "error";
-        } else if (tracker.announceState === 1 || tracker.announceState === 2) {
-          trackerStatus = "updating";
-        }
-
-        trackers.push({
-          url: tracker.announce,
-          tier: tracker.tier,
-          status: trackerStatus,
-          seeders: tracker.seederCount >= 0 ? tracker.seederCount : undefined,
-          leechers: tracker.leecherCount >= 0 ? tracker.leecherCount : undefined,
-          lastAnnounce:
-            tracker.lastAnnounceTime > 0
-              ? new Date(tracker.lastAnnounceTime * 1000).toISOString()
-              : undefined,
-          nextAnnounce:
-            tracker.nextAnnounceTime && tracker.nextAnnounceTime > 0
-              ? new Date(tracker.nextAnnounceTime * 1000).toISOString()
-              : undefined,
-          error:
-            tracker.lastAnnounceResult && tracker.lastAnnounceResult !== "Success"
-              ? tracker.lastAnnounceResult
-              : undefined,
-        });
-      }
-    }
+    const files = this.mapFiles(torrent);
+    const trackers = this.mapTrackers(torrent);
 
     return {
       ...baseStatus,

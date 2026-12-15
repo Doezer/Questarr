@@ -16,7 +16,7 @@ Open **Wishlist** and choose **Import**. The dialog has two tabs.
 2. In the **GOG profile** tab, type your GOG username and choose **Import GOG wishlist**.
 
 Questarr remembers the username in your browser (not on the server), so the next import is one click.
-GOG documents no wishlist API, so this reads the public page, at most 20 pages of it. Titles beyond that are not retrieved, even by importing again: paste them in the **Paste or file** tab. If GOG changes the page, the import fails (for example with "GOG wishlist page has no data") and the paste tab still works. A profile that does not exist, or whose wishlist is
+GOG documents no wishlist API, so this reads the public page, at most 20 pages of it. Titles beyond that are not retrieved, even by importing again: paste them in the **Paste or file** tab. Each import also adds at most 200 games that are not in your library yet; when the result reports remaining titles, run the import again. If GOG changes the page, the import fails (for example with "GOG wishlist page has no data") and the paste tab still works. A profile that does not exist, or whose wishlist is
 empty or private, gives a "not found" message.
 
 ## Paste or file
@@ -26,7 +26,7 @@ Epic Games and most other stores have no public wishlist. Copy the titles from y
 1. Open the **Paste or file** tab and pick the **Store** (GOG, Epic Games or Other). GOG and Epic are recorded as the
    source of each new game; **Other** is recorded as `api`.
 2. Paste one title per line, or choose **Or load a .txt / .csv file**. In a CSV file, Questarr reads the first column of each
-   row and skips a header row such as `Title` or `Name`.
+   row and skips a header row only when its first cell is `Title`, `Name`, `Game`, `Games` or `Product`. Remove any other header (for example `Game Title`) before importing.
 3. Choose the import button. Up to 200 titles at a time.
 
 ## What happens to each title

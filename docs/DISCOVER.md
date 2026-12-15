@@ -22,18 +22,18 @@ IGDB game modes (single player, co-op, multiplayer...) are shown on each game. Y
 
 The **Library** filter panel has a **Linux** select, and **Wishlist** and **Discover** have a compact one. Questarr reads the platforms IGDB lists for each game:
 
-- **Native Linux only** keeps games IGDB lists for Linux or SteamOS.
+- **Native Linux only** keeps games IGDB lists for Linux or SteamOS. Games with no platform data are hidden.
 - **Native Linux or unknown** also keeps games with no platform data, and hides only the games IGDB lists for other platforms.
-- **Native or Proton-playable** also keeps games that run through Proton: ProtonDB Platinum or Gold, or Steam Deck Verified or Playable. It uses the compatibility data below.
+- **Native or Proton-playable** also keeps games that run through Proton: ProtonDB Platinum or Gold, or Steam Deck Verified or Playable. It uses the compatibility data below. A game with no platform data is kept only if it has no ProtonDB or Steam Deck data yet; with data that falls short (for example ProtonDB Silver) it is hidden.
 - **Any platform support** (the default) turns the filter off.
 
-A game with no platform data is never treated as incompatible. Wishlist and Discover remember your choice in the browser.
+Wishlist and Discover remember your choice in the browser.
 
 ### Proton and Steam Deck compatibility
 
 For games with a Steam app id, Questarr looks up the ProtonDB tier and the Steam Deck status in a daily task (each game is refreshed after 14 days). A game's page shows **Native Linux**, ProtonDB and Deck badges, with a button to check again right away. If ProtonDB or Steam cannot be reached, the data already stored is kept. Discover results use the data stored for games you already track; other games show native support only.
 
-To skip games that cannot run on Linux during auto-search, set **Linux compatibility** in the **Auto-Search & Download** settings to **Skip games without native Linux support** or **Skip games that are neither native nor Proton-playable**. Games with no platform data are never skipped.
+To skip games that cannot run on Linux during auto-search, set **Linux compatibility** in the **Auto-Search & Download** settings to **Skip games without native Linux support** or **Skip games that are neither native nor Proton-playable**. **Skip games without native Linux support** keeps games with no platform data (it skips only games IGDB lists for other platforms). **Skip games that are neither native nor Proton-playable** follows the **Native or Proton-playable** rules above.
 
 ## Same franchise
 

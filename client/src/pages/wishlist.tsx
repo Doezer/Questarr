@@ -118,6 +118,7 @@ export default function WishlistPage() {
     downloadSummaries,
     searchQuery,
     linuxFilter,
+    showUnreleased,
   ]);
 
   // 笞｡ Bolt: Memoize the sorted arrays to prevent re-sorting on every render

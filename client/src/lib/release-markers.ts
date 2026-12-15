@@ -61,11 +61,13 @@ export function findGrabbedRelease<T extends TrackedRelease>(
       (hash !== null && download.downloadHash.toUpperCase() === hash) ||
       normalizeReleaseTitle(download.downloadTitle) === title
   );
-  if (matches.length === 0) return null;
-  return matches.reduce((best, download) =>
-    STATE_RANK[grabbedState(download.status)] > STATE_RANK[grabbedState(best.status)]
-      ? download
-      : best
+  return matches.reduce<T | null>(
+    (best, download) =>
+      best === null ||
+      STATE_RANK[grabbedState(download.status)] > STATE_RANK[grabbedState(best.status)]
+        ? download
+        : best,
+    null
   );
 }
 

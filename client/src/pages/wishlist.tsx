@@ -1,6 +1,7 @@
 ﻿import React, { useMemo, useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Star, Eye, EyeOff } from "lucide-react";
+import { Star, Eye, EyeOff, Download } from "lucide-react";
+import WishlistImportDialog from "@/components/WishlistImportDialog";
 import GameStatusGrid from "@/components/GameStatusGrid";
 import { type Game } from "@shared/schema";
 import { useHiddenMutation } from "@/hooks/use-hidden-mutation";
@@ -58,6 +59,7 @@ export default function WishlistPage() {
   const downloadSummaries = useDownloadSummary();
   const [showSearchResultsOnly, setShowSearchResultsOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
   const { gridColumns: safeGridColumns, handleGridColumnsChange } =
     useGridColumns("wishlistGridColumns");
 
@@ -338,10 +340,21 @@ export default function WishlistPage() {
           onSearchChange={setSearchQuery}
           searchPlaceholder="Filter wishlist..."
           actions={
-            <GridColumnsControl
-              columns={safeGridColumns}
-              onColumnsChange={handleGridColumnsChange}
-            />
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5"
+                onClick={() => setImportOpen(true)}
+              >
+                <Download className="h-3.5 w-3.5" />
+                Import
+              </Button>
+              <GridColumnsControl
+                columns={safeGridColumns}
+                onColumnsChange={handleGridColumnsChange}
+              />
+            </>
           }
           filterPills={
             <>
@@ -378,6 +391,7 @@ export default function WishlistPage() {
 
         {wishlistContent}
       </div>
+      <WishlistImportDialog open={importOpen} onOpenChange={setImportOpen} />
     </div>
   );
 }

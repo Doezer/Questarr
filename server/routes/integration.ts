@@ -8,11 +8,17 @@ import { seerrngRouter } from "./seerrng.js";
 import { routesLogger as logger } from "../logger.js";
 import { normalizeTitle } from "../../shared/title-utils.js";
 import { quickAddGameByTitle } from "../game-quick-add.js";
+import {
+  buildKnownLibrary,
+  importLibraryEntry,
+  importWishlist,
+  WISHLIST_STORES,
+  type LibraryImportResult,
+} from "../library-import.js";
 import { notifyUser } from "../socket.js";
 import { recordPlayniteSync, recordPlayniteSyncError } from "../playnite-sync-state.js";
 import {
   decidePlayStatus,
-  libraryTitlesAgree,
   mapPlayniteStatus,
   MIN_PLAYTIME_IMPORT_MINUTES,
   normalizedTitlesAgree,
@@ -791,56 +797,6 @@ const importSchema = z.object({
     .max(MAX_IMPORT_GAMES),
 });
 
-type LibraryImportResult = {
-  externalId?: string | undefined;
-  title: string;
-  result: "added" | "existing" | "not_found";
-  gameId?: string;
-};
-type KnownLibrary = { byTitle: Set<string>; bySteam: Set<number> };
-
-function buildKnownLibrary(library: Game[]): KnownLibrary {
-  const known: KnownLibrary = { byTitle: new Set(), bySteam: new Set() };
-  for (const g of library) {
-    const key = normalizeTitle(g.title);
-    if (key) known.byTitle.add(key);
-    if (g.steamAppId) known.bySteam.add(g.steamAppId);
-  }
-  return known;
-}
-
-type ImportTarget = { status: "owned" | "wanted"; source?: string };
-
-async function importLibraryEntry(
-  entry: { title: string; steamAppId?: number | undefined; platform?: string | undefined },
-  known: KnownLibrary,
-  userId: string,
-  target?: ImportTarget
-): Promise<Omit<LibraryImportResult, "externalId" | "title">> {
-  const key = normalizeTitle(entry.title);
-  if (
-    (entry.steamAppId && known.bySteam.has(entry.steamAppId)) ||
-    (key && known.byTitle.has(key))
-  ) {
-    return { result: "existing" };
-  }
-
-  const syncSource = toSyncSource(entry.platform);
-  const result = await quickAddGameByTitle(userId, entry.title, {
-    status: target?.status ?? "owned",
-    source: target?.source ?? (syncSource === "playnite" ? "api" : syncSource),
-    acceptMatch: (matched) => libraryTitlesAgree(entry.title, matched),
-  });
-  if (result.outcome === "not_found") return { result: "not_found" };
-
-  const gameKey = normalizeTitle(result.game.title);
-  if (gameKey) known.byTitle.add(gameKey);
-  if (key) known.byTitle.add(key);
-  if (result.outcome === "duplicate") return { result: "existing", gameId: result.game.id };
-  notifyUser("gameUpdated", result.game.id, userId);
-  return { result: "added", gameId: result.game.id };
-}
-
 integrationRouter.post(
   "/library/import",
   requireScope("library:write"),
@@ -883,12 +839,8 @@ integrationRouter.post(
 );
 
 // ── Import a store wishlist as wanted games ──────────────────────────────────
-// Same matching as the library import, but a new game is added as "wanted" and a game Questarr
-// already holds is left exactly as it is, whatever its status: a wishlist never overwrites a status
-// set by hand or by a sync. Wishlist entries are never removed here, since the remote list is only
-// one of the places a tracked game can come from. A game wishlisted on two stores resolves to one
-// game, because the second entry finds the first one.
-const WISHLIST_STORES = ["gog", "epic", "other"] as const;
+// Same matching as the library import, but a new game is added as "wanted" and an existing one is
+// never touched (see importWishlist).
 const wishlistImportSchema = z.object({
   store: z.enum(WISHLIST_STORES),
   games: z
@@ -915,23 +867,7 @@ integrationRouter.post(
       }
       const { store, games: incoming } = parsed.data;
       const userId = req.user!.id;
-
-      const library = await storage.getUserGames(userId, true);
-      const known = buildKnownLibrary(library);
-      const counts = { added: 0, existing: 0, notFound: 0 };
-      const results: LibraryImportResult[] = [];
-
-      for (const entry of incoming) {
-        const outcome = await importLibraryEntry(entry, known, userId, {
-          status: "wanted",
-          source: store === "other" ? "api" : store,
-        });
-        if (outcome.result === "added") counts.added += 1;
-        else if (outcome.result === "existing") counts.existing += 1;
-        else counts.notFound += 1;
-        results.push({ externalId: entry.externalId, title: entry.title, ...outcome });
-      }
-
+      const { counts, results } = await importWishlist(userId, store, incoming);
       logger.info(
         { userId, store, received: incoming.length, ...counts },
         "Wishlist import received through the integration API"

@@ -884,7 +884,9 @@ export default function Library() {
               (showSearchResultsOnly &&
                 hideOwnedInHasResults &&
                 games.some((g) => g.status === "owned"));
-            const hasSearchQuery = debouncedSearchQuery.trim();
+            // The server already narrowed `games` to the search, so any result means the game
+            // exists and a filter hides it: offer filter guidance, not the add prompt.
+            const hasSearchQuery = debouncedSearchQuery.trim() && games.length === 0;
 
             if (hasActiveFilters) {
               return hasSearchQuery ? (

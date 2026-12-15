@@ -91,15 +91,17 @@ export default function WishlistPage() {
       if (!matchesLinuxFilter(game.platforms, linuxFilter)) continue;
       if (searchQuery && !game.title.toLowerCase().includes(lowercaseQuery)) continue;
 
-      count++;
-
-      // Bucketize
+      // Bucketize. Only games that can render count, so hidden unreleased games never
+      // suppress the empty state.
       if (!game.releaseDate) {
         tba.push(game);
+        if (showUnreleased) count++;
       } else if (game.releaseDate <= nowStr) {
         released.push(game);
+        count++;
       } else {
         upcoming.push(game);
+        if (showUnreleased) count++;
       }
     }
 
@@ -199,7 +201,9 @@ export default function WishlistPage() {
     if (linuxFilter !== "all") {
       return {
         title: "No games match the Linux filter",
-        description: "Choose 'Any platform support' to see games regardless of Linux support.",
+        description: showUnreleased
+          ? "Choose 'Any platform support' to see games regardless of Linux support."
+          : "Choose 'Any platform support' and enable 'Unreleased' to see every game on your wishlist.",
       };
     }
 

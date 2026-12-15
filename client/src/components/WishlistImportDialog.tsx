@@ -25,6 +25,8 @@ interface ImportSummary {
   added: number;
   existing: number;
   notFound: number;
+  truncated?: boolean;
+  totalOnWishlist?: number;
 }
 
 const STORE_LABELS: Record<Store, string> = { gog: "GOG", epic: "Epic Games", other: "Other" };
@@ -182,6 +184,13 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
         {result && (
           <p role="status" className="text-sm">
             {result.received} received: {summaryText(result)}.
+            {result.truncated && (
+              <>
+                {" "}
+                Only the first {result.received} of {result.totalOnWishlist} wishlist games were
+                imported; run it again to continue.
+              </>
+            )}
           </p>
         )}
         <DialogFooter>

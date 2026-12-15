@@ -6,6 +6,13 @@ describe("parseWishlistText", () => {
     expect(parseWishlistText("Hades\n\n  Celeste \r\nHades\n")).toEqual(["Hades", "Celeste"]);
   });
 
+  it("keeps commas in a plain list of titles", () => {
+    expect(parseWishlistText("Warhammer 40,000: Darktide\nHello, Neighbor")).toEqual([
+      "Warhammer 40,000: Darktide",
+      "Hello, Neighbor",
+    ]);
+  });
+
   it("takes the first CSV column and skips a header row", () => {
     expect(parseWishlistText('Title,Price\n"Hades, Definitive",20\nCeleste,10')).toEqual([
       "Hades, Definitive",

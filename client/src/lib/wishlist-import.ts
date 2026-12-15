@@ -18,15 +18,20 @@ function firstField(line: string): string {
 }
 
 /**
- * Turns pasted text or a CSV/TXT file into game titles: one per line, the first column of a CSV, a
- * leading header line dropped, blanks and duplicates removed.
+ * Turns pasted text or a CSV/TXT file into game titles: one per line, blanks and duplicates removed.
+ * A plain list keeps each line whole, because titles contain commas ("Hello, Neighbor"). Only text
+ * that opens with a CSV header row ("Title,Price") is read as CSV: first column of each row, header
+ * dropped. A line that starts with a double quote is also read as a quoted CSV field.
  */
 export function parseWishlistText(text: string): string[] {
   const lines = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
-  const titles = lines.map((l) => (l.includes(",") || l.startsWith('"') ? firstField(l) : l));
-  if (titles[0] && HEADER_WORDS.has(titles[0].toLowerCase())) titles.shift();
+  const first = lines[0];
+  const hasHeader =
+    first !== undefined && first.includes(",") && HEADER_WORDS.has(firstField(first).toLowerCase());
+  const titles = lines.map((l) => (hasHeader || l.startsWith('"') ? firstField(l) : l));
+  if (hasHeader) titles.shift();
   return [...new Set(titles.filter(Boolean))];
 }

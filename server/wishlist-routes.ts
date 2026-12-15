@@ -51,7 +51,9 @@ router.post("/api/wishlist/gog/sync", authenticateToken, igdbRateLimiter, async 
   const parsed = gogSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "A GOG username is required" });
   try {
-    const titles = await fetchGogWishlist(parsed.data.username);
+    const all = await fetchGogWishlist(parsed.data.username);
+    // Every title costs an IGDB lookup, so one request stays as bounded as a pasted list.
+    const titles = all.slice(0, MAX_PASTED_TITLES);
     if (titles.length === 0) {
       return res.status(404).json({
         error: "No games found. The wishlist is empty, or the profile or wishlist is not public.",
@@ -62,7 +64,14 @@ router.post("/api/wishlist/gog/sync", authenticateToken, igdbRateLimiter, async 
       "gog",
       titles.map((title) => ({ title }))
     );
-    return res.json({ store: "gog", received: titles.length, ...counts, results });
+    return res.json({
+      store: "gog",
+      received: titles.length,
+      truncated: all.length > titles.length,
+      totalOnWishlist: all.length,
+      ...counts,
+      results,
+    });
   } catch (error) {
     if (error instanceof GogWishlistError) {
       return res.status(GOG_ERROR_STATUS[error.code]).json({ error: error.message });

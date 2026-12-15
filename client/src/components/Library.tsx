@@ -341,7 +341,7 @@ export default function Library() {
       if (hideShelvedByDefault && statusFilter === "all" && game.status === "shelved") return false;
       if (genreFilter !== "all" && !game.genres?.includes(genreFilter)) return false;
       if (platformFilter !== "all" && !game.platforms?.includes(platformFilter)) return false;
-      if (!matchesLinuxFilter(game.platforms, linuxFilter)) return false;
+      if (!matchesLinuxFilter(game, linuxFilter)) return false;
       if (showSearchResultsOnly && !game.searchResultsAvailable) return false;
       // Owned games are skipped by the Has Results filter by default (you
       // already own them), unless the user explicitly filters by Owned status.

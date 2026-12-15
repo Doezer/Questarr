@@ -26,7 +26,9 @@ export function pickIgdbMatch(game: ItchOwnedGame, candidates: IGDBGame[]): IGDB
   const wanted = wholeTitleKey(game.title);
   const gap = (candidate: IGDBGame) => {
     const year = yearOf(candidate);
-    return game.year === undefined || year === null ? 0 : Math.abs(year - game.year);
+    if (game.year === undefined) return 0;
+    // An undated candidate is allowed but never preferred over a dated one.
+    return year === null ? 1 : Math.abs(year - game.year);
   };
   const exact = candidates
     .filter((candidate) => wholeTitleKey(candidate.name) === wanted && gap(candidate) <= 1)

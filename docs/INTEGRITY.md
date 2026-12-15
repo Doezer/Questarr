@@ -3,7 +3,7 @@
 Questarr can verify the files of every game in your library and warn you about silent corruption
 (bit rot) and incomplete archives. It reads the files itself and never changes them.
 
-Turn it on in **Settings > Library > Check File Integrity**. The automatic check is off by
+Turn it on in **Settings > System > Maintenance > Check File Integrity**. The automatic check is off by
 default; **Check Now** runs one on demand.
 
 ## What is verified

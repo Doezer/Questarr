@@ -37,12 +37,12 @@ const HEX_LENGTH: Record<number, ChecksumAlgorithm> = {
 const MAX_CHECKSUM_FILE_BYTES = 4 * 1024 * 1024;
 
 function normaliseName(name: string): string {
-  return name.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+  return name.replace(/\\/g, "/").replace(/^\.\//, "");
 }
 
 /**
  * Parses an SFV file (`name CRC32`, `;` comments) or an md5sum / sha1sum / sha256sum style
- * file (`digest *name` or `digest  name`). Returns lower-cased file name -> digest. Entries
+ * file (`digest *name` or `digest  name`). Returns file name (case kept) -> digest. Entries
  * with a digest length that does not fit the file's algorithm are skipped.
  */
 export function parseChecksumFile(
@@ -54,12 +54,14 @@ export function parseChecksumFile(
     const line = rawLine.trim();
     if (!line || line.startsWith(";") || line.startsWith("#")) continue;
     if (algorithm === "crc32") {
-      const match = /^(.+?)\s+([0-9a-fA-F]{8})$/.exec(line);
-      if (match?.[1] && match[2]) {
-        entries.set(normaliseName(match[1].replace(/^"|"$/g, "")), {
-          algorithm: "crc32",
-          digest: match[2].toLowerCase(),
-        });
+      // The CRC is the last 8 hex digits, preceded by whitespace; slicing keeps this linear.
+      const digest = line.slice(-8);
+      const name = line.slice(0, -8);
+      if (/^[0-9a-fA-F]{8}$/.test(digest) && /\s$/.test(name)) {
+        const trimmed = name.trim().replace(/^"|"$/g, "");
+        if (trimmed) {
+          entries.set(normaliseName(trimmed), { algorithm: "crc32", digest: digest.toLowerCase() });
+        }
       }
       continue;
     }
@@ -125,11 +127,20 @@ export async function findExpectedChecksum(
   }
   if (checksumAlgorithmFor(filePath)) return null;
   const key = normaliseName(path.basename(filePath));
-  for (const { file, entries } of await pending) {
+  const loaded = await pending;
+  for (const { file, entries } of loaded) {
     const entry = entries.get(key);
     if (entry) return { ...entry, source: file };
   }
-  return null;
+  // Windows-made lists may differ in case: accept that only when exactly one entry matches.
+  const lowerKey = key.toLowerCase();
+  const matches: ExpectedChecksum[] = [];
+  for (const { file, entries } of loaded) {
+    for (const [name, entry] of entries) {
+      if (name.toLowerCase() === lowerKey) matches.push({ ...entry, source: file });
+    }
+  }
+  return matches.length === 1 ? (matches[0] ?? null) : null;
 }
 
 export interface HashOptions {

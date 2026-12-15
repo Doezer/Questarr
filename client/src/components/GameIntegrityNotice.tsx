@@ -32,6 +32,8 @@ export function GameIntegrityNotice({ gameId, enabled }: Readonly<GameIntegrityN
     queryKey,
     queryFn: async () => (await apiRequest("GET", `/api/integrity/games/${gameId}`)).json(),
     enabled,
+    staleTime: 60_000,
+    refetchInterval: 5 * 60_000,
   });
   const repair = useMutation({
     mutationFn: async () => apiRequest("POST", `/api/integrity/games/${gameId}/repair`),

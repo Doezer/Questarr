@@ -47,8 +47,8 @@ export function LibraryIntegrityCard() {
   const { data } = useQuery<IntegritySummary>({
     queryKey: SUMMARY_KEY,
     queryFn: async () => (await apiRequest("GET", "/api/integrity")).json(),
-    // Follow a running check; otherwise the page is static.
-    refetchInterval: (query) => (query.state.data?.progress?.running ? 2000 : false),
+    // Follow a running check closely; otherwise refresh slowly so a scheduled run shows up.
+    refetchInterval: (query) => (query.state.data?.progress?.running ? 2000 : 60_000),
   });
 
   const settings = useMutation({
@@ -164,7 +164,7 @@ export function LibraryIntegrityCard() {
           ))}
           {data.lastRunAt && (
             <span className="text-muted-foreground">
-              Last full check {new Date(data.lastRunAt).toLocaleString()}
+              Last check attempt {new Date(data.lastRunAt).toLocaleString()}
             </span>
           )}
         </div>

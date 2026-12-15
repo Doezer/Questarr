@@ -35,7 +35,7 @@ vi.mock("../logger.js", () => {
 vi.mock("../socket.js", () => ({ notifyUser: vi.fn() }));
 vi.mock("../apprise.js", () => ({ appriseClient: { send: vi.fn() } }));
 
-import { parseChecksumFile } from "../integrity-checksums.js";
+import { parseChecksumFile, findExpectedChecksum } from "../integrity-checksums.js";
 import { findMissingParts } from "../integrity-archives.js";
 import { checkGameFile, runIntegrityCheck, aggregateStatus } from "../integrity-checker.js";
 import type { GameFile } from "../../shared/schema.js";
@@ -155,7 +155,7 @@ describe("checkGameFile", () => {
     writeFileSync(path.join(dir, "g.part01.rar"), "x");
     writeFileSync(path.join(dir, "g.part03.rar"), "x");
     const split = await checkGameFile(gameFile("g.part01.rar"), undefined, context());
-    expect(split).toMatchObject({ status: "incomplete", source: "archive" });
+    expect(split.status).toBe("incomplete");
     expect(split.detail).toContain("2");
   });
 });
@@ -191,6 +191,68 @@ describe("runIntegrityCheck", () => {
     const first = await runIntegrityCheck();
     expect(first).toMatchObject({ checked: 1, problems: 1 });
     expect(notifications).toHaveLength(1);
+    await runIntegrityCheck();
+    expect(notifications).toHaveLength(1);
+  });
+});
+
+describe("review follow-ups", () => {
+  it("parses a long SFV line in linear time and keeps names with spaces", () => {
+    const hostile = `${"a ".repeat(50_000)}zzzz`;
+    const started = Date.now();
+    expect(parseChecksumFile(hostile, "crc32").size).toBe(0);
+    expect(Date.now() - started).toBeLessThan(500);
+    const map = parseChecksumFile("my game.iso  DEADBEEF", "crc32");
+    expect(map.get("my game.iso")?.digest).toBe("deadbeef");
+  });
+
+  it("does not merge file names that differ only in case", async () => {
+    writeFileSync(path.join(dir, "Game.bin"), "a");
+    writeFileSync(path.join(dir, "game.bin"), "b");
+    writeFileSync(path.join(dir, "x.sfv"), "Game.bin 11111111\ngame.bin 22222222\n");
+    expect((await findExpectedChecksum(path.join(dir, "Game.bin")))?.digest).toBe("11111111");
+    expect((await findExpectedChecksum(path.join(dir, "game.bin")))?.digest).toBe("22222222");
+  });
+
+  it("reports gaps without expanding a huge part number", () => {
+    const started = Date.now();
+    const missing = findMissingParts("g.part01.rar", ["g.part01.rar", "g.part1000000000.rar"]);
+    expect(missing).toHaveLength(6);
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
+  it("requires the numbered volumes and the final zip of a split zip", async () => {
+    writeFileSync(path.join(dir, "s.z01"), "x");
+    const noZip = await checkGameFile(gameFile("s.z01"), undefined, context());
+    expect(noZip.status).toBe("incomplete");
+  });
+
+  it("keeps the baseline when an archive turns out incomplete", async () => {
+    writeFileSync(path.join(dir, "g.part01.rar"), "x");
+    writeFileSync(path.join(dir, "g.part03.rar"), "x");
+    const previous = {
+      gameFileId: "g.part01.rar",
+      gameId: "g1",
+      status: "ok",
+      source: "baseline",
+      checksum: "abc",
+      sizeBytes: 1,
+      mtimeMs: 1,
+      detail: null,
+      checkedAt: new Date(0),
+    } as never;
+    const result = await checkGameFile(gameFile("g.part01.rar"), previous, context());
+    expect(result).toMatchObject({ status: "incomplete", checksum: "abc" });
+  });
+
+  it("retries a notification that failed to send", async () => {
+    const { storage } = await import("../storage.js");
+    writeFileSync(path.join(dir, "game.bin"), "hello");
+    writeFileSync(path.join(dir, "game.sfv"), "game.bin 00000000\n");
+    filesStore.push(gameFile("game.bin"));
+    vi.mocked(storage.addNotification).mockRejectedValueOnce(new Error("db down"));
+    await runIntegrityCheck();
+    expect(notifications).toHaveLength(0);
     await runIntegrityCheck();
     expect(notifications).toHaveLength(1);
   });

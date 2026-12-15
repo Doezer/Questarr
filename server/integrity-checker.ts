@@ -12,6 +12,7 @@ import type {
   FileIntegrityStatus,
   GameFile,
   InsertFileIntegrity,
+  Notification,
 } from "../shared/schema.js";
 
 const log = routesLogger;
@@ -117,19 +118,6 @@ export async function checkGameFile(
   const mtimeMs = Math.round(stat.mtimeMs);
 
   try {
-    const structure = await checkArchiveStructure(file.filePath, sizeBytes);
-    if (structure) {
-      return {
-        ...base,
-        status: "incomplete",
-        source: "archive",
-        checksum: null,
-        sizeBytes,
-        mtimeMs,
-        detail: structure,
-      };
-    }
-
     const expected = await findExpectedChecksum(file.filePath, context.checksumCache);
     if (expected) {
       const actual = (
@@ -138,6 +126,9 @@ export async function checkGameFile(
           signal: context.signal,
         })
       )[expected.algorithm];
+      if (await changedDuringHash(file.filePath, sizeBytes, mtimeMs)) {
+        return unverifiable(base, "The file changed while it was being checked", previous);
+      }
       const algorithm = expected.algorithm.toUpperCase();
       const matches = actual === expected.digest;
       return {
@@ -153,12 +144,29 @@ export async function checkGameFile(
       };
     }
 
+    const structure = await checkArchiveStructure(file.filePath, sizeBytes);
+    if (structure) {
+      // Keep the recorded reference: an incomplete archive must not erase the baseline.
+      return {
+        ...base,
+        status: "incomplete",
+        source: previous?.source ?? "baseline",
+        checksum: previous?.checksum ?? null,
+        sizeBytes: previous?.sizeBytes ?? sizeBytes,
+        mtimeMs: previous?.mtimeMs ?? mtimeMs,
+        detail: structure,
+      };
+    }
+
     const sha256 = (
       await hashFile(file.filePath, ["sha256"], {
         bytesPerSecond: context.bytesPerSecond,
         signal: context.signal,
       })
     ).sha256;
+    if (await changedDuringHash(file.filePath, sizeBytes, mtimeMs)) {
+      return unverifiable(base, "The file changed while it was being checked", previous);
+    }
     const unchanged =
       previous?.source === "baseline" &&
       previous.checksum &&
@@ -192,6 +200,12 @@ export async function checkGameFile(
     const code = (error as NodeJS.ErrnoException).code;
     return unverifiable(base, `Cannot read the file: ${code ?? "unknown error"}`, previous);
   }
+}
+
+/** True when the file was replaced or written to while it was being hashed. */
+async function changedDuringHash(filePath: string, size: number, mtimeMs: number) {
+  const after = await fsp.stat(filePath);
+  return after.size !== size || Math.round(after.mtimeMs) !== mtimeMs;
 }
 
 /**
@@ -244,22 +258,49 @@ async function notifyProblem(gameId: string, status: FileIntegrityStatus, detail
   if (!game) return;
   const settings = await storage.getUserSettings(game.userId ?? "");
   const prefs = resolvePrefs(settings).libraryIntegrity;
-  if (!prefs.inApp) return;
+  if (!prefs.inApp && !prefs.apprise) return;
   const what =
     status === "corrupt"
       ? "has corrupted files"
       : status === "incomplete"
         ? "has an incomplete archive"
         : "has files missing from disk";
-  const notification = await storage.addNotification({
-    type: "warning",
+  const content = {
+    type: "warning" as const,
     title: "Library integrity problem",
     message: `"${game.title}" ${what}: ${detail}`,
     link: `modal:game:${game.id}`,
     userId: game.userId ?? undefined,
-  });
-  notifyUser("notification", notification, notification.userId);
-  if (prefs.apprise) void appriseClient.send(notification);
+  };
+  if (prefs.inApp) {
+    const notification = await storage.addNotification(content);
+    notifyUser("notification", notification, notification.userId);
+    if (prefs.apprise) void appriseClient.send(notification);
+    return;
+  }
+  // Apprise only: nothing is stored in the app, so the push goes out from a transient copy.
+  void appriseClient.send({
+    ...content,
+    id: `integrity-${game.id}`,
+    userId: content.userId ?? null,
+    read: false,
+    createdAt: new Date(),
+  } as Notification);
+}
+
+const NOTIFIED_KEY = "integrity_notified_games";
+
+async function loadNotifiedGames(): Promise<Set<string>> {
+  try {
+    const parsed: unknown = JSON.parse((await storage.getSystemConfig(NOTIFIED_KEY)) || "[]");
+    return new Set(Array.isArray(parsed) ? parsed.filter((v) => typeof v === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+async function saveNotifiedGames(games: Set<string>): Promise<void> {
+  await storage.setSystemConfig(NOTIFIED_KEY, JSON.stringify([...games]));
 }
 
 export interface IntegrityRunResult {
@@ -294,12 +335,9 @@ export async function runIntegrityCheck(
       getIntegrityThrottleMbPerSecond(),
     ]);
     const previous = new Map(existing.map((row) => [row.gameFileId, row]));
-    const before = new Map<string, FileIntegrityStatus[]>();
-    for (const row of existing) {
-      const list = before.get(row.gameId) ?? [];
-      list.push(row.status);
-      before.set(row.gameId, list);
-    }
+    const filesPerGame = new Map<string, number>();
+    for (const file of files)
+      filesPerGame.set(file.gameId, (filesPerGame.get(file.gameId) ?? 0) + 1);
     const queue = [...files].sort(
       (a, b) =>
         (previous.get(a.id)?.checkedAt.getTime() ?? 0) -
@@ -348,17 +386,26 @@ export async function runIntegrityCheck(
         }
       }
     }
+    // Delivery is tracked apart from the verdict, so a notification that failed is retried on the
+    // next run, and a game that recovered can raise a new one if it breaks again.
+    const notified = await loadNotifiedGames();
+    const before = notified.size;
     for (const [gameId, problem] of worst) {
       problems++;
-      // Files the run did not reach keep their earlier verdict when deciding if this is new.
-      const earlier = aggregateStatus(before.get(gameId) ?? []);
-      if (needsRepair(earlier)) continue;
+      if (notified.has(gameId)) continue;
       try {
         await notifyProblem(gameId, problem.status, problem.detail);
+        notified.add(gameId);
       } catch (error) {
         log.warn({ err: error, gameId }, "Failed to send integrity notification");
       }
     }
+    for (const [gameId, statuses] of after) {
+      if (!worst.has(gameId) && statuses.length === filesPerGame.get(gameId)) {
+        notified.delete(gameId);
+      }
+    }
+    if (notified.size !== before || worst.size > 0) await saveNotifiedGames(notified);
     log.info({ checked, problems }, "Integrity check finished");
     return { checked, problems, cancelled: controller.signal.aborted };
   } finally {

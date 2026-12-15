@@ -61,19 +61,29 @@ function partInfo(fileName: string): PartInfo | null {
   return null;
 }
 
-/** Part numbers that are absent from a split archive's sequence, or [] when it is whole. */
+/** How many missing part numbers are reported; a hostile file name cannot make this grow. */
+const MAX_REPORTED_PARTS = 6;
+
+/**
+ * Part numbers that are absent from a split archive's sequence, or [] when it is whole. Gaps are
+ * read off the sorted numbers found, so a huge part number costs nothing; at most
+ * MAX_REPORTED_PARTS are returned.
+ */
 export function findMissingParts(fileName: string, siblings: readonly string[]): number[] {
   const info = partInfo(fileName);
   if (!info) return [];
-  const numbers = new Set<number>();
+  const found = new Set<number>();
   for (const sibling of siblings) {
     const n = info.match(sibling.toLowerCase());
-    if (n !== null) numbers.add(n);
+    if (n !== null) found.add(n);
   }
-  if (numbers.size === 0) return [];
   const missing: number[] = [];
-  const max = Math.max(...numbers);
-  for (let n = info.first; n <= max; n++) if (!numbers.has(n)) missing.push(n);
+  let expected = info.first;
+  for (const n of [...found].sort((a, b) => a - b)) {
+    while (expected < n && missing.length < MAX_REPORTED_PARTS) missing.push(expected++);
+    if (missing.length >= MAX_REPORTED_PARTS) break;
+    expected = n + 1;
+  }
   return missing;
 }
 
@@ -91,8 +101,23 @@ async function readAt(filePath: string, position: number, length: number): Promi
 /** A zip ends with an "end of central directory" record; a truncated download lacks it. */
 async function zipLooksComplete(filePath: string, size: number): Promise<boolean> {
   if (size < 22) return false;
-  const tail = await readAt(filePath, Math.max(0, size - 65_557), Math.min(size, 65_557));
-  return tail.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])) !== -1;
+  const tailStart = Math.max(0, size - 65_557);
+  const tail = await readAt(filePath, tailStart, size - tailStart);
+  const signature = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
+  // Walk back over signature look-alikes inside the comment until a record fits the file.
+  for (let at = tail.lastIndexOf(signature); at !== -1; at = tail.lastIndexOf(signature, at - 1)) {
+    if (at + 22 > tail.length) continue;
+    const commentLength = tail.readUInt16LE(at + 20);
+    if (at + 22 + commentLength > tail.length) continue;
+    const directorySize = tail.readUInt32LE(at + 12);
+    const directoryOffset = tail.readUInt32LE(at + 16);
+    const recordStart = tailStart + at;
+    // 0xFFFFFFFF means zip64: the real values live elsewhere, so only the record is checked.
+    if (directoryOffset === 0xffffffff || directorySize === 0xffffffff) return true;
+    if (directoryOffset + directorySize <= recordStart) return true;
+    if (at === 0) break;
+  }
+  return false;
 }
 
 /** A 7z start header says where the end header sits, so a short file is detectable. */
@@ -107,6 +132,19 @@ async function sevenZipLooksComplete(filePath: string, size: number): Promise<bo
   return 32 + offset + length <= size;
 }
 
+async function listSiblings(filePath: string): Promise<string[]> {
+  try {
+    return await fsp.readdir(path.dirname(filePath));
+  } catch {
+    return [];
+  }
+}
+
+function describeMissing(missing: readonly number[]): string {
+  const shown = missing.slice(0, 5).join(", ");
+  return `Missing archive part${missing.length > 1 ? "s" : ""}: ${shown}${missing.length > 5 ? ", ..." : ""}`;
+}
+
 /**
  * Looks for the damage a checksum cannot name: parts missing from a split archive and a zip or
  * 7z cut short. Returns a human-readable reason, or null when nothing is wrong (or the file is
@@ -119,19 +157,31 @@ export async function checkArchiveStructure(
   const name = path.basename(filePath);
   const ext = path.extname(name).toLowerCase();
 
+  const lowerName = name.toLowerCase();
+  if (ext === ".zip") {
+    // A split zip is name.z01, name.z02 ... name.zip: every numbered volume must be there.
+    const stem = lowerName.slice(0, -4);
+    const siblings = await listSiblings(filePath);
+    const firstVolume = siblings.find(
+      (s) =>
+        s.toLowerCase().startsWith(`${stem}.z`) &&
+        /^\.z\d{2}$/.test(s.slice(stem.length).toLowerCase())
+    );
+    if (firstVolume) {
+      const missing = findMissingParts(firstVolume, siblings);
+      if (missing.length > 0) return describeMissing(missing);
+    }
+  } else if (/\.z\d{2}$/.test(lowerName)) {
+    const siblings = await listSiblings(filePath);
+    const stem = lowerName.slice(0, -4);
+    if (siblings.length > 0 && !siblings.some((s) => s.toLowerCase() === `${stem}.zip`)) {
+      return "Missing archive part: the final .zip volume";
+    }
+  }
+
   if (partInfo(name)) {
-    let siblings: string[];
-    try {
-      siblings = await fsp.readdir(path.dirname(filePath));
-    } catch {
-      return null;
-    }
-    const missing = findMissingParts(name, siblings);
-    if (missing.length > 0) {
-      const shown = missing.slice(0, 5).join(", ");
-      return `Missing archive part${missing.length > 1 ? "s" : ""}: ${shown}${missing.length > 5 ? ", ..." : ""}`;
-    }
-    return null;
+    const missing = findMissingParts(name, await listSiblings(filePath));
+    return missing.length > 0 ? describeMissing(missing) : null;
   }
   if (ext === ".zip" && !(await zipLooksComplete(filePath, size))) {
     return "The zip archive is truncated (no end of central directory)";

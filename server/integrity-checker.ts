@@ -401,7 +401,8 @@ export async function runIntegrityCheck(
       }
     }
     for (const [gameId, statuses] of after) {
-      if (!worst.has(gameId) && statuses.length === filesPerGame.get(gameId)) {
+      // Only a fully verified scan counts as recovery: unverifiable is not evidence of a repair.
+      if (statuses.length === filesPerGame.get(gameId) && statuses.every((s) => s === "ok")) {
         notified.delete(gameId);
       }
     }

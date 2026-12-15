@@ -272,4 +272,32 @@ describe("review follow-ups", () => {
     writeFileSync(path.join(dir, "x.sfv"), "Game.bin 11111111\n");
     expect(await findExpectedChecksum(path.join(dir, "game.bin"))).toBeNull();
   });
+
+  it("flags a split zip whose end record names volumes that are gone", async () => {
+    // A tiny zip with only an end record that claims disk 2.
+    const eocd = Buffer.alloc(22);
+    eocd.set([0x50, 0x4b, 0x05, 0x06]);
+    eocd.writeUInt16LE(2, 4);
+    writeFileSync(path.join(dir, "s.zip"), eocd);
+    writeFileSync(path.join(dir, "s.z01"), "x");
+    const result = await checkGameFile(gameFile("s.zip"), undefined, context());
+    expect(result.status).toBe("incomplete");
+    expect(result.detail).toContain("2");
+  });
+
+  it("keeps notification suppression while a game is only unverifiable", async () => {
+    writeFileSync(path.join(dir, "game.bin"), "hello");
+    writeFileSync(path.join(dir, "game.sfv"), "game.bin 00000000\n");
+    filesStore.push(gameFile("game.bin"));
+    await runIntegrityCheck();
+    expect(notifications).toHaveLength(1);
+    // Swap the file for a directory so the next scan can only say "unverifiable".
+    rmSync(path.join(dir, "game.bin"));
+    mkdirSync(path.join(dir, "game.bin"));
+    await runIntegrityCheck();
+    rmSync(path.join(dir, "game.bin"), { recursive: true });
+    writeFileSync(path.join(dir, "game.bin"), "hello");
+    await runIntegrityCheck();
+    expect(notifications).toHaveLength(1);
+  });
 });

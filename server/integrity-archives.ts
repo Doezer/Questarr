@@ -99,8 +99,9 @@ async function readAt(filePath: string, position: number, length: number): Promi
 }
 
 /** A zip ends with an "end of central directory" record; a truncated download lacks it. */
-async function zipLooksComplete(filePath: string, size: number): Promise<boolean> {
-  if (size < 22) return false;
+/** Returns the disk number from the end record (0 for a single-file zip), or null when the record is missing or damaged. */
+async function zipEndRecordDisk(filePath: string, size: number): Promise<number | null> {
+  if (size < 22) return null;
   const tailStart = Math.max(0, size - 65_557);
   const tail = await readAt(filePath, tailStart, size - tailStart);
   const signature = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
@@ -118,10 +119,11 @@ async function zipLooksComplete(filePath: string, size: number): Promise<boolean
     const directoryOffset = tail.readUInt32LE(at + 16);
     const recordStart = tailStart + at;
     // 0xFFFFFFFF means zip64: the real values live elsewhere, so only the record is checked.
-    if (directoryOffset === 0xffffffff || directorySize === 0xffffffff) return true;
-    if (directoryOffset + directorySize <= recordStart) return true;
+    if (directoryOffset === 0xffffffff || directorySize === 0xffffffff)
+      return tail.readUInt16LE(at + 4);
+    if (directoryOffset + directorySize <= recordStart) return tail.readUInt16LE(at + 4);
   }
-  return false;
+  return null;
 }
 
 /** A 7z start header says where the end header sits, so a short file is detectable. */
@@ -187,8 +189,19 @@ export async function checkArchiveStructure(
     const missing = findMissingParts(name, await listSiblings(filePath));
     return missing.length > 0 ? describeMissing(missing) : null;
   }
-  if (ext === ".zip" && !(await zipLooksComplete(filePath, size))) {
-    return "The zip archive is truncated (no end of central directory)";
+  if (ext === ".zip") {
+    const disk = await zipEndRecordDisk(filePath, size);
+    if (disk === null) return "The zip archive is truncated (no end of central directory)";
+    if (disk > 0 && disk <= 99) {
+      // The end record names the last disk, so volumes .z01 ... .z<disk> must all exist.
+      const names = new Set((await listSiblings(filePath)).map((n) => n.toLowerCase()));
+      const stem = lowerName.slice(0, -4);
+      const absent: number[] = [];
+      for (let n = 1; n <= disk && absent.length < MAX_REPORTED_PARTS; n++) {
+        if (!names.has(`${stem}.z${String(n).padStart(2, "0")}`)) absent.push(n);
+      }
+      if (absent.length > 0 && names.size > 0) return describeMissing(absent);
+    }
   }
   if (ext === ".7z" && !(await sevenZipLooksComplete(filePath, size))) {
     return "The 7z archive is truncated (shorter than its header declares)";

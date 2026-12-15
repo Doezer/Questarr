@@ -134,20 +134,21 @@ export async function findExpectedChecksum(
   }
   // Windows-made lists may differ in case: accept that only when exactly one entry matches.
   const lowerKey = key.toLowerCase();
-  // ...and never when another file on disk differs only in case, since it could own the entry.
-  try {
-    const onDisk = (await fsp.readdir(dir)).filter((n) => n.toLowerCase() === lowerKey);
-    if (onDisk.length > 1) return null;
-  } catch {
-    return null;
-  }
   const matches: ExpectedChecksum[] = [];
   for (const { file, entries } of loaded) {
     for (const [name, entry] of entries) {
       if (name.toLowerCase() === lowerKey) matches.push({ ...entry, source: file });
     }
   }
-  return matches.length === 1 ? (matches[0] ?? null) : null;
+  if (matches.length !== 1) return null;
+  // Only now list the folder: never accept the fallback when another file differs only in case.
+  try {
+    const onDisk = (await fsp.readdir(dir)).filter((n) => n.toLowerCase() === lowerKey);
+    if (onDisk.length > 1) return null;
+  } catch {
+    return null;
+  }
+  return matches[0] ?? null;
 }
 
 export interface HashOptions {

@@ -213,6 +213,7 @@ export function createIgdbMock() {
     getGenres: vi.fn().mockResolvedValue([]),
     getPlatforms: vi.fn().mockResolvedValue([]),
     getGameById: vi.fn(),
+    getGameFranchises: vi.fn().mockResolvedValue([]),
     contentFlags: vi.fn((game) => ({
       isAdultContent: game.isAdultContent === true,
       isAgeRestricted: game.isAgeRestricted === true,

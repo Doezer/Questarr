@@ -59,6 +59,7 @@ export function ItchLibraryImport() {
             <Input
               type="password"
               autoComplete="off"
+              disabled={saveKey.isPending}
               aria-label="itch.io API key"
               placeholder={
                 configured ? "API key saved — enter a new one to replace it" : "itch.io API key"

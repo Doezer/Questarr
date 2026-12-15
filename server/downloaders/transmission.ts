@@ -591,12 +591,10 @@ export class TransmissionClient implements DownloaderClient {
       let status: DownloadTracker["status"] = "inactive";
       if (tracker.lastAnnounceSucceeded) {
         status = "working";
-      } else if (tracker.isBackup) {
-        status = "inactive";
-      } else if (failed) {
-        status = "error";
-      } else if (tracker.announceState === 1 || tracker.announceState === 2) {
-        status = "updating";
+      } else if (!tracker.isBackup) {
+        // A backup tracker stays inactive.
+        if (failed) status = "error";
+        else if (tracker.announceState === 1 || tracker.announceState === 2) status = "updating";
       }
       return {
         url: tracker.announce,

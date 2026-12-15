@@ -1382,6 +1382,22 @@ export const insertXrelNotifiedReleaseSchema = createInsertSchema(xrelNotifiedRe
   createdAt: true,
 });
 
+function validateLinuxAutoSearchPolicy(
+  value: Record<string, unknown>,
+  ctx: { addIssue: (issue: { code: "custom"; path: string[]; message: string }) => void }
+) {
+  if (
+    value.linuxAutoSearchPolicy !== undefined &&
+    !isLinuxAutoSearchPolicy(value.linuxAutoSearchPolicy)
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["linuxAutoSearchPolicy"],
+      message: "Invalid Linux auto-search policy",
+    });
+  }
+}
+
 function validateUserSettingsEnums(
   value: Record<string, unknown>,
   ctx: {
@@ -1410,16 +1426,7 @@ function validateUserSettingsEnums(
     });
   }
 
-  if (
-    value.linuxAutoSearchPolicy !== undefined &&
-    !isLinuxAutoSearchPolicy(value.linuxAutoSearchPolicy)
-  ) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["linuxAutoSearchPolicy"],
-      message: "Invalid Linux auto-search policy",
-    });
-  }
+  validateLinuxAutoSearchPolicy(value, ctx);
 
   // JSON array columns round-trip through the client, so a malformed payload
   // (

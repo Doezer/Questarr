@@ -1,25 +1,38 @@
 import { describe, it, expect } from "vitest";
 import {
-  extractInfoHash,
+  extractInfoHashes,
   findGrabbedRelease,
   grabbedState,
   versionMarker,
 } from "../release-markers";
 
 const HASH = "21E6994EC05175DD0B48AED6F64ED7F63C75ED57";
+const V2_DIGEST = "8A1F".repeat(16);
 
-describe("extractInfoHash", () => {
-  it("reads the hex or base32 hash of a magnet link, as upper-case hex", () => {
-    expect(extractInfoHash(`magnet:?xt=urn:btih:${HASH.toLowerCase()}&dn=Game`)).toBe(HASH);
-    expect(extractInfoHash("magnet:?dn=Game&xt=urn:btih:ehtjstwakf252c2iv3lpmtwx6y6hl3kx")).toBe(
-      HASH
+describe("extractInfoHashes", () => {
+  it("reads the hex or base32 v1 hash of a magnet link, as upper-case hex", () => {
+    expect(extractInfoHashes(`magnet:?xt=urn:btih:${HASH.toLowerCase()}&dn=Game`)).toEqual([HASH]);
+    expect(
+      extractInfoHashes("magnet:?dn=Game&xt=urn:btih:ehtjstwakf252c2iv3lpmtwx6y6hl3kx")
+    ).toEqual([HASH]);
+  });
+
+  it("reads the v2 digest, also cut to the 40 characters qBittorrent uses as its id", () => {
+    expect(extractInfoHashes(`magnet:?xt=urn:btmh:1220${V2_DIGEST.toLowerCase()}&dn=Game`)).toEqual(
+      [V2_DIGEST, V2_DIGEST.slice(0, 40)]
     );
   });
 
-  it("is null without a magnet hash", () => {
-    expect(extractInfoHash("https://indexer.example/download/123.torrent")).toBeNull();
-    expect(extractInfoHash("magnet:?xt=urn:btih:tooshort")).toBeNull();
-    expect(extractInfoHash(undefined)).toBeNull();
+  it("reads both hashes of a hybrid magnet", () => {
+    expect(
+      extractInfoHashes(`magnet:?xt=urn:btih:${HASH}&xt=urn:btmh:1220${V2_DIGEST}&dn=Game`)
+    ).toEqual([HASH, V2_DIGEST, V2_DIGEST.slice(0, 40)]);
+  });
+
+  it("is empty without a magnet hash", () => {
+    expect(extractInfoHashes("https://indexer.example/download/123.torrent")).toEqual([]);
+    expect(extractInfoHashes("magnet:?xt=urn:btih:tooshort")).toEqual([]);
+    expect(extractInfoHashes(undefined)).toEqual([]);
   });
 });
 
@@ -45,6 +58,18 @@ describe("findGrabbedRelease", () => {
       link: "magnet:?xt=urn:btih:EHTJSTWAKF252C2IV3LPMTWX6Y6HL3KX&dn=Game",
     };
     expect(findGrabbedRelease(release, tracked)?.status).toBe("imported");
+  });
+
+  it.each([
+    ["the full v2 digest", V2_DIGEST.toLowerCase()],
+    ["the v2 digest cut to 40 characters", V2_DIGEST.slice(0, 40).toLowerCase()],
+  ])("matches a v2 magnet tracked under %s", (_, downloadHash) => {
+    const release = {
+      title: "Game v2.0 [renamed]",
+      link: `magnet:?xt=urn:btmh:1220${V2_DIGEST}&dn=Game`,
+    };
+    const v2Tracked = [{ downloadTitle: "Game.v2.0-GROUP", downloadHash, status: "completed" }];
+    expect(findGrabbedRelease(release, v2Tracked)?.status).toBe("completed");
   });
 
   it("does not match a torrent with the same title but another hash", () => {

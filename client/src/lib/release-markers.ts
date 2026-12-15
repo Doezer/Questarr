@@ -31,12 +31,14 @@ export type GrabbedState = "downloaded" | "downloading" | "aborted" | "grabbed";
 
 export type VersionMarker = "newer" | "maybe_newer";
 
-// "xt=urn:btih:<40 hex>" or the 32-character base32 form, in a magnet link or a guid.
-const INFO_HASH = /(?:^|[?&])xt=urn:btih:([a-f0-9]{40}|[a-z2-7]{32})(?:&|$)/i;
+// "xt=urn:btih:<40 hex>" or its 32-character base32 form (v1), and "xt=urn:btmh:1220<64 hex>"
+// (v2, a multihash of a SHA-256 digest), in a magnet link or a guid. A hybrid magnet has both.
+const V1_INFO_HASH = /(?:^|[?&])xt=urn:btih:([a-f0-9]{40}|[a-z2-7]{32})(?=&|$)/gi;
+const V2_INFO_HASH = /(?:^|[?&])xt=urn:btmh:1220([a-f0-9]{64})(?=&|$)/gi;
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
-/** An info hash as 40 upper-case hex digits: the base32 form is converted, hex is upper-cased. */
+/** An info hash in upper-case hex: the 32-character base32 form is converted, hex is upper-cased. */
 function toHexInfoHash(hash: string): string {
   const upper = hash.toUpperCase();
   if (upper.length !== 32) return upper;
@@ -48,19 +50,24 @@ function toHexInfoHash(hash: string): string {
 }
 
 /**
- * The torrent info hash in a magnet link or guid, as 40 upper-case hex digits (a base32 hash is
- * converted, so it compares with the hex one download clients report), or null.
+ * The ids a download client may report for the torrent of a magnet link or guid, in upper-case
+ * hex: the v1 info hash (a base32 one converted), the v2 digest, and that digest cut to 40
+ * characters, which qBittorrent uses as the id of a v2-only torrent. Empty without a magnet hash.
  */
-export function extractInfoHash(value: string | null | undefined): string | null {
-  if (!value) return null;
+export function extractInfoHashes(value: string | null | undefined): string[] {
+  if (!value) return [];
   const query = value.slice(value.indexOf("?") + 1);
-  const hash = INFO_HASH.exec(query)?.[1];
-  return hash ? toHexInfoHash(hash) : null;
+  // Both patterns have exactly one capture group, which matches whenever the pattern does.
+  const v1 = Array.from(query.matchAll(V1_INFO_HASH), ([, hash = ""]) => toHexInfoHash(hash));
+  const v2 = Array.from(query.matchAll(V2_INFO_HASH), ([, digest = ""]) => digest.toUpperCase());
+  return [...v1, ...v2, ...v2.map((digest) => digest.slice(0, 40))];
 }
 
-const BARE_INFO_HASH = /^(?:[a-f0-9]{40}|[a-z2-7]{32})$/i;
+// What the server stores for a torrent: a v1 (40) or v2 (64) hex hash. Usenet ids and the
+// "questarr-add-*" correlation tags are not torrent hashes.
+const BARE_INFO_HASH = /^(?:[a-f0-9]{40}|[a-f0-9]{64}|[a-z2-7]{32})$/i;
 
-/** A tracked download's hash in hex, when it is a torrent info hash (not a Usenet id). */
+/** A tracked download's hash in upper-case hex, when it is a torrent info hash. */
 function trackedInfoHash(downloadHash: string): string | null {
   const trimmed = downloadHash.trim();
   return BARE_INFO_HASH.test(trimmed) ? toHexInfoHash(trimmed) : null;
@@ -79,12 +86,12 @@ export function findGrabbedRelease<T extends TrackedRelease>(
   release: SearchRelease,
   tracked: readonly T[]
 ): T | null {
-  const hash = extractInfoHash(release.link) ?? extractInfoHash(release.guid);
+  const hashes = new Set([...extractInfoHashes(release.link), ...extractInfoHashes(release.guid)]);
   const title = normalizeReleaseTitle(release.title);
   const matches = tracked.filter((download) => {
     const trackedHash = trackedInfoHash(download.downloadHash);
     // Two torrents with the same title but different hashes are different releases.
-    if (hash !== null && trackedHash !== null) return trackedHash === hash;
+    if (hashes.size > 0 && trackedHash !== null) return hashes.has(trackedHash);
     return normalizeReleaseTitle(download.downloadTitle) === title;
   });
   return matches.reduce<T | null>(

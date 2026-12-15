@@ -1,6 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { seedGame, uniqueId, openSettingsSection } from "./helpers";
 import type { SteamLibraryJobView } from "../../shared/steam-library";
+
+// The itch.io import card shares the page and uses the same button labels.
+const steamPanel = (page: Page) => page.getByRole("region", { name: "Import owned Steam games" });
 
 test("imports 1,000 games with one action and restores background progress after navigation", async ({
   page,
@@ -37,7 +40,7 @@ test("imports 1,000 games with one action and restores background progress after
   });
   await page.goto("/settings?tab=integrations");
   await openSettingsSection(page, "Connections");
-  await page.getByRole("button", { name: "Preview owned games" }).click();
+  await steamPanel(page).getByRole("button", { name: "Preview owned games" }).click();
   const panel = page.getByRole("region", { name: "Import owned Steam games" });
   await expect(panel.getByText("1,000 games in Steam · 1,000 selected")).toBeVisible();
   await expect(panel.getByRole("checkbox")).toHaveCount(50);
@@ -60,8 +63,10 @@ test("imports 1,000 games with one action and restores background progress after
   expect(posts).toHaveLength(1);
   expect(posts[0]?.appIds).toHaveLength(1000);
   await page.reload();
-  await expect(page.getByText("Processed 50 of 1,000 games")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Preview owned games" })).toBeDisabled();
+  await expect(steamPanel(page).getByText("Processed 50 of 1,000 games")).toBeVisible();
+  await expect(
+    steamPanel(page).getByRole("button", { name: "Preview owned games" })
+  ).toBeDisabled();
   await page
     .getByRole("status", { name: "Steam import status" })
     .screenshot({ path: testInfo.outputPath("steam-bulk-progress.png") });
@@ -72,7 +77,9 @@ test("imports 1,000 games with one action and restores background progress after
     added: 1000,
     completedAppIds: games.map((game) => game.steamAppId),
   };
-  await expect(page.getByText("Import complete", { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(steamPanel(page).getByText("Import complete", { exact: true })).toBeVisible({
+    timeout: 10_000,
+  });
   expect(posts).toHaveLength(1);
 });
 
@@ -91,10 +98,10 @@ test("shows a failed preview and lets the user retry", async ({ page }) => {
   });
   await page.goto("/settings?tab=integrations");
   await openSettingsSection(page, "Connections");
-  await page.getByRole("button", { name: "Preview owned games" }).click();
+  await steamPanel(page).getByRole("button", { name: "Preview owned games" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Steam is unavailable" })).toBeVisible();
-  await page.getByRole("button", { name: "Preview owned games" }).click();
-  await expect(page.getByText("0 games in Steam · 0 selected")).toBeVisible();
+  await steamPanel(page).getByRole("button", { name: "Preview owned games" }).click();
+  await expect(steamPanel(page).getByText("0 games in Steam · 0 selected")).toBeVisible();
 });
 
 test("refreshes a cached Library after socket reconnect without opening Settings", async ({

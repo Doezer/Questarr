@@ -30,6 +30,7 @@ const EXPECTED_TABLES = [
   "ddlJobs",
   "downloadEvents",
   "downloaders",
+  "fileIntegrity",
   "gameAchievementProgress",
   "gameDownloads",
   "gameFiles",

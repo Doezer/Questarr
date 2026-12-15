@@ -80,7 +80,7 @@ docker run -d -p 5000:5000 -v ./data:/app/data --name questarr ghcr.io/doezer/qu
 
 Then open `http://localhost:5000`, create your account and follow the [getting started guide](docs/QUICKSTART.md).
 
-**Other ways to install**: Docker Compose, a Windows installer, Linux and macOS tarballs, Proxmox, Unraid, ZimaOS, CasaOS, Umbrel, Cosmos Cloud, Kubernetes (Helm) and Home Assistant are all covered in [Install Questarr](docs/INSTALLATION.md). Docker images run on `amd64` and `arm64` (including Raspberry Pi 4 and 5).
+**Other ways to install**: Docker Compose, a Windows installer, Linux and macOS tarballs, Proxmox, Unraid, TrueNAS, ZimaOS, CasaOS, Umbrel, Cosmos Cloud, Kubernetes (Helm) and Home Assistant are all covered in [Install Questarr](docs/INSTALLATION.md). Docker images run on `amd64` and `arm64` (including Raspberry Pi 4 and 5).
 
 **Install with an AI agent**: paste this into an agent that runs on your server (Claude Code, Codex, Gemini CLI...). It asks you a few questions, reuses your reverse proxy and download client, and does the setup. See [Install with an AI agent](docs/AGENT_INSTALL.md).
 
@@ -182,23 +182,20 @@ Details, environment variables and the dataset are in [Release classification](d
 - **AIs usage**:
   - Claude and Github Copilot are used for AI-Assisted coding, internal code reviews, PR cleanup. Eventually automated coding and troubleshooting for small tasks and bug reports.
   - Gemini & Codex are used for automated code reviews, and brainstorming from time to time (as well as Perplexity for this usage).
-  - Google Jules is used for light periodical refactoring.
 
 ## Roadmap
 
-Based on the [Product Requirements Document](docs/PRD.md), here is the release status. Everything below is done, and a new roadmap is coming soon:
+The core loop of discovering, tracking, downloading and organizing games has shipped, along with Steam library import, local filesystem scans, the Playnite extension (which brings in GOG and Epic libraries on Windows), RomM integration (with a Gameyfin setup guide), direct download services, webhooks and optional PostgreSQL.
 
-- ✅ **P0 — Post-Processing Pipeline** : Move/copy completed downloads to a destination path, extract archives — closing the "set it and forget it" loop.
-- ✅ **P1 — Smart Game Backlog**: Installed-version tracking, update filtering, an update policy and automatic upgrades of owned games shipped.
-- ✅ **P2 — Direct Download Support**: Real-Debrid and TorBox are downloader options (torrents and file-hoster links), no seeding required.
-- ✅ **P3 — External Library Sync**: [Owned Steam library import](docs/STEAM_LIBRARY.md), local filesystem scans and the Playnite extension (which brings in your GOG and Epic libraries) shipped.
-- ✅ **P4 — Integrations with External Tools**: Playnite extension (library sync, request-to-download), RomM (platform folders, rescan, ownership sync) and signed [outbound webhooks](docs/WEBHOOKS.md) shipped, and a [Gameyfin setup guide](docs/GAMEYFIN.md) shows how to present the imported games there.
-- ✅ **P5 — Indexer Page Links**: A "View on indexer" link on search results and downloads.
-- ✅ **P6 — PostgreSQL Support**: PostgreSQL is available as an optional backend, with SQLite remaining the zero-config default.
+**Q1 2027**, subject to change:
+
+- More library import sources and integrations with other self-hosted game tools
+- Additional metadata and download options
+- Play, backup and discovery improvements
+- Easier installation on more home server platforms
+- Sign-in options and translations
 
 **Ongoing:** mobile responsiveness, search UX, performance, and security improvements.
-
-See the full [PRD](docs/PRD.md) for problem statements, detailed scope, and non-goals.
 
 ## Troubleshooting
 
@@ -253,5 +250,5 @@ GPL-3.0-only - see [COPYING](COPYING) for the full license text.
 - Game metadata powered by [IGDB API](https://www.igdb.com/)
 - UI components from [shadcn/ui](https://ui.shadcn.com/)
 - Security scanning supported by [Snyk](https://snyk.io) through the Snyk Open Source program
-- AI code reviews by [CodeRabbit](https://coderabbit.ai), free for open source
-- This project is tested with BrowserStack
+- Code quality analysis by [SonarCloud](https://sonarcloud.io), free for open source
+- AI code reviews by [CodeRabbit](https://coderabbit.ai) and [Gitar](https://gitar.ai), free for open source

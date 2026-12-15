@@ -1,3 +1,4 @@
+import { LibraryIntegrityCard } from "@/components/LibraryIntegrityCard";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { SteamLibraryImport } from "@/components/SteamLibraryImport";
 import { SteamPlaytimeSync } from "@/components/SteamPlaytimeSync";
@@ -124,6 +125,7 @@ const NOTIFICATION_EVENT_ROWS: { key: NotificationEvent; label: string; group: s
   { key: "steamSync", label: "Steam Wishlist Synced", group: "integrations" },
   { key: "achievementUnlocked", label: "Achievements Unlocked", group: "integrations" },
   { key: "errorDetected", label: "Error Detected", group: "system" },
+  { key: "libraryIntegrity", label: "Library Integrity Problem", group: "library" },
 ];
 
 function isHttpUrl(value: string): boolean {
@@ -911,6 +913,7 @@ export default function SettingsPage() {
       // Content-filter settings change what the library returns, collections included.
       queryClient.removeQueries({ queryKey: ["/api/collections"] });
       queryClient.invalidateQueries({ queryKey: ["/api/games"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/igdb/game"] });
       queryClient.invalidateQueries({ queryKey: ["/api/quests"] });
       queryClient.invalidateQueries({ queryKey: ["/api/achievements/progress"] });
       // The PATCH answers with the saved settings: make the fields this save sent the baseline
@@ -979,6 +982,7 @@ export default function SettingsPage() {
       // Content-filter settings change what the library returns, collections included.
       queryClient.removeQueries({ queryKey: ["/api/collections"] });
       queryClient.invalidateQueries({ queryKey: ["/api/games"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/igdb/game"] });
       queryClient.invalidateQueries({ queryKey: ["/api/achievements/progress"] });
     },
     onError: (error: Error) => {
@@ -2937,6 +2941,7 @@ export default function SettingsPage() {
                     </div>
                   )}
               </div>
+              <LibraryIntegrityCard />
             </CardContent>
           </Card>
 

@@ -1,6 +1,7 @@
 ﻿import React, { useMemo, useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Star, Eye, EyeOff } from "lucide-react";
+import { Star, Eye, EyeOff, Download } from "lucide-react";
+import WishlistImportDialog from "@/components/WishlistImportDialog";
 import GameStatusGrid from "@/components/GameStatusGrid";
 import { type Game } from "@shared/schema";
 import { useHiddenMutation } from "@/hooks/use-hidden-mutation";
@@ -9,6 +10,8 @@ import { useLocalStorageState } from "@/hooks/use-local-storage-state";
 import { useGridColumns } from "@/hooks/use-grid-columns";
 import EmptyState from "@/components/EmptyState";
 import GameFilterPills from "@/components/GameFilterPills";
+import LinuxFilterSelect from "@/components/LinuxFilterSelect";
+import { matchesLinuxFilter, type LinuxFilterMode } from "@shared/linux-support";
 import GridColumnsControl from "@/components/GridColumnsControl";
 import { Button } from "@/components/ui/button";
 import { useViewControls } from "@/hooks/use-view-controls";
@@ -57,7 +60,12 @@ export default function WishlistPage() {
   const [showDownloadsOnly, setShowDownloadsOnly] = useState(false);
   const downloadSummaries = useDownloadSummary();
   const [showSearchResultsOnly, setShowSearchResultsOnly] = useState(false);
+  const [linuxFilter, setLinuxFilter] = useLocalStorageState<LinuxFilterMode>(
+    "wishlistLinuxFilter",
+    "all"
+  );
   const [searchQuery, setSearchQuery] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
   const { gridColumns: safeGridColumns, handleGridColumnsChange } =
     useGridColumns("wishlistGridColumns");
 
@@ -65,44 +73,61 @@ export default function WishlistPage() {
     queryKey: ["/api/games", "?status=wanted"],
   });
 
-  const { releasedGames, upcomingGames, tbaGames, filteredCount } = useMemo(() => {
-    // 笞｡ Bolt: Use a string comparison for dates instead of new Date() allocations
-    // Since releaseDate is an ISO string like "2024-05-23T00:00:00Z"
-    const nowStr = new Date().toISOString();
+  const { releasedGames, upcomingGames, tbaGames, filteredCount, searchMatchCount } =
+    useMemo(() => {
+      // 笞｡ Bolt: Use a string comparison for dates instead of new Date() allocations
+      // Since releaseDate is an ISO string like "2024-05-23T00:00:00Z"
+      const nowStr = new Date().toISOString();
 
-    const released: Game[] = [];
-    const upcoming: Game[] = [];
-    const tba: Game[] = [];
-    let count = 0;
+      const released: Game[] = [];
+      const upcoming: Game[] = [];
+      const tba: Game[] = [];
+      let count = 0;
+      let searchMatches = 0;
 
-    const lowercaseQuery = searchQuery?.toLowerCase() || "";
+      const lowercaseQuery = searchQuery?.toLowerCase() || "";
 
-    // 笞｡ Bolt: Consolidate multiple O(N) filters into a single manual traversal
-    for (const game of games) {
-      // Apply filters
-      if (showSearchResultsOnly && !game.searchResultsAvailable) continue;
-      if (showDownloadsOnly && !downloadSummaries?.[game.id]) continue;
-      if (searchQuery && !game.title.toLowerCase().includes(lowercaseQuery)) continue;
+      // 笞｡ Bolt: Consolidate multiple O(N) filters into a single manual traversal
+      for (const game of games) {
+        // Apply filters
+        // Titles matching the search, before any other filter hides them: lets the empty state
+        // tell "no such game" from "hidden by a filter".
+        if (searchQuery && game.title.toLowerCase().includes(lowercaseQuery)) searchMatches++;
+        if (showSearchResultsOnly && !game.searchResultsAvailable) continue;
+        if (showDownloadsOnly && !downloadSummaries?.[game.id]) continue;
+        if (!matchesLinuxFilter(game.platforms, linuxFilter)) continue;
+        if (searchQuery && !game.title.toLowerCase().includes(lowercaseQuery)) continue;
 
-      count++;
-
-      // Bucketize
-      if (!game.releaseDate) {
-        tba.push(game);
-      } else if (game.releaseDate <= nowStr) {
-        released.push(game);
-      } else {
-        upcoming.push(game);
+        // Bucketize. Only games that can render count, so hidden unreleased games never
+        // suppress the empty state.
+        if (!game.releaseDate) {
+          tba.push(game);
+          if (showUnreleased) count++;
+        } else if (game.releaseDate <= nowStr) {
+          released.push(game);
+          count++;
+        } else {
+          upcoming.push(game);
+          if (showUnreleased) count++;
+        }
       }
-    }
 
-    return {
-      releasedGames: released,
-      upcomingGames: upcoming,
-      tbaGames: tba,
-      filteredCount: count,
-    };
-  }, [games, showSearchResultsOnly, showDownloadsOnly, downloadSummaries, searchQuery]);
+      return {
+        releasedGames: released,
+        upcomingGames: upcoming,
+        tbaGames: tba,
+        filteredCount: count,
+        searchMatchCount: searchMatches,
+      };
+    }, [
+      games,
+      showSearchResultsOnly,
+      showDownloadsOnly,
+      downloadSummaries,
+      searchQuery,
+      linuxFilter,
+      showUnreleased,
+    ]);
 
   // 笞｡ Bolt: Memoize the sorted arrays to prevent re-sorting on every render
   const sortedUpcomingGames = useMemo(() => {
@@ -154,6 +179,13 @@ export default function WishlistPage() {
   }, [mobileSections, activeTab]);
 
   const emptyStateContent = useMemo(() => {
+    if (searchQuery && searchMatchCount > 0) {
+      return {
+        title: "Matching games are hidden by your filters",
+        description: "Try adjusting the filters, including 'Unreleased', to see them.",
+      };
+    }
+
     if (searchQuery) {
       return {
         title: "No games match your search",
@@ -182,6 +214,15 @@ export default function WishlistPage() {
       };
     }
 
+    if (linuxFilter !== "all") {
+      return {
+        title: "No games match the Linux filter",
+        description: showUnreleased
+          ? "Choose 'Any platform support' to see games regardless of Linux support."
+          : "Choose 'Any platform support' and enable 'Unreleased' to see every game on your wishlist.",
+      };
+    }
+
     if (!showUnreleased) {
       return {
         title: "No released games in your wishlist",
@@ -194,7 +235,14 @@ export default function WishlistPage() {
       title: "No games match your filters",
       description: "Try adjusting your filters.",
     };
-  }, [searchQuery, showDownloadsOnly, showSearchResultsOnly, showUnreleased]);
+  }, [
+    searchQuery,
+    searchMatchCount,
+    showDownloadsOnly,
+    showSearchResultsOnly,
+    showUnreleased,
+    linuxFilter,
+  ]);
 
   const statusMutation = useGameStatusMutation();
 
@@ -338,10 +386,21 @@ export default function WishlistPage() {
           onSearchChange={setSearchQuery}
           searchPlaceholder="Filter wishlist..."
           actions={
-            <GridColumnsControl
-              columns={safeGridColumns}
-              onColumnsChange={handleGridColumnsChange}
-            />
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5"
+                onClick={() => setImportOpen(true)}
+              >
+                <Download className="h-3.5 w-3.5" />
+                Import
+              </Button>
+              <GridColumnsControl
+                columns={safeGridColumns}
+                onColumnsChange={handleGridColumnsChange}
+              />
+            </>
           }
           filterPills={
             <>
@@ -359,6 +418,11 @@ export default function WishlistPage() {
                 setShowSearchResultsOnly={setShowSearchResultsOnly}
                 showDownloadsOnly={showDownloadsOnly}
                 setShowDownloadsOnly={setShowDownloadsOnly}
+              />
+              <LinuxFilterSelect
+                value={linuxFilter}
+                onChange={setLinuxFilter}
+                className="h-7 w-auto gap-1.5 text-xs"
               />
               {showSearchResultsOnly && showDownloadsOnly && (
                 <p className="text-xs text-muted-foreground">Multiple filters active</p>
@@ -378,6 +442,7 @@ export default function WishlistPage() {
 
         {wishlistContent}
       </div>
+      <WishlistImportDialog open={importOpen} onOpenChange={setImportOpen} />
     </div>
   );
 }

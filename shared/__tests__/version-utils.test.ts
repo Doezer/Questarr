@@ -145,6 +145,50 @@ describe("isReleasePossiblyNewer", () => {
   it("is true for a newer release", () => {
     expect(isReleasePossiblyNewer("Game.Update.v1.3-RUNE", "1.2")).toBe(true);
   });
+
+  // Hotfixes and pre-releases have no readable version, but they sit next to the number they
+  // are built on: one the installed version is clearly past is not newer.
+  it.each([
+    ["Game.v7.10.hotfix.2.REPACK-KaOs", "v9.00"],
+    ["Game.Collectors.Edition.v4.00.HotFix.2-GOG", "v9.00"],
+    ["Game_7.00 hotfix 1_(74365)_win_gog", "v9.00"], // no "v", but a dotted number
+    ["Game: Edition v.5.10 hotfix 3a [GOG]", "v9.00"], // "v." prefix
+    ["Game Edition v4 00 HotFix 2 (GOG)", "v9.00"], // spaced
+    ["Game v3 30 HotFix 3-GOG", "v9.00"],
+    ["Game Pack Update v8 00 Hotfix 3-RUNE", "v9.00"], // an update named by its hotfix
+    ["Game.Hotfix.v1.2-RUNE", "v2.0"], // qualifier first
+    ["Game.v2.0.RC1-GOG", "v3.1"],
+    ["Game v0.9.1 Early Access (Build 12345) [KaOs]", "v1.0"],
+    ["Game.v5.Hotfix-RUNE", "v6"], // a single-part base compares by itself
+  ])("is false for %s against %s", (name, installed) => {
+    expect(isReleasePossiblyNewer(name, installed)).toBe(false);
+  });
+
+  it.each([
+    ["Game.v7.10.hotfix.2-GOG", "v7.10"], // a hotfix of the installed version
+    ["Game.v7.10.hotfix.2-GOG", "v7.10.5"],
+    ["Game.v7.10.hotfix.2-GOG", "v7.11"], // a hotfix of 7.10 might be numbered 7.11
+    ["Game.v2.0.RC1-GOG", "v2.0"], // not proven: only parts above the last one count
+    ["Game Hotfix 3-CODEX", "v9.00"], // a hotfix count is no base version
+    ["Game.v6.00.hotfix.5.UPDATE-KaOs", "v9.00"], // an update with no target named
+    ["Game.v7.10.hotfix.2-GOG", "Build 1234"], // other numbering schemes
+    ["Game.v7.10.hotfix.2-GOG", "v20231005"],
+    ["Game.v20231005.hotfix-GOG", "v9.00"],
+    ["Game.v0.9.Early.Access.to.v1.2-GOG", "v1.0"], // a range may lead past the installed one
+    ["Game.v1.0.Beta.to.v2.1-GOG", "v2.0"],
+    ["Game.v1.0.Beta.to.2.1-GOG", "v2.0"],
+    ["Game.v1.0.Beta.v2.1-GOG", "v2.0"], // another version after the qualified one
+    ["Game.Update.Build.42.50.Hotfix.1-RUNE", "v43.0"], // a dotted build number is no base
+    ["Game.Build.1491.50.Hotfix-RUNE", "v2.0"],
+  ])("stays true for %s against %s", (name, installed) => {
+    expect(isReleasePossiblyNewer(name, installed)).toBe(true);
+  });
+
+  it("does not change what the version extraction reads", () => {
+    // The auto-grab relies on extraction alone, which must keep refusing qualified versions.
+    expect(extractVersionFromReleaseName("Game.v7.10.hotfix.2.REPACK-KaOs")).toBeNull();
+    expect(extractVersionFromReleaseName("Game_7.00 hotfix 1_(74365)_win_gog")).toBeNull();
+  });
 });
 
 describe("spaced versions and major-number comparison", () => {

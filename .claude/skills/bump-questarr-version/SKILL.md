@@ -13,7 +13,6 @@ Files to update to the new version (OLD -> NEW):
 4. Umbrel: `doezer-questarr/umbrel-app.yml` (`version`).
 5. CasaOS: `casaos/docker-compose.yml` (`x-casaos.version`). The ZimaOS store is a separate step (see "After the tag" below).
 6. Helm: `charts/questarr/Chart.yaml` `appVersion` = NEW and chart `version` patch bump (0.1.x -> 0.1.x+1, required on every chart change; `helm-publish.yml` publishes a new chart version to GHCR on merge and `helm-chart.yml` fails if `appVersion` differs from `package.json`); example tag in `charts/questarr/README.md` (`v` + NEW).
-7. `docs/PRD.md`: the `**Version:**` line.
 
 Check, don't blindly change:
 

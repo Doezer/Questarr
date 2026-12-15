@@ -352,6 +352,7 @@ import type { XrelGameStatus } from "../shared/xrel-types.js";
 import { ZipArchive } from "archiver";
 import helmet from "helmet";
 import { steamRoutes } from "./steam-routes.js";
+import { wishlistRoutes } from "./wishlist-routes.js";
 import { steamLibraryRoutes } from "./steam-library-routes.js";
 import { steamPlaytimeRoutes } from "./steam-playtime-routes.js";
 import { steamAchievementsRoutes } from "./steam-achievements-routes.js";
@@ -396,6 +397,11 @@ import { normalizeInitialReleaseStatus } from "./game-status.js";
 import { quickAddGameByTitle } from "./game-quick-add.js";
 import { importRouter } from "./routes/import.js";
 import { rommRouter } from "./routes/romm.js";
+import {
+  PlatformRelocationError,
+  previewPlatformRelocation,
+  changeGameTargetPlatform,
+} from "./platform-relocation.js";
 import { importTasksRouter } from "./routes/import-tasks.js";
 import { systemRouter } from "./routes/system.js";
 import { setupChecksRouter } from "./routes/setup-checks.js";
@@ -430,6 +436,7 @@ import {
 import { integrationRouter } from "./routes/integration.js";
 import { apiKeysRouter } from "./routes/api-keys.js";
 import { webhooksRouter } from "./routes/webhooks.js";
+import { integrityRouter } from "./routes/integrity.js";
 import { isAdminApiRoute } from "./admin-api-routes.js";
 
 // Cache-Control header values for IGDB discovery endpoints
@@ -1347,6 +1354,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // Use Steam Routes
   app.use(steamRoutes);
+  app.use(wishlistRoutes);
   app.use(steamLibraryRoutes);
   app.use(steamPlaytimeRoutes);
   app.use(steamAchievementsRoutes);
@@ -2063,6 +2071,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use("/api/integration", integrationRateLimiter, integrationRouter);
   app.use("/api/api-keys", apiKeysRouter);
   app.use("/api/webhooks", webhooksRouter);
+  app.use("/api/integrity", integrityRouter);
 
   // Last-used Prowlarr sync settings, to prefill the sync dialog. The stored
   // API key never leaves the server: only the redaction placeholder does.
@@ -2502,22 +2511,58 @@ export async function registerRoutes(app: Express): Promise<Server> {
       try {
         const { id } = req.params as { id: string };
         const userId = req.user!.id;
-        const target = updateGameTargetPlatformSchema.parse(req.body);
+        const { relocateFiles, ...target } = updateGameTargetPlatformSchema.parse(req.body);
 
         if (!(await resolveOwnedGame(id, userId, res))) return;
 
-        const updatedGame = await storage.updateGame(id, target);
-        if (!updatedGame) {
-          return res.status(404).json({ error: "Game not found" });
-        }
+        const { game: updatedGame, relocatedTo } = await changeGameTargetPlatform(
+          id,
+          userId,
+          target,
+          relocateFiles === true
+        );
 
-        return res.json(updatedGame);
+        return res.json({ ...updatedGame, relocatedTo });
       } catch (error) {
+        if (error instanceof PlatformRelocationError) {
+          return res.status(error.status).json({ error: error.message });
+        }
         if (error instanceof z.ZodError) {
           return respondWithZodError(res, error, "Invalid target platform data");
         }
         routesLogger.error({ error }, "error updating game target platform");
         return res.status(500).json({ error: "Failed to update target platform" });
+      }
+    }
+  );
+
+  // What moving the game's files to another platform would do, without doing it.
+  app.get(
+    "/api/games/:id/platform-relocation",
+    sanitizeGameId,
+    validateRequest,
+    async (req: Request, res: Response) => {
+      try {
+        const { id } = req.params as { id: string };
+        const userId = req.user!.id;
+        const raw = req.query.targetPlatformId;
+        const targetPlatformId = raw === undefined || raw === "" ? null : Number(raw);
+        if (targetPlatformId !== null && !Number.isInteger(targetPlatformId)) {
+          return res.status(400).json({ error: "Invalid target platform" });
+        }
+        const game = await resolveOwnedGame(id, userId, res);
+        if (!game) return;
+        const proposal = await previewPlatformRelocation(game, userId, targetPlatformId);
+        return res.json({
+          proposal: proposal && {
+            currentFolder: proposal.currentFolder,
+            newFolder: proposal.newFolder,
+            destinationExists: proposal.destinationExists,
+          },
+        });
+      } catch (error) {
+        routesLogger.error({ error }, "error previewing platform relocation");
+        return res.status(500).json({ error: "Failed to preview the move" });
       }
     }
   );
@@ -3888,6 +3933,45 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(500).json({ error: "Failed to fetch platforms" });
     }
   });
+
+  // Other games of the same franchise/collection as an IGDB game
+  app.get(
+    "/api/igdb/game/:id/franchise",
+    igdbRateLimiter,
+    sanitizeIgdbId,
+    validateRequest,
+    async (req: Request, res: Response) => {
+      try {
+        const { id } = req.params as { id: string };
+        const igdbId = parseInt(id);
+        if (isNaN(igdbId)) {
+          return res.status(400).json({ error: "Invalid game ID" });
+        }
+        const groups = await igdbClient.getGameFranchises(igdbId);
+        const filterFlags = await getContentFilterFlags(req.user!.id);
+        const visible = groups
+          .map((group) => ({
+            name: group.name,
+            games: group.games
+              .map((g) => igdbClient.formatGameData(g))
+              .filter(
+                (g) =>
+                  !isContentFiltered(
+                    g as { isAdultContent?: boolean; isAgeRestricted?: boolean },
+                    filterFlags
+                  )
+              ),
+          }))
+          .filter((group) => group.games.length > 0);
+        // Filtered per user, so the browser must not reuse it after a content filter changes.
+        res.set("Cache-Control", CC_NO_STORE);
+        return res.json(visible);
+      } catch (error) {
+        routesLogger.error({ error }, "error fetching game franchise");
+        return res.status(500).json({ error: "Failed to fetch franchise games" });
+      }
+    }
+  );
 
   // Get game details by IGDB ID
   app.get(

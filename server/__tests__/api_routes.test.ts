@@ -1771,6 +1771,33 @@ describe("API Routes - Extended Coverage", () => {
       });
     });
 
+    describe("GET /api/igdb/game/:id/franchise", () => {
+      it("returns the franchise groups, dropping adult-flagged games", async () => {
+        vi.mocked(igdbClient.getGameFranchises).mockResolvedValue([
+          {
+            name: "Series",
+            games: [
+              { id: 2, name: "Two" },
+              { id: 3, name: "Adult", isAdultContent: true },
+            ],
+          },
+          { name: "Only adult", games: [{ id: 4, name: "Hidden", isAdultContent: true }] },
+        ] as unknown as Awaited<ReturnType<typeof igdbClient.getGameFranchises>>);
+
+        const response = await request(app).get("/api/igdb/game/1/franchise");
+        expect(response.status).toBe(200);
+        expect(response.body).toHaveLength(1);
+        expect(response.body[0].name).toBe("Series");
+        expect(response.body[0].games.map((g: { id: number }) => g.id)).toEqual([2]);
+      });
+
+      it("returns 500 when IGDB fails", async () => {
+        vi.mocked(igdbClient.getGameFranchises).mockRejectedValue(new Error("boom"));
+        const response = await request(app).get("/api/igdb/game/1/franchise");
+        expect(response.status).toBe(500);
+      });
+    });
+
     describe("GET /api/igdb/game/:id", () => {
       it("should return game details", async () => {
         const mockGame = { id: 1, name: "Zelda" };

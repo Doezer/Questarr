@@ -14,14 +14,22 @@ If you mount `/data`, add a matching entry under **Settings → Path Mappings** 
 `/data` and **Remote Path** set to the exact path your download client reports for that root.
 Leave it unmounted if you import manually.
 
-| File                                       | Platform                        |
-| ------------------------------------------ | ------------------------------- |
-| `Doezer/questarr-zimaos-store` (own repo)  | ZimaOS (third-party store)      |
-| `umbrel-app-store.yml`, `doezer-questarr/` | Umbrel (community app store)    |
-| `cosmos/questarr.cosmos-compose.json`      | Cosmos Cloud (ServApp)          |
-| `unraid/questarr.xml`                      | Unraid (Community Applications) |
-| `questarr/config.yaml`                     | Home Assistant add-on           |
-| `casaos/docker-compose.yml`                | CasaOS (legacy AppFile)         |
+| File                                         | Platform                        |
+| -------------------------------------------- | ------------------------------- |
+| `ix-dev/community/questarr` (`truenas/apps`) | TrueNAS (community catalog)     |
+| `Doezer/questarr-zimaos-store` (own repo)    | ZimaOS (third-party store)      |
+| `umbrel-app-store.yml`, `doezer-questarr/`   | Umbrel (community app store)    |
+| `cosmos/questarr.cosmos-compose.json`        | Cosmos Cloud (ServApp)          |
+| `unraid/questarr.xml`                        | Unraid (Community Applications) |
+| `questarr/config.yaml`                       | Home Assistant add-on           |
+| `casaos/docker-compose.yml`                  | CasaOS (legacy AppFile)         |
+
+## TrueNAS
+
+The TrueNAS app lives in the official [truenas/apps](https://github.com/truenas/apps) catalog under
+`ix-dev/community/questarr`, not in this repository. It pins the image to a release tag and digest
+and runs as user `568`, which needs Questarr v1.7.1 or later. TrueNAS's Renovate follows new tags,
+so a release needs no manual bump unless the app's options change.
 
 ## ZimaOS
 

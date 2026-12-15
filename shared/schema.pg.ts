@@ -22,6 +22,8 @@ import type {
   DownloadEventType,
   GameExpansion,
   GameFileCategory,
+  FileIntegrityStatus,
+  FileIntegritySource,
   ImportTaskItemResult,
   ImportTaskStatus,
   ImportTaskType,
@@ -765,6 +767,26 @@ export const gameFiles = pgTable(
     index("game_files_game_id_idx").on(t.gameId),
     index("game_files_download_id_idx").on(t.downloadId),
   ]
+);
+
+export const fileIntegrity = pgTable(
+  "file_integrity",
+  {
+    gameFileId: text("game_file_id")
+      .primaryKey()
+      .references(() => gameFiles.id, { onDelete: "cascade" }),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id, { onDelete: "cascade" }),
+    status: text("status").notNull().$type<FileIntegrityStatus>(),
+    source: text("source").notNull().$type<FileIntegritySource>(),
+    checksum: text("checksum"),
+    sizeBytes: bigint("size_bytes", { mode: "number" }),
+    mtimeMs: bigint("mtime_ms", { mode: "number" }),
+    detail: text("detail"),
+    checkedAt: timestampMs("checked_at").notNull(),
+  },
+  (t) => [index("file_integrity_game_id_idx").on(t.gameId)]
 );
 
 export const rootFolders = pgTable("root_folders", {

@@ -19,6 +19,26 @@ export const IGDB_EARLY_ACCESS_STATUS = 4;
 const IGDB_GAME_FIELDS =
   "name, summary, cover.url, first_release_date, rating, aggregated_rating, aggregated_rating_count, platforms.name, genres.name, themes.name, age_ratings.category, age_ratings.rating, screenshots.url, videos.name, videos.video_id, websites.url, websites.category, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, status, game_type, category, version_parent.id, version_parent.name, expansions.name, expansions.cover.url, expansions.first_release_date, expansions.game_type, expansions.url, game_modes.name";
 
+// Fields fetched for each member of a franchise or collection.
+const FRANCHISE_MEMBER_FIELDS =
+  "name, summary, cover.url, first_release_date, rating, aggregated_rating, aggregated_rating_count, platforms.name, genres.name, themes.name, age_ratings.category, age_ratings.rating, screenshots.url, videos.name, videos.video_id, websites.url, websites.category, game_modes.name, game_type, status";
+
+// IGDB game_type values kept in a franchise list: main game, standalone expansion, remake,
+// remaster and expanded game. DLC, bundles, mods, seasons and ports are left out as noise.
+const FRANCHISE_GAME_TYPES = new Set([0, 4, 8, 9, 10]);
+
+interface IGDBFranchiseSource {
+  franchise?: { name?: string; games?: IGDBGame[] };
+  franchises?: Array<{ name?: string; games?: IGDBGame[] }>;
+  collection?: { name?: string; games?: IGDBGame[] };
+  collections?: Array<{ name?: string; games?: IGDBGame[] }>;
+}
+
+export interface IGDBFranchiseGroup {
+  name: string;
+  games: IGDBGame[];
+}
+
 // IGDB theme name flagged as adult content (Erotic)
 const ADULT_THEME_NAMES = new Set(["Erotic"]);
 
@@ -1077,6 +1097,66 @@ class IGDBClient {
       ),
     ]);
     return { base: bases[0] ?? null, editions };
+  }
+
+  /**
+   * The games sharing a franchise or collection ("series") with the given game, grouped by the
+   * franchise or collection that links them. Groups with the same name merge (IGDB often lists a
+   * series as both a franchise and a collection). The game itself is left out.
+   */
+  async getGameFranchises(id: number): Promise<IGDBFranchiseGroup[]> {
+    if (!(await this.ensureConfigured())) return [];
+
+    const memberFields = FRANCHISE_MEMBER_FIELDS.split(", ");
+    const nested = (field: string) => memberFields.map((f) => `${field}.games.${f}`).join(", ");
+    const fields = [
+      "franchise.name",
+      nested("franchise"),
+      "franchises.name",
+      nested("franchises"),
+      "collection.name",
+      nested("collection"),
+      "collections.name",
+      nested("collections"),
+    ].join(", ");
+
+    const rows = await this.makeRequest<IGDBFranchiseSource[]>(
+      "games",
+      `fields ${fields}; where id = ${id};`,
+      24 * 60 * 60 * 1000
+    );
+    const row = rows[0];
+    if (!row) return [];
+
+    const sources = [
+      ...(row.franchises ?? []),
+      ...(row.franchise ? [row.franchise] : []),
+      ...(row.collections ?? []),
+      ...(row.collection ? [row.collection] : []),
+    ];
+    const byName = new Map<string, IGDBFranchiseGroup>();
+    for (const source of sources) {
+      if (!source.name) continue;
+      const key = source.name.trim().toLowerCase();
+      const group = byName.get(key) ?? { name: source.name, games: [] };
+      const seen = new Set(group.games.map((g) => g.id));
+      for (const game of source.games ?? []) {
+        if (game.id === id || seen.has(game.id)) continue;
+        if (game.game_type !== undefined && !FRANCHISE_GAME_TYPES.has(game.game_type)) continue;
+        seen.add(game.id);
+        group.games.push(game);
+      }
+      byName.set(key, group);
+    }
+    const releaseOf = (g: IGDBGame) => g.first_release_date ?? Number.MAX_SAFE_INTEGER;
+    return [...byName.values()]
+      .filter((group) => group.games.length > 0)
+      .map((group) => ({
+        ...group,
+        games: [...group.games].sort(
+          (a, b) => releaseOf(a) - releaseOf(b) || a.name.localeCompare(b.name)
+        ),
+      }));
   }
 
   /**

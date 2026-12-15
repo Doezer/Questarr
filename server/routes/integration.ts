@@ -8,11 +8,18 @@ import { seerrngRouter } from "./seerrng.js";
 import { routesLogger as logger } from "../logger.js";
 import { normalizeTitle } from "../../shared/title-utils.js";
 import { quickAddGameByTitle } from "../game-quick-add.js";
+import {
+  buildKnownLibrary,
+  importLibraryEntry,
+  importWishlist,
+  withUserImportLock,
+  WISHLIST_STORES,
+  type LibraryImportResult,
+} from "../library-import.js";
 import { notifyUser } from "../socket.js";
 import { recordPlayniteSync, recordPlayniteSyncError } from "../playnite-sync-state.js";
 import {
   decidePlayStatus,
-  libraryTitlesAgree,
   mapPlayniteStatus,
   MIN_PLAYTIME_IMPORT_MINUTES,
   normalizedTitlesAgree,
@@ -791,54 +798,6 @@ const importSchema = z.object({
     .max(MAX_IMPORT_GAMES),
 });
 
-type LibraryImportEntry = z.infer<typeof importSchema>["games"][number];
-type LibraryImportResult = {
-  externalId?: string | undefined;
-  title: string;
-  result: "added" | "existing" | "not_found";
-  gameId?: string;
-};
-type KnownLibrary = { byTitle: Set<string>; bySteam: Set<number> };
-
-function buildKnownLibrary(library: Game[]): KnownLibrary {
-  const known: KnownLibrary = { byTitle: new Set(), bySteam: new Set() };
-  for (const g of library) {
-    const key = normalizeTitle(g.title);
-    if (key) known.byTitle.add(key);
-    if (g.steamAppId) known.bySteam.add(g.steamAppId);
-  }
-  return known;
-}
-
-async function importLibraryEntry(
-  entry: LibraryImportEntry,
-  known: KnownLibrary,
-  userId: string
-): Promise<Omit<LibraryImportResult, "externalId" | "title">> {
-  const key = normalizeTitle(entry.title);
-  if (
-    (entry.steamAppId && known.bySteam.has(entry.steamAppId)) ||
-    (key && known.byTitle.has(key))
-  ) {
-    return { result: "existing" };
-  }
-
-  const syncSource = toSyncSource(entry.platform);
-  const result = await quickAddGameByTitle(userId, entry.title, {
-    status: "owned",
-    source: syncSource === "playnite" ? "api" : syncSource,
-    acceptMatch: (matched) => libraryTitlesAgree(entry.title, matched),
-  });
-  if (result.outcome === "not_found") return { result: "not_found" };
-
-  const gameKey = normalizeTitle(result.game.title);
-  if (gameKey) known.byTitle.add(gameKey);
-  if (key) known.byTitle.add(key);
-  if (result.outcome === "duplicate") return { result: "existing", gameId: result.game.id };
-  notifyUser("gameUpdated", result.game.id, userId);
-  return { result: "added", gameId: result.game.id };
-}
-
 integrationRouter.post(
   "/library/import",
   requireScope("library:write"),
@@ -853,18 +812,20 @@ integrationRouter.post(
       const { games: incoming } = parsed.data;
       const userId = req.user!.id;
 
-      const library = await storage.getUserGames(userId, true);
-      const known = buildKnownLibrary(library);
-      const counts = { added: 0, existing: 0, notFound: 0 };
-      const results: LibraryImportResult[] = [];
-
-      for (const entry of incoming) {
-        const outcome = await importLibraryEntry(entry, known, userId);
-        if (outcome.result === "added") counts.added += 1;
-        else if (outcome.result === "existing") counts.existing += 1;
-        else counts.notFound += 1;
-        results.push({ externalId: entry.externalId, title: entry.title, ...outcome });
-      }
+      const { counts, results } = await withUserImportLock(userId, async () => {
+        const library = await storage.getUserGames(userId, true);
+        const known = buildKnownLibrary(library);
+        const counts = { added: 0, existing: 0, notFound: 0 };
+        const results: LibraryImportResult[] = [];
+        for (const entry of incoming) {
+          const outcome = await importLibraryEntry(entry, known, userId);
+          if (outcome.result === "added") counts.added += 1;
+          else if (outcome.result === "existing") counts.existing += 1;
+          else counts.notFound += 1;
+          results.push({ externalId: entry.externalId, title: entry.title, ...outcome });
+        }
+        return { counts, results };
+      });
 
       logger.info(
         { userId, received: incoming.length, ...counts },
@@ -876,6 +837,48 @@ integrationRouter.post(
       logger.error({ error }, "Integration library import failed");
       await recordPlayniteSyncError(req.user!.id, "libraryImport");
       return res.status(500).json({ error: "Failed to import the library" });
+    }
+  }
+);
+
+// ── Import a store wishlist as wanted games ──────────────────────────────────
+// Same matching as the library import, but a new game is added as "wanted" and an existing one is
+// never touched (see importWishlist).
+const wishlistImportSchema = z.object({
+  store: z.enum(WISHLIST_STORES),
+  games: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(500),
+        externalId: z.string().trim().max(200).optional(),
+      })
+    )
+    .min(1)
+    .max(MAX_IMPORT_GAMES),
+});
+
+integrationRouter.post(
+  "/wishlist/import",
+  requireScope("library:write"),
+  async (req: Request, res: Response) => {
+    try {
+      const parsed = wishlistImportSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res
+          .status(400)
+          .json({ error: "Invalid wishlist payload", issues: parsed.error.issues });
+      }
+      const { store, games: incoming } = parsed.data;
+      const userId = req.user!.id;
+      const { counts, results } = await importWishlist(userId, store, incoming);
+      logger.info(
+        { userId, store, received: incoming.length, ...counts },
+        "Wishlist import received through the integration API"
+      );
+      return res.json({ store, received: incoming.length, ...counts, results });
+    } catch (error) {
+      logger.error({ error }, "Integration wishlist import failed");
+      return res.status(500).json({ error: "Failed to import the wishlist" });
     }
   }
 );

@@ -17,6 +17,7 @@ Whatever you choose:
 | [macOS](#macos)                          | Tarball with launchd        |
 | [Proxmox VE](#proxmox-ve)                | LXC container script        |
 | [Unraid](#unraid)                        | Community Applications      |
+| [TrueNAS](#truenas)                      | Community app catalog       |
 | [ZimaOS](#zimaos)                        | Third-party store           |
 | [CasaOS](#casaos-legacy)                 | AppFile (legacy)            |
 | [Umbrel](#umbrel)                        | Community app store         |
@@ -164,6 +165,17 @@ Questarr is in the **Apps** tab (Community Applications).
 2. Set the **Data Path** (default `/mnt/user/appdata/questarr`), **PUID**/**PGID** and ports (`5000` for HTTP, `9898` for HTTPS if you use it).
 3. Optional: set **Library Path** to the root your download clients write into (for example `/mnt/user/data`) so Questarr can move finished downloads into your library. It is mounted at `/data`, so add a mapping under **Settings → Path Mappings** with **Local Path** `/data` and **Remote Path** set to the path your download client reports for that root. Leave it blank if you import manually.
 4. Apply, then open `http://<unraid-host>:5000`.
+
+## TrueNAS
+
+Questarr is in the TrueNAS community app catalog (`truenas/apps`, train `community`).
+
+1. Open **Apps → Discover Apps** and search for **Questarr**.
+2. Click **Install**. The catalog publishes the web interface on port `30666` by default. Open it from the app's **Web UI** button in TrueNAS, or use the port you set under **Network**.
+3. Keep the default **Data** storage (mounted at `/app/data`). The app runs as user `568` and sets the folder permissions for you.
+4. Optional: add **Additional Storage** for the root your download client writes into, mounted at `/data`, then add a matching entry under **Settings → Path Mappings**. An ixVolume gets its permissions set for you. A Host Path keeps its existing permissions, so make that directory readable and writable by UID and GID `568` first.
+
+Questarr needs v1.7.1 or later to run as the non-root TrueNAS user.
 
 ## ZimaOS
 

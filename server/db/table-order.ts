@@ -43,6 +43,8 @@ export const TABLE_ORDER = [
   "gameScreenshots",
   // References games and gameDownloads, so it goes last.
   "gameFiles",
+  // References gameFiles and games; nothing references it.
+  "fileIntegrity",
   // References rootFolders; nothing references it.
   "libraryScanIgnored",
   // Nothing references it.

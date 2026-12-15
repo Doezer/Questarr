@@ -15,8 +15,7 @@ import path from "node:path";
 import { storage } from "./storage.js";
 import { routesLogger as logger } from "./logger.js";
 import { isStrictlyInside } from "./root-folders.js";
-import { isSensitivePath } from "./path-security.js";
-import { replaceGameFilesFromPath } from "./library-scanner.js";
+import { moveGameFolder } from "./game-folder-move.js";
 import { importManager } from "./services/index.js";
 import { isRommPlatformFoldersEnabled, requestRommScanAfterImport } from "./romm.js";
 import { ROMM_SLUG_BY_IGDB_PLATFORM_ID } from "../shared/romm-platforms.js";
@@ -57,31 +56,6 @@ function platformIdsOfFolder(folder: string): number[] {
 }
 
 const inFlight = new Set<string>();
-
-/** Real location of a path, resolving links through its nearest existing ancestor. */
-async function realLocation(target: string): Promise<string> {
-  const missing: string[] = [];
-  let current = path.resolve(target);
-  for (;;) {
-    try {
-      return path.join(await fs.realpath(current), ...[...missing].reverse());
-    } catch {
-      const parent = path.dirname(current);
-      if (parent === current) return path.resolve(target);
-      missing.push(path.basename(current));
-      current = parent;
-    }
-  }
-}
-
-/** A linked platform folder must not lead the move outside the library. */
-async function staysInLibrary(libraryRoot: string, from: string, to: string): Promise<boolean> {
-  const root = await realLocation(libraryRoot);
-  return (
-    isStrictlyInside(root, await realLocation(from)) &&
-    isStrictlyInside(root, await realLocation(to))
-  );
-}
 
 async function buildProposal(
   game: Awaited<ReturnType<typeof storage.getGame>>,
@@ -159,31 +133,8 @@ async function moveOne(
     const fail = (error: string): FolderRepairOutcome => ({ gameId, title, moved: false, error });
     const proposal = await buildProposal(game, libraryRoot, allowed);
     if (!proposal) return fail("This game is no longer in a wrong folder");
-    if ((await isSensitivePath(proposal.from)) || (await isSensitivePath(proposal.to))) {
-      return fail("Refusing to process a sensitive system path");
-    }
-    if (!(await staysInLibrary(libraryRoot, proposal.from, proposal.to))) {
-      return fail("The game's folder leads outside the library");
-    }
-    if (!(await fs.pathExists(proposal.from))) return fail("The game's files are missing");
-    if (proposal.destinationExists) return fail(`Destination already exists: ${proposal.to}`);
-    await fs.ensureDir(path.dirname(proposal.to));
-    // fs-extra renames on one filesystem and copies then removes across filesystems.
-    await fs.move(proposal.from, proposal.to, { overwrite: false });
-    try {
-      await storage.updateGame(game.id, { libraryPath: proposal.to });
-      await replaceGameFilesFromPath(game.id, proposal.to, proposal.from);
-    } catch (dbError) {
-      // Keep files and database in agreement: put everything back where it was.
-      await storage.updateGame(game.id, { libraryPath: proposal.from }).catch(() => undefined);
-      await fs
-        .move(proposal.to, proposal.from, { overwrite: false })
-        .then(() => replaceGameFilesFromPath(game.id, proposal.from, proposal.to))
-        .catch((rollbackError) =>
-          logger.error({ error: rollbackError, gameId }, "Could not roll back a RomM folder move")
-        );
-      throw dbError;
-    }
+    const moveError = await moveGameFolder(game.id, libraryRoot, proposal.from, proposal.to);
+    if (moveError) return fail(moveError);
     return { gameId, title, moved: true, to: proposal.to };
   } catch (error) {
     logger.error({ error, gameId }, "RomM folder repair failed for a game");

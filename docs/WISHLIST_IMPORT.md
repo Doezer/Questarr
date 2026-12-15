@@ -16,16 +16,15 @@ Open **Wishlist** and choose **Import**. The dialog has two tabs.
 2. In the **GOG profile** tab, type your GOG username and choose **Import GOG wishlist**.
 
 Questarr remembers the username in your browser (not on the server), so the next import is one click.
-GOG documents no wishlist API, so this reads the public page. If GOG changes the page, the import fails with
-an "unreadable" message and the paste tab still works. A profile that does not exist, or whose wishlist is
+GOG documents no wishlist API, so this reads the public page, at most 20 pages of it. Titles beyond that are not retrieved, even by importing again: paste them in the **Paste or file** tab. If GOG changes the page, the import fails (for example with "GOG wishlist page has no data") and the paste tab still works. A profile that does not exist, or whose wishlist is
 empty or private, gives a "not found" message.
 
 ## Paste or file
 
 Epic Games and most other stores have no public wishlist. Copy the titles from your wishlist page instead:
 
-1. Open the **Paste or file** tab and pick the **Store** (GOG, Epic Games or Other). The store is recorded as the
-   source of each new game.
+1. Open the **Paste or file** tab and pick the **Store** (GOG, Epic Games or Other). GOG and Epic are recorded as the
+   source of each new game; **Other** is recorded as `api`.
 2. Paste one title per line, or choose **Or load a .txt / .csv file**. In a CSV file, Questarr reads the first column of each
    row and skips a header row such as `Title` or `Name`.
 3. Choose the import button. Up to 200 titles at a time.
@@ -44,4 +43,4 @@ The result says how many games were added, how many were already in your library
 ## From a script
 
 The same import is available to scripts and other tools at `POST /api/integration/wishlist/import`, with an API
-key that has the `library:write` access (up to 25 titles per call). See the [API reference](API.md#wishlist-import-browser).
+key that has the `library:write` access (up to 25 titles per call). See the integration API section of the [API reference](API.md) (`games` payload, not the browser `titles` endpoint).

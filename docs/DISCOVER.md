@@ -30,7 +30,7 @@ A game with no platform data is never treated as incompatible. Wishlist and Disc
 
 ## Same franchise
 
-A game's page has a **Same franchise** section when IGDB lists other games in its franchises or collections. It shows the main games, standalone expansions, remakes, remasters and expanded editions (not DLC, bundles or mods), with the cover, year, platforms and whether you already have each one (**In library**, **Wishlist** or **Hidden**). Use a game's **Add** menu to put it on your wishlist or in your library, or **Add all missing** to add every game you do not have to the wishlist (hidden games are included; games already present are skipped). Several franchises show under their own headings, and a long list collapses after 6 games. Your content filters apply.
+A game's page has a **Same franchise** section when IGDB lists other games in its franchises or collections. It shows the main games, standalone expansions, remakes, remasters and expanded editions (not DLC, bundles or mods), with the cover, year, platforms and whether you already have each one (**In library**, **Wishlist** or **Hidden**). Use a game's **Add** menu to put it on your wishlist or in your library, or **Add all missing** to add every game you do not have to the wishlist (games already in your library, wishlist or hidden are skipped). Several franchises show under their own headings, and a long list collapses after 6 games. Your content filters apply.
 
 ## Search
 

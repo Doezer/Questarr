@@ -875,6 +875,7 @@ export default function Library() {
               statusFilter !== "all" ||
               genreFilter !== "all" ||
               platformFilter !== "all" ||
+              linuxFilter !== "all" ||
               tagFilter !== "all" ||
               showUpdateAvailableOnly ||
               minRating !== null ||

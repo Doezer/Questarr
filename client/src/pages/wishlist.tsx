@@ -196,6 +196,13 @@ export default function WishlistPage() {
       };
     }
 
+    if (linuxFilter !== "all") {
+      return {
+        title: "No games match the Linux filter",
+        description: "Choose 'Any platform support' to see games regardless of Linux support.",
+      };
+    }
+
     if (!showUnreleased) {
       return {
         title: "No released games in your wishlist",
@@ -208,7 +215,7 @@ export default function WishlistPage() {
       title: "No games match your filters",
       description: "Try adjusting your filters.",
     };
-  }, [searchQuery, showDownloadsOnly, showSearchResultsOnly, showUnreleased]);
+  }, [searchQuery, showDownloadsOnly, showSearchResultsOnly, showUnreleased, linuxFilter]);
 
   const statusMutation = useGameStatusMutation();
 

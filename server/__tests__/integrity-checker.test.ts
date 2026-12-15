@@ -310,4 +310,13 @@ describe("review follow-ups", () => {
     expect(result.status).toBe("incomplete");
     expect(result.detail).toContain("1");
   });
+
+  it("does not treat the zip64 disk marker as a volume count", async () => {
+    const eocd = Buffer.alloc(22);
+    eocd.set([0x50, 0x4b, 0x05, 0x06]);
+    eocd.writeUInt16LE(0xffff, 4);
+    writeFileSync(path.join(dir, "zip64.zip"), eocd);
+    const result = await checkGameFile(gameFile("zip64.zip"), undefined, context());
+    expect(result.status).toBe("ok");
+  });
 });

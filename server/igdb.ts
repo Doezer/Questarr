@@ -318,10 +318,12 @@ function buildSearchApproaches(
 ): string[] {
   const withFilters = igdbWhereClause;
   const hasAccents = foldedQuery !== sanitizedQuery;
-  const exactNameCondition = `name ~ "${foldedQuery}"`;
   // When the user typed accents, also match the accented spelling verbatim, since IGDB
   // titles such as "Pokémon" only match `~` with the accent present. Folded into the
-  // existing partial approach so the attempt budget (and word fallback) is unchanged.
+  // existing exact and partial approaches so the attempt budget (and word fallback) is unchanged.
+  const exactNameCondition = hasAccents
+    ? `(name ~ "${foldedQuery}" | name ~ "${sanitizedQuery}")`
+    : `name ~ "${foldedQuery}"`;
   const partialNameCondition = hasAccents
     ? `(name ~ *"${foldedQuery}"* | name ~ *"${sanitizedQuery}"*)`
     : `name ~ *"${foldedQuery}"*`;

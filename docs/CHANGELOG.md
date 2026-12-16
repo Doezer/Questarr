@@ -4,9 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-16
+
 ### Fixed
 
-- **IGDB name search**: the exact-name lookup used an operator IGDB rejects, so it always failed. In the itch.io import, this marked games without a full-text match as failed instead of skipped.
+- **IGDB name search**: the exact-name lookup used an operator IGDB rejects, so it always failed and searches fell back to looser matching. (#1563)
+- **Update badge**: owned games are no longer flagged "update available" because of hotfix releases for versions older than the installed one. (#1550)
+- **Security**: updated the `minimatch` dependency used by `readdir-glob` for GHSA-3924-r96c-gp9w (low severity). (#1552)
 
 ## [1.7.1] - 2026-12-13
 

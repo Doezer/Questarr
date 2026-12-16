@@ -441,6 +441,24 @@ describe("IGDBClient - Fallback Mechanism", { timeout: 20000 }, () => {
       .map((c) => String((c[1] as { body?: string }).body));
     expect(bodies.some((b) => b.includes('name ~ *"Pokémon"*'))).toBe(true);
     expect(bodies.some((b) => b.includes('name ~ *"Pokemon"*'))).toBe(true);
+    expect(bodies.some((b) => b.includes('(name ~ "Pokemon" | name ~ "Pokémon")'))).toBe(true);
+  });
+
+  it("uses IGDB's `~` operator for the exact name match (`~=` is rejected with a 400)", async () => {
+    process.env.IGDB_CLIENT_ID = "test-client-id";
+    process.env.IGDB_CLIENT_SECRET = "test-client-secret";
+    const auth = {
+      ok: true,
+      json: async () => ({ access_token: "t", expires_in: 3600, token_type: "bearer" }),
+    };
+    fetchMock.mockResolvedValueOnce(auth).mockResolvedValue({ ok: true, json: async () => [] });
+    const { igdbClient } = await import("../igdb.js");
+    await igdbClient.searchGames("Celeste", 20);
+    const bodies = fetchMock.mock.calls
+      .filter((c) => typeof c[0] === "string" && c[0].includes("api.igdb.com/v4/games"))
+      .map((c) => String((c[1] as { body?: string }).body));
+    expect(bodies.some((b) => b.includes('name ~ "Celeste"'))).toBe(true);
+    expect(bodies.some((b) => b.includes("~="))).toBe(false);
   });
 
   it("still reaches the word fallback for accented multi-word queries", async () => {

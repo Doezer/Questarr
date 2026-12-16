@@ -166,8 +166,31 @@ export async function checkArchiveStructure(
 ): Promise<string | null> {
   const name = path.basename(filePath);
   const ext = path.extname(name).toLowerCase();
-
   const lowerName = name.toLowerCase();
+
+  const splitZipProblem = await checkSplitZipVolumes(filePath, ext, lowerName);
+  if (splitZipProblem) return splitZipProblem;
+
+  if (partInfo(name)) {
+    const missing = findMissingParts(name, await listSiblings(filePath));
+    return missing.length > 0 ? describeMissing(missing) : null;
+  }
+  if (ext === ".zip") {
+    const zipProblem = await checkZipEndRecord(filePath, size, lowerName);
+    if (zipProblem) return zipProblem;
+  }
+  if (ext === ".7z" && !(await sevenZipLooksComplete(filePath, size))) {
+    return "The 7z archive is truncated (shorter than its header declares)";
+  }
+  return null;
+}
+
+/** Checks the numbered volumes next to a `.zip` (or the `.zip` next to a `.zNN` volume). */
+async function checkSplitZipVolumes(
+  filePath: string,
+  ext: string,
+  lowerName: string
+): Promise<string | null> {
   if (ext === ".zip") {
     // A split zip is name.z01, name.z02 ... name.zip: every numbered volume must be there.
     const stem = lowerName.slice(0, -4);
@@ -177,39 +200,36 @@ export async function checkArchiveStructure(
         s.toLowerCase().startsWith(`${stem}.z`) &&
         /^\.z\d{2}$/.test(s.slice(stem.length).toLowerCase())
     );
-    if (firstVolume) {
-      const missing = findMissingParts(firstVolume, siblings);
-      if (missing.length > 0) return describeMissing(missing);
-    }
-  } else if (/\.z\d{2}$/.test(lowerName)) {
+    if (!firstVolume) return null;
+    const missing = findMissingParts(firstVolume, siblings);
+    return missing.length > 0 ? describeMissing(missing) : null;
+  }
+  if (/\.z\d{2}$/.test(lowerName)) {
     const siblings = await listSiblings(filePath);
     const stem = lowerName.slice(0, -4);
     if (siblings.length > 0 && !siblings.some((s) => s.toLowerCase() === `${stem}.zip`)) {
       return "Missing archive part: the final .zip volume";
     }
   }
-
-  if (partInfo(name)) {
-    const missing = findMissingParts(name, await listSiblings(filePath));
-    return missing.length > 0 ? describeMissing(missing) : null;
-  }
-  if (ext === ".zip") {
-    const disk = await zipEndRecordDisk(filePath, size);
-    if (disk === null) return "The zip archive is truncated (no end of central directory)";
-    // 0xFFFF is the zip64 "look elsewhere" marker, not a disk count.
-    if (disk > 0 && disk !== 0xffff) {
-      // The end record names the last disk, so volumes .z01 ... .z<disk> must all exist.
-      const names = new Set((await listSiblings(filePath)).map((n) => n.toLowerCase()));
-      const stem = lowerName.slice(0, -4);
-      const absent: number[] = [];
-      for (let n = 1; n <= disk && absent.length < MAX_REPORTED_PARTS; n++) {
-        if (!names.has(`${stem}.z${String(n).padStart(2, "0")}`)) absent.push(n);
-      }
-      if (absent.length > 0 && names.size > 0) return describeMissing(absent);
-    }
-  }
-  if (ext === ".7z" && !(await sevenZipLooksComplete(filePath, size))) {
-    return "The 7z archive is truncated (shorter than its header declares)";
-  }
   return null;
+}
+
+/** Detects a truncated zip, or one whose end record names volumes that are not on disk. */
+async function checkZipEndRecord(
+  filePath: string,
+  size: number,
+  lowerName: string
+): Promise<string | null> {
+  const disk = await zipEndRecordDisk(filePath, size);
+  if (disk === null) return "The zip archive is truncated (no end of central directory)";
+  // 0xFFFF is the zip64 "look elsewhere" marker, not a disk count.
+  if (disk <= 0 || disk === 0xffff) return null;
+  // The end record names the last disk, so volumes .z01 ... .z<disk> must all exist.
+  const names = new Set((await listSiblings(filePath)).map((n) => n.toLowerCase()));
+  const stem = lowerName.slice(0, -4);
+  const absent: number[] = [];
+  for (let n = 1; n <= disk && absent.length < MAX_REPORTED_PARTS; n++) {
+    if (!names.has(`${stem}.z${String(n).padStart(2, "0")}`)) absent.push(n);
+  }
+  return absent.length > 0 && names.size > 0 ? describeMissing(absent) : null;
 }

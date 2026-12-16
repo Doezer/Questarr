@@ -13,6 +13,7 @@ import { errorHandler } from "./middleware.js";
 import { config } from "./config.js";
 import { startCronJobs } from "./cron.js";
 import { resumeSteamLibraryImports } from "./steam-library-jobs.js";
+import { resumeItchLibraryImports } from "./itch-library-jobs.js";
 import { setupSocketIO } from "./socket.js";
 import { createHttpsRedirect } from "./https-redirect.js";
 import { ensureDatabase } from "./migrate.js";
@@ -207,6 +208,7 @@ void (async () => {
 
     // Recover persisted imports before accepting new requests for the same account.
     await resumeSteamLibraryImports().catch(() => log("Could not resume Steam library imports"));
+    await resumeItchLibraryImports().catch(() => log("Could not resume itch.io library imports"));
 
     // Start HTTP server
     server.listen(port, host, () => {

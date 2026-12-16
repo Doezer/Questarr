@@ -354,6 +354,7 @@ import helmet from "helmet";
 import { steamRoutes } from "./steam-routes.js";
 import { wishlistRoutes } from "./wishlist-routes.js";
 import { steamLibraryRoutes } from "./steam-library-routes.js";
+import { itchLibraryRoutes } from "./itch-library-routes.js";
 import { steamPlaytimeRoutes } from "./steam-playtime-routes.js";
 import { steamAchievementsRoutes } from "./steam-achievements-routes.js";
 import { retroAchievementsRoutes } from "./retroachievements-routes.js";
@@ -1357,6 +1358,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use(steamRoutes);
   app.use(wishlistRoutes);
   app.use(steamLibraryRoutes);
+  app.use(itchLibraryRoutes);
   app.use(steamPlaytimeRoutes);
   app.use(steamAchievementsRoutes);
   app.use(retroAchievementsRoutes);

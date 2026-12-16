@@ -32,6 +32,10 @@ A hotfix, beta or other qualified release of an older version is left out only w
 
 Each automatic upgrade appears in **Activity → History** and sends an "Upgrade Started" [notification](NOTIFICATIONS.md) when your notification settings allow it.
 
+## Release markers in the download dialog
+
+In the manual search of the download dialog, a result can carry a marker. **Downloaded**, **Downloading**, **Grabbed** or **Aborted** means a release with the same torrent or NZB id (including v2 torrent hashes) was already grabbed for this game. **Newer** means the release version is ahead of the installed version, and **Maybe newer** that it might be, for example when the version cannot be compared with certainty. The markers are hints: the dialog still lets you grab any result.
+
 ## Auto-download rules
 
 The rules below live in **Settings → Search & Downloads → Auto-download rules**. The four switches are off by default. **Suggest extras up to** is a size limit, not a switch: it defaults to 25% of the game's size.

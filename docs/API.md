@@ -617,6 +617,19 @@ require the usual CSRF header. Responses use `Cache-Control: no-store`.
 
 See [Steam library import](STEAM_LIBRARY.md) for prerequisites and limits.
 
+### itch.io library import
+
+`server/itch-library-routes.ts` mirrors the Steam routes under `/api/itch`. All routes require a JWT and send `Cache-Control: no-store`.
+
+- `GET /api/itch`: `{ configured }`, whether an API key is saved. The key is never returned.
+- `PUT /api/itch/credentials`: body `{ apiKey }` (16–128 letters, digits, `-` or `_`); an empty string removes the key. Returns `{ configured }`; 400 for a malformed key.
+- `GET /api/itch/library`: `{ games: [{ itchGameId, ..., alreadyTracked }] }`, the games the account owns. 400 without a saved key, 502 when itch.io cannot be reached.
+- `POST /api/itch/library/import/jobs`: body `{ gameIds: [...] }`, 1–20,000 ids. Returns `202 { job }`; 400 without a key or IGDB, 409 while another import runs.
+- `GET /api/itch/library/import/jobs/current`: `{ job: null }` or the account's latest job.
+- `POST /api/itch/library/import/jobs/retry`: queues the failed and unprocessed games of the latest job; `202 { job }`, 400 if nothing remains, 409 while another import runs.
+
+See [itch.io library import](ITCH_LIBRARY.md).
+
 ## Integration API (external clients)
 
 `server/routes/integration.ts` — 5 routes, mounted at `/api/integration`, plus the SeerrNG provider routes under `/api/integration/seerrng/v1` (`server/routes/seerrng.ts`, documented in [SEERRNG.md](SEERRNG.md)).

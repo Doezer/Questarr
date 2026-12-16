@@ -21,6 +21,39 @@ export function isValidGogUsername(username: string): boolean {
 type GogWishlistPage = { totalPages: number; titles: string[] };
 
 /**
+ * Returns the index just past the object starting at `start`, found by balancing braces outside
+ * of string literals, or -1 when the object never closes.
+ */
+function findJsonObjectEnd(text: string, start: number): number {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') inString = true;
+    else if (ch === "{") depth += 1;
+    else if (ch === "}" && --depth === 0) return i + 1;
+  }
+  return -1;
+}
+
+function extractGameTitles(products: readonly unknown[]): string[] {
+  const titles: string[] = [];
+  for (const product of products) {
+    if (typeof product !== "object" || product === null) {
+      throw new GogWishlistError("GOG wishlist has an invalid product", "unreadable");
+    }
+    const { title, isGame } = product as { title?: unknown; isGame?: unknown };
+    if (typeof title === "string" && title.trim() && isGame !== false) titles.push(title.trim());
+  }
+  return titles;
+}
+
+/**
  * The public wishlist page (gog.com/u/<name>/wishlist) embeds its first page of products as a
  * `gogData = {...}` JSON literal. There is no documented API, so this reads that literal and fails
  * with "unreadable" when the page no longer has it, rather than guessing.
@@ -30,24 +63,7 @@ export function parseGogWishlistPage(html: string): GogWishlistPage {
   const start = html.indexOf(marker);
   if (start === -1) throw new GogWishlistError("GOG wishlist page has no data", "unreadable");
   const jsonStart = start + marker.length;
-  // The literal is followed by other statements, so find the end of the object by balancing braces.
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  let end = -1;
-  for (let i = jsonStart; i < html.length; i++) {
-    const ch = html[i];
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === "\\") escaped = true;
-      else if (ch === '"') inString = false;
-    } else if (ch === '"') inString = true;
-    else if (ch === "{") depth += 1;
-    else if (ch === "}" && --depth === 0) {
-      end = i + 1;
-      break;
-    }
-  }
+  const end = findJsonObjectEnd(html, jsonStart);
   if (end === -1) throw new GogWishlistError("GOG wishlist data is truncated", "unreadable");
   let data: { products?: unknown; totalPages?: unknown };
   try {
@@ -58,14 +74,7 @@ export function parseGogWishlistPage(html: string): GogWishlistPage {
   if (!Array.isArray(data.products)) {
     throw new GogWishlistError("GOG wishlist data has no product list", "unreadable");
   }
-  const titles: string[] = [];
-  for (const product of data.products as unknown[]) {
-    if (typeof product !== "object" || product === null) {
-      throw new GogWishlistError("GOG wishlist has an invalid product", "unreadable");
-    }
-    const { title, isGame } = product as { title?: unknown; isGame?: unknown };
-    if (typeof title === "string" && title.trim() && isGame !== false) titles.push(title.trim());
-  }
+  const titles = extractGameTitles(data.products as unknown[]);
   const totalPages = typeof data.totalPages === "number" ? data.totalPages : 1;
   return { totalPages, titles };
 }

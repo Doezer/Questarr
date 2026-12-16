@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **IGDB name search**: the exact-name lookup used an operator IGDB rejects, so it always failed. In the itch.io import, this marked games without a full-text match as failed instead of skipped.
+
 ## [1.7.1] - 2026-12-13
 
 ### Fixed

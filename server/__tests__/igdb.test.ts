@@ -441,6 +441,7 @@ describe("IGDBClient - Fallback Mechanism", { timeout: 20000 }, () => {
       .map((c) => String((c[1] as { body?: string }).body));
     expect(bodies.some((b) => b.includes('name ~ *"Pokémon"*'))).toBe(true);
     expect(bodies.some((b) => b.includes('name ~ *"Pokemon"*'))).toBe(true);
+    expect(bodies.some((b) => b.includes('(name ~ "Pokemon" | name ~ "Pokémon")'))).toBe(true);
   });
 
   it("uses IGDB's `~` operator for the exact name match (`~=` is rejected with a 400)", async () => {

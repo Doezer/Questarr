@@ -266,8 +266,8 @@ jobs:
           context: .
           push: false
           tags: questarr:test
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=ci-docker-v2
+          cache-to: type=gha,mode=max,scope=ci-docker-v2
           load: true
 
       # Starts the image the way a user would (fresh data volume, default PUID/PGID) and

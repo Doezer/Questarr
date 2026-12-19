@@ -63,6 +63,8 @@ function parseDigestLine(
   if (end === 0 || start === end || start >= line.length) return null;
   const digest = line.slice(0, end).toLowerCase();
   let name = line.slice(start);
+  // Keep the former regex behavior: `.` never matched CR, U+2028 or U+2029.
+  if (/[\r\u2028\u2029]/.test(name)) return null;
   // A lone `*` is a literal file name, not a marker.
   if (name.length > 1 && name.startsWith("*")) name = name.slice(1);
   return HEX_LENGTH[digest.length] === algorithm ? { name, digest } : null;

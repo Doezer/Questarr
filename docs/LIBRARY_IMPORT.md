@@ -124,6 +124,16 @@ unencrypted. The token is encrypted at rest and never returned by the API.
 
 If a game sits in a RomM platform folder that none of its platforms belongs to (for example a Switch 2 game in `win/`), choose **Check library folders** in **Settings → Import → RomM**. The list shows each game with its current and expected folder. Confirm the move and Questarr moves each game and updates its path and file records. It never overwrites an existing destination folder and refuses links that lead outside your library. If the database update fails, Questarr tries to roll the move back: after a failure, check your files and the server log. A RomM rescan is requested only when the RomM API and **Rescan RomM after an import** are on. This needs **RomM platform folders** to be on.
 
+## Change the platform of an imported game
+
+Changing a game's platform can move its files with it. On the game's page, choose another platform in **Automatic download target**. If a move is possible (the game sits in a platform folder under your library root and the new platform maps to a different folder), Questarr asks. If the check fails or finds nothing to move, the platform is saved without a prompt and the files stay where they are. The prompt offers:
+
+- **Move files** (not offered when the destination folder already holds the game: you can then only change the platform or cancel) moves the game to the new platform's folder under your library root (it works with both RomM slugs such as `snes` and readable folder names) and updates the stored path. The rest of the path is kept.
+- **Change platform only** changes the platform and leaves the files where they are.
+- **Cancel** changes nothing.
+
+A game whose path is outside your library root gets no prompt: the platform is saved and the files stay where they are. Questarr refuses the move, and changes neither the files nor the platform, if the destination already holds the game, if the path follows a symbolic link out of the library root, or if it is a protected system path. If the database update fails after the move, Questarr tries to roll the files and the stored path back together. The rollback can fail too, and a move between filesystems that fails while removing the source is not rolled back at all. Either way the stored path and the files can end up in different places, so after an error check both locations and the server log. See the [API reference](API.md) for `PATCH /api/games/:id/target-platform` and `GET /api/games/:id/platform-relocation`.
+
 ## How completed downloads are imported
 
 Questarr checks completed downloads, translates their paths, determines the

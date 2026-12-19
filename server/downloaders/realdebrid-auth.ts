@@ -66,7 +66,8 @@ export class RealDebridOAuthError extends Error {
     readonly status: number,
     detail: string
   ) {
-    super(`Real-Debrid OAuth request failed (HTTP ${status})${detail ? `: ${detail}` : ""}`);
+    const suffix = detail ? `: ${detail}` : "";
+    super(`Real-Debrid OAuth request failed (HTTP ${status})${suffix}`);
     this.name = "RealDebridOAuthError";
   }
 }

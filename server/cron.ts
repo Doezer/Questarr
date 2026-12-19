@@ -359,7 +359,8 @@ export function rankAutoDownloadCandidates(
     const indexerPriority = indexerPriorityMap.get(source.indexerId) ?? Number.MAX_SAFE_INTEGER;
     scored.push({ item: { ...source, indexerPriority }, evaluation: source.evaluation, source });
   }
-  return scored.sort(compareEvaluatedReleases).map(({ source }) => source);
+  scored.sort(compareEvaluatedReleases);
+  return scored.map(({ source }) => source);
 }
 
 function releaseHealth(item: SearchItem): number {
@@ -1605,7 +1606,6 @@ async function runDownloadStatusCheck() {
                 // remounted) and finish the download, which would never be
                 // imported once the row is "failed". Show the error meanwhile.
                 newDownloadStatus = download.status === "paused" ? "paused" : "downloading";
-                newGameStatus = "downloading";
                 newErrorMessage = remoteError;
                 if (errorSince === now) {
                   igdbLogger.warn(

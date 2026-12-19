@@ -55,11 +55,17 @@ function parseDigestLine(
   line: string,
   algorithm: ChecksumAlgorithm
 ): { name: string; digest: string } | null {
-  const match = /^([0-9a-fA-F]+)[ \t]+(\S.*)$/.exec(line);
-  if (!match?.[1] || !match[2]) return null;
-  const digest = match[1].toLowerCase();
-  const name = match[2].startsWith("*") ? match[2].slice(1) : match[2];
-  return name && HEX_LENGTH[digest.length] === algorithm ? { name, digest } : null;
+  // Linear scan instead of one regex: digest, whitespace, optional `*` binary marker, name.
+  let end = 0;
+  while (end < line.length && /[0-9a-fA-F]/.test(line.charAt(end))) end++;
+  let start = end;
+  while (start < line.length && /\s/.test(line.charAt(start))) start++;
+  if (end === 0 || start === end || start >= line.length) return null;
+  const digest = line.slice(0, end).toLowerCase();
+  let name = line.slice(start);
+  // A lone `*` is a literal file name, not a marker.
+  if (name.length > 1 && name.startsWith("*")) name = name.slice(1);
+  return HEX_LENGTH[digest.length] === algorithm ? { name, digest } : null;
 }
 
 /**

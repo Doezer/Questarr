@@ -176,6 +176,13 @@ export interface HashOptions {
   signal?: AbortSignal | undefined;
 }
 
+/** Sleeps until the average read speed falls back under the limit, so a NAS is not saturated. */
+async function throttleReads(started: number, read: number, limit: number): Promise<void> {
+  if (!limit) return;
+  const wait = started + (read / limit) * 1000 - Date.now();
+  if (wait > 5) await new Promise((resolve) => setTimeout(resolve, wait));
+}
+
 /** Streams a file once and returns the requested digests (hex, lower-case). */
 export async function hashFile(
   filePath: string,
@@ -198,12 +205,7 @@ export async function hashFile(
     for (const hash of hashes.values()) hash.update(buffer);
     if (wantsCrc) crc = crc32(buffer, crc);
     read += buffer.length;
-    if (limit) {
-      // Sleep until the average speed falls back under the limit, so a NAS is not saturated.
-      const due = started + (read / limit) * 1000;
-      const wait = due - Date.now();
-      if (wait > 5) await new Promise((resolve) => setTimeout(resolve, wait));
-    }
+    await throttleReads(started, read, limit);
   }
   const result: Record<string, string> = {};
   for (const [algorithm, hash] of hashes) result[algorithm] = hash.digest("hex");

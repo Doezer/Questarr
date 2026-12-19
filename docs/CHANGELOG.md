@@ -25,20 +25,23 @@ All notable changes to this project will be documented in this file.
 
 - **TrueNAS**: Questarr is in the TrueNAS community app catalog (needs v1.7.1 or later). See [Installation](INSTALLATION.md) and [Home server apps](HOME_SERVER_APPS.md) (#1551).
 
+### Dependencies
+
+- Dependency updates: #1546, #1547, #1548, #1549, #1558.
+
+## [1.7.2] - 2026-12-16
+
 ### Fixed
 
-- **Update badge for old hotfixes**: a hotfix, beta or other qualified release of a version older than the one installed (for example `v7.10 hotfix 2` when `v9.00` is installed) no longer flags the game as having an update (#1550, thanks to @MrHoroX). See [Updates for owned games](UPDATES.md).
-- **IGDB name search**: the exact-name lookup used an operator IGDB rejects, so it always failed. In the itch.io import, this marked games without a full-text match as failed instead of skipped.
+- **IGDB name search**: the exact-name lookup used an operator IGDB rejects, so it always failed and searches fell back to looser matching. (#1563)
+- **Update badge**: owned games are no longer flagged "update available" because of hotfix releases for versions older than the installed one. (#1550)
+- **Security**: updated the `minimatch` dependency used by `readdir-glob` for GHSA-3924-r96c-gp9w (low severity). (#1552)
 
 ### Vulnerabilities Addressed
 
 #### Production dependencies
 
 - **minimatch** 10.2.6/11.0.9 → 10.2.6/11.0.12 (npm `overrides` pin, because `readdir-glob` still resolved 11.0.9) — fixes **CVE-2026-141514** (LOW, CWE-1321): a prototype key bypasses cache-key weighting in minimatch's shared matcher cache (#1552).
-
-### Dependencies
-
-- Dependency updates: #1546, #1547, #1548, #1549, #1558.
 
 ## [1.7.1] - 2026-12-13
 

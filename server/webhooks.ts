@@ -62,7 +62,8 @@ export async function encryptWebhookSecret(secret: string): Promise<string> {
  * timestamp header as well as the signature.
  */
 export function signWebhookBody(secret: string, timestamp: string, body: string): string {
-  return `sha256=${createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex")}`;
+  const payload = `${timestamp}.${body}`;
+  return `sha256=${createHmac("sha256", secret).update(payload).digest("hex")}`;
 }
 
 /**

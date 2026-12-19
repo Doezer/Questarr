@@ -226,7 +226,8 @@ export class TorBoxClient implements DownloaderClient {
     const named = NAMED_ERRORS[String(reply.body?.error ?? "")];
     if (named) return `TorBox: ${named}`;
     const detail = reply.body?.detail || reply.body?.error;
-    return `TorBox: ${detail ? String(detail).slice(0, 200) : `request failed (HTTP ${reply.status})`}`;
+    const text = detail ? String(detail).slice(0, 200) : `request failed (HTTP ${reply.status})`;
+    return `TorBox: ${text}`;
   }
 
   private form(values: Record<string, string>): FormData {

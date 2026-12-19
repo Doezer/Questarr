@@ -306,12 +306,7 @@ async function notifyProblem(gameId: string, status: FileIntegrityStatus, detail
   const settings = await storage.getUserSettings(game.userId ?? "");
   const prefs = resolvePrefs(settings).libraryIntegrity;
   if (!prefs.inApp && !prefs.apprise) return;
-  const what =
-    status === "corrupt"
-      ? "has corrupted files"
-      : status === "incomplete"
-        ? "has an incomplete archive"
-        : "has files missing from disk";
+  const what = describeProblem(status);
   const content = {
     type: "warning" as const,
     title: "Library integrity problem",
@@ -387,6 +382,29 @@ export interface IntegrityRunResult {
   cancelled: boolean;
 }
 
+function describeProblem(status: FileIntegrityStatus): string {
+  if (status === "corrupt") return "has corrupted files";
+  if (status === "incomplete") return "has an incomplete archive";
+  return "has files missing from disk";
+}
+
+type WorstProblem = { status: FileIntegrityStatus; detail: string };
+
+/** Keeps, per game, the most severe non-ok result seen so far. */
+function recordWorst(
+  worst: Map<string, WorstProblem>,
+  file: { gameId: string; filePath: string },
+  result: InsertFileIntegrity
+): void {
+  if (result.status === "ok" || result.status === "unverifiable") return;
+  const current = worst.get(file.gameId);
+  if (current && SEVERITY.indexOf(result.status) >= SEVERITY.indexOf(current.status)) return;
+  worst.set(file.gameId, {
+    status: result.status,
+    detail: `${path.basename(file.filePath)}: ${result.detail ?? result.status}`,
+  });
+}
+
 /**
  * Checks every game file, least recently checked first, one at a time so a NAS is never read in
  * parallel. A game that newly turns corrupt, incomplete or missing raises one notification.
@@ -427,7 +445,7 @@ export async function runIntegrityCheck(
       signal: controller.signal,
     };
     const after = new Map<string, FileIntegrityStatus[]>();
-    const worst = new Map<string, { status: FileIntegrityStatus; detail: string }>();
+    const worst = new Map<string, WorstProblem>();
     for (const file of queue) {
       if (controller.signal.aborted) break;
       progress.currentFile = path.basename(file.filePath);
@@ -453,15 +471,7 @@ export async function runIntegrityCheck(
       const list = after.get(file.gameId) ?? [];
       list.push(result.status);
       after.set(file.gameId, list);
-      if (result.status !== "ok" && result.status !== "unverifiable") {
-        const current = worst.get(file.gameId);
-        if (!current || SEVERITY.indexOf(result.status) < SEVERITY.indexOf(current.status)) {
-          worst.set(file.gameId, {
-            status: result.status,
-            detail: `${path.basename(file.filePath)}: ${result.detail ?? result.status}`,
-          });
-        }
-      }
+      recordWorst(worst, file, result);
     }
     const problems = await deliverNotifications(worst, after, filesPerGame);
     log.info({ checked, problems }, "Integrity check finished");

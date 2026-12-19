@@ -55,10 +55,11 @@ function parseDigestLine(
   line: string,
   algorithm: ChecksumAlgorithm
 ): { name: string; digest: string } | null {
-  const match = /^([0-9a-fA-F]+)\s+[* ]?(.+)$/.exec(line);
+  const match = /^([0-9a-fA-F]+)[ \t]+(\S.*)$/.exec(line);
   if (!match?.[1] || !match[2]) return null;
   const digest = match[1].toLowerCase();
-  return HEX_LENGTH[digest.length] === algorithm ? { name: match[2], digest } : null;
+  const name = match[2].startsWith("*") ? match[2].slice(1) : match[2];
+  return name && HEX_LENGTH[digest.length] === algorithm ? { name, digest } : null;
 }
 
 /**
@@ -192,10 +193,10 @@ export async function hashFile(
   const hashes = new Map<ChecksumAlgorithm, Hash>();
   let crc = 0;
   const wantsCrc = algorithms.includes("crc32");
-  for (const algorithm of algorithms) {
-    if (algorithm !== "crc32") hashes.set(algorithm, createHash(algorithm));
+  for (const algorithm of algorithms.filter((a) => a !== "crc32")) {
+    hashes.set(algorithm, createHash(algorithm));
   }
-  const limit = options.bytesPerSecond && options.bytesPerSecond > 0 ? options.bytesPerSecond : 0;
+  const limit = Math.max(options.bytesPerSecond ?? 0, 0);
   const started = Date.now();
   let read = 0;
   const stream = createReadStream(filePath, { highWaterMark: 1024 * 1024 });

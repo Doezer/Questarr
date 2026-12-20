@@ -27,8 +27,10 @@
     Invoke-QuestarrSyncCore) never touches ambient state, so it runs in any
     runspace; the background script imports this module and calls it with the
     arguments it was handed. The only module-level state left is the
-    playtime start map, used exclusively by the lifecycle hooks, whose scope
-    is proven to survive.
+    playtime start map, used exclusively by the lifecycle hooks. That map is
+    not guaranteed to survive either: on Playnite 10.67 it is null when the
+    hooks run, so each hook re-creates it before use (see Get-QuestarrPlayStarts)
+    and nothing depends on it beyond the ElapsedSeconds fallback.
 #>
 
 $ErrorActionPreference = "Stop"
@@ -46,6 +48,18 @@ catch {
 
 # Playnite game id -> UTC start time, filled by OnGameStarted. Hook scope only.
 $script:PlayStarts = @{}
+
+<#
+    Returns the playtime start map, re-creating it when the module variable has
+    been lost. Playnite 10.67 invokes the lifecycle hooks in a scope where
+    $script:PlayStarts is null, which made OnGameStarted fail with "cannot
+    index into a null array" and OnGameStopped fail on .Remove() before the
+    session was queued, so no Playnite session ever reached Questarr.
+#>
+function Get-QuestarrPlayStarts {
+    if ($null -eq $script:PlayStarts) { $script:PlayStarts = @{} }
+    return $script:PlayStarts
+}
 
 function Get-QuestarrConfigPath {
     return (Join-Path $CurrentExtensionDataPath "config.json")
@@ -1988,7 +2002,8 @@ function OnGameStarted {
     $config = Get-QuestarrConfig
     if ($null -eq $config -or -not $config.TrackPlayTime) { return }
 
-    $script:PlayStarts[$eventArgs.Game.Id.ToString()] = [DateTime]::UtcNow
+    $playStarts = Get-QuestarrPlayStarts
+    $playStarts[$eventArgs.Game.Id.ToString()] = [DateTime]::UtcNow
 
     # Mark the game "in flight" until OnGameStopped replaces the marker with
     # the real stop time: Playnite adds the session to its play-time total
@@ -2017,10 +2032,11 @@ function OnGameStopped {
     if ($eventArgs.ElapsedSeconds -gt 0) {
         $startedAt = $endedAt.AddSeconds(-[double]$eventArgs.ElapsedSeconds)
     }
-    elseif ($script:PlayStarts.ContainsKey($key)) {
-        $startedAt = $script:PlayStarts[$key]
+    $playStarts = Get-QuestarrPlayStarts
+    if ($null -eq $startedAt -and $playStarts.ContainsKey($key)) {
+        $startedAt = $playStarts[$key]
     }
-    $script:PlayStarts.Remove($key)
+    $playStarts.Remove($key)
 
     # Persist the stop time FIRST (before the session is queued), so the totals
     # hold-back has it as early as possible. It relies on it because Playnite only

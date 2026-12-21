@@ -138,6 +138,14 @@ function isTrustedOrigin(headers: HandshakeLike["headers"]): boolean {
   });
 }
 
+/** Disconnects every client and closes the Socket.IO server (also closes the HTTP servers it is attached to). */
+export async function closeSocketIO(): Promise<void> {
+  if (!io) return;
+  const current = io;
+  io = undefined;
+  await current.close();
+}
+
 export function getIO() {
   if (!io) {
     throw new Error("Socket.IO not initialized!");

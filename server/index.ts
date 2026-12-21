@@ -14,7 +14,10 @@ import { config } from "./config.js";
 import { startCronJobs } from "./cron.js";
 import { resumeSteamLibraryImports } from "./steam-library-jobs.js";
 import { resumeItchLibraryImports } from "./itch-library-jobs.js";
-import { setupSocketIO } from "./socket.js";
+import { closeSocketIO, setupSocketIO } from "./socket.js";
+import { createShutdownHandler } from "./shutdown.js";
+import { stopTaskScheduler } from "./task-registry.js";
+import { closeDatabase } from "./db.js";
 import { createHttpsRedirect } from "./https-redirect.js";
 import { ensureDatabase } from "./migrate.js";
 import { applyPendingPostgresRestore } from "./backup/restore.js";
@@ -105,6 +108,8 @@ async function loadPersistedSettings(): Promise<void> {
   }
 }
 
+let httpsServerRef: https.Server | undefined;
+
 async function startHttpsServer(
   handler: RequestListener,
   host: string,
@@ -127,6 +132,7 @@ async function startHttpsServer(
     };
 
     const httpsServer = https.createServer(httpsOptions, handler);
+    httpsServerRef = httpsServer;
 
     // Setup Socket.IO for HTTPS server as well
     setupSocketIO(httpsServer);
@@ -229,6 +235,17 @@ void (async () => {
     }
 
     startCronJobs();
+
+    const shutdown = createShutdownHandler({
+      servers: httpsServerRef ? [server, httpsServerRef] : [server],
+      stopScheduler: stopTaskScheduler,
+      closeSocketIO,
+      closeDatabase,
+      exit: (code) => process.exit(code),
+      log,
+    });
+    process.once("SIGTERM", () => void shutdown("SIGTERM"));
+    process.once("SIGINT", () => void shutdown("SIGINT"));
   } catch (error) {
     log("Fatal error during startup:");
     console.error(error);

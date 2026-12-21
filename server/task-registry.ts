@@ -230,3 +230,11 @@ export function resetTaskRegistry(): void {
   }
   entries.clear();
 }
+
+/** Cancels every pending task timer so no new run starts while the process shuts down. */
+export function stopTaskScheduler(): void {
+  for (const entry of entries.values()) {
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.timer = null;
+  }
+}

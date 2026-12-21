@@ -128,7 +128,7 @@ export function runArchiveTool(
       clearTimeout(timeout);
       clearTimeout(killTimer);
       if (failure !== undefined) {
-        reject(failure instanceof Error ? failure : new Error(`${label} failed.`));
+        reject(failure instanceof Error ? failure : new Error(`${label} failed.`, { cause: failure }));
         return;
       }
       if (code !== 0) {

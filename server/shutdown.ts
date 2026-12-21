@@ -47,12 +47,10 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => P
       deps.log("Graceful shutdown timed out, forcing exit");
       // Still release the database (a Postgres pool in particular) before giving up.
       const dbTimer = new Promise((resolve) => setTimeout(resolve, 1000).unref?.());
-      let dbClose: Promise<unknown>;
-      try {
-        dbClose = deps.closeDatabase().catch(() => undefined);
-      } catch {
-        dbClose = Promise.resolve();
-      }
+      // Promise.resolve().then also turns a synchronous throw into a rejection.
+      const dbClose = Promise.resolve()
+        .then(() => deps.closeDatabase())
+        .catch(() => undefined);
       void Promise.race([dbClose, dbTimer]).finally(() => deps.exit(1));
     }, deps.timeoutMs ?? SHUTDOWN_TIMEOUT_MS);
     timer.unref?.();

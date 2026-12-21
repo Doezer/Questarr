@@ -447,10 +447,8 @@ export default function WrappedPage() {
 
   if (card) {
     return (
-      <div
+      <section
         className="fixed inset-0 z-50 flex items-center justify-center bg-black"
-        role="dialog"
-        aria-modal="true"
         aria-label="Questarr Wrapped recap"
       >
         <div
@@ -544,7 +542,7 @@ export default function WrappedPage() {
             </Button>
           </div>
         </div>
-      </div>
+      </section>
     );
   }
 

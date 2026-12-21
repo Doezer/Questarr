@@ -18,13 +18,16 @@ const CONNECTION_GRACE_MS = 3000;
 function closeServer(server: Server): Promise<void> {
   return new Promise((resolve) => {
     if (!server.listening) return resolve();
-    server.close(() => resolve());
-    // Keep-alive sockets would otherwise hold close() open until they time out.
-    server.closeIdleConnections?.();
-    // Give in-flight requests a short grace, then drop whatever is left (e.g. a second
-    // listener's Socket.IO transport that io.close() does not own).
     const grace = setTimeout(() => server.closeAllConnections?.(), CONNECTION_GRACE_MS);
     grace.unref?.();
+    server.close(() => {
+      clearTimeout(grace);
+      resolve();
+    });
+    // Keep-alive sockets would otherwise hold close() open until they time out.
+    server.closeIdleConnections?.();
+    // After a short grace for in-flight requests, drop whatever is left (e.g. a second
+    // listener's Socket.IO transport that io.close() does not own).
   });
 }
 
@@ -43,10 +46,14 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => P
     const timer = setTimeout(() => {
       deps.log("Graceful shutdown timed out, forcing exit");
       // Still release the database (a Postgres pool in particular) before giving up.
-      const dbTimer = new Promise((resolve) => setTimeout(resolve, 1000));
-      void Promise.race([deps.closeDatabase().catch(() => undefined), dbTimer]).finally(() =>
-        deps.exit(1)
-      );
+      const dbTimer = new Promise((resolve) => setTimeout(resolve, 1000).unref?.());
+      let dbClose: Promise<unknown>;
+      try {
+        dbClose = deps.closeDatabase().catch(() => undefined);
+      } catch {
+        dbClose = Promise.resolve();
+      }
+      void Promise.race([dbClose, dbTimer]).finally(() => deps.exit(1));
     }, deps.timeoutMs ?? SHUTDOWN_TIMEOUT_MS);
     timer.unref?.();
 

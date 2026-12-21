@@ -138,14 +138,18 @@ function isTrustedOrigin(headers: HandshakeLike["headers"]): boolean {
   });
 }
 
-/** Disconnects every client and closes the Socket.IO server (also closes the HTTP servers it is attached to). */
-let ioClosed = false;
+let closing: Promise<void> | null = null;
 
-export async function closeSocketIO(): Promise<void> {
-  if (!io || ioClosed) return;
-  ioClosed = true;
+/** Disconnects every client and closes the Socket.IO server (also closes the HTTP servers it is attached to). */
+export function closeSocketIO(): Promise<void> {
+  const current = io;
+  if (!current) return Promise.resolve();
   // Keep `io` assigned: the log-line listener registered in setupSocketIO still emits through it.
-  await io.close();
+  closing ??= current.close().catch((err: unknown) => {
+    closing = null;
+    throw err;
+  });
+  return closing;
 }
 
 export function getIO() {

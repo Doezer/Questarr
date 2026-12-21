@@ -142,11 +142,11 @@ systemRouter.post("/tasks/:name/run", (req, res) => {
   if (!status) {
     return res.status(404).json({ error: "Unknown task" });
   }
-  if (isTaskSchedulerStopped()) {
-    return res.status(503).json({ error: "Server is shutting down" });
-  }
   if (status.running) {
     return res.status(409).json({ error: "Task is already running", task: status });
+  }
+  if (isTaskSchedulerStopped()) {
+    return res.status(503).json({ error: "Server is shutting down" });
   }
   void executeTask(status.name, "manual");
   return res.status(202).json({ task: { ...status, running: true } });

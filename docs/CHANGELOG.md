@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- **Your year in gaming (Questarr Wrapped)**: a swipeable yearly recap at `/wrapped` (play time, top games, genres, streaks, library and achievements) with a player type and per-card "Save as image". Linked from the Statistics page.
+- **Your year in gaming (Questarr Wrapped)**: a swipeable yearly recap at `/wrapped` (play time, top games, genres, streaks, library and achievements) with a player type and per-card "Save as image". Linked from the Statistics page. It opens full-screen like a story with game covers as backgrounds, and has an optional background music button (off by default). The music is AI-generated and labelled as such.
 
 ## [1.7.2] - 2026-12-16
 

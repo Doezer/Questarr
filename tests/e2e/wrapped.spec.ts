@@ -32,6 +32,15 @@ test.describe("Questarr Wrapped", () => {
     await expect(card).toContainText(title);
     await expect(card).toContainText("1h 30m");
     await expect(page.getByRole("button", { name: "Save this card as image" })).toBeVisible();
+    // Music is off by default, labelled as AI-made, and the toggle turns it on.
+    await expect(page.getByText("Music made with AI")).toBeVisible();
+    const music = page.getByRole("button", { name: /Turn music on/ });
+    await expect(music).toHaveAttribute("aria-pressed", "false");
+    await music.click();
+    await expect(page.getByRole("button", { name: "Turn music off" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
 
     expect((await apiSend(page, "DELETE", `/api/games/${game.id}`)).ok()).toBe(true);
   });

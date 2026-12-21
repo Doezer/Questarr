@@ -10,7 +10,7 @@ import {
 } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toPng } from "html-to-image";
-import { Download, Loader2, Pause, Play, X } from "lucide-react";
+import { Download, Loader2, Pause, Play, Volume2, VolumeX, X } from "lucide-react";
 import { Link } from "wouter";
 import type { Wrapped, WrappedGame } from "@shared/wrapped";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,9 @@ import { formatMinutes } from "@/lib/play-time";
 const STORY_MS = 7000;
 /** A press longer than this is a hold-to-pause, not a tap. */
 const HOLD_MS = 250;
+/** The background track was generated with AI; the page says so next to the music button. */
+const MUSIC_SRC = "/audio/wrapped-theme.mp3";
+const MUSIC_VOLUME = 0.35;
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 /** A click this soon after a swipe is the browser echoing the touch, not a tap. */
 const SWIPE_CLICK_MS = 500;
@@ -372,6 +375,8 @@ export default function WrappedPage() {
   const [paused, setPaused] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const [userPaused, setUserPaused] = useState(false);
+  const [music, setMusic] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const [reduceMotion, setReduceMotion] = useState(
     () => typeof window !== "undefined" && !!window.matchMedia?.(REDUCED_MOTION).matches
   );
@@ -454,6 +459,28 @@ export default function WrappedPage() {
     query.addEventListener?.("change", onChange);
     return () => query.removeEventListener?.("change", onChange);
   }, []);
+
+  // Music is off until the viewer turns it on (browsers block sound before a tap anyway). It
+  // follows the story's own pause button and stops when the page is left.
+  useEffect(() => {
+    if (!music) return;
+    const audio = new Audio(MUSIC_SRC);
+    audio.loop = true;
+    audio.volume = MUSIC_VOLUME;
+    audioRef.current = audio;
+    audio.play().catch(() => setMusic(false));
+    return () => {
+      audio.pause();
+      audioRef.current = null;
+    };
+  }, [music]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (userPaused) audio.pause();
+    else audio.play().catch(() => setMusic(false));
+  }, [userPaused, music]);
 
   // A pause belongs to the card it was pressed on: moving on or changing year resumes playback.
   useEffect(() => {
@@ -664,6 +691,17 @@ export default function WrappedPage() {
                   {userPaused ? <Play className="h-5 w-5" /> : <Pause className="h-5 w-5" />}
                 </Button>
               )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-9 w-9 text-white hover:bg-white/20 hover:text-white"
+                aria-pressed={music}
+                aria-label={music ? "Turn music off" : "Turn music on (music made with AI)"}
+                onClick={() => setMusic((v) => !v)}
+              >
+                {music ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
+              </Button>
               {yearPicker}
               <Button
                 asChild
@@ -678,7 +716,8 @@ export default function WrappedPage() {
             </div>
           </div>
 
-          <div className="absolute inset-x-0 bottom-0 z-20 flex justify-center px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <div className="absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-1 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <p className="text-[11px] text-white/70 drop-shadow">Music made with AI</p>
             <Button
               variant="secondary"
               onClick={saveImage}

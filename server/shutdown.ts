@@ -88,15 +88,7 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => P
     }, deps.timeoutMs ?? SHUTDOWN_TIMEOUT_MS);
     timer.unref?.();
 
-    // After a short grace for in-flight requests, drop whatever is left. Started before
-    // anything is awaited, because Socket.IO's close() waits for its listener to drain.
-    const grace = setTimeout(() => {
-      swept = true;
-      for (const server of deps.servers) server.closeAllConnections?.();
-      for (const socket of upgraded) socket.destroy();
-    }, CONNECTION_GRACE_MS);
-    grace.unref?.();
-
+    let grace: NodeJS.Timeout | undefined;
     let code = 0;
     try {
       deps.stopScheduler();
@@ -110,6 +102,15 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => P
           deps.log("Running tasks did not finish in time, continuing shutdown");
         }
       }
+      // After a short grace for in-flight requests, drop whatever is left. Started after the task
+      // drain (which keeps the listeners open) but before anything else is awaited, because
+      // Socket.IO's close() waits for its listener to drain.
+      grace = setTimeout(() => {
+        swept = true;
+        for (const server of deps.servers) server.closeAllConnections?.();
+        for (const socket of upgraded) socket.destroy();
+      }, CONNECTION_GRACE_MS);
+      grace.unref?.();
       // Idle keep-alive sockets would hold server.close() (also run by Socket.IO) open until the deadline.
       for (const server of deps.servers) server.closeIdleConnections?.();
       // Socket.IO's close() also closes the HTTP server it is attached to and drops its clients.

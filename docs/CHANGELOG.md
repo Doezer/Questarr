@@ -25,6 +25,12 @@ All notable changes to this project will be documented in this file.
 
 - **TrueNAS**: Questarr is in the TrueNAS community app catalog (needs v1.7.1 or later). See [Installation](INSTALLATION.md) and [Home server apps](HOME_SERVER_APPS.md) (#1551).
 
+### Fixed
+
+- **RAR extraction on arm64**: the Docker image shipped an x64 `unrar` that could not run on a Raspberry Pi or other arm64 hosts. The image now builds `unrar` from the checksummed RARLAB source release, so every architecture gets a native binary (Questarr-mgmt#144, #1576).
+- **Clean shutdown in Docker**: `docker stop` ended with a forced kill because Questarr ignored SIGTERM. It now lets running scheduled tasks finish, closes the web server, WebSocket connections and the database, and exits cleanly, with a hard 8-second deadline (Questarr-mgmt#143, #1576).
+- **Playnite play time**: on Playnite 10.67 the start and stop hooks failed with "Cannot index into a null array", so no session reached Questarr. The extension now re-creates its start map when it is missing (#1571, thanks to @MrHoroX).
+
 ### Security
 
 - **Docker image on Node.js 26.15.1**: the image was built on Node.js 26.7.0, which is affected by the critical `JSON.parse()` advisory CVE-2026-143945 (Node.js 26.x up to 26.15.0). Both stages of the `Dockerfile` now use `node:26.15.1-alpine`. If you run the 1.7.2 image, update to 1.8.0 or later. (#1574, reported in #1568)

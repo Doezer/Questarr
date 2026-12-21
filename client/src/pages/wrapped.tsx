@@ -433,13 +433,8 @@ export default function WrappedPage() {
     if (!query) return;
     const onChange = () => setReduceMotion(query.matches);
     onChange();
-    if (query.addEventListener) {
-      query.addEventListener("change", onChange);
-      return () => query.removeEventListener("change", onChange);
-    }
-    // Older Safari only has the legacy listener API.
-    query.addListener?.(onChange);
-    return () => query.removeListener?.(onChange);
+    query.addEventListener?.("change", onChange);
+    return () => query.removeEventListener?.("change", onChange);
   }, []);
 
   // A pause belongs to the card it was pressed on: moving on or changing year resumes playback.

@@ -89,6 +89,9 @@ function labelKind(label: string): keyof RequirementSet | "ignored" {
   const key = label.toLowerCase().replace(/[*()]/g, "").trim();
   if (key === "os" || key.startsWith("os ") || key === "operating system") return "os";
   if (key.startsWith("processor") || key === "cpu") return "cpu";
+  if (key.startsWith("graphics memory") || key === "vram" || key.startsWith("video memory")) {
+    return "vramMb";
+  }
   if (key.startsWith("graphics") || key === "gpu" || key === "video card") return "gpu";
   if (key.startsWith("memory") || key === "ram") return "ramMb";
   if (
@@ -114,16 +117,14 @@ export function parseRequirementSet(html: string | undefined | null): Requiremen
     const kind = labelKind(line.slice(0, colon));
     const value = line.slice(colon + 1).trim();
     if (kind === "ignored" || value.length === 0) continue;
-    if (kind === "ramMb" || kind === "diskMb") {
+    if (kind === "ramMb" || kind === "diskMb" || kind === "vramMb") {
       const size = parseSizeMb(value);
       if (size === null) continue;
       set[kind] = size;
     } else if (kind === "gpu") {
-      // Only the first graphics line names the card; a later "Graphics Memory" line may add VRAM.
+      // Only the first graphics line names the card; "Graphics Memory" lines are VRAM, handled above.
       set.gpu ??= value;
       set.vramMb = parseVramMb(value) ?? set.vramMb;
-    } else if (kind === "vramMb") {
-      continue;
     } else {
       set[kind] = value;
     }

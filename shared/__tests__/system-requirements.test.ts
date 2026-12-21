@@ -69,6 +69,10 @@ describe("parseRequirementSet", () => {
     const set = parseRequirementSet("Graphics: GTX 960<br>Graphics Memory: 2 GB VRAM");
     expect(set).toMatchObject({ gpu: "GTX 960", vramMb: 2048 });
   });
+  it("reads a Graphics Memory line as VRAM, whatever its order", () => {
+    const set = parseRequirementSet("Graphics Memory: 4 GB<br>Graphics: GTX 960");
+    expect(set).toMatchObject({ gpu: "GTX 960", vramMb: 4096 });
+  });
   it("accepts alternative labels", () => {
     const set = parseRequirementSet(
       "<strong>OS:</strong> Win 7<br><strong>Hard Drive:</strong> 2 GB<br><strong>Video Card:</strong> GT 730<br><strong>RAM:</strong> 4096 MB"

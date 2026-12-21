@@ -42,8 +42,8 @@ export interface WrappedInput {
   sessions: readonly PlaySessionInput[];
   games: readonly WrappedGameInput[];
   achievements: readonly WrappedAchievementInput[];
-  /** Dates (ms) the user's downloads were grabbed. */
-  grabbedAt: readonly Date[];
+  /** The user's status history, used to keep completions of games that were replayed since. */
+  statusEvents: readonly { gameId: string; status: string; createdAt: Date }[];
 }
 
 export const WRAPPED_PLAYER_TYPES = [
@@ -94,7 +94,6 @@ export interface Wrapped {
     gamesWithUnlocks: number;
     rarest: { name: string; percent: number } | null;
   };
-  downloads: { grabbed: number };
   playerType: WrappedPlayerType;
 }
 
@@ -169,8 +168,10 @@ function favoriteHourOf(perHour: readonly number[]): number | null {
 }
 
 export function computeWrapped(input: WrappedInput): Wrapped {
-  const { year, now, zone, sessions, games, achievements, grabbedAt } = input;
+  const { year, now, zone, sessions: allSessions, games, achievements, statusEvents } = input;
   const gameById = new Map(games.map((g) => [g.id, g]));
+  // Streaks and totals only look at the recapped year, so earlier history cannot leak in.
+  const sessions = sessionsInRange(allSessions, zone, yearBounds(year));
   const stats = computePlayStats(sessions, games, now, zone, yearBounds(year));
   // Names, genres and platforms come from public games only, ranked before the top-10 cut, so a
   // private game can neither show up nor push a public one off the list.
@@ -197,9 +198,19 @@ export function computeWrapped(input: WrappedInput): Wrapped {
     maxMonth > 0 ? { month: perMonth.indexOf(maxMonth) + 1, minutes: maxMonth } : null;
 
   const addedGames = games.filter((g) => inYear(g.addedAt, year, zone));
+  // A game replayed after finishing has its `completedAt` cleared, so the status history counts too.
+  const completedIds = new Set(
+    statusEvents
+      .filter((e) => e.status === "completed" && inYear(e.createdAt, year, zone))
+      .map((e) => e.gameId)
+  );
+  const completionDate = (g: WrappedGameInput): Date | null =>
+    g.completedAt ??
+    statusEvents.findLast((e) => e.gameId === g.id && e.status === "completed")?.createdAt ??
+    null;
   const completedGames = games
-    .filter((g) => inYear(g.completedAt, year, zone))
-    .sort((a, b) => (a.completedAt?.getTime() ?? 0) - (b.completedAt?.getTime() ?? 0));
+    .filter((g) => completedIds.has(g.id) || inYear(g.completedAt, year, zone))
+    .sort((a, b) => (completionDate(a)?.getTime() ?? 0) - (completionDate(b)?.getTime() ?? 0));
   const rated = games.filter(
     (g) =>
       (g.userRating ?? 0) > 0 &&
@@ -218,8 +229,6 @@ export function computeWrapped(input: WrappedInput): Wrapped {
     )
     .sort((a, b) => (a.rarestPercent as number) - (b.rarestPercent as number))[0];
 
-  const grabbed = grabbedAt.filter((d) => inYear(d, year, zone)).length;
-
   const genreCount = publicStats.topGenres.length;
   const toDay = localDayNumber(zone);
   const activeDays = new Set(
@@ -230,7 +239,6 @@ export function computeWrapped(input: WrappedInput): Wrapped {
     stats.totalMinutes > 0 ||
     addedGames.length > 0 ||
     completedGames.length > 0 ||
-    grabbed > 0 ||
     unlocked.length > 0;
 
   return {
@@ -268,7 +276,6 @@ export function computeWrapped(input: WrappedInput): Wrapped {
         ? { name: rarest.rarestName as string, percent: rarest.rarestPercent as number }
         : null,
     },
-    downloads: { grabbed },
     playerType: pickPlayerType({
       longestStreakDays: stats.longestStreakDays,
       longestSessionMinutes: longest?.minutes ?? 0,

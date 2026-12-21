@@ -593,7 +593,7 @@ describe("Play session routes", () => {
       ]);
       vi.mocked(storage.getUserGames).mockResolvedValue([makeGame()]);
       vi.mocked(storage.getUserAchievementProgress).mockResolvedValue([]);
-      vi.mocked(storage.getDownloadEvents).mockResolvedValue({ events: [], total: 0 });
+      vi.mocked(storage.getUserGameStatusEvents).mockResolvedValue([]);
 
       const ok = await request(app).get("/api/stats/wrapped?year=2026&timeZone=UTC");
       expect(ok.status).toBe(200);
@@ -602,6 +602,10 @@ describe("Play session routes", () => {
       expect(ok.body.play.totalMinutes).toBe(90);
       expect(ok.body.play.topGames[0]).toMatchObject({ title: "Test Game" });
       expect((await request(app).get("/api/stats/wrapped?year=1999")).status).toBe(400);
+      expect((await request(app).get("/api/stats/wrapped?timeZone=Not%2FAZone")).status).toBe(400);
+      expect(
+        (await request(app).get("/api/stats/wrapped?timeZone=Not%2FAZone&tz=-60")).status
+      ).toBe(200);
     });
   });
 

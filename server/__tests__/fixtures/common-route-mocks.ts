@@ -89,7 +89,6 @@ export function createStorageMock() {
     getGamePlaySessions: vi.fn().mockResolvedValue([]),
     getUserPlaySessions: vi.fn().mockResolvedValue([]),
     getUserAchievementProgress: vi.fn().mockResolvedValue([]),
-    getDownloadEvents: vi.fn().mockResolvedValue({ events: [], total: 0 }),
     getUserGameStatusEvents: vi.fn().mockResolvedValue([]),
     getRunningPlaySession: vi.fn().mockResolvedValue(undefined),
     addGamePlaySession: vi.fn(),

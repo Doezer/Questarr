@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type TouchEvent,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toPng } from "html-to-image";
 import { ChevronLeft, ChevronRight, Download, Loader2 } from "lucide-react";
@@ -108,7 +116,7 @@ function hourLabel(hour: number): string {
 }
 
 export function buildWrappedCards(data: Wrapped): CardDef[] {
-  const { play, library, achievements, downloads } = data;
+  const { play, library, achievements } = data;
   const cards: CardDef[] = [
     {
       id: "intro",
@@ -268,30 +276,22 @@ export function buildWrappedCards(data: Wrapped): CardDef[] {
     });
   }
 
-  if (achievements.gamesWithUnlocks > 0 || downloads.grabbed > 0) {
+  if (achievements.gamesWithUnlocks > 0) {
     cards.push({
-      id: "extras",
-      label: "Achievements and downloads",
+      id: "achievements",
+      label: "Achievements",
       gradient: "from-lime-500 via-green-700 to-slate-900",
       body: (
         <>
-          <Eyebrow>Extras</Eyebrow>
-          {achievements.gamesWithUnlocks > 0 && (
-            <p className="text-lg">
-              You unlocked achievements in <strong>{achievements.gamesWithUnlocks}</strong> game
-              {achievements.gamesWithUnlocks === 1 ? "" : "s"}.
-            </p>
-          )}
+          <Eyebrow>Achievements</Eyebrow>
+          <p className="text-lg">
+            Your latest unlocks landed in <strong>{achievements.gamesWithUnlocks}</strong> game
+            {achievements.gamesWithUnlocks === 1 ? "" : "s"} this year.
+          </p>
           {achievements.rarest && (
             <p className="text-white/90">
-              Rarest: <strong>{achievements.rarest.name}</strong> (
+              Rarest on those games: <strong>{achievements.rarest.name}</strong> (
               {achievements.rarest.percent.toFixed(1)}% of players).
-            </p>
-          )}
-          {downloads.grabbed > 0 && (
-            <p className="text-lg">
-              Questarr grabbed <strong>{downloads.grabbed}</strong> release
-              {downloads.grabbed === 1 ? "" : "s"} for you.
             </p>
           )}
         </>
@@ -329,9 +329,13 @@ export default function WrappedPage() {
   const [index, setIndex] = useState(0);
   const [saving, setSaving] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
 
   const { data, isLoading, isError } = useQuery<Wrapped>({
     queryKey: ["/api/stats/wrapped", year, search],
+    // The app default never refetches; a recap must reflect sessions added since the last visit.
+    staleTime: 0,
+    refetchOnMount: "always",
     queryFn: async () => {
       const res = await apiRequest("GET", `/api/stats/wrapped?year=${year}&${search}`);
       return res.json();
@@ -348,12 +352,26 @@ export default function WrappedPage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("select, input, textarea, [contenteditable='true']")) return;
       if (e.key === "ArrowRight") go(1);
       if (e.key === "ArrowLeft") go(-1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [go]);
+
+  const onTouchEnd = (e: TouchEvent<HTMLDivElement>) => {
+    const start = touchStart.current;
+    touchStart.current = null;
+    const end = e.changedTouches[0];
+    if (!start || !end) return;
+    const dx = end.clientX - start.x;
+    const dy = end.clientY - start.y;
+    // A mostly horizontal swipe of a thumb's length changes the card; vertical scrolling is left alone.
+    if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
+  };
 
   const saveImage = async () => {
     if (!cardRef.current || !card) return;
@@ -423,7 +441,12 @@ export default function WrappedPage() {
           <div
             ref={cardRef}
             data-testid="wrapped-card"
-            className={`flex min-h-[26rem] w-full max-w-sm flex-col justify-center gap-4 rounded-2xl bg-gradient-to-br p-6 text-white shadow-lg ${card.gradient}`}
+            className={`flex min-h-[26rem] w-full max-w-sm touch-pan-y flex-col justify-center gap-4 rounded-2xl bg-gradient-to-br p-6 text-white shadow-lg ${card.gradient}`}
+            onTouchStart={(e) => {
+              const t = e.touches[0];
+              touchStart.current = t ? { x: t.clientX, y: t.clientY } : null;
+            }}
+            onTouchEnd={onTouchEnd}
             aria-live="polite"
             aria-label={`${card.label}, card ${index + 1} of ${cards.length}`}
           >

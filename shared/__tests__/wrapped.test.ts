@@ -39,7 +39,7 @@ const base = {
   now: at("2027-01-02T12:00:00Z"),
   zone: "UTC",
   achievements: [],
-  grabbedAt: [],
+  statusEvents: [],
   games,
 };
 
@@ -64,15 +64,10 @@ describe("computeWrapped", () => {
   });
 
   it("counts library activity in the year", () => {
-    const w = computeWrapped({
-      ...base,
-      sessions: [],
-      grabbedAt: [at("2026-06-01T00:00:00Z"), at("2025-06-01T00:00:00Z")],
-    });
+    const w = computeWrapped({ ...base, sessions: [] });
     expect(w.library.added).toBe(2);
     expect(w.library.completed).toBe(1);
     expect(w.library.topRated.map((g) => g.title)).toEqual(["Alpha"]);
-    expect(w.downloads.grabbed).toBe(1);
     expect(w.hasData).toBe(true);
   });
 
@@ -121,6 +116,35 @@ describe("pickPlayerType", () => {
 describe("yearBounds", () => {
   it("spans the calendar year", () => {
     expect(yearBounds(2026)).toEqual({ from: "2026-01-01", to: "2026-12-31" });
+  });
+});
+
+describe("year scoping", () => {
+  it("does not let an earlier year's streak leak in", () => {
+    const run = Array.from({ length: 14 }, (_, i) =>
+      session("a", `2025-03-${String(i + 1).padStart(2, "0")}T10:00:00Z`, 30)
+    );
+    const w = computeWrapped({
+      ...base,
+      sessions: [...run, session("a", "2026-03-01T10:00:00Z", 30)],
+    });
+    expect(w.play.longestStreakDays).toBe(1);
+    expect(w.playerType).not.toBe("Daily Grinder");
+  });
+
+  it("keeps a completion after the game was replayed (completedAt cleared)", () => {
+    const replayed: WrappedGameInput[] = [{ id: "r", title: "Replayed", completedAt: null }];
+    const w = computeWrapped({
+      ...base,
+      games: replayed,
+      sessions: [],
+      statusEvents: [
+        { gameId: "r", status: "completed", createdAt: at("2026-05-01T10:00:00Z") },
+        { gameId: "r", status: "playing", createdAt: at("2026-12-01T10:00:00Z") },
+      ],
+    });
+    expect(w.library.completed).toBe(1);
+    expect(w.library.completedGames.map((g) => g.title)).toEqual(["Replayed"]);
   });
 });
 

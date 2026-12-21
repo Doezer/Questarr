@@ -70,7 +70,7 @@ export function parseSizeMb(text: string): number | null {
   );
   if (!match?.[1] || !match[2]) return null;
   // "1,500" and "1,000,000" use thousands separators; "1,5" is a decimal comma.
-  const digits = /^\d{1,3}(?:,\d{3})+/.test(match[1])
+  const digits = /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(match[1])
     ? match[1].replaceAll(",", "")
     : match[1].replace(",", ".");
   const amount = Number.parseFloat(digits);

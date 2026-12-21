@@ -55,6 +55,9 @@ export async function refreshStaleGames(options: {
 }): Promise<unknown> {
   const cutoff = Date.now() - options.ttlMs;
   const time = (game: Game) => options.checkedAt(game)?.getTime() ?? 0;
+  for (const [key, failedAt] of recentFailures) {
+    if (Date.now() - failedAt >= FAILURE_BACKOFF_MS) recentFailures.delete(key);
+  }
   const failureKey = (game: Game) => `${options.label}:${game.id}`;
   const stale = (await storage.getAllGames())
     .filter(

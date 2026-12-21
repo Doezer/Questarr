@@ -199,17 +199,19 @@ export function computeWrapped(input: WrappedInput): Wrapped {
 
   const addedGames = games.filter((g) => inYear(g.addedAt, year, zone));
   // A game replayed after finishing has its `completedAt` cleared, so the status history counts too.
-  const completedIds = new Set(
-    statusEvents
-      .filter((e) => e.status === "completed" && inYear(e.createdAt, year, zone))
-      .map((e) => e.gameId)
-  );
+  const yearCompletionAt = new Map<string, Date>();
+  for (const e of statusEvents) {
+    if (e.status !== "completed" || !inYear(e.createdAt, year, zone)) continue;
+    const prev = yearCompletionAt.get(e.gameId);
+    if (!prev || e.createdAt > prev) yearCompletionAt.set(e.gameId, e.createdAt);
+  }
   const completionDate = (g: WrappedGameInput): Date | null =>
+    (inYear(g.completedAt, year, zone) ? g.completedAt : null) ??
+    yearCompletionAt.get(g.id) ??
     g.completedAt ??
-    statusEvents.findLast((e) => e.gameId === g.id && e.status === "completed")?.createdAt ??
     null;
   const completedGames = games
-    .filter((g) => completedIds.has(g.id) || inYear(g.completedAt, year, zone))
+    .filter((g) => yearCompletionAt.has(g.id) || inYear(g.completedAt, year, zone))
     .sort((a, b) => (completionDate(a)?.getTime() ?? 0) - (completionDate(b)?.getTime() ?? 0));
   const rated = games.filter(
     (g) =>

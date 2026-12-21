@@ -160,11 +160,11 @@ async function restore(entry: Entry): Promise<void> {
 export async function executeTask(
   name: string,
   trigger: TaskTrigger
-): Promise<"started" | "already_running" | "unknown_task"> {
+): Promise<"started" | "already_running" | "unknown_task" | "stopped"> {
   const entry = entries.get(name);
   if (!entry) return "unknown_task";
   if (entry.state.running) return "already_running";
-  if (stopped) return "already_running";
+  if (stopped) return "stopped";
 
   if (entry.timer) clearTimeout(entry.timer);
   entry.timer = null;
@@ -243,4 +243,9 @@ export function stopTaskScheduler(): void {
     if (entry.timer) clearTimeout(entry.timer);
     entry.timer = null;
   }
+}
+
+/** True once shutdown has begun and no task may start any more. */
+export function isTaskSchedulerStopped(): boolean {
+  return stopped;
 }

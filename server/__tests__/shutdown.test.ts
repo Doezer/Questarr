@@ -47,7 +47,7 @@ describe("createShutdownHandler", () => {
       const { deps } = makeDeps();
       deps.closeDatabase.mockReturnValue(new Promise(() => {}));
       void createShutdownHandler({ ...deps, timeoutMs: 50 })("SIGTERM");
-      await vi.advanceTimersByTimeAsync(60);
+      await vi.advanceTimersByTimeAsync(1100);
       expect(deps.exit).toHaveBeenCalledWith(1);
     } finally {
       vi.useRealTimers();

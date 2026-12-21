@@ -13,6 +13,7 @@ export interface ShutdownDeps {
 }
 
 export const SHUTDOWN_TIMEOUT_MS = 8000;
+const CONNECTION_GRACE_MS = 3000;
 
 function closeServer(server: Server): Promise<void> {
   return new Promise((resolve) => {
@@ -20,6 +21,10 @@ function closeServer(server: Server): Promise<void> {
     server.close(() => resolve());
     // Keep-alive sockets would otherwise hold close() open until they time out.
     server.closeIdleConnections?.();
+    // Give in-flight requests a short grace, then drop whatever is left (e.g. a second
+    // listener's Socket.IO transport that io.close() does not own).
+    const grace = setTimeout(() => server.closeAllConnections?.(), CONNECTION_GRACE_MS);
+    grace.unref?.();
   });
 }
 
@@ -37,7 +42,11 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => P
 
     const timer = setTimeout(() => {
       deps.log("Graceful shutdown timed out, forcing exit");
-      deps.exit(1);
+      // Still release the database (a Postgres pool in particular) before giving up.
+      const dbTimer = new Promise((resolve) => setTimeout(resolve, 1000));
+      void Promise.race([deps.closeDatabase().catch(() => undefined), dbTimer]).finally(() =>
+        deps.exit(1)
+      );
     }, deps.timeoutMs ?? SHUTDOWN_TIMEOUT_MS);
     timer.unref?.();
 

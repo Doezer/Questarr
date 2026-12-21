@@ -304,7 +304,7 @@ jobs:
           echo "$status" | grep -q '{' || { echo "::error::Unexpected /api/auth/status response"; exit 1; }
           docker exec questarr-smoke ls /app/data
           # unrar must execute on this architecture (RAR extraction depends on it)
-          docker exec questarr-smoke unrar | head -n 2
+          docker exec questarr-smoke sh -c 'unrar > /tmp/unrar.out && head -n 2 /tmp/unrar.out'
           # PID 1 must handle SIGTERM: `docker stop` should return in seconds with exit code 0,
           # not wait out the grace period and end in SIGKILL (137)
           start=$(date +%s)
@@ -336,7 +336,7 @@ jobs:
 
       - name: Check arm64 unrar runs
         run: |
-          docker run --rm --platform linux/arm64 questarr-unrar:arm64 sh -c 'uname -m && /out/unrar | head -n 2'
+          docker run --rm --platform linux/arm64 questarr-unrar:arm64 sh -c 'uname -m && /out/unrar > /tmp/unrar.out && head -n 2 /tmp/unrar.out'
 
       # Same image against a real Postgres server. The unit tests run Postgres through PGlite
       # (in-process), which cannot see problems specific to the real driver: pg pool and

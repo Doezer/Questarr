@@ -388,13 +388,14 @@ export class ImportManager {
     game: NonNullable<Awaited<ReturnType<IStorage["getGame"]>>>,
     password: string | undefined,
     sortExtras: boolean,
-    progress?: ImportProgress
+    progress?: ImportProgress,
+    hardlinkOnly = false
   ): Promise<ImportResult> {
     const strategy = new PCImportStrategy(await this.pathService.getConfiguredRoots());
 
     if (!resolution || resolution.alreadyExtracted) {
       progress?.setPhase("transferring");
-      return strategy.executeImport(plan, transferMode, resolution?.excludePaths);
+      return strategy.executeImport(plan, transferMode, resolution?.excludePaths, hardlinkOnly);
     }
 
     if (transferMode === "hardlink" || transferMode === "symlink") {
@@ -405,7 +406,8 @@ export class ImportManager {
         strategy,
         password,
         sortExtras,
-        progress
+        progress,
+        hardlinkOnly
       );
     }
 
@@ -454,7 +456,8 @@ export class ImportManager {
     strategy: PCImportStrategy,
     password: string | undefined,
     sortExtras: boolean,
-    progress?: ImportProgress
+    progress?: ImportProgress,
+    hardlinkOnly = false
   ): Promise<ImportResult> {
     const destDir = plan.proposedPath;
     await this.assertAddonDestinationIsFolder(plan);
@@ -465,8 +468,9 @@ export class ImportManager {
     let modeUsed = transferMode;
     if (resolution.isDirectorySource && resolution.hasRemainingFiles) {
       progress?.setPhase("transferring");
-      modeUsed = (await strategy.executeImport(plan, transferMode, resolution.excludePaths))
-        .modeUsed;
+      modeUsed = (
+        await strategy.executeImport(plan, transferMode, resolution.excludePaths, hardlinkOnly)
+      ).modeUsed;
     }
 
     // Sorting after the remaining-files transfer (not before) so a categorized loose
@@ -1772,7 +1776,9 @@ export class ImportManager {
               game,
               password,
               // Already inside update/ or dlc/: nothing left to sort.
-              config.sortExtras && !plan.addonGameFolder
+              config.sortExtras && !plan.addonGameFolder,
+              undefined,
+              config.hardlinkOnly
             );
             if (needsExtraction) {
               await this.scanExtractedOutput(
@@ -2235,7 +2241,8 @@ export class ImportManager {
               current,
               overridePlan.password,
               config.sortExtras && !planToExecute.addonGameFolder,
-              progress
+              progress,
+              config.hardlinkOnly
             );
             if (needsExtraction) {
               await this.scanExtractedOutput(

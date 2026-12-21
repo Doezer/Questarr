@@ -7,6 +7,7 @@ test.describe("Import settings for upgrades and add-ons (1.7.0)", () => {
     await page.goto("/");
     const reset = await apiSend(page, "PATCH", "/api/imports/config", {
       addonSubfolders: false,
+      hardlinkOnly: false,
       upgradeReplaceMode: "off",
     });
     expect(reset.ok()).toBe(true);

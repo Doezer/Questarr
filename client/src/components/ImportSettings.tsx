@@ -338,9 +338,24 @@ export default function ImportSettings() {
                         {localConfig.transferMode === "hardlink" &&
                           hardlinkCapability?.generic.supportedForAll === false && (
                             <p className="text-xs text-amber-500">
-                              Hardlink not available on this setup — will fall back to copy.
+                              {localConfig.hardlinkOnly
+                                ? "Hardlink not available on this setup — imports may fail."
+                                : "Hardlink not available on this setup — will fall back to copy."}
                             </p>
                           )}
+                        {localConfig.transferMode === "hardlink" && (
+                          <div className="pt-2">
+                            <SettingRow
+                              id="import-hardlink-only"
+                              label="Hardlink only"
+                              description="Never copy. If a file cannot be hardlinked (for example when downloads and library are on different mounts), the import fails, the links it made are removed and the download stays where it is so you can fix the setup and retry."
+                              checked={localConfig.hardlinkOnly ?? false}
+                              onCheckedChange={(c) =>
+                                setLocalConfig({ ...localConfig, hardlinkOnly: c })
+                              }
+                            />
+                          </div>
+                        )}
                         {localConfig.transferMode === "hardlink" &&
                           hardlinkCapability?.generic.supportedForAll === null && (
                             <p className="text-xs text-muted-foreground">

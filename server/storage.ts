@@ -228,6 +228,7 @@ function buildImportConfigFromSettings(
     | "upgradeReplaceMode"
     | "folderForSingleFiles"
     | "addonSubfolders"
+    | "hardlinkOnly"
   >
 ): ImportConfig {
   const parsed = importConfigSchema.safeParse({
@@ -245,6 +246,7 @@ function buildImportConfigFromSettings(
     upgradeReplaceMode: settings?.upgradeReplaceMode ?? "off",
     folderForSingleFiles: settings?.folderForSingleFiles ?? true,
     addonSubfolders: settings?.addonSubfolders ?? false,
+    hardlinkOnly: settings?.hardlinkOnly ?? false,
   });
 
   if (parsed.success) return parsed.data;
@@ -264,6 +266,7 @@ function buildImportConfigFromSettings(
     upgradeReplaceMode: "off",
     folderForSingleFiles: settings?.folderForSingleFiles ?? true,
     addonSubfolders: settings?.addonSubfolders ?? false,
+    hardlinkOnly: settings?.hardlinkOnly ?? false,
   };
 }
 
@@ -2428,6 +2431,7 @@ export class MemStorage implements IStorage {
       upgradeReplaceMode: insertSettings.upgradeReplaceMode ?? "off",
       folderForSingleFiles: insertSettings.folderForSingleFiles ?? true,
       addonSubfolders: insertSettings.addonSubfolders ?? false,
+      hardlinkOnly: insertSettings.hardlinkOnly ?? false,
 
       preferredReleaseGroups: insertSettings.preferredReleaseGroups ?? null,
       filterByPreferredGroups: insertSettings.filterByPreferredGroups ?? false,

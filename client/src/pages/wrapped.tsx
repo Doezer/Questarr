@@ -15,6 +15,7 @@ import type { Wrapped, WrappedGame } from "@shared/wrapped";
 import { Button } from "@/components/ui/button";
 import { apiRequest } from "@/lib/queryClient";
 import { routePaths } from "@/lib/routes";
+import { useAuth } from "@/lib/auth";
 import { useViewerZone } from "@/hooks/use-viewer-zone";
 import { useToast } from "@/hooks/use-toast";
 import { formatMinutes } from "@/lib/play-time";
@@ -333,6 +334,7 @@ export function buildWrappedCards(data: Wrapped): CardDef[] {
 export default function WrappedPage() {
   const { toast } = useToast();
   const { search } = useViewerZone();
+  const { user } = useAuth();
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(defaultWrappedYear());
   const [index, setIndex] = useState(0);
@@ -341,7 +343,9 @@ export default function WrappedPage() {
   const touchStart = useRef<{ x: number; y: number } | null>(null);
 
   const { data, isLoading, isError } = useQuery<Wrapped>({
-    queryKey: ["/api/stats/wrapped", year, search],
+    // Keyed by account so a tab left open after another tab switches users never shows or
+    // exports the previous account's recap.
+    queryKey: ["/api/stats/wrapped", user?.id ?? null, year, search],
     // The app default never refetches; a recap must reflect sessions added since the last visit.
     staleTime: 0,
     refetchOnMount: "always",
@@ -352,10 +356,14 @@ export default function WrappedPage() {
   });
 
   const cards = useMemo(() => (data?.hasData ? buildWrappedCards(data) : []), [data]);
-  const card = cards[Math.min(index, cards.length - 1)];
+  const current = Math.max(0, Math.min(index, cards.length - 1));
+  const card = cards[current];
 
   const go = useCallback(
-    (delta: number) => setIndex((i) => Math.max(0, Math.min(cards.length - 1, i + delta))),
+    (delta: number) =>
+      setIndex((i) =>
+        Math.max(0, Math.min(cards.length - 1, Math.min(i, cards.length - 1) + delta))
+      ),
     [cards.length]
   );
 
@@ -458,7 +466,7 @@ export default function WrappedPage() {
             }}
             onTouchEnd={onTouchEnd}
             aria-live="polite"
-            aria-label={`${card.label}, card ${index + 1} of ${cards.length}`}
+            aria-label={`${card.label}, card ${current + 1} of ${cards.length}`}
           >
             {card.body}
           </div>
@@ -467,7 +475,7 @@ export default function WrappedPage() {
               variant="outline"
               size="lg"
               onClick={() => go(-1)}
-              disabled={index === 0}
+              disabled={current === 0}
               aria-label="Previous card"
             >
               <ChevronLeft className="h-5 w-5" />
@@ -476,7 +484,7 @@ export default function WrappedPage() {
               {cards.map((c, i) => (
                 <span
                   key={c.id}
-                  className={`h-1.5 w-1.5 rounded-full ${i === index ? "bg-primary" : "bg-muted-foreground/40"}`}
+                  className={`h-1.5 w-1.5 rounded-full ${i === current ? "bg-primary" : "bg-muted-foreground/40"}`}
                 />
               ))}
             </div>
@@ -484,7 +492,7 @@ export default function WrappedPage() {
               variant="outline"
               size="lg"
               onClick={() => go(1)}
-              disabled={index >= cards.length - 1}
+              disabled={current >= cards.length - 1}
               aria-label="Next card"
             >
               <ChevronRight className="h-5 w-5" />

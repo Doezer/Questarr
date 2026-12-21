@@ -216,7 +216,9 @@ export function computeWrapped(input: WrappedInput): Wrapped {
   const rated = games.filter(
     (g) =>
       (g.userRating ?? 0) > 0 &&
-      (inYear(g.completedAt, year, zone) || inYear(g.addedAt, year, zone))
+      (yearCompletionAt.has(g.id) ||
+        inYear(g.completedAt, year, zone) ||
+        inYear(g.addedAt, year, zone))
   );
   const topRated = rated
     .filter((g) => !isPrivateGame(g))

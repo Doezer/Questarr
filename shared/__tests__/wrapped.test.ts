@@ -146,6 +146,25 @@ describe("year scoping", () => {
     expect(w.library.completed).toBe(1);
     expect(w.library.completedGames.map((g) => g.title)).toEqual(["Replayed"]);
   });
+
+  it("counts a replayed completed game in the rated list", () => {
+    const rated: WrappedGameInput[] = [
+      {
+        id: "r",
+        title: "Replayed",
+        completedAt: null,
+        userRating: 9,
+        addedAt: at("2024-01-01T00:00:00Z"),
+      },
+    ];
+    const w = computeWrapped({
+      ...base,
+      games: rated,
+      sessions: [],
+      statusEvents: [{ gameId: "r", status: "completed", createdAt: at("2026-05-01T10:00:00Z") }],
+    });
+    expect(w.library.ratedCount).toBe(1);
+  });
 });
 
 describe("privacy and defaults", () => {

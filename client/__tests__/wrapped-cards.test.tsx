@@ -78,6 +78,7 @@ describe("WrappedPage empty state", () => {
       apiRequest: vi.fn().mockResolvedValue({ json: async () => ({ ...base, hasData: false }) }),
     }));
     vi.doMock("@/hooks/use-viewer-zone", () => ({ useViewerZone: () => ({ search: "tz=0" }) }));
+    vi.doMock("@/lib/auth", () => ({ useAuth: () => ({ user: { id: "u1", username: "u" } }) }));
     vi.doMock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
     const { default: WrappedPage } = await import("@/pages/wrapped");
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

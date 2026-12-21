@@ -8,6 +8,8 @@ test.describe("Questarr Wrapped", () => {
     // A fixed day in a past year keeps the test stable around New Year, and the per-game figure
     // below does not depend on other tests adding sessions to the shared account.
     const year = new Date().getFullYear() - 1;
+    // Cards auto-advance like a story; manual taps keep the walk-through deterministic.
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
     const game = await seedGame(page, { title, igdbId: id, status: "playing" });
     const added = await apiSend(page, "POST", `/api/games/${game.id}/play-sessions`, {

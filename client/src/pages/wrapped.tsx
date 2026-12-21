@@ -9,7 +9,7 @@ import {
 } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toPng } from "html-to-image";
-import { ChevronLeft, ChevronRight, Download, Loader2 } from "lucide-react";
+import { Download, Loader2, X } from "lucide-react";
 import { Link } from "wouter";
 import type { Wrapped, WrappedGame } from "@shared/wrapped";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,9 @@ import { useAuth } from "@/lib/auth";
 import { useViewerZone } from "@/hooks/use-viewer-zone";
 import { useToast } from "@/hooks/use-toast";
 import { formatMinutes } from "@/lib/play-time";
+
+/** How long each story card stays up before the next one slides in. */
+const STORY_MS = 7000;
 
 const MONTHS = [
   "January",
@@ -127,7 +130,7 @@ export function buildWrappedCards(data: Wrapped): CardDef[] {
         <>
           <Eyebrow>Questarr Wrapped</Eyebrow>
           <h2 className="text-4xl font-extrabold leading-tight">Your {data.year} in gaming</h2>
-          <p className="text-white/80">Here is how your year went. Tap next to see it.</p>
+          <p className="text-white/80">Here is how your year went. Tap to see it.</p>
         </>
       ),
     },
@@ -339,6 +342,7 @@ export default function WrappedPage() {
   const [year, setYear] = useState(defaultWrappedYear());
   const [index, setIndex] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [paused, setPaused] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
 
@@ -411,30 +415,145 @@ export default function WrappedPage() {
   };
 
   const years = [thisYear, thisYear - 1, thisYear - 2];
+  const last = cards.length - 1;
+  // Stories advance on their own, like Instagram; pressing and holding pauses, and people who
+  // asked for less motion get manual taps only.
+  const autoplay =
+    typeof window !== "undefined" &&
+    !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+  const yearPicker = (
+    <>
+      <label htmlFor="wrapped-year" className="sr-only">
+        Year
+      </label>
+      <select
+        id="wrapped-year"
+        value={year}
+        onChange={(e) => {
+          setYear(Number(e.target.value));
+          setIndex(0);
+        }}
+        className="h-9 rounded-md border border-white/30 bg-black/40 px-2 text-sm text-white"
+      >
+        {years.map((y) => (
+          <option key={y} value={y}>
+            {y}
+          </option>
+        ))}
+      </select>
+    </>
+  );
+
+  if (card) {
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Questarr Wrapped recap"
+      >
+        <div
+          className="relative h-full w-full touch-pan-y select-none overflow-hidden sm:h-[min(100%,54rem)] sm:max-w-sm sm:rounded-2xl"
+          onTouchStart={(e) => {
+            const t = e.touches[0];
+            touchStart.current = t ? { x: t.clientX, y: t.clientY } : null;
+          }}
+          onTouchEnd={onTouchEnd}
+          onPointerDown={() => setPaused(true)}
+          onPointerUp={() => setPaused(false)}
+          onPointerCancel={() => setPaused(false)}
+          onPointerLeave={() => setPaused(false)}
+        >
+          <div
+            ref={cardRef}
+            data-testid="wrapped-card"
+            className={`absolute inset-0 flex flex-col justify-center gap-4 bg-gradient-to-br px-6 pb-20 pt-28 text-white ${card.gradient}`}
+            aria-live="polite"
+            aria-label={`${card.label}, card ${current + 1} of ${cards.length}`}
+          >
+            {card.body}
+          </div>
+
+          <button
+            type="button"
+            aria-label="Previous card"
+            onClick={() => go(-1)}
+            className="absolute bottom-20 left-0 top-24 z-10 w-1/3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+          />
+          <button
+            type="button"
+            aria-label="Next card"
+            onClick={() => go(1)}
+            className="absolute bottom-20 right-0 top-24 z-10 w-2/3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+          />
+
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex gap-1 px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+            {cards.map((c, i) => (
+              <div key={c.id} className="h-1 flex-1 overflow-hidden rounded-full bg-white/30">
+                {i < current && <div className="h-full w-full bg-white" />}
+                {i === current &&
+                  (autoplay && i < last ? (
+                    <div
+                      key={`${year}-${c.id}`}
+                      data-testid="wrapped-progress"
+                      className="h-full w-full origin-left bg-white"
+                      style={{
+                        animation: `wrapped-progress ${STORY_MS}ms linear forwards`,
+                        animationPlayState: paused || saving ? "paused" : "running",
+                      }}
+                      onAnimationEnd={() => go(1)}
+                    />
+                  ) : (
+                    <div className="h-full w-full bg-white" />
+                  ))}
+              </div>
+            ))}
+          </div>
+
+          <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-3 pt-[max(1.75rem,calc(env(safe-area-inset-top)+1rem))] text-white">
+            <p className="text-sm font-semibold drop-shadow">Your year in gaming</p>
+            <div className="flex items-center gap-2">
+              {yearPicker}
+              <Button
+                asChild
+                variant="ghost"
+                size="icon"
+                className="h-9 w-9 text-white hover:bg-white/20 hover:text-white"
+              >
+                <Link href={routePaths.stats} aria-label="Close">
+                  <X className="h-5 w-5" />
+                </Link>
+              </Button>
+            </div>
+          </div>
+
+          <div className="absolute inset-x-0 bottom-0 z-20 flex justify-center px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <Button
+              variant="secondary"
+              onClick={saveImage}
+              disabled={saving}
+              className="bg-white/20 text-white backdrop-blur hover:bg-white/30"
+            >
+              {saving ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="mr-2 h-4 w-4" />
+              )}
+              Save this card as image
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full flex-col items-center gap-4 overflow-auto p-4 md:p-6">
       <div className="flex w-full max-w-sm items-center justify-between gap-2">
         <h1 className="text-xl font-bold tracking-tight">Your year in gaming</h1>
-        <div className="flex items-center gap-2">
-          <label htmlFor="wrapped-year" className="sr-only">
-            Year
-          </label>
-          <select
-            id="wrapped-year"
-            value={year}
-            onChange={(e) => {
-              setYear(Number(e.target.value));
-              setIndex(0);
-            }}
-            className="h-9 rounded-md border bg-background px-2 text-sm"
-          >
-            {years.map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-          </select>
+        <div className="flex items-center gap-2 [&_select]:border-border [&_select]:bg-background [&_select]:text-foreground">
+          {yearPicker}
         </div>
       </div>
 
@@ -452,61 +571,6 @@ export default function WrappedPage() {
             <Link href={routePaths.stats}>Back to statistics</Link>
           </Button>
         </div>
-      )}
-
-      {card && (
-        <>
-          <div
-            ref={cardRef}
-            data-testid="wrapped-card"
-            className={`flex min-h-[26rem] w-full max-w-sm touch-pan-y flex-col justify-center gap-4 rounded-2xl bg-gradient-to-br p-6 text-white shadow-lg ${card.gradient}`}
-            onTouchStart={(e) => {
-              const t = e.touches[0];
-              touchStart.current = t ? { x: t.clientX, y: t.clientY } : null;
-            }}
-            onTouchEnd={onTouchEnd}
-            aria-live="polite"
-            aria-label={`${card.label}, card ${current + 1} of ${cards.length}`}
-          >
-            {card.body}
-          </div>
-          <div className="flex w-full max-w-sm items-center justify-between gap-2">
-            <Button
-              variant="outline"
-              size="lg"
-              onClick={() => go(-1)}
-              disabled={current === 0}
-              aria-label="Previous card"
-            >
-              <ChevronLeft className="h-5 w-5" />
-            </Button>
-            <div className="flex gap-1.5" aria-hidden="true">
-              {cards.map((c, i) => (
-                <span
-                  key={c.id}
-                  className={`h-1.5 w-1.5 rounded-full ${i === current ? "bg-primary" : "bg-muted-foreground/40"}`}
-                />
-              ))}
-            </div>
-            <Button
-              variant="outline"
-              size="lg"
-              onClick={() => go(1)}
-              disabled={current >= cards.length - 1}
-              aria-label="Next card"
-            >
-              <ChevronRight className="h-5 w-5" />
-            </Button>
-          </div>
-          <Button variant="secondary" onClick={saveImage} disabled={saving}>
-            {saving ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <Download className="mr-2 h-4 w-4" />
-            )}
-            Save this card as image
-          </Button>
-        </>
       )}
     </div>
   );

@@ -25,11 +25,19 @@ describe("requirementsHtmlToLines", () => {
   });
 });
 
+describe("requirementsHtmlToLines hardening", () => {
+  it("does not leave a tag behind from nested fragments", () => {
+    expect(requirementsHtmlToLines("A: <<b>script>x")[0]).not.toContain("<");
+    expect(requirementsHtmlToLines("A: <scr<b>ipt>x")[0]).not.toContain("<script");
+  });
+});
+
 describe("parseSizeMb", () => {
   it("converts units to megabytes", () => {
     expect(parseSizeMb("8 GB RAM")).toBe(8192);
     expect(parseSizeMb("512MB")).toBe(512);
     expect(parseSizeMb("1,5 GB")).toBe(1536);
+    expect(parseSizeMb("1,500 MB")).toBe(1500);
     expect(parseSizeMb("1 TB")).toBe(1024 * 1024);
   });
   it("returns null when there is no size", () => {
@@ -56,6 +64,10 @@ describe("parseRequirementSet", () => {
       diskMb: 50 * 1024,
       notes: "SSD recommended",
     });
+  });
+  it("keeps the first graphics line and VRAM from a later memory line", () => {
+    const set = parseRequirementSet("Graphics: GTX 960<br>Graphics Memory: 2 GB VRAM");
+    expect(set).toMatchObject({ gpu: "GTX 960", vramMb: 2048 });
   });
   it("accepts alternative labels", () => {
     const set = parseRequirementSet(

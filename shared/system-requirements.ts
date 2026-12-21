@@ -34,12 +34,24 @@ const HTML_ENTITIES: Record<string, string> = {
   "&trade;": "",
 };
 
+/** Remove tags repeatedly, so nested fragments such as "<<b>script>" cannot survive one pass. */
+function stripTags(html: string): string {
+  let current = html;
+  for (;;) {
+    const next = current.replace(/<[^>]*>/g, "");
+    if (next === current) return current;
+    current = next;
+  }
+}
+
 /** Turn a Steam requirements HTML fragment into plain text lines. */
 export function requirementsHtmlToLines(html: string): string[] {
   const withBreaks = html.replace(/<\/li>|<br\s*\/?>|<\/p>/gi, "\n");
-  const text = withBreaks
-    .replace(/<[^>]*>/g, "")
-    .replace(/&(?:amp|lt|gt|quot|#39|nbsp|reg|trade);/g, (entity) => HTML_ENTITIES[entity] ?? "");
+  // Entities are decoded after the tags are gone, so an encoded "&lt;" stays plain text.
+  const text = stripTags(withBreaks).replace(
+    /&(?:amp|lt|gt|quot|#39|nbsp|reg|trade);/g,
+    (entity) => HTML_ENTITIES[entity] ?? ""
+  );
   return text
     .split("\n")
     .map((line) => line.replace(/\s+/g, " ").trim())
@@ -52,7 +64,11 @@ const UNIT_TO_MB: Record<string, number> = { kb: 1 / 1024, mb: 1, gb: 1024, tb: 
 export function parseSizeMb(text: string): number | null {
   const match = /(\d+(?:[.,]\d+)?)\s*(tb|gb|mb|kb)\b/i.exec(text);
   if (!match?.[1] || !match[2]) return null;
-  const amount = Number.parseFloat(match[1].replace(",", "."));
+  // "1,500" is a thousands separator (comma plus exactly three digits); "1,5" is a decimal comma.
+  const digits = /^\d{1,3},\d{3}$/.test(match[1])
+    ? match[1].replace(",", "")
+    : match[1].replace(",", ".");
+  const amount = Number.parseFloat(digits);
   const factor = UNIT_TO_MB[match[2].toLowerCase()];
   if (!Number.isFinite(amount) || factor === undefined) return null;
   return Math.round(amount * factor);
@@ -103,8 +119,9 @@ export function parseRequirementSet(html: string | undefined | null): Requiremen
       if (size === null) continue;
       set[kind] = size;
     } else if (kind === "gpu") {
-      set.gpu = value;
-      set.vramMb = parseVramMb(value);
+      // Only the first graphics line names the card; a later "Graphics Memory" line may add VRAM.
+      set.gpu ??= value;
+      set.vramMb = parseVramMb(value) ?? set.vramMb;
     } else if (kind === "vramMb") {
       continue;
     } else {

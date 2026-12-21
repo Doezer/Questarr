@@ -1,4 +1,5 @@
 import type { Server } from "node:http";
+import type { Duplex } from "node:stream";
 
 export interface ShutdownDeps {
   /** HTTP(S) servers to stop accepting connections on. */
@@ -18,16 +19,9 @@ const CONNECTION_GRACE_MS = 3000;
 function closeServer(server: Server): Promise<void> {
   return new Promise((resolve) => {
     if (!server.listening) return resolve();
-    const grace = setTimeout(() => server.closeAllConnections?.(), CONNECTION_GRACE_MS);
-    grace.unref?.();
-    server.close(() => {
-      clearTimeout(grace);
-      resolve();
-    });
+    server.close(() => resolve());
     // Keep-alive sockets would otherwise hold close() open until they time out.
     server.closeIdleConnections?.();
-    // After a short grace for in-flight requests, drop whatever is left (e.g. a second
-    // listener's Socket.IO transport that io.close() does not own).
   });
 }
 
@@ -38,6 +32,24 @@ function closeServer(server: Server): Promise<void> {
  */
 export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => Promise<void> {
   let started = false;
+
+  // Node's closeAllConnections() skips upgraded sockets (WebSockets), so track them here
+  // to be able to drop them when the grace period for in-flight work ends.
+  const upgraded = new Set<Duplex>();
+  for (const server of deps.servers) {
+    server.on("upgrade", (_req, socket: Duplex) => {
+      upgraded.add(socket);
+      socket.once("close", () => upgraded.delete(socket));
+    });
+  }
+
+  // The database close runs once; the deadline path waits for that same attempt.
+  let dbClose: Promise<void> | null = null;
+  const closeDatabaseOnce = (): Promise<void> => {
+    dbClose ??= Promise.resolve().then(() => deps.closeDatabase());
+    return dbClose;
+  };
+
   return async (signal: string) => {
     if (started) return;
     started = true;
@@ -47,13 +59,19 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => P
       deps.log("Graceful shutdown timed out, forcing exit");
       // Still release the database (a Postgres pool in particular) before giving up.
       const dbTimer = new Promise((resolve) => setTimeout(resolve, 1000).unref?.());
-      // Promise.resolve().then also turns a synchronous throw into a rejection.
-      const dbClose = Promise.resolve()
-        .then(() => deps.closeDatabase())
-        .catch(() => undefined);
-      void Promise.race([dbClose, dbTimer]).finally(() => deps.exit(1));
+      void Promise.race([closeDatabaseOnce().catch(() => undefined), dbTimer]).finally(() =>
+        deps.exit(1)
+      );
     }, deps.timeoutMs ?? SHUTDOWN_TIMEOUT_MS);
     timer.unref?.();
+
+    // After a short grace for in-flight requests, drop whatever is left. Started before
+    // anything is awaited, because Socket.IO's close() waits for its listener to drain.
+    const grace = setTimeout(() => {
+      for (const server of deps.servers) server.closeAllConnections?.();
+      for (const socket of upgraded) socket.destroy();
+    }, CONNECTION_GRACE_MS);
+    grace.unref?.();
 
     let code = 0;
     try {
@@ -63,13 +81,14 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => P
       // Socket.IO's close() also closes the HTTP server it is attached to and drops its clients.
       await deps.closeSocketIO();
       await Promise.all(deps.servers.map(closeServer));
-      await deps.closeDatabase();
+      await closeDatabaseOnce();
     } catch (err) {
       deps.log(
         `Error during shutdown: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`
       );
       code = 1;
     }
+    clearTimeout(grace);
     clearTimeout(timer);
     deps.exit(code);
   };

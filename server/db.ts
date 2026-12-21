@@ -72,12 +72,13 @@ const driver: Driver = resolveDriver();
 /** Which backend is active. */
 export const dialect: Dialect = driver === "better-sqlite3" ? "sqlite" : "postgres";
 
-const connection =
-  driver === "pglite"
-    ? await connectPglite()
-    : driver === "node-postgres"
-      ? connectPostgres()
-      : connectSqlite();
+async function connectDriver() {
+  if (driver === "pglite") return connectPglite();
+  if (driver === "node-postgres") return connectPostgres();
+  return connectSqlite();
+}
+
+const connection = await connectDriver();
 
 /**
  * The Drizzle handle.

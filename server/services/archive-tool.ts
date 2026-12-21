@@ -34,9 +34,14 @@ function buildToolFailure(input: ToolFailureInput): Error {
       detail = detail.replaceAll(arg.slice(2), "[redacted]");
     }
   }
-  return new ErrorType(
-    `${label} failed: ${signal ? `signal ${signal}` : `exit code ${code}`}${detail ? `: ${detail}` : ""}`
-  );
+  const reason = signal ? `signal ${signal}` : `exit code ${code}`;
+  const suffix = detail ? `: ${detail}` : "";
+  return new ErrorType(`${label} failed: ${reason}${suffix}`);
+}
+
+/** Rejections must carry an Error; keep any other thrown value as its cause. */
+function toError(value: unknown, label: string): Error {
+  return value instanceof Error ? value : new Error(`${label} failed.`, { cause: value });
 }
 
 export function runArchiveTool(
@@ -128,7 +133,7 @@ export function runArchiveTool(
       clearTimeout(timeout);
       clearTimeout(killTimer);
       if (failure !== undefined) {
-        reject(failure);
+        reject(toError(failure, label));
         return;
       }
       if (code !== 0) {
@@ -150,7 +155,7 @@ export function runArchiveTool(
         emitRecord();
         resolve();
       } catch (error) {
-        reject(error);
+        reject(toError(error, label));
       }
     });
   });

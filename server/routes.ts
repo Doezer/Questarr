@@ -672,6 +672,104 @@ export function parseCategories(input: unknown): string[] | undefined {
 }
 
 // Helper to validate setup credentials, keeping the /api/auth/setup handler's own
+/**
+ * Checks the certificate/key pair that is about to be saved when SSL is being enabled.
+ *
+ * `newCertPath` / `newKeyPath` are the canonical (root-contained) paths supplied in the request;
+ * when one is missing the currently saved path is used instead (it was already root-contained
+ * when it was saved). Returns the HTTP error to send, or null when the pair is valid.
+ */
+async function validateSslCertificatePair(
+  newCertPath: string | undefined,
+  newKeyPath: string | undefined
+): Promise<{ status: number; error: string } | null> {
+  let effectiveCert = newCertPath;
+  let effectiveKey = newKeyPath;
+  if (!newCertPath || !newKeyPath) {
+    // Paths missing from the body are looked up in the current config.
+    const current = configLoader.getSslConfig();
+    effectiveCert = newCertPath || current.certPath;
+    effectiveKey = newKeyPath || current.keyPath;
+    if (!effectiveCert || !effectiveKey) {
+      return { status: 400, error: "Certificate and key paths are required to enable SSL" };
+    }
+  }
+
+  const { validateCertFiles } = await import("./ssl.js");
+  const { valid, error } = await validateCertFiles(effectiveCert as string, effectiveKey as string);
+  return valid ? null : { status: 400, error: `Invalid SSL configuration: ${error}` };
+}
+
+/**
+ * Validates a user-supplied xREL API base URL: shape, SSRF safety, then the domain allow-list.
+ * Returns the 400 response body, or null when the URL is acceptable.
+ */
+async function validateXrelApiBase(
+  url: string
+): Promise<{ error: string; message: string } | null> {
+  if (!/^https?:\/\/[^\s]+$/i.test(url)) {
+    return {
+      error: "Invalid API base URL",
+      message: "Must be a valid URL (e.g. https://xrel-api.nfos.to or https://api.xrel.to)",
+    };
+  }
+
+  if (!(await isSafeUrl(url))) {
+    return {
+      error: "Unsafe API base URL",
+      message: "The provided URL is not allowed for security reasons.",
+    };
+  }
+
+  try {
+    const parsed = new URL(url);
+    if (!ALLOWED_XREL_DOMAINS.includes(parsed.hostname)) {
+      return {
+        error: "Unauthorized xREL API domain",
+        message: `The provided domain is not in the allowed list: ${ALLOWED_XREL_DOMAINS.join(", ")}`,
+      };
+    }
+  } catch {
+    return {
+      error: "Invalid API base URL",
+      message: "The provided string is not a valid URL.",
+    };
+  }
+  return null;
+}
+
+/**
+ * Validates the optional IGDB credentials supplied during initial setup.
+ *
+ * Rejecting them after the account exists would leave the caller stuck (setup can't be re-run
+ * once a user exists), so an incomplete pair, a non-string value, or a malformed id/secret --
+ * all of which saveIgdbCredentialsIfProvided would otherwise silently discard -- must fail fast.
+ * Returns the error body to send with a 400, or null when the credentials are absent or valid.
+ */
+function validateSetupIgdbCredentials(
+  igdbClientId: unknown,
+  igdbClientSecret: unknown
+): { error: string } | null {
+  const idSupplied = igdbClientId !== undefined && igdbClientId !== null;
+  const secretSupplied = igdbClientSecret !== undefined && igdbClientSecret !== null;
+  if (
+    (idSupplied && typeof igdbClientId !== "string") ||
+    (secretSupplied && typeof igdbClientSecret !== "string")
+  ) {
+    return { error: "IGDB Client ID and Client Secret must be strings" };
+  }
+
+  const trimmedId = typeof igdbClientId === "string" ? igdbClientId.trim() : "";
+  const trimmedSecret = typeof igdbClientSecret === "string" ? igdbClientSecret.trim() : "";
+  const hasId = trimmedId.length > 0;
+  const hasSecret = trimmedSecret.length > 0;
+
+  if (hasId !== hasSecret) {
+    return { error: "Both IGDB Client ID and Client Secret are required together" };
+  }
+  return hasId ? validateIgdbCredentialFormat(trimmedId, trimmedSecret) : null;
+}
+
 // cognitive complexity low
 export function validateSetupCredentials(
   username: unknown,
@@ -1459,40 +1557,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       const { username: trimmedUsername, password: trimmedPassword } = validated;
 
-      // Validate IGDB credential format before creating the user account: rejecting it after
-      // the account exists would leave the caller stuck (setup can't be re-run once a user
-      // exists), so a bad format -- an incomplete pair, or a non-string value, all of which
-      // saveIgdbCredentialsIfProvided would otherwise silently discard below -- must fail fast,
-      // before anything is persisted.
-      const igdbClientIdSupplied = igdbClientId !== undefined && igdbClientId !== null;
-      const igdbClientSecretSupplied = igdbClientSecret !== undefined && igdbClientSecret !== null;
-      if (
-        (igdbClientIdSupplied && typeof igdbClientId !== "string") ||
-        (igdbClientSecretSupplied && typeof igdbClientSecret !== "string")
-      ) {
-        return res.status(400).json({ error: "IGDB Client ID and Client Secret must be strings" });
-      }
-
-      const trimmedIgdbClientId = typeof igdbClientId === "string" ? igdbClientId.trim() : "";
-      const trimmedIgdbClientSecret =
-        typeof igdbClientSecret === "string" ? igdbClientSecret.trim() : "";
-      const hasIgdbClientId = trimmedIgdbClientId.length > 0;
-      const hasIgdbClientSecret = trimmedIgdbClientSecret.length > 0;
-
-      if (hasIgdbClientId !== hasIgdbClientSecret) {
-        return res
-          .status(400)
-          .json({ error: "Both IGDB Client ID and Client Secret are required together" });
-      }
-
-      if (hasIgdbClientId && hasIgdbClientSecret) {
-        const formatError = validateIgdbCredentialFormat(
-          trimmedIgdbClientId,
-          trimmedIgdbClientSecret
-        );
-        if (formatError) {
-          return res.status(400).json(formatError);
-        }
+      // Validate IGDB credential format before creating the user account (see
+      // validateSetupIgdbCredentials): a bad format must fail fast, before anything is persisted.
+      const igdbError = validateSetupIgdbCredentials(igdbClientId, igdbClientSecret);
+      if (igdbError) {
+        return res.status(400).json(igdbError);
       }
 
       // Create first user
@@ -1742,40 +1811,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         resolvedKeyPath = canonical;
       }
 
-      // Validate if enabling SSL
       if (enabled) {
-        if (certPath && keyPath) {
-          // Validate the same canonical paths that were checked above and get saved below.
-          const { validateCertFiles } = await import("./ssl.js"); // Dynamic import to avoid circular deps if any
-          const { valid, error } = await validateCertFiles(
-            resolvedCertPath as string,
-            resolvedKeyPath as string
-          );
-          if (!valid) {
-            return res.status(400).json({ error: `Invalid SSL configuration: ${error}` });
-          }
-        } else {
-          // If enabling but paths not provided in body, check if they exist in current config or are being set?
-          // Actually, if they are undefined in body, we might be keeping existing ones.
-          // But simpler to just require them if they are changing.
-          // If they are missing in body, let's look up current config
-          const current = configLoader.getSslConfig();
-          // current.certPath/keyPath were already root-contained when they were saved,
-          // so only the newly supplied (resolved) values need the same treatment here.
-          const effectiveCert = certPath ? resolvedCertPath : current.certPath;
-          const effectiveKey = keyPath ? resolvedKeyPath : current.keyPath;
-
-          if (!effectiveCert || !effectiveKey) {
-            return res
-              .status(400)
-              .json({ error: "Certificate and key paths are required to enable SSL" });
-          }
-
-          const { validateCertFiles } = await import("./ssl.js");
-          const { valid, error } = await validateCertFiles(effectiveCert, effectiveKey);
-          if (!valid) {
-            return res.status(400).json({ error: `Invalid SSL configuration: ${error}` });
-          }
+        const sslError = await validateSslCertificatePair(
+          certPath ? resolvedCertPath : undefined,
+          keyPath ? resolvedKeyPath : undefined
+        );
+        if (sslError) {
+          return res.status(sslError.status).json({ error: sslError.error });
         }
       }
 
@@ -6138,35 +6180,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       if (typeof body.apiBase !== "undefined") {
         const v = typeof body.apiBase === "string" ? body.apiBase.trim() : "";
-        if (v !== "") {
-          if (!/^https?:\/\/[^\s]+$/i.test(v)) {
-            return res.status(400).json({
-              error: "Invalid API base URL",
-              message: "Must be a valid URL (e.g. https://xrel-api.nfos.to or https://api.xrel.to)",
-            });
-          }
-
-          if (!(await isSafeUrl(v))) {
-            return res.status(400).json({
-              error: "Unsafe API base URL",
-              message: "The provided URL is not allowed for security reasons.",
-            });
-          }
-
-          try {
-            const url = new URL(v);
-            if (!ALLOWED_XREL_DOMAINS.includes(url.hostname)) {
-              return res.status(400).json({
-                error: "Unauthorized xREL API domain",
-                message: `The provided domain is not in the allowed list: ${ALLOWED_XREL_DOMAINS.join(", ")}`,
-              });
-            }
-          } catch {
-            return res.status(400).json({
-              error: "Invalid API base URL",
-              message: "The provided string is not a valid URL.",
-            });
-          }
+        const apiBaseError = v !== "" ? await validateXrelApiBase(v) : null;
+        if (apiBaseError) {
+          return res.status(400).json(apiBaseError);
         }
         await storage.setSystemConfig("xrel_api_base", v);
       }

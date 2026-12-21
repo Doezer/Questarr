@@ -32,6 +32,10 @@ export function createGameRefreshHandler(
   };
 }
 
+/** A game whose lookup failed is left out of scheduled batches this long, so it cannot hog them. */
+const FAILURE_BACKOFF_MS = 6 * 60 * 60 * 1000;
+const recentFailures = new Map<string, number>();
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -49,8 +53,14 @@ export async function refreshStaleGames(options: {
 }): Promise<unknown> {
   const cutoff = Date.now() - options.ttlMs;
   const time = (game: Game) => options.checkedAt(game)?.getTime() ?? 0;
+  const failureKey = (game: Game) => `${options.label}:${game.id}`;
   const stale = (await storage.getAllGames())
-    .filter((game) => game.steamAppId != null && time(game) < cutoff)
+    .filter(
+      (game) =>
+        game.steamAppId != null &&
+        time(game) < cutoff &&
+        Date.now() - (recentFailures.get(failureKey(game)) ?? 0) >= FAILURE_BACKOFF_MS
+    )
     .sort((a, b) => time(a) - time(b))
     .slice(0, options.batchSize);
   if (stale.length === 0) return { skipped: true, message: options.emptyMessage };
@@ -60,12 +70,18 @@ export async function refreshStaleGames(options: {
     try {
       await options.refresh(game);
       refreshed++;
+      recentFailures.delete(failureKey(game));
     } catch (error) {
-      // Leave the check time untouched so the game is retried on the next run.
+      // The check time stays untouched, so the game is retried once its backoff has passed.
+      recentFailures.set(failureKey(game), Date.now());
       igdbLogger.debug({ gameId: game.id, error }, `${options.label} lookup failed`);
     }
     await sleep(options.gapMs);
   }
   igdbLogger.info({ refreshed, attempted: stale.length }, `Refreshed ${options.label}`);
+  // Surface a run where every lookup failed in System Tasks instead of reporting success.
+  if (refreshed === 0) {
+    throw new Error(`All ${stale.length} ${options.label} lookups failed`);
+  }
   return undefined;
 }

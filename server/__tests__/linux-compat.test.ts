@@ -148,7 +148,7 @@ describe("refreshStaleLinuxCompat", () => {
   it("leaves the check time alone when a lookup fails, so the game is retried", async () => {
     getAllGames.mockResolvedValue([{ id: "a", steamAppId: 5, linuxCompatCheckedAt: null }]);
     safeFetch.mockResolvedValue(new Response("", { status: 500 }));
-    await refreshStaleLinuxCompat();
+    await expect(refreshStaleLinuxCompat()).rejects.toThrow("lookups failed");
     expect(updateGame).not.toHaveBeenCalled();
   });
 });

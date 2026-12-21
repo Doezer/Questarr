@@ -100,9 +100,12 @@ describe("refreshStaleRequirements", () => {
     ]);
     safeFetch.mockResolvedValue(new Response("", { status: 503 }));
     const run = refreshStaleRequirements();
+    const outcome = expect(run).rejects.toThrow("lookups failed");
     await vi.runAllTimersAsync();
-    await run;
+    await outcome;
     vi.useRealTimers();
     expect(updateGame).not.toHaveBeenCalled();
+    // The failed game is left out of the next batches for a while.
+    expect(await refreshStaleRequirements()).toMatchObject({ skipped: true });
   });
 });

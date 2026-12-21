@@ -30,6 +30,21 @@ describe("buildWrappedCards", () => {
     expect(buildWrappedCards(base).map((c) => c.id)).toEqual(["intro", "summary"]);
   });
 
+  it("gives each card a cover from the games the recap names", () => {
+    const game = (id: string) => ({ id, title: id, coverUrl: `https://img/${id}.jpg` });
+    const cards = buildWrappedCards({
+      ...base,
+      play: { ...base.play, totalMinutes: 60, topGames: [game("a"), game("b")] },
+    });
+    expect(cards.find((c) => c.id === "intro")?.cover).toBe("https://img/a.jpg");
+    expect(cards.find((c) => c.id === "summary")?.cover).toBe("https://img/a.jpg");
+    expect(cards.every((c) => c.cover)).toBe(true);
+  });
+
+  it("keeps the plain gradient when no game has a cover", () => {
+    expect(buildWrappedCards(base).every((c) => !c.cover)).toBe(true);
+  });
+
   it("says the achievement history is incomplete", () => {
     const cards = buildWrappedCards({
       ...base,

@@ -62,6 +62,8 @@ interface CardDef {
   id: string;
   label: string;
   gradient: string;
+  /** A cover from the recap used as the blurred slide background, when one is available. */
+  cover?: string | null;
   body: ReactNode;
 }
 
@@ -125,7 +127,24 @@ function hourLabel(hour: number): string {
   return `${String(hour).padStart(2, "0")}:00`;
 }
 
+/** Distinct covers of games the recap already names, most relevant first. */
+function coverPool(data: Wrapped): string[] {
+  const games = [...data.play.topGames, ...data.library.completedGames, ...data.library.topRated];
+  return [...new Set(games.map((g) => g.coverUrl).filter((u): u is string => !!u))];
+}
+
 export function buildWrappedCards(data: Wrapped): CardDef[] {
+  const cards = buildCardBodies(data);
+  const pool = coverPool(data);
+  if (pool.length === 0) return cards;
+  return cards.map((c, i) => ({
+    ...c,
+    // The intro and summary lead with the top game; the others rotate through the pool.
+    cover: (c.id === "summary" ? pool[0] : pool[i % pool.length]) ?? null,
+  }));
+}
+
+function buildCardBodies(data: Wrapped): CardDef[] {
   const { play, library, achievements } = data;
   const cards: CardDef[] = [
     {
@@ -413,9 +432,20 @@ export default function WrappedPage() {
     const query = window.matchMedia?.(REDUCED_MOTION);
     if (!query) return;
     const onChange = () => setReduceMotion(query.matches);
-    query.addEventListener?.("change", onChange);
-    return () => query.removeEventListener?.("change", onChange);
+    onChange();
+    if (query.addEventListener) {
+      query.addEventListener("change", onChange);
+      return () => query.removeEventListener("change", onChange);
+    }
+    // Older Safari only has the legacy listener API.
+    query.addListener?.(onChange);
+    return () => query.removeListener?.(onChange);
   }, []);
+
+  // A pause belongs to the card it was pressed on: moving on or changing year resumes playback.
+  useEffect(() => {
+    setUserPaused(false);
+  }, [current, year]);
 
   const saveImage = async () => {
     if (!cardRef.current || !card) return;
@@ -508,12 +538,27 @@ export default function WrappedPage() {
           <div
             ref={cardRef}
             data-testid="wrapped-card"
-            className={`absolute inset-0 flex flex-col overflow-y-auto bg-gradient-to-br px-6 pb-20 pt-28 text-white ${card.gradient}`}
+            className={`absolute inset-0 overflow-hidden bg-gradient-to-br text-white ${card.gradient}`}
             aria-live="polite"
             aria-label={`${card.label}, card ${current + 1} of ${cards.length}`}
           >
-            {/* my-auto centers short cards and lets tall ones scroll from their first row. */}
-            <div className="my-auto flex flex-col gap-4">{card.body}</div>
+            {card.cover && (
+              <>
+                <img
+                  src={card.cover}
+                  alt=""
+                  crossOrigin="anonymous"
+                  data-testid="wrapped-cover"
+                  className="absolute inset-0 h-full w-full scale-110 object-cover blur-sm"
+                />
+                <div className="absolute inset-0 bg-gradient-to-b from-black/30 via-black/25 to-black/75" />
+              </>
+            )}
+            {/* The scroll area sits above the cover so a tall card scrolls over a fixed background. */}
+            <div className="relative flex h-full flex-col overflow-y-auto px-6 pb-20 pt-28">
+              {/* my-auto centers short cards and lets tall ones scroll from their first row. */}
+              <div className="my-auto flex flex-col gap-4">{card.body}</div>
+            </div>
           </div>
 
           <button

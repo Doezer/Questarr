@@ -149,7 +149,13 @@ describe("task registry", () => {
     const running = executeTask("slow", "manual");
     await Promise.resolve();
     stopTaskScheduler();
-    const drained = waitForRunningTasks(5000);
+    let settled: "drained" | "timeout" | undefined;
+    const drained = waitForRunningTasks(5000).then((outcome) => {
+      settled = outcome;
+      return outcome;
+    });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(settled).toBeUndefined();
     finish();
     await running;
     expect(await drained).toBe("drained");

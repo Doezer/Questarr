@@ -122,6 +122,9 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => P
         `Error during shutdown: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`
       );
       code = 1;
+      // An earlier step failed: still try to release the database, but never wait long for it.
+      const dbTimer = new Promise((resolve) => setTimeout(resolve, 1000).unref?.());
+      await Promise.race([closeDatabaseOnce().catch(() => undefined), dbTimer]);
     }
     clearTimeout(grace);
     // If the deadline already fired, its own exit(1) path owns the status; never report success.

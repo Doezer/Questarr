@@ -102,4 +102,11 @@ describe("createShutdownHandler", () => {
     expect(order).toEqual(["scheduler", "socket", "db"]);
     expect(deps.exit).toHaveBeenCalledExactlyOnceWith(0);
   });
+  it("still closes the database when an earlier step fails", async () => {
+    const { deps, order } = makeDeps();
+    deps.closeSocketIO.mockRejectedValue(new Error("socket boom"));
+    await createShutdownHandler(deps)("SIGTERM");
+    expect(order).toEqual(["scheduler", "db"]);
+    expect(deps.exit).toHaveBeenCalledExactlyOnceWith(1);
+  });
 });

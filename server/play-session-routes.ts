@@ -27,6 +27,7 @@ import {
   sessionsInRange,
   type PlayStatsRange,
 } from "../shared/play-stats.js";
+import { computeWrapped } from "../shared/wrapped.js";
 
 const router = Router();
 
@@ -506,6 +507,50 @@ router.get(
     } catch (error) {
       routesLogger.error({ error }, "Error computing play-time stats");
       return res.status(500).json({ error: "Failed to compute play-time stats" });
+    }
+  }
+);
+
+/**
+ * "Your year in gaming" recap for one calendar year (defaults to the current year, or the last
+ * one during the first days of January). Same time zone parameters as the play-time statistics.
+ */
+router.get(
+  "/api/stats/wrapped",
+  authenticateToken,
+  query("year").optional().isInt({ min: 2000, max: 2100 }).withMessage("Invalid year"),
+  query("tz").optional().isInt({ min: -840, max: 840 }).withMessage("Invalid time zone offset"),
+  query("timeZone").optional().isString().isLength({ max: 64 }),
+  validateRequest,
+  async (req: Request, res: Response) => {
+    try {
+      const user = req.user as User;
+      const now = new Date();
+      const zone = viewerZone(req);
+      const year =
+        typeof req.query.year === "string"
+          ? Number.parseInt(req.query.year, 10)
+          : now.getUTCFullYear();
+      const [sessions, games, achievements, grabbed] = await Promise.all([
+        storage.getUserPlaySessions(user.id),
+        storage.getUserGames(user.id, true),
+        storage.getUserAchievementProgress(user.id),
+        storage.getDownloadEvents(user.id, { eventType: "grabbed", limit: 10_000 }),
+      ]);
+      return res.json(
+        computeWrapped({
+          year,
+          now,
+          zone,
+          sessions,
+          games,
+          achievements,
+          grabbedAt: grabbed.events.flatMap((e) => (e.createdAt ? [e.createdAt] : [])),
+        })
+      );
+    } catch (error) {
+      routesLogger.error({ error }, "Error computing wrapped recap");
+      return res.status(500).json({ error: "Failed to compute the yearly recap" });
     }
   }
 );

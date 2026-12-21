@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Your year in gaming (Questarr Wrapped)**: a swipeable yearly recap at `/wrapped` (play time, top games, genres, streaks, library and achievements) with a player type and per-card "Save as image". Linked from the Statistics page.
+
 ## [1.7.2] - 2026-12-16
 
 ### Fixed

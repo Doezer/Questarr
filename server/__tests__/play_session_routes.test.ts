@@ -582,6 +582,29 @@ describe("Play session routes", () => {
     });
   });
 
+  describe("GET /api/stats/wrapped", () => {
+    it("builds the yearly recap and rejects a bad year", async () => {
+      vi.mocked(storage.getUserPlaySessions).mockResolvedValue([
+        makeSession({
+          startedAt: new Date("2026-03-10T10:00:00Z"),
+          endedAt: new Date("2026-03-10T11:30:00Z"),
+          source: "timer",
+        }),
+      ]);
+      vi.mocked(storage.getUserGames).mockResolvedValue([makeGame()]);
+      vi.mocked(storage.getUserAchievementProgress).mockResolvedValue([]);
+      vi.mocked(storage.getDownloadEvents).mockResolvedValue({ events: [], total: 0 });
+
+      const ok = await request(app).get("/api/stats/wrapped?year=2026&timeZone=UTC");
+      expect(ok.status).toBe(200);
+      expect(ok.body.year).toBe(2026);
+      expect(ok.body.hasData).toBe(true);
+      expect(ok.body.play.totalMinutes).toBe(90);
+      expect(ok.body.play.topGames[0]).toMatchObject({ title: "Test Game" });
+      expect((await request(app).get("/api/stats/wrapped?year=1999")).status).toBe(400);
+    });
+  });
+
   describe("GET /api/stats/play-time/export", () => {
     beforeEach(() => {
       vi.mocked(storage.getUserPlaySessions).mockResolvedValue([

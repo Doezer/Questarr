@@ -1,0 +1,119 @@
+import { describe, expect, it } from "vitest";
+import { computeWrapped, pickPlayerType, yearBounds, type WrappedGameInput } from "../wrapped.js";
+
+const at = (iso: string) => new Date(iso);
+const session = (gameId: string, start: string, minutes: number) => ({
+  gameId,
+  startedAt: at(start),
+  endedAt: new Date(at(start).getTime() + minutes * 60_000),
+});
+
+const games: WrappedGameInput[] = [
+  {
+    id: "a",
+    title: "Alpha",
+    genres: ["RPG"],
+    platforms: ["PC"],
+    addedAt: at("2026-02-01T10:00:00Z"),
+    completedAt: at("2026-03-10T10:00:00Z"),
+    userRating: 9,
+  },
+  {
+    id: "b",
+    title: "Beta",
+    genres: ["Indie"],
+    platforms: ["PC"],
+    addedAt: at("2025-05-01T10:00:00Z"),
+  },
+  { id: "h", title: "Hidden", hidden: true, genres: ["RPG"], addedAt: at("2026-04-01T10:00:00Z") },
+];
+
+const base = {
+  year: 2026,
+  now: at("2027-01-02T12:00:00Z"),
+  zone: "UTC",
+  achievements: [],
+  grabbedAt: [],
+  games,
+};
+
+describe("computeWrapped", () => {
+  it("only counts the requested year", () => {
+    const w = computeWrapped({
+      ...base,
+      sessions: [
+        session("a", "2026-03-05T20:00:00Z", 120),
+        session("a", "2026-03-06T20:00:00Z", 60),
+        session("b", "2025-12-31T20:00:00Z", 500),
+        session("b", "2027-01-01T20:00:00Z", 500),
+      ],
+    });
+    expect(w.play.totalMinutes).toBe(180);
+    expect(w.play.sessionCount).toBe(2);
+    expect(w.play.activeDays).toBe(2);
+    expect(w.play.busiestMonth).toEqual({ month: 3, minutes: 180 });
+    expect(w.play.perMonth[2]).toBe(180);
+    expect(w.play.topGames.map((g) => g.title)).toEqual(["Alpha"]);
+    expect(w.play.favoriteHour).toBe(20);
+  });
+
+  it("counts library activity in the year", () => {
+    const w = computeWrapped({
+      ...base,
+      sessions: [],
+      grabbedAt: [at("2026-06-01T00:00:00Z"), at("2025-06-01T00:00:00Z")],
+    });
+    expect(w.library.added).toBe(2);
+    expect(w.library.completed).toBe(1);
+    expect(w.library.topRated.map((g) => g.title)).toEqual(["Alpha"]);
+    expect(w.downloads.grabbed).toBe(1);
+    expect(w.hasData).toBe(true);
+  });
+
+  it("never names hidden games but keeps them in totals", () => {
+    const w = computeWrapped({ ...base, sessions: [session("h", "2026-05-01T10:00:00Z", 90)] });
+    expect(w.play.totalMinutes).toBe(90);
+    expect(w.play.topGames).toEqual([]);
+    expect(w.play.longestSession).toBeNull();
+  });
+
+  it("reports no data for an empty year", () => {
+    const w = computeWrapped({ ...base, year: 2024, sessions: [], games: [] });
+    expect(w.hasData).toBe(false);
+    expect(w.play.busiestMonth).toBeNull();
+    expect(w.play.favoriteHour).toBeNull();
+  });
+
+  it("uses the viewer's time zone for the month", () => {
+    const w = computeWrapped({
+      ...base,
+      zone: "Pacific/Auckland",
+      sessions: [session("a", "2026-02-28T23:00:00Z", 60)],
+    });
+    expect(w.play.perMonth[2]).toBe(60);
+  });
+});
+
+describe("pickPlayerType", () => {
+  const none = {
+    longestStreakDays: 0,
+    longestSessionMinutes: 0,
+    completed: 0,
+    added: 0,
+    genreCount: 0,
+  };
+  it("picks by priority", () => {
+    expect(pickPlayerType({ ...none, longestStreakDays: 14, completed: 9 })).toBe("Daily Grinder");
+    expect(pickPlayerType({ ...none, longestSessionMinutes: 300 })).toBe("Marathoner");
+    expect(pickPlayerType({ ...none, completed: 5 })).toBe("Finisher");
+    expect(pickPlayerType({ ...none, added: 30, completed: 2 })).toBe("Backlog Collector");
+    expect(pickPlayerType({ ...none, genreCount: 6 })).toBe("Explorer");
+    expect(pickPlayerType(none)).toBe("Steady Player");
+  });
+});
+
+describe("yearBounds", () => {
+  it("spans the calendar year", () => {
+    expect(yearBounds(2026)).toEqual({ from: "2026-01-01", to: "2026-12-31" });
+  });
+});

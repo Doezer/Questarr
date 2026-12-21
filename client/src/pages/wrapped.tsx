@@ -1,0 +1,472 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { toPng } from "html-to-image";
+import { ChevronLeft, ChevronRight, Download, Loader2 } from "lucide-react";
+import { Link } from "wouter";
+import type { Wrapped, WrappedGame } from "@shared/wrapped";
+import { Button } from "@/components/ui/button";
+import { apiRequest } from "@/lib/queryClient";
+import { routePaths } from "@/lib/routes";
+import { useViewerZone } from "@/hooks/use-viewer-zone";
+import { useToast } from "@/hooks/use-toast";
+import { formatMinutes } from "@/lib/play-time";
+
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+const PLAYER_BLURBS: Record<Wrapped["playerType"], string> = {
+  "Daily Grinder": "You played day after day. Consistency is your superpower.",
+  Marathoner: "When you sit down to play, you really sit down.",
+  Finisher: "You roll the credits. Plenty of games saw their ending this year.",
+  "Backlog Collector": "The library keeps growing faster than the play time. No judgement.",
+  Explorer: "You hopped between genres and tried a bit of everything.",
+  "Steady Player": "A calm, steady year of gaming. Quality over quantity.",
+};
+
+/** The year to recap by default: the previous one during January, the current one otherwise. */
+export function defaultWrappedYear(now: Date = new Date()): number {
+  return now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+}
+
+interface CardDef {
+  id: string;
+  label: string;
+  gradient: string;
+  body: ReactNode;
+}
+
+function Big({ children }: Readonly<{ children: ReactNode }>) {
+  return <p className="text-5xl font-extrabold tracking-tight tabular-nums">{children}</p>;
+}
+
+function Eyebrow({ children }: Readonly<{ children: ReactNode }>) {
+  return (
+    <p className="text-xs font-semibold uppercase tracking-widest text-white/70">{children}</p>
+  );
+}
+
+function GameRow({ game, rank }: Readonly<{ game: WrappedGame; rank: number }>) {
+  return (
+    <li className="flex items-center gap-3">
+      <span className="w-5 text-lg font-bold tabular-nums text-white/70">{rank}</span>
+      {game.coverUrl ? (
+        <img
+          src={game.coverUrl}
+          alt=""
+          crossOrigin="anonymous"
+          className="h-14 w-10 shrink-0 rounded object-cover"
+        />
+      ) : (
+        <div className="h-14 w-10 shrink-0 rounded bg-white/20" />
+      )}
+      <div className="min-w-0">
+        <p className="truncate font-semibold">{game.title}</p>
+        {game.minutes != null && (
+          <p className="text-sm text-white/70">{formatMinutes(game.minutes)}</p>
+        )}
+        {game.userRating != null && (
+          <p className="text-sm text-white/70">Rated {game.userRating}/10</p>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function Bars({ values, highlight }: Readonly<{ values: number[]; highlight: number | null }>) {
+  const max = Math.max(1, ...values);
+  return (
+    <div className="flex h-28 items-end gap-1.5" role="img" aria-label="Play time per month">
+      {values.map((v, i) => (
+        <div key={MONTHS[i]} className="flex h-full flex-1 flex-col items-center gap-1">
+          <div className="flex w-full flex-1 items-end">
+            <div
+              className={`w-full rounded-sm ${highlight === i + 1 ? "bg-white" : "bg-white/40"}`}
+              style={{ height: `${Math.max(4, (v / max) * 100)}%` }}
+            />
+          </div>
+          <span className="text-[10px] text-white/70">{MONTHS[i]?.[0]}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function hourLabel(hour: number): string {
+  return `${String(hour).padStart(2, "0")}:00`;
+}
+
+export function buildWrappedCards(data: Wrapped): CardDef[] {
+  const { play, library, achievements, downloads } = data;
+  const cards: CardDef[] = [
+    {
+      id: "intro",
+      label: "Intro",
+      gradient: "from-blue-600 via-indigo-700 to-slate-900",
+      body: (
+        <>
+          <Eyebrow>Questarr Wrapped</Eyebrow>
+          <h2 className="text-4xl font-extrabold leading-tight">Your {data.year} in gaming</h2>
+          <p className="text-white/80">Here is how your year went. Tap next to see it.</p>
+        </>
+      ),
+    },
+  ];
+
+  if (play.totalMinutes > 0) {
+    cards.push({
+      id: "time",
+      label: "Time played",
+      gradient: "from-emerald-500 via-teal-700 to-slate-900",
+      body: (
+        <>
+          <Eyebrow>You played for</Eyebrow>
+          <Big>{formatMinutes(play.totalMinutes)}</Big>
+          <p className="text-white/80">
+            across {play.sessionCount} session{play.sessionCount === 1 ? "" : "s"} on{" "}
+            {play.activeDays} different day{play.activeDays === 1 ? "" : "s"}.
+          </p>
+          <Bars values={play.perMonth} highlight={play.busiestMonth?.month ?? null} />
+          {play.busiestMonth && (
+            <p className="text-sm text-white/80">
+              Busiest month: {MONTHS[play.busiestMonth.month - 1]} (
+              {formatMinutes(play.busiestMonth.minutes)})
+            </p>
+          )}
+        </>
+      ),
+    });
+  }
+
+  if (play.topGames.length > 0) {
+    cards.push({
+      id: "top-games",
+      label: "Top games",
+      gradient: "from-fuchsia-600 via-purple-800 to-slate-900",
+      body: (
+        <>
+          <Eyebrow>Your most played</Eyebrow>
+          <ol className="space-y-3">
+            {play.topGames.map((game, i) => (
+              <GameRow key={game.id} game={game} rank={i + 1} />
+            ))}
+          </ol>
+        </>
+      ),
+    });
+  }
+
+  if (play.topGenres.length > 0 || play.topPlatforms.length > 0) {
+    cards.push({
+      id: "taste",
+      label: "Genres and platforms",
+      gradient: "from-orange-500 via-rose-700 to-slate-900",
+      body: (
+        <>
+          <Eyebrow>Your taste</Eyebrow>
+          {play.topGenres[0] && (
+            <div>
+              <p className="text-sm text-white/70">Top genre</p>
+              <p className="text-3xl font-extrabold">{play.topGenres[0].name}</p>
+            </div>
+          )}
+          {play.topPlatforms[0] && (
+            <div>
+              <p className="text-sm text-white/70">Top platform</p>
+              <p className="text-3xl font-extrabold">{play.topPlatforms[0].name}</p>
+            </div>
+          )}
+          {play.topGenres.length > 1 && (
+            <p className="text-sm text-white/80">
+              Also:{" "}
+              {play.topGenres
+                .slice(1, 4)
+                .map((g) => g.name)
+                .join(", ")}
+            </p>
+          )}
+        </>
+      ),
+    });
+  }
+
+  if (play.totalMinutes > 0) {
+    cards.push({
+      id: "habits",
+      label: "Habits",
+      gradient: "from-sky-500 via-cyan-700 to-slate-900",
+      body: (
+        <>
+          <Eyebrow>Your habits</Eyebrow>
+          <div>
+            <p className="text-sm text-white/70">Longest streak</p>
+            <Big>
+              {play.longestStreakDays} day{play.longestStreakDays === 1 ? "" : "s"}
+            </Big>
+          </div>
+          {play.longestSession && (
+            <p className="text-white/90">
+              Longest session: {formatMinutes(play.longestSession.minutes)} of{" "}
+              <strong>{play.longestSession.title}</strong>.
+            </p>
+          )}
+          {play.favoriteHour != null && (
+            <p className="text-white/90">
+              You play most around <strong>{hourLabel(play.favoriteHour)}</strong>.
+            </p>
+          )}
+        </>
+      ),
+    });
+  }
+
+  if (library.added > 0 || library.completed > 0) {
+    cards.push({
+      id: "library",
+      label: "Library",
+      gradient: "from-amber-500 via-yellow-700 to-slate-900",
+      body: (
+        <>
+          <Eyebrow>Your library</Eyebrow>
+          <div className="flex gap-6">
+            <div>
+              <Big>{library.added}</Big>
+              <p className="text-sm text-white/80">games added</p>
+            </div>
+            <div>
+              <Big>{library.completed}</Big>
+              <p className="text-sm text-white/80">completed</p>
+            </div>
+          </div>
+          {library.completedGames.length > 0 && (
+            <ul className="space-y-1 text-sm text-white/90">
+              {library.completedGames.map((g) => (
+                <li key={g.id} className="truncate">
+                  {g.title}
+                </li>
+              ))}
+            </ul>
+          )}
+          {library.topRated.length > 0 && (
+            <p className="text-sm text-white/80">
+              Best rated: {library.topRated.map((g) => `${g.title} (${g.userRating})`).join(", ")}
+            </p>
+          )}
+        </>
+      ),
+    });
+  }
+
+  if (achievements.gamesWithUnlocks > 0 || downloads.grabbed > 0) {
+    cards.push({
+      id: "extras",
+      label: "Achievements and downloads",
+      gradient: "from-lime-500 via-green-700 to-slate-900",
+      body: (
+        <>
+          <Eyebrow>Extras</Eyebrow>
+          {achievements.gamesWithUnlocks > 0 && (
+            <p className="text-lg">
+              You unlocked achievements in <strong>{achievements.gamesWithUnlocks}</strong> game
+              {achievements.gamesWithUnlocks === 1 ? "" : "s"}.
+            </p>
+          )}
+          {achievements.rarest && (
+            <p className="text-white/90">
+              Rarest: <strong>{achievements.rarest.name}</strong> (
+              {achievements.rarest.percent.toFixed(1)}% of players).
+            </p>
+          )}
+          {downloads.grabbed > 0 && (
+            <p className="text-lg">
+              Questarr grabbed <strong>{downloads.grabbed}</strong> release
+              {downloads.grabbed === 1 ? "" : "s"} for you.
+            </p>
+          )}
+        </>
+      ),
+    });
+  }
+
+  cards.push({
+    id: "summary",
+    label: "Summary",
+    gradient: "from-blue-500 via-violet-700 to-slate-900",
+    body: (
+      <>
+        <Eyebrow>Your player type</Eyebrow>
+        <h2 className="text-4xl font-extrabold">{data.playerType}</h2>
+        <p className="text-white/90">{PLAYER_BLURBS[data.playerType]}</p>
+        <ul className="space-y-1 text-sm text-white/90">
+          {play.totalMinutes > 0 && <li>{formatMinutes(play.totalMinutes)} played</li>}
+          {play.topGames[0] && <li>Top game: {play.topGames[0].title}</li>}
+          {library.completed > 0 && <li>{library.completed} completed</li>}
+          {library.added > 0 && <li>{library.added} games added</li>}
+        </ul>
+        <p className="text-xs text-white/60">Questarr Wrapped {data.year}</p>
+      </>
+    ),
+  });
+  return cards;
+}
+
+export default function WrappedPage() {
+  const { toast } = useToast();
+  const { search } = useViewerZone();
+  const thisYear = new Date().getFullYear();
+  const [year, setYear] = useState(defaultWrappedYear());
+  const [index, setIndex] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  const { data, isLoading, isError } = useQuery<Wrapped>({
+    queryKey: ["/api/stats/wrapped", year, search],
+    queryFn: async () => {
+      const res = await apiRequest("GET", `/api/stats/wrapped?year=${year}&${search}`);
+      return res.json();
+    },
+  });
+
+  const cards = useMemo(() => (data?.hasData ? buildWrappedCards(data) : []), [data]);
+  const card = cards[Math.min(index, cards.length - 1)];
+
+  const go = useCallback(
+    (delta: number) => setIndex((i) => Math.max(0, Math.min(cards.length - 1, i + delta))),
+    [cards.length]
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "ArrowRight") go(1);
+      if (e.key === "ArrowLeft") go(-1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [go]);
+
+  const saveImage = async () => {
+    if (!cardRef.current || !card) return;
+    setSaving(true);
+    try {
+      const url = await toPng(cardRef.current, { pixelRatio: 2, cacheBust: true });
+      const link = document.createElement("a");
+      link.download = `questarr-wrapped-${year}-${card.id}.png`;
+      link.href = url;
+      link.click();
+    } catch {
+      toast({
+        title: "Could not save the image",
+        description: "A cover image may have blocked the export.",
+        variant: "destructive",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const years = [thisYear, thisYear - 1, thisYear - 2];
+
+  return (
+    <div className="flex h-full flex-col items-center gap-4 overflow-auto p-4 md:p-6">
+      <div className="flex w-full max-w-sm items-center justify-between gap-2">
+        <h1 className="text-xl font-bold tracking-tight">Your year in gaming</h1>
+        <div className="flex items-center gap-2">
+          <label htmlFor="wrapped-year" className="sr-only">
+            Year
+          </label>
+          <select
+            id="wrapped-year"
+            value={year}
+            onChange={(e) => {
+              setYear(Number(e.target.value));
+              setIndex(0);
+            }}
+            className="h-9 rounded-md border bg-background px-2 text-sm"
+          >
+            {years.map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {isLoading && <Loader2 className="mt-16 h-8 w-8 animate-spin" aria-label="Loading" />}
+      {isError && <p className="text-destructive">Could not load your recap.</p>}
+      {data && !data.hasData && (
+        <div className="mt-8 max-w-sm text-center text-muted-foreground">
+          <p>Nothing to recap for {year} yet.</p>
+          <p className="mt-2 text-sm">
+            Track play time with the timer, Steam sync or the Playnite extension, and add games to
+            your library to fill your next recap.
+          </p>
+          <Button asChild variant="outline" className="mt-4">
+            <Link href={routePaths.stats}>Back to statistics</Link>
+          </Button>
+        </div>
+      )}
+
+      {card && (
+        <>
+          <div
+            ref={cardRef}
+            data-testid="wrapped-card"
+            className={`flex min-h-[26rem] w-full max-w-sm flex-col justify-center gap-4 rounded-2xl bg-gradient-to-br p-6 text-white shadow-lg ${card.gradient}`}
+            aria-live="polite"
+            aria-label={`${card.label}, card ${index + 1} of ${cards.length}`}
+          >
+            {card.body}
+          </div>
+          <div className="flex w-full max-w-sm items-center justify-between gap-2">
+            <Button
+              variant="outline"
+              size="lg"
+              onClick={() => go(-1)}
+              disabled={index === 0}
+              aria-label="Previous card"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </Button>
+            <div className="flex gap-1.5" aria-hidden="true">
+              {cards.map((c, i) => (
+                <span
+                  key={c.id}
+                  className={`h-1.5 w-1.5 rounded-full ${i === index ? "bg-primary" : "bg-muted-foreground/40"}`}
+                />
+              ))}
+            </div>
+            <Button
+              variant="outline"
+              size="lg"
+              onClick={() => go(1)}
+              disabled={index >= cards.length - 1}
+              aria-label="Next card"
+            >
+              <ChevronRight className="h-5 w-5" />
+            </Button>
+          </div>
+          <Button variant="secondary" onClick={saveImage} disabled={saving}>
+            {saving ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="mr-2 h-4 w-4" />
+            )}
+            Save this card as image
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}

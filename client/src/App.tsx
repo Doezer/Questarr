@@ -43,6 +43,7 @@ const LoginPage = lazy(() => import("@/pages/auth/login"));
 const SetupPage = lazy(() => import("@/pages/auth/setup"));
 const SetupWizardPage = lazy(() => import("@/pages/setup-wizard"));
 const StatsPage = lazy(() => import("@/pages/stats"));
+const WrappedPage = lazy(() => import("@/pages/wrapped"));
 const LogsPage = lazy(() => import("@/pages/logs"));
 const ImportHistoryPage = lazy(() => import("@/pages/import-history"));
 const ActivityHistoryPage = lazy(() => import("@/pages/activity-history"));
@@ -151,6 +152,7 @@ function Router() {
         <Route path={routePaths.xrel} component={XrelReleasesPage} />
         <Route path={routePaths.rss} component={RssPage} />
         <Route path={routePaths.stats} component={StatsPage} />
+        <Route path={routePaths.wrapped} component={WrappedPage} />
         <Route path={routePaths.logs} component={LogsPage} />
         <Route path={routePaths.importHistory} component={ImportHistoryPage} />
         <Route path={routePaths.activityHistory} component={ActivityHistoryPage} />

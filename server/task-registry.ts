@@ -103,7 +103,11 @@ export function getTaskStatus(name: string): TaskStatus | undefined {
   return entry ? { ...entry.state } : undefined;
 }
 
+/** Set once the process is shutting down: no timer may be created and no task may start. */
+let stopped = false;
+
 function schedule(entry: Entry, delayMs: number): void {
+  if (stopped) return;
   if (entry.timer) clearTimeout(entry.timer);
   entry.state.nextRunAt = Date.now() + delayMs;
   entry.timer = setTimeout(() => {
@@ -160,6 +164,7 @@ export async function executeTask(
   const entry = entries.get(name);
   if (!entry) return "unknown_task";
   if (entry.state.running) return "already_running";
+  if (stopped) return "already_running";
 
   if (entry.timer) clearTimeout(entry.timer);
   entry.timer = null;
@@ -233,6 +238,7 @@ export function resetTaskRegistry(): void {
 
 /** Cancels every pending task timer so no new run starts while the process shuts down. */
 export function stopTaskScheduler(): void {
+  stopped = true;
   for (const entry of entries.values()) {
     if (entry.timer) clearTimeout(entry.timer);
     entry.timer = null;

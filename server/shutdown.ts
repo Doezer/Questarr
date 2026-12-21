@@ -44,6 +44,8 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => P
     let code = 0;
     try {
       deps.stopScheduler();
+      // Idle keep-alive sockets would hold server.close() (also run by Socket.IO) open until the deadline.
+      for (const server of deps.servers) server.closeIdleConnections?.();
       // Socket.IO's close() also closes the HTTP server it is attached to and drops its clients.
       await deps.closeSocketIO();
       await Promise.all(deps.servers.map(closeServer));

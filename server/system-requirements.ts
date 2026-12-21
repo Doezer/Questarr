@@ -1,7 +1,7 @@
 import { safeFetch } from "./ssrf.js";
 import { storage } from "./storage.js";
 import { notifyUser } from "./socket.js";
-import { igdbLogger } from "./logger.js";
+import { refreshStaleGames } from "./game-refresh.js";
 import {
   parseSteamPcRequirements,
   type SystemRequirements,
@@ -55,37 +55,15 @@ export async function refreshGameRequirements(game: Game): Promise<Game | undefi
   return updated;
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 /** Scheduled task: refresh games with a Steam app id whose requirements are missing or stale. */
-export async function refreshStaleRequirements(): Promise<unknown> {
-  const cutoff = Date.now() - SYSTEM_REQUIREMENTS_TTL_MS;
-  const stale = (await storage.getAllGames())
-    .filter(
-      (game) =>
-        game.steamAppId != null &&
-        (game.requirementsCheckedAt == null || game.requirementsCheckedAt.getTime() < cutoff)
-    )
-    .sort(
-      (a, b) =>
-        (a.requirementsCheckedAt?.getTime() ?? 0) - (b.requirementsCheckedAt?.getTime() ?? 0)
-    )
-    .slice(0, REFRESH_BATCH_SIZE);
-  if (stale.length === 0) {
-    return { skipped: true, message: "No game needs a system requirements check." };
-  }
-
-  let refreshed = 0;
-  for (const game of stale) {
-    try {
-      await refreshGameRequirements(game);
-      refreshed++;
-    } catch (error) {
-      // Leave the check time untouched so the game is retried on the next run.
-      igdbLogger.debug({ gameId: game.id, error }, "System requirements lookup failed");
-    }
-    await sleep(REQUEST_GAP_MS);
-  }
-  igdbLogger.info({ refreshed, attempted: stale.length }, "Refreshed system requirements");
-  return undefined;
+export function refreshStaleRequirements(): Promise<unknown> {
+  return refreshStaleGames({
+    checkedAt: (game) => game.requirementsCheckedAt,
+    ttlMs: SYSTEM_REQUIREMENTS_TTL_MS,
+    batchSize: REFRESH_BATCH_SIZE,
+    gapMs: REQUEST_GAP_MS,
+    refresh: refreshGameRequirements,
+    emptyMessage: "No game needs a system requirements check.",
+    label: "system requirements",
+  });
 }

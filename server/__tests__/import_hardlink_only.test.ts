@@ -161,4 +161,103 @@ describe("Hardlink only", () => {
     );
     expect(copied.modeUsed).toBe("copy");
   });
+  it("keeps what was at the destination when a whole-folder import fails", async () => {
+    const { source, destination } = await setupTree();
+    await fs.outputFile(path.join(destination, "installed.exe"), "installed");
+    failAfterFirstLink("EXDEV");
+    await expect(
+      new PCImportStrategy().executeImport(
+        { needsReview: false, originalPath: source, proposedPath: destination, strategy: "pc" },
+        "hardlink",
+        undefined,
+        true
+      )
+    ).rejects.toThrow(/Hardlink only/);
+    expect(await fs.readFile(path.join(destination, "installed.exe"), "utf8")).toBe("installed");
+    expect(await fs.readdir(path.dirname(destination))).toEqual(["game"]);
+  });
+
+  it("keeps an existing single file when its link fails, and replaces it when it works", async () => {
+    const root = tempDir();
+    const source = path.join(root, "downloads", "game.rom");
+    const destination = path.join(root, "library", "PC", "game.rom");
+    await fs.outputFile(source, "new");
+    await fs.outputFile(destination, "old");
+    const review = {
+      needsReview: false,
+      originalPath: source,
+      proposedPath: destination,
+      strategy: "pc" as const,
+    };
+    const linkSpy = vi
+      .spyOn(fs, "link")
+      .mockRejectedValueOnce(Object.assign(new Error("cross-device"), { code: "EXDEV" }));
+    await expect(
+      new PCImportStrategy().executeImport(review, "hardlink", undefined, true)
+    ).rejects.toThrow(/Hardlink only/);
+    expect(await fs.readFile(destination, "utf8")).toBe("old");
+    expect(await fs.readdir(path.dirname(destination))).toEqual(["game.rom"]);
+
+    linkSpy.mockRestore();
+    await new PCImportStrategy().executeImport(review, "hardlink", undefined, true);
+    expect(await fs.readFile(destination, "utf8")).toBe("new");
+    expect((await fs.stat(destination)).ino).toBe((await fs.stat(source)).ino);
+  });
+
+  it("keeps a link an earlier run had placed when a later file fails", async () => {
+    const { source, destination } = await setupTree();
+    await fs.ensureDir(destination);
+    await fs.link(path.join(source, "a.bin"), path.join(destination, "a.bin"));
+    const originalLink = fs.link.bind(fs);
+    vi.spyOn(fs, "link").mockImplementation(async (src, dest) => {
+      if (String(src).endsWith("b.bin")) {
+        throw Object.assign(new Error("cross-device"), { code: "EXDEV" });
+      }
+      return originalLink(src, dest);
+    });
+    await expect(
+      new PCImportStrategy().executeImport(
+        {
+          needsReview: false,
+          originalPath: source,
+          proposedPath: destination,
+          strategy: "pc",
+          destinationExists: true,
+        },
+        "hardlink",
+        undefined,
+        true
+      )
+    ).rejects.toThrow(/Hardlink only/);
+    expect((await fs.stat(path.join(destination, "a.bin"))).ino).toBe(
+      (await fs.stat(path.join(source, "a.bin"))).ino
+    );
+    expect(await fs.pathExists(path.join(destination, "b.bin"))).toBe(false);
+  });
+
+  it("does not make a move strict: an add-on move still falls back to copy when linking fails", async () => {
+    const root = tempDir();
+    const gameFolder = path.join(root, "library", "PC", "My Game");
+    const destination = path.join(gameFolder, "update");
+    const source = path.join(root, "downloads", "patch");
+    await fs.outputFile(path.join(gameFolder, "game.exe"), "base");
+    await fs.outputFile(path.join(source, "patch.bin"), "patch");
+    vi.spyOn(fs, "link").mockRejectedValue(
+      Object.assign(new Error("cross-device"), { code: "EXDEV" })
+    );
+    const result = await new PCImportStrategy().executeImport(
+      {
+        needsReview: false,
+        originalPath: source,
+        proposedPath: destination,
+        strategy: "pc",
+        addonGameFolder: gameFolder,
+      },
+      "move",
+      undefined,
+      true
+    );
+    expect(result.modeUsed).toBe("move");
+    expect(await fs.readFile(path.join(destination, "patch.bin"), "utf8")).toBe("patch");
+  });
 });

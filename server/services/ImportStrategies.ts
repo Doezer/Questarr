@@ -212,23 +212,19 @@ function isHardlinkFallbackErrno(code: string | undefined): boolean {
 async function withHardlinkFallback(
   source: string,
   destination: string,
-  attemptHardlink: () => Promise<void>,
+  attemptHardlink: (target: string) => Promise<void>,
   cleanup?: () => Promise<void>,
   hardlinkOnly?: boolean
 ): Promise<"hardlink" | "copy"> {
+  if (hardlinkOnly) return stagedHardlink(source, destination, attemptHardlink);
   if (await fs.pathExists(destination)) {
     await fs.remove(destination);
   }
   try {
-    await attemptHardlink();
+    await attemptHardlink(destination);
     return "hardlink";
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (hardlinkOnly) {
-      // Hardlink only: nothing is copied, and what was linked before the failure is removed.
-      if (cleanup) await cleanup();
-      throw hardlinkOnlyError(error, source);
-    }
     if (!isHardlinkFallbackErrno(code)) throw error;
     logger.warn(
       { source, destination, code },
@@ -240,6 +236,31 @@ async function withHardlinkFallback(
   }
 }
 
+// Hardlink only: the links are made under a temporary name next to the destination and moved
+// into place once they all exist. A failure removes only that temporary output, so whatever was
+// at the destination before (an overwrite of an installed game) is still there.
+async function stagedHardlink(
+  source: string,
+  destination: string,
+  attemptHardlink: (target: string) => Promise<void>
+): Promise<"hardlink"> {
+  const staged = `${destination}.questarr-link-${process.pid}-${Date.now()}`;
+  try {
+    await attemptHardlink(staged);
+  } catch (error) {
+    await fs.remove(staged).catch(() => undefined);
+    throw hardlinkOnlyError(error, source);
+  }
+  try {
+    if (await fs.pathExists(destination)) await fs.remove(destination);
+    await fs.move(staged, destination);
+  } catch (error) {
+    await fs.remove(staged).catch(() => undefined);
+    throw error;
+  }
+  return "hardlink";
+}
+
 async function linkOrCopyFallback(
   source: string,
   destination: string,
@@ -248,7 +269,7 @@ async function linkOrCopyFallback(
   return withHardlinkFallback(
     source,
     destination,
-    () => fs.link(source, destination),
+    (target) => fs.link(source, target),
     undefined,
     hardlinkOnly
   );
@@ -319,7 +340,7 @@ async function transferDirectoryHardlink(
   return withHardlinkFallback(
     source,
     destination,
-    () => hardlinkTree(source, destination),
+    (target) => hardlinkTree(source, target),
     () => fs.remove(destination).catch(() => undefined),
     hardlinkOnly
   );
@@ -556,6 +577,7 @@ async function transferDirectoryPerFile(
   for (const destFile of staleLinks) {
     await fs.remove(destFile);
   }
+  const staleLinkSet = new Set(staleLinks);
 
   let usedCopyFallback = false;
   let transferredAny = false;
@@ -580,7 +602,13 @@ async function transferDirectoryPerFile(
     // retry refuse to overwrite them. A move already took them from the source, so they stay.
     if (cleanupOnFailure && mode !== "move") {
       // Only the entries this merge completed: the one that failed cleaned up after itself.
-      await Promise.all(placedNow.map((file) => fs.remove(file).catch(() => undefined)));
+      // A link that an earlier run had already placed is put back by this attempt and kept: it
+      // pointed at the source before and does so after.
+      await Promise.all(
+        placedNow
+          .filter((file) => !staleLinkSet.has(file))
+          .map((file) => fs.remove(file).catch(() => undefined))
+      );
     }
     throw err;
   }
@@ -1043,6 +1071,7 @@ export class PCImportStrategy implements ImportStrategy {
       // transferSingleFile's unconditional overwrite would otherwise silently replace
       // an extracted file with an unrelated loose one of the same name — the same
       // failure mode transferDirectoryPerFile guards against above.
+      const earlierLinks = new Set<string>();
       for (const { sourceFile, destinationFile } of plannedTransfers) {
         if (await fs.pathExists(destinationFile)) {
           if (!(await isAlreadyPlacedFrom(sourceFile, destinationFile))) {
@@ -1050,6 +1079,7 @@ export class PCImportStrategy implements ImportStrategy {
               `Destination already exists, refusing to overwrite: ${destinationFile}`
             );
           }
+          earlierLinks.add(destinationFile);
           await fs.remove(destinationFile);
         }
       }
@@ -1072,7 +1102,11 @@ export class PCImportStrategy implements ImportStrategy {
       } catch (err) {
         // Hardlink only: the links made by this attempt go, so the retry starts clean.
         if (strictLinks) {
-          await Promise.all(filesPlaced.map((file) => fs.remove(file).catch(() => undefined)));
+          await Promise.all(
+            filesPlaced
+              .filter((file) => !earlierLinks.has(file))
+              .map((file) => fs.remove(file).catch(() => undefined))
+          );
         }
         throw err;
       }

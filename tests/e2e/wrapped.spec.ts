@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
 import { apiSend, seedGame, uniqueId } from "./helpers";
 
@@ -33,5 +34,49 @@ test.describe("Questarr Wrapped", () => {
     await expect(page.getByRole("button", { name: "Save this card as image" })).toBeVisible();
 
     expect((await apiSend(page, "DELETE", `/api/games/${game.id}`)).ok()).toBe(true);
+  });
+
+  test("saves a dense card whole on a short screen", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 375, height: 568 });
+    const game = (i: number) => ({
+      id: String(i),
+      title: `Game ${i}`,
+      coverUrl: null,
+      minutes: 600 - i,
+    });
+    await page.route("**/api/stats/wrapped*", (route) =>
+      route.fulfill({
+        json: {
+          year: 2026,
+          hasData: true,
+          play: {
+            totalMinutes: 5400,
+            sessionCount: 40,
+            activeDays: 25,
+            longestSession: null,
+            longestStreakDays: 6,
+            topGames: Array.from({ length: 10 }, (_, i) => game(i)),
+            topGenres: [],
+            topPlatforms: [],
+            perMonth: new Array<number>(12).fill(5),
+            busiestMonth: null,
+            favoriteHour: null,
+          },
+          library: { added: 0, completed: 0, completedGames: [], ratedCount: 0, topRated: [] },
+          achievements: { gamesWithUnlocks: 0, rarest: null },
+          playerType: "Finisher",
+        },
+      })
+    );
+    await page.goto("/wrapped");
+    for (let i = 0; i < 2; i++) await page.getByRole("button", { name: "Next card" }).click();
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Save this card as image" }).click(),
+    ]);
+    const png = readFileSync((await download.path()) ?? "");
+    // PNG header: width at byte 16, height at byte 20. The export is rendered at 2x.
+    expect(png.readUInt32BE(20) / 2).toBeGreaterThan(568);
   });
 });

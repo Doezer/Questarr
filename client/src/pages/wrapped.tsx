@@ -464,17 +464,33 @@ export default function WrappedPage() {
     if (!cardRef.current || !card) return;
     setSaving(true);
     try {
-      // Export the whole card even when a dense one scrolls on a short screen.
-      const fullHeight = Math.max(
-        cardRef.current.clientHeight,
-        scrollRef.current?.scrollHeight ?? 0
-      );
-      const url = await toPng(cardRef.current, {
-        pixelRatio: 2,
-        cacheBust: true,
-        height: fullHeight,
-        style: { height: `${fullHeight}px` },
-      });
+      // Export the whole card even when a dense one scrolls on a short screen. html-to-image copies
+      // the scroller's computed pixel height and overflow into its clone, so the live element is
+      // expanded for the capture and put back right after.
+      const card_ = cardRef.current;
+      const scroller = scrollRef.current;
+      const fullHeight = Math.max(card_.clientHeight, scroller?.scrollHeight ?? 0);
+      const previous = scroller
+        ? { height: scroller.style.height, overflow: scroller.style.overflow }
+        : null;
+      if (scroller) {
+        scroller.style.height = `${fullHeight}px`;
+        scroller.style.overflow = "visible";
+      }
+      let url: string;
+      try {
+        url = await toPng(card_, {
+          pixelRatio: 2,
+          cacheBust: true,
+          height: fullHeight,
+          style: { height: `${fullHeight}px` },
+        });
+      } finally {
+        if (scroller && previous) {
+          scroller.style.height = previous.height;
+          scroller.style.overflow = previous.overflow;
+        }
+      }
       const link = document.createElement("a");
       link.download = `questarr-wrapped-${year}-${card.id}.png`;
       link.href = url;

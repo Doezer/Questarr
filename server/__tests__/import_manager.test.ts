@@ -897,7 +897,8 @@ describe("ImportManager", () => {
     expect(execSpy).toHaveBeenCalledWith(
       expect.objectContaining({ originalPath: "/override/source/path" }),
       "move",
-      undefined
+      undefined,
+      false
     );
 
     execSpy.mockRestore();
@@ -945,7 +946,8 @@ describe("ImportManager", () => {
     expect(execSpy).toHaveBeenCalledWith(
       expect.objectContaining({ proposedPath: "/safe/root/PC/Custom Folder" }),
       "move",
-      undefined
+      undefined,
+      false
     );
 
     execSpy.mockRestore();
@@ -1006,7 +1008,8 @@ describe("ImportManager", () => {
           fileCategories: [{ name: "Game Update v1.nsp", category: "update" }],
         }),
         "move",
-        undefined
+        undefined,
+        false
       );
     } finally {
       planSpy.mockRestore();

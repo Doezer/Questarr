@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import { render, screen } from "@testing-library/react";
+import type { Wrapped } from "@shared/wrapped";
+import { buildWrappedCards, defaultWrappedYear } from "@/pages/wrapped";
+
+const base: Wrapped = {
+  year: 2026,
+  hasData: true,
+  play: {
+    totalMinutes: 0,
+    sessionCount: 0,
+    activeDays: 0,
+    longestSession: null,
+    longestStreakDays: 0,
+    topGames: [],
+    topGenres: [],
+    topPlatforms: [],
+    perMonth: new Array<number>(12).fill(0),
+    busiestMonth: null,
+    favoriteHour: null,
+  },
+  library: { added: 0, completed: 0, completedGames: [], ratedCount: 0, topRated: [] },
+  achievements: { gamesWithUnlocks: 0, rarest: null },
+  playerType: "Steady Player",
+};
+
+describe("buildWrappedCards", () => {
+  it("only has the intro and summary for a year without play data", () => {
+    expect(buildWrappedCards(base).map((c) => c.id)).toEqual(["intro", "summary"]);
+  });
+
+  it("says the achievement history is incomplete", () => {
+    const cards = buildWrappedCards({
+      ...base,
+      achievements: { gamesWithUnlocks: 2, rarest: { name: "Rare", percent: 1.5 } },
+    });
+    const card = cards.find((c) => c.id === "achievements");
+    expect(card).toBeDefined();
+    render(<div>{card?.body}</div>);
+    expect(screen.getByText(/only each game's latest unlock date/i)).toBeTruthy();
+    expect(screen.getByText(/all time/i)).toBeTruthy();
+  });
+});
+
+describe("defaultWrappedYear", () => {
+  it("shows the previous year during January", () => {
+    expect(defaultWrappedYear(new Date(2027, 0, 5))).toBe(2026);
+    expect(defaultWrappedYear(new Date(2026, 5, 5))).toBe(2026);
+  });
+});

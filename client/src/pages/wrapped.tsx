@@ -288,6 +288,9 @@ export function buildWrappedCards(data: Wrapped): CardDef[] {
             Your latest unlocks landed in <strong>{achievements.gamesWithUnlocks}</strong> game
             {achievements.gamesWithUnlocks === 1 ? "" : "s"} this year.
           </p>
+          <p className="text-xs text-white/60">
+            Questarr keeps only each game's latest unlock date, so earlier unlocks may not show.
+          </p>
           {achievements.rarest && (
             <p className="text-white/90">
               Rarest unlocked on those games, all time: <strong>{achievements.rarest.name}</strong>{" "}
@@ -428,7 +431,8 @@ export default function WrappedPage() {
           <p>Nothing to recap for {year} yet.</p>
           <p className="mt-2 text-sm">
             Track play time with the timer, Steam sync or the Playnite extension, and add games to
-            your library to fill your next recap.
+            your library to fill your next recap. Achievement history is not stored per year, so
+            older unlocks cannot appear here.
           </p>
           <Button asChild variant="outline" className="mt-4">
             <Link href={routePaths.stats}>Back to statistics</Link>

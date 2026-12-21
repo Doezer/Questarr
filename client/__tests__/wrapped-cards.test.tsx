@@ -117,7 +117,7 @@ describe("WrappedPage story controls", () => {
     const next = await renderPage();
     fireEvent.pointerDown(next);
     fireEvent.pointerUp(next);
-    fireEvent.click(next);
+    fireEvent.click(next, { detail: 1 });
     expect(await screen.findByLabelText(/card 2 of 2/)).toBeTruthy();
   });
 
@@ -128,8 +128,33 @@ describe("WrappedPage story controls", () => {
     fireEvent.pointerDown(next);
     spy.mockReturnValue(now + 600);
     fireEvent.pointerUp(next);
-    fireEvent.click(next);
+    fireEvent.click(next, { detail: 1 });
     spy.mockRestore();
     expect(screen.getByLabelText(/card 1 of 2/)).toBeTruthy();
+  });
+});
+
+describe("WrappedPage keyboard and motion", () => {
+  it("lets keyboard users pause the story", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/queryClient", () => ({
+      apiRequest: vi.fn().mockResolvedValue({ json: async () => base }),
+    }));
+    vi.doMock("@/hooks/use-viewer-zone", () => ({ useViewerZone: () => ({ search: "tz=0" }) }));
+    vi.doMock("@/lib/auth", () => ({ useAuth: () => ({ user: { id: "u1", username: "u" } }) }));
+    vi.doMock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
+    const { default: WrappedPage } = await import("@/pages/wrapped");
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <WrappedPage />
+      </QueryClientProvider>
+    );
+    const pause = await screen.findByRole("button", { name: "Pause story" });
+    fireEvent.click(pause);
+    expect(screen.getByRole("button", { name: "Play story" }).getAttribute("aria-pressed")).toBe(
+      "true"
+    );
+    cleanup();
   });
 });

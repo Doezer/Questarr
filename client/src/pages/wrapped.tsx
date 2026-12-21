@@ -5,11 +5,12 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type MouseEvent,
   type TouchEvent,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toPng } from "html-to-image";
-import { Download, Loader2, X } from "lucide-react";
+import { Download, Loader2, Pause, Play, X } from "lucide-react";
 import { Link } from "wouter";
 import type { Wrapped, WrappedGame } from "@shared/wrapped";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,9 @@ import { formatMinutes } from "@/lib/play-time";
 const STORY_MS = 7000;
 /** A press longer than this is a hold-to-pause, not a tap. */
 const HOLD_MS = 250;
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+/** A click this soon after a swipe is the browser echoing the touch, not a tap. */
+const SWIPE_CLICK_MS = 500;
 
 const MONTHS = [
   "January",
@@ -346,7 +350,12 @@ export default function WrappedPage() {
   const [saving, setSaving] = useState(false);
   const [paused, setPaused] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
+  const [userPaused, setUserPaused] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(
+    () => typeof window !== "undefined" && !!window.matchMedia?.(REDUCED_MOTION).matches
+  );
   const pressStart = useRef<number | null>(null);
+  const swipedAt = useRef(0);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
 
   const { data, isLoading, isError } = useQuery<Wrapped>({
@@ -394,8 +403,19 @@ export default function WrappedPage() {
     const dx = end.clientX - start.x;
     const dy = end.clientY - start.y;
     // A mostly horizontal swipe of a thumb's length changes the card; vertical scrolling is left alone.
-    if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
+    if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      swipedAt.current = Date.now();
+      go(dx < 0 ? 1 : -1);
+    }
   };
+
+  useEffect(() => {
+    const query = window.matchMedia?.(REDUCED_MOTION);
+    if (!query) return;
+    const onChange = () => setReduceMotion(query.matches);
+    query.addEventListener?.("change", onChange);
+    return () => query.removeEventListener?.("change", onChange);
+  }, []);
 
   const saveImage = async () => {
     if (!cardRef.current || !card) return;
@@ -421,9 +441,7 @@ export default function WrappedPage() {
   const last = cards.length - 1;
   // Stories advance on their own, like Instagram; pressing and holding pauses, and people who
   // asked for less motion get manual taps only.
-  const autoplay =
-    typeof window !== "undefined" &&
-    !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const autoplay = !reduceMotion;
 
   // Only the tap zones pause the story, and a press held past a tap just resumes on release
   // instead of also jumping to another card. Keyboard activation has no press and always counts.
@@ -439,10 +457,14 @@ export default function WrappedPage() {
       releasePress();
     },
     onPointerLeave: releasePress,
-    onClick: () => {
-      const held = pressStart.current !== null && Date.now() - pressStart.current > HOLD_MS;
+    onClick: (e: MouseEvent<HTMLButtonElement>) => {
+      // Keyboard activation reports detail 0 and is never a held press, even if an earlier
+      // pointer press was abandoned outside the zone.
+      const held =
+        e.detail > 0 && pressStart.current !== null && Date.now() - pressStart.current > HOLD_MS;
       pressStart.current = null;
-      if (!held) go(delta);
+      if (held || (e.detail > 0 && Date.now() - swipedAt.current < SWIPE_CLICK_MS)) return;
+      go(delta);
     },
   });
 
@@ -486,11 +508,12 @@ export default function WrappedPage() {
           <div
             ref={cardRef}
             data-testid="wrapped-card"
-            className={`absolute inset-0 flex flex-col justify-center gap-4 bg-gradient-to-br px-6 pb-20 pt-28 text-white ${card.gradient}`}
+            className={`absolute inset-0 flex flex-col overflow-y-auto bg-gradient-to-br px-6 pb-20 pt-28 text-white ${card.gradient}`}
             aria-live="polite"
             aria-label={`${card.label}, card ${current + 1} of ${cards.length}`}
           >
-            {card.body}
+            {/* my-auto centers short cards and lets tall ones scroll from their first row. */}
+            <div className="my-auto flex flex-col gap-4">{card.body}</div>
           </div>
 
           <button
@@ -518,7 +541,7 @@ export default function WrappedPage() {
                       className="h-full w-full origin-left bg-white"
                       style={{
                         animation: `wrapped-progress ${STORY_MS}ms linear forwards`,
-                        animationPlayState: paused || saving ? "paused" : "running",
+                        animationPlayState: paused || userPaused || saving ? "paused" : "running",
                       }}
                       onAnimationEnd={() => go(1)}
                     />
@@ -532,6 +555,19 @@ export default function WrappedPage() {
           <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-3 pt-[max(1.75rem,calc(env(safe-area-inset-top)+1rem))] text-white">
             <p className="text-sm font-semibold drop-shadow">Your year in gaming</p>
             <div className="flex items-center gap-2">
+              {autoplay && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-9 w-9 text-white hover:bg-white/20 hover:text-white"
+                  aria-pressed={userPaused}
+                  aria-label={userPaused ? "Play story" : "Pause story"}
+                  onClick={() => setUserPaused((v) => !v)}
+                >
+                  {userPaused ? <Play className="h-5 w-5" /> : <Pause className="h-5 w-5" />}
+                </Button>
+              )}
               {yearPicker}
               <Button
                 asChild

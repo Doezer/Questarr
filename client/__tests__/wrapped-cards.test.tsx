@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import type { Wrapped } from "@shared/wrapped";
 import { buildWrappedCards, defaultWrappedYear } from "@/pages/wrapped";
@@ -67,5 +68,25 @@ describe("defaultWrappedYear", () => {
   it("shows the previous year during January", () => {
     expect(defaultWrappedYear(new Date(2027, 0, 5))).toBe(2026);
     expect(defaultWrappedYear(new Date(2026, 5, 5))).toBe(2026);
+  });
+});
+
+describe("WrappedPage empty state", () => {
+  it("explains the achievement history limit when the year has no data", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/queryClient", () => ({
+      apiRequest: vi.fn().mockResolvedValue({ json: async () => ({ ...base, hasData: false }) }),
+    }));
+    vi.doMock("@/hooks/use-viewer-zone", () => ({ useViewerZone: () => ({ search: "tz=0" }) }));
+    vi.doMock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
+    const { default: WrappedPage } = await import("@/pages/wrapped");
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <WrappedPage />
+      </QueryClientProvider>
+    );
+    expect(await screen.findByText(/not stored per year/i)).toBeTruthy();
+    vi.doUnmock("@/lib/queryClient");
   });
 });

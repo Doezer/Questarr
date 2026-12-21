@@ -16,7 +16,7 @@ import { resumeSteamLibraryImports } from "./steam-library-jobs.js";
 import { resumeItchLibraryImports } from "./itch-library-jobs.js";
 import { closeSocketIO, setupSocketIO } from "./socket.js";
 import { createShutdownHandler } from "./shutdown.js";
-import { stopTaskScheduler } from "./task-registry.js";
+import { stopTaskScheduler, waitForRunningTasks } from "./task-registry.js";
 import { closeDatabase } from "./db.js";
 import { createHttpsRedirect } from "./https-redirect.js";
 import { ensureDatabase } from "./migrate.js";
@@ -239,6 +239,7 @@ void (async () => {
     const shutdown = createShutdownHandler({
       servers: httpsServerRef ? [server, httpsServerRef] : [server],
       stopScheduler: stopTaskScheduler,
+      drainTasks: waitForRunningTasks,
       closeSocketIO,
       closeDatabase,
       exit: (code) => process.exit(code),

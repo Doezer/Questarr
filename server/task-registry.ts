@@ -159,6 +159,41 @@ export async function executeTask(
   name: string,
   trigger: TaskTrigger
 ): Promise<"started" | "already_running" | "unknown_task" | "stopped"> {
+  const run = runTask(name, trigger);
+  const tracked = run.then(
+    () => undefined,
+    () => undefined
+  );
+  inFlight.add(tracked);
+  try {
+    return await run;
+  } finally {
+    inFlight.delete(tracked);
+  }
+}
+
+/** Runs currently in flight, so shutdown can let them finish before the database closes. */
+const inFlight = new Set<Promise<void>>();
+
+/** Resolves "drained" once every running task is over, or "timeout" after `timeoutMs`. */
+export async function waitForRunningTasks(timeoutMs: number): Promise<"drained" | "timeout"> {
+  if (inFlight.size === 0) return "drained";
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), timeoutMs);
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([Promise.all([...inFlight]).then(() => "drained" as const), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runTask(
+  name: string,
+  trigger: TaskTrigger
+): Promise<"started" | "already_running" | "unknown_task" | "stopped"> {
   const entry = entries.get(name);
   if (!entry) return "unknown_task";
   if (entry.state.running) return "already_running";

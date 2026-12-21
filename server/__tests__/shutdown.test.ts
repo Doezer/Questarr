@@ -85,4 +85,14 @@ describe("createShutdownHandler", () => {
       vi.useRealTimers();
     }
   });
+  it("lets running tasks drain before closing anything, and continues on timeout", async () => {
+    const { deps, order } = makeDeps();
+    const drainTasks = vi.fn(async () => {
+      order.push("drain");
+      return "timeout" as const;
+    });
+    await createShutdownHandler({ ...deps, drainTasks })("SIGTERM");
+    expect(order).toEqual(["scheduler", "drain", "socket", "db"]);
+    expect(deps.exit).toHaveBeenCalledExactlyOnceWith(0);
+  });
 });

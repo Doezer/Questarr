@@ -5,6 +5,8 @@ export interface ShutdownDeps {
   /** HTTP(S) servers to stop accepting connections on. */
   servers: Server[];
   stopScheduler: () => void;
+  /** Lets scheduled tasks that are already running finish (bounded) before anything is closed. */
+  drainTasks?: (timeoutMs: number) => Promise<"drained" | "timeout">;
   closeSocketIO: () => Promise<void>;
   closeDatabase: () => Promise<void>;
   exit: (code: number) => void;
@@ -13,7 +15,14 @@ export interface ShutdownDeps {
   timeoutMs?: number;
 }
 
+/**
+ * Budget for a clean stop. A forced exit can take up to one more second to release the
+ * database, so the worst case is about 9 s: keep the container's stop grace period above that
+ * (Docker's default is 10 s).
+ */
 export const SHUTDOWN_TIMEOUT_MS = 8000;
+/** How long running scheduled tasks (backup, auto-upgrade...) may finish before teardown. */
+const TASK_DRAIN_MS = 4000;
 const CONNECTION_GRACE_MS = 3000;
 
 function closeServer(server: Server): Promise<void> {
@@ -91,6 +100,9 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => P
     let code = 0;
     try {
       deps.stopScheduler();
+      if (deps.drainTasks && (await deps.drainTasks(TASK_DRAIN_MS)) === "timeout") {
+        deps.log("Running tasks did not finish in time, continuing shutdown");
+      }
       // Idle keep-alive sockets would hold server.close() (also run by Socket.IO) open until the deadline.
       for (const server of deps.servers) server.closeIdleConnections?.();
       // Socket.IO's close() also closes the HTTP server it is attached to and drops its clients.

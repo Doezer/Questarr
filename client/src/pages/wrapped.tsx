@@ -538,16 +538,23 @@ export default function WrappedPage() {
             aria-label={`${card.label}, card ${current + 1} of ${cards.length}`}
           >
             {card.cover && (
-              <>
+              // Keyed per card so a hidden (failed) cover does not stay hidden on the next one.
+              <div key={card.id} className="absolute inset-0">
                 <img
                   src={card.cover}
                   alt=""
                   crossOrigin="anonymous"
                   data-testid="wrapped-cover"
+                  // A cover that fails to load (for example no CORS headers) drops the dark scrim too,
+                  // so the plain gradient shows.
+                  onError={(e) => {
+                    const wrap = e.currentTarget.parentElement;
+                    if (wrap) wrap.style.display = "none";
+                  }}
                   className="absolute inset-0 h-full w-full scale-110 object-cover blur-sm"
                 />
                 <div className="absolute inset-0 bg-gradient-to-b from-black/30 via-black/25 to-black/75" />
-              </>
+              </div>
             )}
             {/* The scroll area sits above the cover so a tall card scrolls over a fixed background. */}
             <div className="relative flex h-full flex-col overflow-y-auto px-6 pb-20 pt-28">

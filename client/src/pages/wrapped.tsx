@@ -378,6 +378,8 @@ export default function WrappedPage() {
   const pressStart = useRef<number | null>(null);
   const swipedAt = useRef(0);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const touchLastY = useRef(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   const { data, isLoading, isError } = useQuery<Wrapped>({
     // Keyed by account so a tab left open after another tab switches users never shows or
@@ -416,6 +418,20 @@ export default function WrappedPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [go]);
 
+  // The tap zones sit over the card, so a vertical drag that starts on one scrolls the card by hand.
+  const onTouchMove = (e: TouchEvent<HTMLDivElement>) => {
+    const start = touchStart.current;
+    const t = e.touches[0];
+    if (!start || !t || !(e.target as HTMLElement).closest("button")) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dy) < 10 || Math.abs(dy) < Math.abs(dx)) return;
+    if (scrollRef.current) scrollRef.current.scrollTop += touchLastY.current - t.clientY;
+    touchLastY.current = t.clientY;
+    // A scroll is not a tap: keep the click that follows from changing the card.
+    swipedAt.current = Date.now();
+  };
+
   const onTouchEnd = (e: TouchEvent<HTMLDivElement>) => {
     const start = touchStart.current;
     touchStart.current = null;
@@ -448,7 +464,17 @@ export default function WrappedPage() {
     if (!cardRef.current || !card) return;
     setSaving(true);
     try {
-      const url = await toPng(cardRef.current, { pixelRatio: 2, cacheBust: true });
+      // Export the whole card even when a dense one scrolls on a short screen.
+      const fullHeight = Math.max(
+        cardRef.current.clientHeight,
+        scrollRef.current?.scrollHeight ?? 0
+      );
+      const url = await toPng(cardRef.current, {
+        pixelRatio: 2,
+        cacheBust: true,
+        height: fullHeight,
+        style: { height: `${fullHeight}px` },
+      });
       const link = document.createElement("a");
       link.download = `questarr-wrapped-${year}-${card.id}.png`;
       link.href = url;
@@ -529,7 +555,9 @@ export default function WrappedPage() {
           onTouchStart={(e) => {
             const t = e.touches[0];
             touchStart.current = t ? { x: t.clientX, y: t.clientY } : null;
+            touchLastY.current = t?.clientY ?? 0;
           }}
+          onTouchMove={onTouchMove}
           onTouchEnd={onTouchEnd}
         >
           <div
@@ -541,7 +569,7 @@ export default function WrappedPage() {
           >
             {card.cover && (
               // Keyed per card so a hidden (failed) cover does not stay hidden on the next one.
-              <div key={card.id} className="absolute inset-0">
+              <div key={`${year}-${card.id}-${card.cover}`} className="absolute inset-0">
                 <img
                   src={card.cover}
                   alt=""
@@ -559,7 +587,10 @@ export default function WrappedPage() {
               </div>
             )}
             {/* The scroll area sits above the cover so a tall card scrolls over a fixed background. */}
-            <div className="relative flex h-full flex-col overflow-y-auto px-6 pb-20 pt-28">
+            <div
+              ref={scrollRef}
+              className="relative flex h-full flex-col overflow-y-auto px-6 pb-20 pt-28"
+            >
               {/* my-auto centers short cards and lets tall ones scroll from their first row. */}
               <div className="my-auto flex flex-col gap-4">{card.body}</div>
             </div>

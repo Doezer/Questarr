@@ -317,6 +317,12 @@ export function buildWrappedCards(data: Wrapped): CardDef[] {
           {library.completed > 0 && <li>{library.completed} completed</li>}
           {library.added > 0 && <li>{library.added} games added</li>}
         </ul>
+        {achievements.gamesWithUnlocks === 0 && (
+          <p className="text-xs text-white/60">
+            Achievement history is not stored per year, so unlocks from earlier in {data.year} may
+            not show.
+          </p>
+        )}
         <p className="text-xs text-white/60">Questarr Wrapped {data.year}</p>
       </>
     ),

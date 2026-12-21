@@ -40,6 +40,13 @@ describe("buildWrappedCards", () => {
     expect(screen.getByText(/only each game's latest unlock date/i)).toBeTruthy();
     expect(screen.getByText(/all time/i)).toBeTruthy();
   });
+
+  it("explains the achievement limit on the summary when no unlocks matched", () => {
+    const cards = buildWrappedCards({ ...base, hasData: true });
+    const summary = cards.find((c) => c.id === "summary");
+    render(<div>{summary?.body}</div>);
+    expect(screen.getByText(/not stored per year/i)).toBeTruthy();
+  });
 });
 
 describe("defaultWrappedYear", () => {

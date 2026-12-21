@@ -260,4 +260,43 @@ describe("Hardlink only", () => {
     expect(result.modeUsed).toBe("move");
     expect(await fs.readFile(path.join(destination, "patch.bin"), "utf8")).toBe("patch");
   });
+  it("stages under a short name, so a file name near the limit still links", async () => {
+    const root = tempDir();
+    const name = `${"x".repeat(246)}.bin`;
+    const source = path.join(root, "downloads", name);
+    const destination = path.join(root, "library", "PC", name);
+    await fs.outputFile(source, "long");
+    const result = await new PCImportStrategy().executeImport(
+      { needsReview: false, originalPath: source, proposedPath: destination, strategy: "pc" },
+      "hardlink",
+      undefined,
+      true
+    );
+    expect(result.modeUsed).toBe("hardlink");
+    expect((await fs.stat(destination)).ino).toBe((await fs.stat(source)).ino);
+    expect(await fs.readdir(path.dirname(destination))).toEqual([name]);
+  });
+
+  it("puts the old destination back when placing the new links fails", async () => {
+    const root = tempDir();
+    const source = path.join(root, "downloads", "game");
+    const destination = path.join(root, "library", "PC", "game");
+    await fs.outputFile(path.join(source, "a.bin"), "new");
+    await fs.outputFile(path.join(destination, "installed.exe"), "installed");
+    const originalRename = fs.rename.bind(fs);
+    vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      if (String(from).includes(".questarr-link-")) throw new Error("rename failed");
+      return originalRename(from, to);
+    });
+    await expect(
+      new PCImportStrategy().executeImport(
+        { needsReview: false, originalPath: source, proposedPath: destination, strategy: "pc" },
+        "hardlink",
+        undefined,
+        true
+      )
+    ).rejects.toThrow("rename failed");
+    expect(await fs.readFile(path.join(destination, "installed.exe"), "utf8")).toBe("installed");
+    expect(await fs.readdir(path.dirname(destination))).toEqual(["game"]);
+  });
 });

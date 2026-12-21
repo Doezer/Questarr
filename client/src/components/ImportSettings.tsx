@@ -339,7 +339,7 @@ export default function ImportSettings() {
                           hardlinkCapability?.generic.supportedForAll === false && (
                             <p className="text-xs text-amber-500">
                               {localConfig.hardlinkOnly
-                                ? "Hardlink not available on this setup — imports will fail."
+                                ? "Hardlink not available on this setup — imports may fail."
                                 : "Hardlink not available on this setup — will fall back to copy."}
                             </p>
                           )}

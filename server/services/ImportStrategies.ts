@@ -3,6 +3,7 @@ import { categorizeDownload, type DownloadCategory } from "../../shared/download
 import fs from "fs-extra";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
+import { randomBytes } from "node:crypto";
 import { logger } from "../logger.js";
 import { isSensitivePath, assertWithinRoots } from "../path-security.js";
 import { EXTRACT_STAGING_PREFIX } from "./extract-staging.js";
@@ -237,27 +238,41 @@ async function withHardlinkFallback(
 }
 
 // Hardlink only: the links are made under a temporary name next to the destination and moved
-// into place once they all exist. A failure removes only that temporary output, so whatever was
-// at the destination before (an overwrite of an installed game) is still there.
+// into place once they all exist. A failure removes only that temporary output, and whatever was
+// at the destination before (an overwrite of an installed game) is put back, so it is only ever
+// replaced by a complete set of links. The temporary names are short and independent of the
+// destination's own name, which can already be close to the filesystem's limit.
 async function stagedHardlink(
   source: string,
   destination: string,
   attemptHardlink: (target: string) => Promise<void>
 ): Promise<"hardlink"> {
-  const staged = `${destination}.questarr-link-${process.pid}-${Date.now()}`;
+  const parent = path.dirname(destination);
+  const token = `${process.pid}-${Date.now()}-${randomBytes(4).toString("hex")}`;
+  const staged = path.join(parent, `.questarr-link-${token}`);
+  const backup = path.join(parent, `.questarr-old-${token}`);
   try {
     await attemptHardlink(staged);
   } catch (error) {
     await fs.remove(staged).catch(() => undefined);
     throw hardlinkOnlyError(error, source);
   }
+  let setAside = false;
   try {
-    if (await fs.pathExists(destination)) await fs.remove(destination);
-    await fs.move(staged, destination);
+    if (await fs.pathExists(destination)) {
+      await fs.rename(destination, backup);
+      setAside = true;
+    }
+    await fs.rename(staged, destination);
   } catch (error) {
     await fs.remove(staged).catch(() => undefined);
+    if (setAside) {
+      await fs.remove(destination).catch(() => undefined);
+      await fs.rename(backup, destination).catch(() => undefined);
+    }
     throw error;
   }
+  if (setAside) await fs.remove(backup).catch(() => undefined);
   return "hardlink";
 }
 
@@ -574,8 +589,13 @@ async function transferDirectoryPerFile(
   const staleLinks = await collectStaleLinks(plannedTransfers);
   // A link to the source from an interrupted run: drop it so a copy or move retry
   // doesn't see source and destination as the same file.
-  for (const destFile of staleLinks) {
-    await fs.remove(destFile);
+  // Hardlink only replaces such a link once its new link exists (see stagedHardlink), so a
+  // failure later in the loop leaves it in place; the add-on path claims names exclusively and
+  // still needs it gone first.
+  if (!hardlinkOnly || guardRoot) {
+    for (const destFile of staleLinks) {
+      await fs.remove(destFile);
+    }
   }
   const staleLinkSet = new Set(staleLinks);
 
@@ -606,7 +626,9 @@ async function transferDirectoryPerFile(
       // pointed at the source before and does so after.
       await Promise.all(
         placedNow
-          .filter((file) => !staleLinkSet.has(file))
+          // Only a hardlink-only attempt puts the link back as a link; any other mode may have
+          // copied it, and a copy would make the retry refuse the destination.
+          .filter((file) => !(hardlinkOnly && staleLinkSet.has(file)))
           .map((file) => fs.remove(file).catch(() => undefined))
       );
     }
@@ -1080,7 +1102,8 @@ export class PCImportStrategy implements ImportStrategy {
             );
           }
           earlierLinks.add(destinationFile);
-          await fs.remove(destinationFile);
+          // Hardlink only swaps it for the new link once that exists (see stagedHardlink).
+          if (!strictLinks) await fs.remove(destinationFile);
         }
       }
 

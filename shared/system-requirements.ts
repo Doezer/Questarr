@@ -62,11 +62,14 @@ const UNIT_TO_MB: Record<string, number> = { kb: 1 / 1024, mb: 1, gb: 1024, tb: 
 
 /** First "<number> <unit>" amount found in a text, in megabytes. */
 export function parseSizeMb(text: string): number | null {
-  const match = /(\d+(?:[.,]\d+)?)\s*(tb|gb|mb|kb)\b/i.exec(text);
+  // The number may not start inside a longer numeric token, so "1,000,000" is read whole.
+  const match = /(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\s*(tb|gb|mb|kb)\b/i.exec(
+    text
+  );
   if (!match?.[1] || !match[2]) return null;
-  // "1,500" is a thousands separator (comma plus exactly three digits); "1,5" is a decimal comma.
-  const digits = /^\d{1,3},\d{3}$/.test(match[1])
-    ? match[1].replace(",", "")
+  // "1,500" and "1,000,000" use thousands separators; "1,5" is a decimal comma.
+  const digits = /^\d{1,3}(?:,\d{3})+/.test(match[1])
+    ? match[1].replaceAll(",", "")
     : match[1].replace(",", ".");
   const amount = Number.parseFloat(digits);
   const factor = UNIT_TO_MB[match[2].toLowerCase()];

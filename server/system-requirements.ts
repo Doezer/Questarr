@@ -17,7 +17,7 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const REQUEST_GAP_MS = 1500;
 
 interface AppDetailsAnswer {
-  success?: boolean;
+  success?: unknown;
   data?: { pc_requirements?: unknown };
 }
 
@@ -38,7 +38,9 @@ export async function fetchSteamRequirements(
   const body = (await response.json()) as Record<string, AppDetailsAnswer | undefined> | null;
   const answer = body?.[String(steamAppId)];
   if (!answer) throw new Error("Steam answered without the requested app");
-  if (answer.success !== true) return null;
+  // Only an explicit success:false means "no data"; anything else is a malformed answer.
+  if (answer.success === false) return null;
+  if (answer.success !== true) throw new Error("Steam answered without a success flag");
   return parseSteamPcRequirements(answer.data?.pc_requirements);
 }
 

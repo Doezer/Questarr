@@ -38,6 +38,8 @@ describe("parseSizeMb", () => {
     expect(parseSizeMb("512MB")).toBe(512);
     expect(parseSizeMb("1,5 GB")).toBe(1536);
     expect(parseSizeMb("1,500 MB")).toBe(1500);
+    expect(parseSizeMb("1,000,000 MB")).toBe(1000000);
+    expect(parseSizeMb("1,5 GB")).toBe(1536);
     expect(parseSizeMb("1 TB")).toBe(1024 * 1024);
   });
   it("returns null when there is no size", () => {

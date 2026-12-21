@@ -49,6 +49,8 @@ describe("fetchSteamRequirements", () => {
   it("throws on HTTP errors and malformed answers", async () => {
     safeFetch.mockResolvedValue(new Response("", { status: 429 }));
     await expect(fetchSteamRequirements(7)).rejects.toThrow();
+    safeFetch.mockResolvedValue(json({ "7": {} }));
+    await expect(fetchSteamRequirements(7)).rejects.toThrow();
     safeFetch.mockResolvedValue(json({}));
     await expect(fetchSteamRequirements(7)).rejects.toThrow();
   });

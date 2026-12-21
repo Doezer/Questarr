@@ -42,10 +42,24 @@ describe("buildWrappedCards", () => {
   });
 
   it("explains the achievement limit on the summary when no unlocks matched", () => {
-    const cards = buildWrappedCards({ ...base, hasData: true });
+    const cards = buildWrappedCards({
+      ...base,
+      hasData: true,
+      achievements: { gamesWithUnlocks: 0, rarest: null },
+    });
     const summary = cards.find((c) => c.id === "summary");
     render(<div>{summary?.body}</div>);
-    expect(screen.getByText(/not stored per year/i)).toBeTruthy();
+    expect(screen.getByText(/does not store achievement history per year/i)).toBeTruthy();
+  });
+
+  it("leaves the summary note out when unlocks matched", () => {
+    const cards = buildWrappedCards({
+      ...base,
+      achievements: { gamesWithUnlocks: 2, rarest: null },
+    });
+    const summary = cards.find((c) => c.id === "summary");
+    render(<div>{summary?.body}</div>);
+    expect(screen.queryByText(/does not store achievement history per year/i)).toBeNull();
   });
 });
 

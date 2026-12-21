@@ -319,8 +319,8 @@ export function buildWrappedCards(data: Wrapped): CardDef[] {
         </ul>
         {achievements.gamesWithUnlocks === 0 && (
           <p className="text-xs text-white/60">
-            Achievement history is not stored per year, so unlocks from earlier in {data.year} may
-            not show.
+            Questarr does not store achievement history per year, so only each game's latest unlock
+            is counted.
           </p>
         )}
         <p className="text-xs text-white/60">Questarr Wrapped {data.year}</p>

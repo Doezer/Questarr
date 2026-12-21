@@ -25,9 +25,19 @@ All notable changes to this project will be documented in this file.
 
 - **TrueNAS**: Questarr is in the TrueNAS community app catalog (needs v1.7.1 or later). See [Installation](INSTALLATION.md) and [Home server apps](HOME_SERVER_APPS.md) (#1551).
 
+### Security
+
+- **Docker image on Node.js 26.15.1**: the image was built on Node.js 26.7.0, which is affected by the critical `JSON.parse()` advisory CVE-2026-143945 (Node.js 26.x up to 26.15.0). Both stages of the `Dockerfile` now use `node:26.15.1-alpine`. If you run the 1.7.2 image, update to 1.8.0 or later. (#1574, reported in #1568)
+
 ### Dependencies
 
 - Dependency updates: #1546, #1547, #1548, #1549, #1558.
+
+### Vulnerabilities Addressed
+
+#### Runtime
+
+- **Node.js** 26.7.0 → 26.15.1 (Docker base image) — fixes **CVE-2026-143945** (critical): `JSON.parse()` advisory affecting Node.js 26.x up to 26.15.0 (#1574).
 
 ## [1.7.2] - 2026-12-16
 

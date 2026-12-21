@@ -95,4 +95,11 @@ describe("createShutdownHandler", () => {
     expect(order).toEqual(["scheduler", "drain", "socket", "db"]);
     expect(deps.exit).toHaveBeenCalledExactlyOnceWith(0);
   });
+  it("keeps tearing down when the task drain rejects", async () => {
+    const { deps, order } = makeDeps();
+    const drainTasks = vi.fn().mockRejectedValue(new Error("drain boom"));
+    await createShutdownHandler({ ...deps, drainTasks })("SIGTERM");
+    expect(order).toEqual(["scheduler", "socket", "db"]);
+    expect(deps.exit).toHaveBeenCalledExactlyOnceWith(0);
+  });
 });

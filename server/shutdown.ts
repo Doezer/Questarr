@@ -100,8 +100,15 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => P
     let code = 0;
     try {
       deps.stopScheduler();
-      if (deps.drainTasks && (await deps.drainTasks(TASK_DRAIN_MS)) === "timeout") {
-        deps.log("Running tasks did not finish in time, continuing shutdown");
+      if (deps.drainTasks) {
+        // Best-effort: a failing drain must not skip the rest of the teardown.
+        const drained = await deps.drainTasks(TASK_DRAIN_MS).catch((err: unknown) => {
+          deps.log(`Task drain failed: ${err instanceof Error ? err.message : String(err)}`);
+          return "drained" as const;
+        });
+        if (drained === "timeout") {
+          deps.log("Running tasks did not finish in time, continuing shutdown");
+        }
       }
       // Idle keep-alive sockets would hold server.close() (also run by Socket.IO) open until the deadline.
       for (const server of deps.servers) server.closeIdleConnections?.();

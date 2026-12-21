@@ -184,7 +184,11 @@ export async function waitForRunningTasks(timeoutMs: number): Promise<"drained" 
     timer.unref?.();
   });
   try {
-    return await Promise.race([Promise.all([...inFlight]).then(() => "drained" as const), timeout]);
+    const drain = (async () => {
+      while (inFlight.size > 0) await Promise.all([...inFlight]);
+      return "drained" as const;
+    })();
+    return await Promise.race([drain, timeout]);
   } finally {
     clearTimeout(timer);
   }

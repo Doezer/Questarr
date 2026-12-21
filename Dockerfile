@@ -1,4 +1,4 @@
-FROM node:26-alpine@sha256:aadf416b2cdce311a8811ba3f0608a61b77dbf997500e2eafe781b51f6a0b019 AS base
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS base
 WORKDIR /app
 
 RUN apk update && apk upgrade --no-cache && \
@@ -19,7 +19,7 @@ RUN npm run build
 # RARLAB only publishes a prebuilt Linux unrar for x64, so it is built from the pinned,
 # checksummed source release. That gives a native binary on every architecture (arm64
 # included) instead of an x64 binary that cannot run on a Raspberry Pi.
-FROM node:26-alpine@sha256:aadf416b2cdce311a8811ba3f0608a61b77dbf997500e2eafe781b51f6a0b019 AS unrar-build
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS unrar-build
 ARG RARLAB_UNRAR_SRC_VERSION=7.1.2
 ARG RARLAB_UNRAR_SRC_SHA256=143dcacb3a9d9ca0af695adecabe1350b0a3e93d927a065ef8f7cc605ab2d322
 RUN apk add --no-cache curl g++ make && \
@@ -31,7 +31,7 @@ RUN apk add --no-cache curl g++ make && \
     install -Dm755 /tmp/unrar/unrar /out/unrar && \
     /out/unrar > /dev/null
 
-FROM node:26-alpine@sha256:aadf416b2cdce311a8811ba3f0608a61b77dbf997500e2eafe781b51f6a0b019 AS production
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS production
 
 WORKDIR /app
 

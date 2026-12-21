@@ -101,6 +101,14 @@ export interface Wrapped {
 const TOP_GAMES = 5;
 const TOP_LIST = 5;
 
+/** The year to recap by default: the previous one during January, the current one otherwise. */
+export function defaultWrappedYear(now: Date, zone: PlayStatsZone): number {
+  const [year, month] = formatDayNumber(localDayNumber(zone)(now))
+    .split("-")
+    .map((part) => Number.parseInt(part, 10)) as [number, number];
+  return month === 1 ? year - 1 : year;
+}
+
 /** First and last local day of `year`. */
 export function yearBounds(year: number): { from: string; to: string } {
   return { from: `${year}-01-01`, to: `${year}-12-31` };
@@ -164,9 +172,19 @@ export function computeWrapped(input: WrappedInput): Wrapped {
   const { year, now, zone, sessions, games, achievements, grabbedAt } = input;
   const gameById = new Map(games.map((g) => [g.id, g]));
   const stats = computePlayStats(sessions, games, now, zone, yearBounds(year));
+  // Names, genres and platforms come from public games only, ranked before the top-10 cut, so a
+  // private game can neither show up nor push a public one off the list.
+  const publicGames = games.filter((g) => !isPrivateGame(g));
+  const publicIds = new Set(publicGames.map((g) => g.id));
+  const publicStats = computePlayStats(
+    sessions.filter((s) => publicIds.has(s.gameId)),
+    publicGames,
+    now,
+    zone,
+    yearBounds(year)
+  );
 
-  const topGames = stats.topGames
-    .filter((g) => !isPrivateGame(gameById.get(g.gameId)))
+  const topGames = publicStats.topGames
     .slice(0, TOP_GAMES)
     .map((g) => toWrappedGame(gameById.get(g.gameId) as WrappedGameInput, { minutes: g.minutes }));
 
@@ -202,14 +220,18 @@ export function computeWrapped(input: WrappedInput): Wrapped {
 
   const grabbed = grabbedAt.filter((d) => inYear(d, year, zone)).length;
 
-  const genreCount = stats.topGenres.length;
+  const genreCount = publicStats.topGenres.length;
   const toDay = localDayNumber(zone);
   const activeDays = new Set(
     sessionsInRange(sessions, zone, yearBounds(year)).map((s) => toDay(s.startedAt))
   ).size;
 
   const hasData =
-    stats.totalMinutes > 0 || addedGames.length > 0 || completedGames.length > 0 || grabbed > 0;
+    stats.totalMinutes > 0 ||
+    addedGames.length > 0 ||
+    completedGames.length > 0 ||
+    grabbed > 0 ||
+    unlocked.length > 0;
 
   return {
     year,
@@ -224,8 +246,8 @@ export function computeWrapped(input: WrappedInput): Wrapped {
           : null,
       longestStreakDays: stats.longestStreakDays,
       topGames,
-      topGenres: stats.topGenres,
-      topPlatforms: stats.topPlatforms,
+      topGenres: publicStats.topGenres,
+      topPlatforms: publicStats.topPlatforms,
       perMonth,
       busiestMonth,
       favoriteHour: favoriteHourOf(stats.heatmap.perHour),
@@ -241,7 +263,7 @@ export function computeWrapped(input: WrappedInput): Wrapped {
       topRated,
     },
     achievements: {
-      gamesWithUnlocks: unlocked.length,
+      gamesWithUnlocks: new Set(unlocked.map((a) => a.gameId)).size,
       rarest: rarest
         ? { name: rarest.rarestName as string, percent: rarest.rarestPercent as number }
         : null,

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { computeWrapped, pickPlayerType, yearBounds, type WrappedGameInput } from "../wrapped.js";
+import {
+  computeWrapped,
+  defaultWrappedYear,
+  pickPlayerType,
+  yearBounds,
+  type WrappedGameInput,
+} from "../wrapped.js";
 
 const at = (iso: string) => new Date(iso);
 const session = (gameId: string, start: string, minutes: number) => ({
@@ -115,5 +121,49 @@ describe("pickPlayerType", () => {
 describe("yearBounds", () => {
   it("spans the calendar year", () => {
     expect(yearBounds(2026)).toEqual({ from: "2026-01-01", to: "2026-12-31" });
+  });
+});
+
+describe("privacy and defaults", () => {
+  it("ranks public games before the top-10 cut", () => {
+    const many: WrappedGameInput[] = [
+      ...Array.from({ length: 10 }, (_, i) => ({
+        id: `p${i}`,
+        title: `Private ${i}`,
+        hidden: true,
+      })),
+      { id: "pub", title: "Public", genres: ["RPG"] },
+    ];
+    const w = computeWrapped({
+      ...base,
+      games: many,
+      sessions: [
+        ...Array.from({ length: 10 }, (_, i) => session(`p${i}`, "2026-05-01T10:00:00Z", 100 + i)),
+        session("pub", "2026-05-02T10:00:00Z", 10),
+      ],
+    });
+    expect(w.play.topGames.map((g) => g.title)).toEqual(["Public"]);
+    expect(w.play.topGenres.map((g) => g.name)).toEqual(["RPG"]);
+  });
+
+  it("counts achievement-only years and distinct games", () => {
+    const w = computeWrapped({
+      ...base,
+      games: [],
+      sessions: [],
+      achievements: [
+        { gameId: "a", lastUnlockedAt: at("2026-06-01T10:00:00Z") },
+        { gameId: "a", lastUnlockedAt: at("2026-07-01T10:00:00Z") },
+      ],
+    });
+    expect(w.hasData).toBe(true);
+    expect(w.achievements.gamesWithUnlocks).toBe(1);
+  });
+
+  it("defaults to the previous year during January, in the viewer's zone", () => {
+    expect(defaultWrappedYear(at("2027-01-15T12:00:00Z"), "UTC")).toBe(2026);
+    expect(defaultWrappedYear(at("2026-12-31T23:30:00Z"), "UTC")).toBe(2026);
+    expect(defaultWrappedYear(at("2026-12-31T23:30:00Z"), "Pacific/Auckland")).toBe(2026);
+    expect(defaultWrappedYear(at("2026-06-15T12:00:00Z"), "UTC")).toBe(2026);
   });
 });

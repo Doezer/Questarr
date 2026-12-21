@@ -27,7 +27,7 @@ import {
   sessionsInRange,
   type PlayStatsRange,
 } from "../shared/play-stats.js";
-import { computeWrapped } from "../shared/wrapped.js";
+import { computeWrapped, defaultWrappedYear } from "../shared/wrapped.js";
 
 const router = Router();
 
@@ -511,9 +511,34 @@ router.get(
   }
 );
 
+const GRABBED_PAGE_SIZE = 500;
+const GRABBED_MAX_PAGES = 200;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Dates of the user's "grabbed" download events from `year` on. Events come newest first, so it
+ * stops paging once it is past the start of the year (with a day of slack either side for time
+ * zones) instead of loading the whole history.
+ */
+async function grabbedDownloadDates(userId: string, year: number): Promise<Date[]> {
+  const stopBefore = Date.UTC(year, 0, 1) - 2 * DAY_MS;
+  const dates: Date[] = [];
+  for (let page = 0; page < GRABBED_MAX_PAGES; page++) {
+    const { events } = await storage.getDownloadEvents(userId, {
+      eventType: "grabbed",
+      limit: GRABBED_PAGE_SIZE,
+      offset: page * GRABBED_PAGE_SIZE,
+    });
+    for (const e of events) if (e.createdAt) dates.push(e.createdAt);
+    const oldest = events.at(-1)?.createdAt?.getTime();
+    if (events.length < GRABBED_PAGE_SIZE || (oldest !== undefined && oldest < stopBefore)) break;
+  }
+  return dates;
+}
+
 /**
  * "Your year in gaming" recap for one calendar year (defaults to the current year, or the last
- * one during the first days of January). Same time zone parameters as the play-time statistics.
+ * one during January, in the viewer's time zone). Same time zone parameters as the play-time statistics.
  */
 router.get(
   "/api/stats/wrapped",
@@ -530,12 +555,12 @@ router.get(
       const year =
         typeof req.query.year === "string"
           ? Number.parseInt(req.query.year, 10)
-          : now.getUTCFullYear();
-      const [sessions, games, achievements, grabbed] = await Promise.all([
+          : defaultWrappedYear(now, zone);
+      const [sessions, games, achievements, grabbedAt] = await Promise.all([
         storage.getUserPlaySessions(user.id),
         storage.getUserGames(user.id, true),
         storage.getUserAchievementProgress(user.id),
-        storage.getDownloadEvents(user.id, { eventType: "grabbed", limit: 10_000 }),
+        grabbedDownloadDates(user.id, year),
       ]);
       return res.json(
         computeWrapped({
@@ -545,7 +570,7 @@ router.get(
           sessions,
           games,
           achievements,
-          grabbedAt: grabbed.events.flatMap((e) => (e.createdAt ? [e.createdAt] : [])),
+          grabbedAt,
         })
       );
     } catch (error) {

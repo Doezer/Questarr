@@ -821,8 +821,24 @@ function Write-QuestarrPlayQueueFile {
     LastActivity when a game STARTS (GamesEditor.UpdateGameState), so a
     window keyed on it would miss any session longer than the window; this
     map is the stop time the totals hold-back actually relies on.
+
+    Read-QuestarrRecentStopsFile returns that map with the lock-free fallback
+    markers (see Write-QuestarrRecentStopFallback) laid over it, so every
+    reader, the totals hold-back included, sees a marker the hooks could not
+    write under the queue lock.
 #>
 function Read-QuestarrRecentStopsFile {
+    param([Parameter(Mandatory)] [string] $DataDir)
+
+    $map = Read-QuestarrRecentStopsMainFile -DataDir $DataDir
+    $fallbacks = Read-QuestarrRecentStopFallbacks -DataDir $DataDir
+    # A fallback file only exists while it is newer than the map entry for its
+    # game: a successful locked write for that game deletes it.
+    foreach ($k in $fallbacks.Keys) { $map[$k] = $fallbacks[$k] }
+    return $map
+}
+
+function Read-QuestarrRecentStopsMainFile {
     param([Parameter(Mandatory)] [string] $DataDir)
 
     $path = Join-Path $DataDir "recent-stops.json"
@@ -998,11 +1014,133 @@ function Set-QuestarrRecentStop {
         $stops = Read-QuestarrRecentStopsFile -DataDir $DataDir
         $stops[$Key] = $Time
         Write-QuestarrRecentStopsFile -DataDir $DataDir -Map $stops
+        # The map now holds a newer time for this game than any fallback file.
+        Remove-QuestarrRecentStopFallbacks -DataDir $DataDir -Key $Key
         return $true
     }
     finally {
         if ($acquired) { $mutex.ReleaseMutex() }
         $mutex.Dispose()
+    }
+}
+
+<#
+    Lock-free fallback for a per-game marker: one small file per game in
+    recent-stops.pending, written atomically (temp file, then replace) without
+    the queue mutex. Used only when Set-QuestarrRecentStop cannot take the lock
+    or fails, so a lock timeout no longer drops the in-flight marker and the
+    totals hold-back keeps holding the game. Readers lay these files over the
+    map; the next locked write for the game removes its file.
+#>
+function Get-QuestarrRecentStopFallbackDir {
+    param([Parameter(Mandatory)] [string] $DataDir)
+    return (Join-Path $DataDir "recent-stops.pending")
+}
+
+function Write-QuestarrRecentStopFallback {
+    param(
+        [Parameter(Mandatory)] [string] $DataDir,
+        [Parameter(Mandatory)] [string] $Key,
+        [Parameter(Mandatory)] [DateTime] $Time
+    )
+
+    if ($Key.IndexOfAny([System.IO.Path]::GetInvalidFileNameChars()) -ge 0) {
+        throw "game id '$Key' is not usable as a file name"
+    }
+    $dir = Get-QuestarrRecentStopFallbackDir -DataDir $DataDir
+    if (-not (Test-Path $dir)) {
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    }
+    $path = Join-Path $dir "$Key.txt"
+    $temp = Join-Path $dir ("{0}.{1}.tmp" -f $Key, [Guid]::NewGuid().ToString("N"))
+    [System.IO.File]::WriteAllText($temp, $Time.ToUniversalTime().ToString("o"))
+    if (Test-Path $path) {
+        [System.IO.File]::Replace($temp, $path, [NullString]::Value)
+    }
+    else {
+        [System.IO.File]::Move($temp, $path)
+    }
+}
+
+function Read-QuestarrRecentStopFallbacks {
+    param([Parameter(Mandatory)] [string] $DataDir)
+
+    $map = @{}
+    $dir = Get-QuestarrRecentStopFallbackDir -DataDir $DataDir
+    if (-not (Test-Path $dir)) { return $map }
+    foreach ($file in @(Get-ChildItem -Path $dir -Filter "*.txt" -File -ErrorAction SilentlyContinue)) {
+        try {
+            $map[$file.BaseName] = [DateTime]::Parse(
+                [System.IO.File]::ReadAllText($file.FullName).Trim(),
+                [Globalization.CultureInfo]::InvariantCulture,
+                [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal)
+        }
+        catch {
+            # Unreadable or half-written debris; ignore it.
+        }
+    }
+    return $map
+}
+
+<#
+    Deletes fallback files: the one for -Key (superseded by a locked write),
+    and any whose time is outside the hold-back window, or, with -InFlightOnly
+    at startup, any "in flight" marker left by a crash. Best effort.
+#>
+function Remove-QuestarrRecentStopFallbacks {
+    param(
+        [Parameter(Mandatory)] [string] $DataDir,
+        [string] $Key,
+        [switch] $InFlightOnly
+    )
+
+    $dir = Get-QuestarrRecentStopFallbackDir -DataDir $DataDir
+    if (-not (Test-Path $dir)) { return }
+    $cutoff = [DateTime]::UtcNow.AddMinutes(-15)
+    $limit = [DateTime]::UtcNow.AddHours(1)
+    $fallbacks = Read-QuestarrRecentStopFallbacks -DataDir $DataDir
+    foreach ($k in @($fallbacks.Keys)) {
+        $t = ([DateTime]$fallbacks[$k]).ToUniversalTime()
+        $drop = $false
+        if ($InFlightOnly) { $drop = $t -gt $limit }
+        else { $drop = ($k -eq $Key) -or ($t -le $cutoff) }
+        if ($drop) {
+            Remove-Item -LiteralPath (Join-Path $dir "$k.txt") -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+<#
+    Records a per-game marker for the lifecycle hooks: under the queue lock
+    when it can be taken, otherwise in the lock-free fallback file. Never
+    throws. Returns an object with Saved (the marker is on disk), Fallback (it
+    went to the fallback file) and Error (why nothing could be saved).
+#>
+function Save-QuestarrRecentStop {
+    param(
+        [Parameter(Mandatory)] [string] $DataDir,
+        [Parameter(Mandatory)] [string] $Key,
+        [Parameter(Mandatory)] [DateTime] $Time
+    )
+
+    $lockError = "queue lock timed out"
+    try {
+        if (Set-QuestarrRecentStop -DataDir $DataDir -Key $Key -Time $Time) {
+            return [PSCustomObject]@{ Saved = $true; Fallback = $false; Error = $null }
+        }
+    }
+    catch {
+        $lockError = $_.Exception.Message
+    }
+    try {
+        Write-QuestarrRecentStopFallback -DataDir $DataDir -Key $Key -Time $Time
+        return [PSCustomObject]@{ Saved = $true; Fallback = $true; Error = $null }
+    }
+    catch {
+        return [PSCustomObject]@{
+            Saved = $false; Fallback = $false
+            Error = "$lockError; fallback file: $($_.Exception.Message)"
+        }
     }
 }
 
@@ -1013,6 +1151,9 @@ function Set-QuestarrRecentStop {
 #>
 function Clear-QuestarrInFlightStops {
     param([Parameter(Mandatory)] [string] $DataDir)
+
+    # Fallback files need no lock, and no hook is running yet at startup.
+    Remove-QuestarrRecentStopFallbacks -DataDir $DataDir -InFlightOnly
 
     $mutex = Get-QuestarrQueueMutex
     $acquired = $false
@@ -2008,13 +2149,15 @@ function OnGameStarted {
     # Mark the game "in flight" until OnGameStopped replaces the marker with
     # the real stop time: Playnite adds the session to its play-time total
     # before the stop hook runs, so a sync reading the library in that gap
-    # must still see the game as busy.
-    try {
-        [void](Set-QuestarrRecentStop -DataDir $CurrentExtensionDataPath `
-            -Key $eventArgs.Game.Id.ToString() -Time ([DateTime]::UtcNow.AddHours(24)))
+    # must still see the game as busy. Save-QuestarrRecentStop falls back to a
+    # lock-free per-game file when the queue lock is busy, so the hold survives.
+    $saved = Save-QuestarrRecentStop -DataDir $CurrentExtensionDataPath `
+        -Key $eventArgs.Game.Id.ToString() -Time ([DateTime]::UtcNow.AddHours(24))
+    if (-not $saved.Saved) {
+        $__logger.Error("Questarr: could not mark the game in flight: $($saved.Error)")
     }
-    catch {
-        $__logger.Error("Questarr: could not mark the game in flight: $($_.Exception.Message)")
+    elseif ($saved.Fallback) {
+        $__logger.Warn("Questarr: queue lock busy, in-flight marker kept in the fallback file")
     }
 }
 
@@ -2042,13 +2185,12 @@ function OnGameStopped {
     # hold-back has it as early as possible. It relies on it because Playnite only
     # stamps LastActivity when a game starts, so the window must be keyed on
     # a timestamp the extension writes itself.
-    try {
-        if (-not (Set-QuestarrRecentStop -DataDir $CurrentExtensionDataPath -Key $key -Time ([DateTime]::UtcNow))) {
-            $__logger.Error("Questarr: could not take the queue lock to record the stop time")
-        }
+    $saved = Save-QuestarrRecentStop -DataDir $CurrentExtensionDataPath -Key $key -Time ([DateTime]::UtcNow)
+    if (-not $saved.Saved) {
+        $__logger.Error("Questarr: could not record the stop time: $($saved.Error)")
     }
-    catch {
-        $__logger.Error("Questarr: could not record the stop time: $($_.Exception.Message)")
+    elseif ($saved.Fallback) {
+        $__logger.Warn("Questarr: queue lock busy, stop time kept in the fallback file")
     }
 
     # Tracking may have been switched off while the game ran: the launch-time

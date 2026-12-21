@@ -290,8 +290,8 @@ export function buildWrappedCards(data: Wrapped): CardDef[] {
           </p>
           {achievements.rarest && (
             <p className="text-white/90">
-              Rarest on those games: <strong>{achievements.rarest.name}</strong> (
-              {achievements.rarest.percent.toFixed(1)}% of players).
+              Rarest unlocked on those games, all time: <strong>{achievements.rarest.name}</strong>{" "}
+              ({achievements.rarest.percent.toFixed(1)}% of players).
             </p>
           )}
         </>

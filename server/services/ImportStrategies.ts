@@ -268,7 +268,12 @@ async function stagedHardlink(
     await fs.remove(staged).catch(() => undefined);
     if (setAside) {
       await fs.remove(destination).catch(() => undefined);
-      await fs.rename(backup, destination).catch(() => undefined);
+      await fs.rename(backup, destination).catch((restoreError: unknown) => {
+        logger.error(
+          { backup, destination, err: restoreError },
+          "[ImportStrategies] Could not restore the previous destination; it is still at the backup path"
+        );
+      });
     }
     throw error;
   }

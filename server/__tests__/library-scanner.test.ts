@@ -1140,11 +1140,11 @@ describe("library-scanner rebaseGameFiles", () => {
     expect(updated).toBe(2);
     expect(storage.updateGameFilePath).toHaveBeenCalledWith(
       "f1",
-      path.join("/lib/PC/Halo", "disc", "a.iso")
+      path.resolve("/lib/PC/Halo", "disc", "a.iso")
     );
     expect(storage.updateGameFilePath).toHaveBeenCalledWith(
       "f2",
-      path.join("/lib/PC/Halo", "b.iso")
+      path.resolve("/lib/PC/Halo", "b.iso")
     );
     expect(storage.updateGameFilePath).toHaveBeenCalledTimes(2);
   });
@@ -1164,11 +1164,11 @@ describe("library-scanner rebaseGameFiles", () => {
     expect(updated).toBe(2);
     expect(storage.updateGameFilePath).toHaveBeenCalledWith(
       "f1",
-      path.join("/mnt/real/PC/Game", "a.iso")
+      path.resolve("/mnt/real/PC/Game", "a.iso")
     );
     expect(storage.updateGameFilePath).toHaveBeenCalledWith(
       "f2",
-      path.join("/games/PC/Game", "b.iso")
+      path.resolve("/games/PC/Game", "b.iso")
     );
   });
 });

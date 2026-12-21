@@ -30,15 +30,23 @@ describe("buildWrappedCards", () => {
     expect(buildWrappedCards(base).map((c) => c.id)).toEqual(["intro", "summary"]);
   });
 
-  it("gives each card a cover from the games the recap names", () => {
+  it("uses the cover of the game a card is about", () => {
     const game = (id: string) => ({ id, title: id, coverUrl: `https://img/${id}.jpg` });
     const cards = buildWrappedCards({
       ...base,
-      play: { ...base.play, totalMinutes: 60, topGames: [game("a"), game("b")] },
+      play: {
+        ...base.play,
+        totalMinutes: 60,
+        topGames: [game("a"), game("b")],
+        topGenres: [{ name: "RPG", minutes: 1 }],
+      },
+      library: { ...base.library, added: 1, completed: 1, completedGames: [game("c")] },
     });
-    expect(cards.find((c) => c.id === "intro")?.cover).toBe("https://img/a.jpg");
-    expect(cards.find((c) => c.id === "summary")?.cover).toBe("https://img/a.jpg");
-    expect(cards.every((c) => c.cover)).toBe(true);
+    const cover = (id: string) => cards.find((c) => c.id === id)?.cover;
+    expect(cover("intro")).toBe("https://img/a.jpg");
+    expect(cover("summary")).toBe("https://img/a.jpg");
+    expect(cover("taste")).toBe("https://img/b.jpg");
+    expect(cover("library")).toBe("https://img/c.jpg");
   });
 
   it("keeps the plain gradient when no game has a cover", () => {

@@ -127,21 +127,23 @@ function hourLabel(hour: number): string {
   return `${String(hour).padStart(2, "0")}:00`;
 }
 
-/** Distinct covers of games the recap already names, most relevant first. */
-function coverPool(data: Wrapped): string[] {
-  const games = [...data.play.topGames, ...data.library.completedGames, ...data.library.topRated];
-  return [...new Set(games.map((g) => g.coverUrl).filter((u): u is string => !!u))];
+/** The cover for a card: the game it is about when it names one, otherwise the top game's. */
+function coverFor(id: string, data: Wrapped): string | null {
+  const { topGames } = data.play;
+  const top = topGames[0]?.coverUrl ?? null;
+  const own = (url: string | null | undefined) => url ?? top;
+  switch (id) {
+    case "taste":
+      return own(topGames[1]?.coverUrl);
+    case "library":
+      return own(data.library.completedGames[0]?.coverUrl ?? data.library.topRated[0]?.coverUrl);
+    default:
+      return top ?? data.library.completedGames[0]?.coverUrl ?? null;
+  }
 }
 
 export function buildWrappedCards(data: Wrapped): CardDef[] {
-  const cards = buildCardBodies(data);
-  const pool = coverPool(data);
-  if (pool.length === 0) return cards;
-  return cards.map((c, i) => ({
-    ...c,
-    // The intro and summary lead with the top game; the others rotate through the pool.
-    cover: (c.id === "summary" ? pool[0] : pool[i % pool.length]) ?? null,
-  }));
+  return buildCardBodies(data).map((c) => ({ ...c, cover: coverFor(c.id, data) }));
 }
 
 function buildCardBodies(data: Wrapped): CardDef[] {

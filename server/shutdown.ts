@@ -51,7 +51,9 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => P
       await Promise.all(deps.servers.map(closeServer));
       await deps.closeDatabase();
     } catch (err) {
-      deps.log(`Error during shutdown: ${String(err)}`);
+      deps.log(
+        `Error during shutdown: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`
+      );
       code = 1;
     }
     clearTimeout(timer);

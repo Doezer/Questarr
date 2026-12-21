@@ -76,7 +76,30 @@ test.describe("Questarr Wrapped", () => {
       page.getByRole("button", { name: "Save this card as image" }).click(),
     ]);
     const png = readFileSync((await download.path()) ?? "");
-    // PNG header: width at byte 16, height at byte 20. The export is rendered at 2x.
+    // PNG header: height at byte 20. The export is rendered at 2x.
     expect(png.readUInt32BE(20) / 2).toBeGreaterThan(568);
+    // A taller image is not enough: the rows below the first screen must hold text, not just the
+    // card's gradient, so count near-white pixels in the area under the visible height.
+    const bright = await page.evaluate(async (b64) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return 0;
+      ctx.drawImage(img, 0, 0);
+      // Skip the card's bottom padding (80px at 2x) so only the rows themselves count.
+      const top = 568 * 2;
+      const height = img.height - 160 - top;
+      const { data } = ctx.getImageData(0, top, img.width, height);
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if ((data[i] ?? 0) > 235 && (data[i + 1] ?? 0) > 235 && (data[i + 2] ?? 0) > 235) count++;
+      }
+      return count;
+    }, png.toString("base64"));
+    expect(bright).toBeGreaterThan(200);
   });
 });

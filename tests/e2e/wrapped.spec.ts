@@ -103,3 +103,65 @@ test.describe("Questarr Wrapped", () => {
     expect(bright).toBeGreaterThan(200);
   });
 });
+
+test.describe("Questarr Wrapped on a touch screen", () => {
+  test.use({ hasTouch: true, viewport: { width: 667, height: 375 } });
+
+  test("a vertical drag on the tap zones scrolls a dense card without changing it", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const game = (i: number) => ({
+      id: String(i),
+      title: `Game ${i}`,
+      coverUrl: null,
+      minutes: 600 - i,
+    });
+    await page.route("**/api/stats/wrapped*", (route) =>
+      route.fulfill({
+        json: {
+          year: 2026,
+          hasData: true,
+          play: {
+            totalMinutes: 5400,
+            sessionCount: 40,
+            activeDays: 25,
+            longestSession: null,
+            longestStreakDays: 6,
+            topGames: Array.from({ length: 10 }, (_, i) => game(i)),
+            topGenres: [],
+            topPlatforms: [],
+            perMonth: new Array<number>(12).fill(5),
+            busiestMonth: null,
+            favoriteHour: null,
+          },
+          library: { added: 0, completed: 0, completedGames: [], ratedCount: 0, topRated: [] },
+          achievements: { gamesWithUnlocks: 0, rarest: null },
+          playerType: "Finisher",
+        },
+      })
+    );
+    await page.goto("/wrapped");
+    for (let i = 0; i < 2; i++) await page.getByRole("button", { name: "Next card" }).click();
+    const card = page.getByTestId("wrapped-card");
+    await expect(card).toContainText("Your most played");
+    const scroller = card.locator(".overflow-y-auto");
+    expect(await scroller.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(50);
+
+    // Real touch events: drag upwards starting on the right-hand tap zone.
+    const cdp = await page.context().newCDPSession(page);
+    const x = 500;
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y: 280 }],
+    });
+    for (let y = 280; y >= 120; y -= 20) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y }] });
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
+    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(50);
+    await expect(card).toContainText("Your most played");
+    await expect(card).toContainText("Game 9");
+  });
+});

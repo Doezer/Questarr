@@ -382,6 +382,21 @@ export interface IntegrityRunResult {
   cancelled: boolean;
 }
 
+function countFilesPerGame(files: Array<{ gameId: string }>): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const file of files) counts.set(file.gameId, (counts.get(file.gameId) ?? 0) + 1);
+  return counts;
+}
+
+/** Copies the files, least recently checked first (never-checked files lead). */
+function oldestCheckedFirst<T extends { id: string }>(
+  files: T[],
+  previous: Map<string, { checkedAt: Date }>
+): T[] {
+  const checkedAt = (file: T) => previous.get(file.id)?.checkedAt.getTime() ?? 0;
+  return [...files].sort((a, b) => checkedAt(a) - checkedAt(b));
+}
+
 function describeProblem(status: FileIntegrityStatus): string {
   if (status === "corrupt") return "has corrupted files";
   if (status === "incomplete") return "has an incomplete archive";
@@ -430,14 +445,8 @@ export async function runIntegrityCheck(
       getIntegrityThrottleMbPerSecond(),
     ]);
     const previous = new Map(existing.map((row) => [row.gameFileId, row]));
-    const filesPerGame = new Map<string, number>();
-    for (const file of files)
-      filesPerGame.set(file.gameId, (filesPerGame.get(file.gameId) ?? 0) + 1);
-    const queue = [...files].sort(
-      (a, b) =>
-        (previous.get(a.id)?.checkedAt.getTime() ?? 0) -
-        (previous.get(b.id)?.checkedAt.getTime() ?? 0)
-    );
+    const filesPerGame = countFilesPerGame(files);
+    const queue = oldestCheckedFirst(files, previous);
     progress.total = queue.length;
     const context: CheckContext = {
       bytesPerSecond: throttle * 1024 * 1024,

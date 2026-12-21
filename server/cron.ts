@@ -3150,6 +3150,26 @@ function formatAutoSearchCooldownMessage(nextEligibleAt: number): string {
   return `No indexer was queried: every user's Search interval (Settings) has not elapsed yet. The next search is due after ${dueAt} UTC.`;
 }
 
+type XrelLatestRelease = Awaited<ReturnType<typeof xrelClient.getLatestReleases>>["list"][number];
+
+function preprocessXrelReleases(releases: XrelLatestRelease[]) {
+  return releases.map((rel) => {
+    const extTitleNorm = rel.ext_info?.title ? normalizeTitle(rel.ext_info.title) : null;
+    const dirNorm = normalizeTitle(cleanReleaseName(rel.dirname));
+    const extRegex =
+      extTitleNorm && extTitleNorm.length >= 5
+        ? new RegExp(`\\b${extTitleNorm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i")
+        : null;
+    return {
+      rel,
+      extTitleNorm,
+      dirNorm,
+      dirLower: rel.dirname.toLowerCase().replace(/[._-]/g, " "),
+      extRegex,
+    };
+  });
+}
+
 export async function checkXrelReleases() {
   igdbLogger.debug("Checking xREL.to for wanted games...");
 
@@ -3171,22 +3191,7 @@ export async function checkXrelReleases() {
     }
 
     // ⚡ Bolt: Pre-process releases once to avoid redundant normalization in the nested loop
-    const processedReleases = latestReleases.map((rel) => {
-      const extTitleNorm = rel.ext_info?.title ? normalizeTitle(rel.ext_info.title) : null;
-      const dirCleaned = cleanReleaseName(rel.dirname);
-      const dirNorm = normalizeTitle(dirCleaned);
-      const extRegex =
-        extTitleNorm && extTitleNorm.length >= 5
-          ? new RegExp(`\\b${extTitleNorm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i")
-          : null;
-      return {
-        rel,
-        extTitleNorm,
-        dirNorm,
-        dirLower: rel.dirname.toLowerCase().replace(/[._-]/g, " "),
-        extRegex,
-      };
-    });
+    const processedReleases = preprocessXrelReleases(latestReleases);
     const allGames = await storage.getAllGames();
     const wantedGames = allGames
       .filter((g) => g.userId && g.status === "wanted" && !g.hidden)

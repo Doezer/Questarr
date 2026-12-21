@@ -460,6 +460,31 @@ async function assertDestinationOutsideSource(source: string, destination: strin
   }
 }
 
+// The update/ or dlc/ folder of an add-on merge must be a real folder: a link there would lead
+// the files outside the library.
+async function assertRealFolderOrMissing(destination: string): Promise<void> {
+  const existing = await fs.lstat(destination).catch(() => undefined);
+  if (existing && (existing.isSymbolicLink() || !existing.isDirectory())) {
+    throw new Error(`Refusing to merge into a link or a file: ${destination}`);
+  }
+}
+
+// Throws on the first destination that exists and is not our own earlier placement; returns the
+// destinations that are (links from an interrupted run).
+async function collectStaleLinks(
+  planned: Array<{ srcFile: string; destFile: string }>
+): Promise<string[]> {
+  const staleLinks: string[] = [];
+  for (const { srcFile, destFile } of planned) {
+    if (!(await fs.pathExists(destFile))) continue;
+    if (!(await isAlreadyPlacedFrom(srcFile, destFile))) {
+      throw new Error(`Destination already exists, refusing to overwrite: ${destFile}`);
+    }
+    staleLinks.push(destFile);
+  }
+  return staleLinks;
+}
+
 // Hardlinks can't target a directory as one call, and excluding specific
 // files (e.g. a raw archive whose contents were already extracted straight
 // to the destination) requires acting per-file rather than on the
@@ -473,17 +498,8 @@ async function transferDirectoryPerFile(
   mergeIntoExisting?: boolean
 ): Promise<TransferMode> {
   const cleanupOnFailure = !!guardRoot || !!mergeIntoExisting;
-  if (guardRoot) {
-    // The update/ or dlc/ folder of an add-on merge must be a real folder: a link there would
-    // lead the files outside the library.
-    const existing = await fs.lstat(destination).catch(() => undefined);
-    if (existing && (existing.isSymbolicLink() || !existing.isDirectory())) {
-      throw new Error(`Refusing to merge into a link or a file: ${destination}`);
-    }
-  }
-  if (mergeIntoExisting) {
-    await assertDestinationOutsideSource(source, destination);
-  }
+  if (guardRoot) await assertRealFolderOrMissing(destination);
+  if (mergeIntoExisting) await assertDestinationOutsideSource(source, destination);
   const relFiles = await walkRelative(source);
   const plannedTransfers = relFiles
     .map((rel) => ({
@@ -499,15 +515,7 @@ async function transferDirectoryPerFile(
   // silently replace an extracted file with an unrelated loose one of the same name.
   // Validate every entry before removing anything, so a refused merge leaves the
   // destination untouched.
-  const staleLinks: string[] = [];
-  for (const { srcFile, destFile } of plannedTransfers) {
-    if (await fs.pathExists(destFile)) {
-      if (!(await isAlreadyPlacedFrom(srcFile, destFile))) {
-        throw new Error(`Destination already exists, refusing to overwrite: ${destFile}`);
-      }
-      staleLinks.push(destFile);
-    }
-  }
+  const staleLinks = await collectStaleLinks(plannedTransfers);
   // A link to the source from an interrupted run: drop it so a copy or move retry
   // doesn't see source and destination as the same file.
   for (const destFile of staleLinks) {

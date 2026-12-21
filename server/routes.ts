@@ -688,8 +688,8 @@ async function validateSslCertificatePair(
   if (!newCertPath || !newKeyPath) {
     // Paths missing from the body are looked up in the current config.
     const current = configLoader.getSslConfig();
-    effectiveCert = newCertPath ? newCertPath : current.certPath;
-    effectiveKey = newKeyPath ? newKeyPath : current.keyPath;
+    effectiveCert = newCertPath || current.certPath;
+    effectiveKey = newKeyPath || current.keyPath;
     if (!effectiveCert || !effectiveKey) {
       return { status: 400, error: "Certificate and key paths are required to enable SSL" };
     }

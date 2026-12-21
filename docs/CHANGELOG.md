@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Hardlink only**: a new option under Settings → Import (Hardlink mode) that makes a file that cannot be hardlinked fail the import, instead of being copied. The links the attempt made are removed and the source stays in place, so you can fix your mounts and retry. (#1564)
+
 ## [1.7.2] - 2026-12-16
 
 ### Fixed

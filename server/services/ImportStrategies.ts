@@ -122,7 +122,8 @@ export interface ImportStrategy {
   executeImport(
     review: ImportReview,
     transferMode: TransferMode,
-    excludePaths?: Set<string>
+    excludePaths?: Set<string>,
+    hardlinkOnly?: boolean
   ): Promise<ImportResult>;
 }
 
@@ -212,7 +213,8 @@ async function withHardlinkFallback(
   source: string,
   destination: string,
   attemptHardlink: () => Promise<void>,
-  cleanup?: () => Promise<void>
+  cleanup?: () => Promise<void>,
+  hardlinkOnly?: boolean
 ): Promise<"hardlink" | "copy"> {
   if (await fs.pathExists(destination)) {
     await fs.remove(destination);
@@ -222,6 +224,11 @@ async function withHardlinkFallback(
     return "hardlink";
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
+    if (hardlinkOnly) {
+      // Hardlink only: nothing is copied, and what was linked before the failure is removed.
+      if (cleanup) await cleanup();
+      throw hardlinkOnlyError(error, source);
+    }
     if (!isHardlinkFallbackErrno(code)) throw error;
     logger.warn(
       { source, destination, code },
@@ -235,9 +242,29 @@ async function withHardlinkFallback(
 
 async function linkOrCopyFallback(
   source: string,
-  destination: string
+  destination: string,
+  hardlinkOnly?: boolean
 ): Promise<"hardlink" | "copy"> {
-  return withHardlinkFallback(source, destination, () => fs.link(source, destination));
+  return withHardlinkFallback(
+    source,
+    destination,
+    () => fs.link(source, destination),
+    undefined,
+    hardlinkOnly
+  );
+}
+
+/** The error of a failed link in "Hardlink only" mode, which never falls back to a copy. */
+function hardlinkOnlyError(cause: unknown, source: string): Error {
+  const code = (cause as NodeJS.ErrnoException).code ?? "unknown error";
+  const hint =
+    code === "EXDEV"
+      ? "the download folder and the library are on different filesystems or mounts; mount one parent folder that contains both"
+      : "check that the library filesystem supports hardlinks and that Questarr can write there";
+  return new Error(
+    `Hardlink only: could not link ${source} (${code}); ${hint}. Nothing was copied and the source was left in place.`,
+    { cause }
+  );
 }
 
 // Linux's link(2) always rejects a directory target with EPERM — hard links
@@ -269,7 +296,8 @@ function isPathContainedIn(candidate: string, root: string): boolean {
 
 async function transferDirectoryHardlink(
   source: string,
-  destination: string
+  destination: string,
+  hardlinkOnly?: boolean
 ): Promise<TransferMode> {
   // withHardlinkFallback removes destination before linking — if destination is an
   // ancestor of source, that removal deletes source (and anything else already under
@@ -292,7 +320,8 @@ async function transferDirectoryHardlink(
     source,
     destination,
     () => hardlinkTree(source, destination),
-    () => fs.remove(destination).catch(() => undefined)
+    () => fs.remove(destination).catch(() => undefined),
+    hardlinkOnly
   );
 }
 
@@ -301,11 +330,14 @@ async function transferSingleFile(
   destination: string,
   mode: TransferMode,
   root: string,
-  guardRoot?: string
+  guardRoot?: string,
+  hardlinkOnly?: boolean
 ): Promise<TransferMode> {
   await ensureParentDir(destination, root);
 
-  if (guardRoot) return transferSingleFileExclusive(source, destination, mode, guardRoot);
+  if (guardRoot) {
+    return transferSingleFileExclusive(source, destination, mode, guardRoot, hardlinkOnly);
+  }
 
   if (mode === "move") {
     await fs.move(source, destination, { overwrite: true });
@@ -323,7 +355,7 @@ async function transferSingleFile(
     return "symlink";
   }
 
-  return linkOrCopyFallback(source, destination);
+  return linkOrCopyFallback(source, destination, hardlinkOnly);
 }
 
 /**
@@ -357,7 +389,8 @@ async function transferSingleFileExclusive(
   source: string,
   destination: string,
   mode: TransferMode,
-  guardRoot: string
+  guardRoot: string,
+  hardlinkOnly?: boolean
 ): Promise<TransferMode> {
   // Written inline, nesting every filesystem call, so the destination is checked against the
   // game folder right where it is used (same shape as assertWithinRoots in path-security.ts).
@@ -377,6 +410,7 @@ async function transferSingleFileExclusive(
         linked = true;
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === "EEXIST") throw err;
+        if (mode === "hardlink" && hardlinkOnly) throw hardlinkOnlyError(err, source);
         // another device or a filesystem without links: copy instead, still without replacing
       }
       if (linked) {
@@ -495,9 +529,10 @@ async function transferDirectoryPerFile(
   mode: TransferMode,
   excludePaths: Set<string>,
   guardRoot?: string,
-  mergeIntoExisting?: boolean
+  mergeIntoExisting?: boolean,
+  hardlinkOnly?: boolean
 ): Promise<TransferMode> {
-  const cleanupOnFailure = !!guardRoot || !!mergeIntoExisting;
+  const cleanupOnFailure = !!guardRoot || !!mergeIntoExisting || !!hardlinkOnly;
   if (guardRoot) await assertRealFolderOrMissing(destination);
   if (mergeIntoExisting) await assertDestinationOutsideSource(source, destination);
   const relFiles = await walkRelative(source);
@@ -528,7 +563,14 @@ async function transferDirectoryPerFile(
   const placedNow: string[] = [];
   try {
     for (const { srcFile, destFile } of plannedTransfers) {
-      const entryMode = await transferSingleFile(srcFile, destFile, mode, destination, guardRoot);
+      const entryMode = await transferSingleFile(
+        srcFile,
+        destFile,
+        mode,
+        destination,
+        guardRoot,
+        hardlinkOnly
+      );
       placedNow.push(destFile);
       if (mode === "hardlink" && entryMode === "copy") usedCopyFallback = true;
       transferredAny = true;
@@ -568,7 +610,8 @@ async function transferFile(
   mode: TransferMode,
   excludePaths?: Set<string>,
   addonRoot?: string,
-  mergeIntoExisting?: boolean
+  mergeIntoExisting?: boolean,
+  hardlinkOnly?: boolean
 ): Promise<TransferMode> {
   if (path.resolve(source) === path.resolve(destination)) {
     return mode;
@@ -591,12 +634,13 @@ async function transferFile(
       mode,
       excludePaths ?? new Set(),
       addonRoot,
-      mergeIntoExisting
+      mergeIntoExisting,
+      hardlinkOnly
     );
   }
 
   if (mode === "hardlink" && stats.isDirectory()) {
-    return transferDirectoryHardlink(source, destination);
+    return transferDirectoryHardlink(source, destination, hardlinkOnly);
   }
 
   if (addonRoot) {
@@ -608,7 +652,14 @@ async function transferFile(
     }
   }
 
-  return transferSingleFile(source, destination, mode, path.dirname(destination), addonRoot);
+  return transferSingleFile(
+    source,
+    destination,
+    mode,
+    path.dirname(destination),
+    addonRoot,
+    hardlinkOnly
+  );
 }
 
 export async function gatherFiles(rootPath: string, options: WalkOptions = {}): Promise<string[]> {
@@ -916,8 +967,11 @@ export class PCImportStrategy implements ImportStrategy {
   async executeImport(
     review: ImportReview,
     transferMode: TransferMode,
-    excludePaths?: Set<string>
+    excludePaths?: Set<string>,
+    hardlinkOnly?: boolean
   ): Promise<ImportResult> {
+    // Only the Hardlink mode has a copy fallback to switch off.
+    const strictLinks = transferMode === "hardlink" && hardlinkOnly === true;
     // Checked once here rather than in transferFile/gatherFiles individually: the
     // categorized branch below calls transferSingleFile directly (bypassing
     // transferFile's own checks), so a single guard at this shared entry point is what
@@ -1000,17 +1054,27 @@ export class PCImportStrategy implements ImportStrategy {
         }
       }
 
-      for (const { entry, sourceFile, destinationFile } of plannedTransfers) {
-        const entryMode = await transferSingleFile(
-          sourceFile,
-          destinationFile,
-          transferMode,
-          review.proposedPath
-        );
-        filesPlaced.push(destinationFile);
-        if (entryMode !== transferMode) {
-          conflictsResolved.push(`${entry.name} (mode fallback: ${entryMode})`);
+      try {
+        for (const { entry, sourceFile, destinationFile } of plannedTransfers) {
+          const entryMode = await transferSingleFile(
+            sourceFile,
+            destinationFile,
+            transferMode,
+            review.proposedPath,
+            undefined,
+            strictLinks
+          );
+          filesPlaced.push(destinationFile);
+          if (entryMode !== transferMode) {
+            conflictsResolved.push(`${entry.name} (mode fallback: ${entryMode})`);
+          }
         }
+      } catch (err) {
+        // Hardlink only: the links made by this attempt go, so the retry starts clean.
+        if (strictLinks) {
+          await Promise.all(filesPlaced.map((file) => fs.remove(file).catch(() => undefined)));
+        }
+        throw err;
       }
 
       const resolvedSource = path.resolve(review.originalPath);
@@ -1069,7 +1133,8 @@ export class PCImportStrategy implements ImportStrategy {
       transferMode,
       excludePaths,
       review.addonGameFolder,
-      mergeIntoExisting
+      mergeIntoExisting,
+      strictLinks
     );
     const filesPlaced = await gatherFiles(review.proposedPath, { skipExtractStaging: true });
     return {

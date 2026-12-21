@@ -1422,6 +1422,7 @@ describe("Import And Mapping Helpers", () => {
       upgradeReplaceMode: "off",
       folderForSingleFiles: true,
       addonSubfolders: false,
+      hardlinkOnly: false,
     });
   });
 

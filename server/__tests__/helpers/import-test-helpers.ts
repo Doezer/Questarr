@@ -73,6 +73,7 @@ export function makeImportConfig(overrides: Partial<ImportConfig> = {}): ImportC
     upgradeReplaceMode: "off",
     folderForSingleFiles: false,
     addonSubfolders: false,
+    hardlinkOnly: false,
     ...overrides,
   };
 }

@@ -22,6 +22,8 @@ import { formatMinutes } from "@/lib/play-time";
 
 /** How long each story card stays up before the next one slides in. */
 const STORY_MS = 7000;
+/** A press longer than this is a hold-to-pause, not a tap. */
+const HOLD_MS = 250;
 
 const MONTHS = [
   "January",
@@ -344,6 +346,7 @@ export default function WrappedPage() {
   const [saving, setSaving] = useState(false);
   const [paused, setPaused] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
+  const pressStart = useRef<number | null>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
 
   const { data, isLoading, isError } = useQuery<Wrapped>({
@@ -422,6 +425,27 @@ export default function WrappedPage() {
     typeof window !== "undefined" &&
     !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
+  // Only the tap zones pause the story, and a press held past a tap just resumes on release
+  // instead of also jumping to another card. Keyboard activation has no press and always counts.
+  const releasePress = () => setPaused(false);
+  const zoneHandlers = (delta: number) => ({
+    onPointerDown: () => {
+      pressStart.current = Date.now();
+      setPaused(true);
+    },
+    onPointerUp: releasePress,
+    onPointerCancel: () => {
+      pressStart.current = null;
+      releasePress();
+    },
+    onPointerLeave: releasePress,
+    onClick: () => {
+      const held = pressStart.current !== null && Date.now() - pressStart.current > HOLD_MS;
+      pressStart.current = null;
+      if (!held) go(delta);
+    },
+  });
+
   const yearPicker = (
     <>
       <label htmlFor="wrapped-year" className="sr-only">
@@ -458,10 +482,6 @@ export default function WrappedPage() {
             touchStart.current = t ? { x: t.clientX, y: t.clientY } : null;
           }}
           onTouchEnd={onTouchEnd}
-          onPointerDown={() => setPaused(true)}
-          onPointerUp={() => setPaused(false)}
-          onPointerCancel={() => setPaused(false)}
-          onPointerLeave={() => setPaused(false)}
         >
           <div
             ref={cardRef}
@@ -476,13 +496,13 @@ export default function WrappedPage() {
           <button
             type="button"
             aria-label="Previous card"
-            onClick={() => go(-1)}
+            {...zoneHandlers(-1)}
             className="absolute bottom-20 left-0 top-24 z-10 w-1/3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
           />
           <button
             type="button"
             aria-label="Next card"
-            onClick={() => go(1)}
+            {...zoneHandlers(1)}
             className="absolute bottom-20 right-0 top-24 z-10 w-2/3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
           />
 

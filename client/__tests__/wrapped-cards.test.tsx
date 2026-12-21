@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Wrapped } from "@shared/wrapped";
 import { buildWrappedCards, defaultWrappedYear } from "@/pages/wrapped";
 
@@ -89,5 +89,47 @@ describe("WrappedPage empty state", () => {
     );
     expect(await screen.findByText(/not stored per year/i)).toBeTruthy();
     vi.doUnmock("@/lib/queryClient");
+  });
+});
+
+describe("WrappedPage story controls", () => {
+  afterEach(() => cleanup());
+
+  const renderPage = async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/queryClient", () => ({
+      apiRequest: vi.fn().mockResolvedValue({ json: async () => base }),
+    }));
+    vi.doMock("@/hooks/use-viewer-zone", () => ({ useViewerZone: () => ({ search: "tz=0" }) }));
+    vi.doMock("@/lib/auth", () => ({ useAuth: () => ({ user: { id: "u1", username: "u" } }) }));
+    vi.doMock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
+    const { default: WrappedPage } = await import("@/pages/wrapped");
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <WrappedPage />
+      </QueryClientProvider>
+    );
+    return screen.findByRole("button", { name: "Next card" });
+  };
+
+  it("a quick tap on the right zone goes to the next card", async () => {
+    const next = await renderPage();
+    fireEvent.pointerDown(next);
+    fireEvent.pointerUp(next);
+    fireEvent.click(next);
+    expect(await screen.findByLabelText(/card 2 of 2/)).toBeTruthy();
+  });
+
+  it("releasing a long press only resumes and keeps the card", async () => {
+    const next = await renderPage();
+    const now = Date.now();
+    const spy = vi.spyOn(Date, "now").mockReturnValue(now);
+    fireEvent.pointerDown(next);
+    spy.mockReturnValue(now + 600);
+    fireEvent.pointerUp(next);
+    fireEvent.click(next);
+    spy.mockRestore();
+    expect(screen.getByLabelText(/card 1 of 2/)).toBeTruthy();
   });
 });

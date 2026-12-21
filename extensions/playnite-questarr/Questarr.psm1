@@ -822,20 +822,53 @@ function Write-QuestarrPlayQueueFile {
     window keyed on it would miss any session longer than the window; this
     map is the stop time the totals hold-back actually relies on.
 
-    Read-QuestarrRecentStopsFile returns that map with the lock-free fallback
-    markers (see Write-QuestarrRecentStopFallback) laid over it, so every
-    reader, the totals hold-back included, sees a marker the hooks could not
-    write under the queue lock.
+    Read-QuestarrRecentStopsFile returns that map merged with the lock-free
+    fallback markers (see Write-QuestarrRecentStopFallback), so every reader,
+    the totals hold-back included, sees a marker the hooks could not write
+    under the queue lock.
 #>
 function Read-QuestarrRecentStopsFile {
     param([Parameter(Mandatory)] [string] $DataDir)
 
-    $map = Read-QuestarrRecentStopsMainFile -DataDir $DataDir
+    # Fallbacks FIRST: a locked write updates the main file before it deletes
+    # the fallback it folded, so a fallback missed here is already in the map.
     $fallbacks = Read-QuestarrRecentStopFallbacks -DataDir $DataDir
-    # A fallback file only exists while it is newer than the map entry for its
-    # game: a successful locked write for that game deletes it.
-    foreach ($k in $fallbacks.Keys) { $map[$k] = $fallbacks[$k] }
-    return $map
+    $map = Read-QuestarrRecentStopsMainFile -DataDir $DataDir
+    return (Merge-QuestarrRecentStops -Map $map -Fallbacks $fallbacks)
+}
+
+<#
+    When a marker was recorded. An in-flight marker is written 24 hours ahead
+    of the launch, and a real stop time is never in the future, so a value
+    past now is an in-flight marker set 24 hours before it.
+#>
+function Get-QuestarrStopEventTime {
+    param([Parameter(Mandatory)] [DateTime] $Time)
+
+    $t = $Time.ToUniversalTime()
+    if ($t -gt [DateTime]::UtcNow.AddMinutes(5)) { return $t.AddHours(-24) }
+    return $t
+}
+
+<#
+    Merges per-game markers, keeping for each game the one recorded LAST: a
+    stop time beats the in-flight marker of its own launch, and the in-flight
+    marker of a new launch beats an earlier stop time, whichever file holds
+    which. Fallback files are written without the lock, so neither side can
+    be assumed newer.
+#>
+function Merge-QuestarrRecentStops {
+    param($Map, $Fallbacks)
+
+    $merged = @{}
+    foreach ($k in $Map.Keys) { $merged[$k] = $Map[$k] }
+    foreach ($k in $Fallbacks.Keys) {
+        if (-not $merged.ContainsKey($k) -or
+            (Get-QuestarrStopEventTime $Fallbacks[$k]) -ge (Get-QuestarrStopEventTime $merged[$k])) {
+            $merged[$k] = $Fallbacks[$k]
+        }
+    }
+    return $merged
 }
 
 function Read-QuestarrRecentStopsMainFile {
@@ -1011,11 +1044,18 @@ function Set-QuestarrRecentStop {
     try {
         $acquired = Wait-QuestarrQueueMutex $mutex
         if (-not $acquired) { return $false }
-        $stops = Read-QuestarrRecentStopsFile -DataDir $DataDir
-        $stops[$Key] = $Time
+        # Fold any fallback markers into the map while the lock is held, then
+        # delete exactly the files that were folded.
+        $fallbacks = Read-QuestarrRecentStopFallbacks -DataDir $DataDir
+        $stops = Merge-QuestarrRecentStops `
+            -Map (Read-QuestarrRecentStopsMainFile -DataDir $DataDir) -Fallbacks $fallbacks
+        # A hook delayed past a later marker for the same game must not undo it.
+        if (-not $stops.ContainsKey($Key) -or
+            (Get-QuestarrStopEventTime $Time) -ge (Get-QuestarrStopEventTime $stops[$Key])) {
+            $stops[$Key] = $Time
+        }
         Write-QuestarrRecentStopsFile -DataDir $DataDir -Map $stops
-        # The map now holds a newer time for this game than any fallback file.
-        Remove-QuestarrRecentStopFallbacks -DataDir $DataDir -Key $Key
+        Remove-QuestarrRecentStopFallbacks -DataDir $DataDir -Folded $fallbacks
         return $true
     }
     finally {
@@ -1029,8 +1069,9 @@ function Set-QuestarrRecentStop {
     recent-stops.pending, written atomically (temp file, then replace) without
     the queue mutex. Used only when Set-QuestarrRecentStop cannot take the lock
     or fails, so a lock timeout no longer drops the in-flight marker and the
-    totals hold-back keeps holding the game. Readers lay these files over the
-    map; the next locked write for the game removes its file.
+    totals hold-back keeps holding the game. Readers merge these files with
+    the map; the next locked write of any game folds them into the map and
+    deletes them.
 #>
 function Get-QuestarrRecentStopFallbackDir {
     param([Parameter(Mandatory)] [string] $DataDir)
@@ -1053,12 +1094,36 @@ function Write-QuestarrRecentStopFallback {
     }
     $path = Join-Path $dir "$Key.txt"
     $temp = Join-Path $dir ("{0}.{1}.tmp" -f $Key, [Guid]::NewGuid().ToString("N"))
-    [System.IO.File]::WriteAllText($temp, $Time.ToUniversalTime().ToString("o"))
-    if (Test-Path $path) {
-        [System.IO.File]::Replace($temp, $path, [NullString]::Value)
+    try {
+        [System.IO.File]::WriteAllText($temp, $Time.ToUniversalTime().ToString("o"))
+        # The target can appear or vanish at any moment (a locked write deletes
+        # folded files, another fallback writer may publish first), so no
+        # existence check is trusted: Replace when it exists, Move when it does
+        # not. When the target changed in between, or another writer holds it
+        # for a moment, retry briefly.
+        $attempt = 0
+        while ($true) {
+            $attempt++
+            try {
+                try {
+                    [System.IO.File]::Replace($temp, $path, [NullString]::Value)
+                }
+                catch [System.IO.FileNotFoundException] {
+                    [System.IO.File]::Move($temp, $path)
+                }
+                break
+            }
+            catch [System.IO.IOException], [System.UnauthorizedAccessException] {
+                if ($attempt -ge 5) { throw }
+                Start-Sleep -Milliseconds (20 * $attempt)
+            }
+        }
     }
-    else {
-        [System.IO.File]::Move($temp, $path)
+    finally {
+        # Never leave the temp file behind, whatever failed.
+        if (Test-Path -LiteralPath $temp) {
+            Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 
@@ -1083,29 +1148,33 @@ function Read-QuestarrRecentStopFallbacks {
 }
 
 <#
-    Deletes fallback files: the one for -Key (superseded by a locked write),
-    and any whose time is outside the hold-back window, or, with -InFlightOnly
-    at startup, any "in flight" marker left by a crash. Best effort.
+    Deletes the fallback files whose markers were just folded into the map
+    (-Folded, as read before the fold). Called under the queue lock. A file a
+    hook rewrote since then holds a different value and is kept, so its newer
+    marker is not lost. Best effort.
 #>
 function Remove-QuestarrRecentStopFallbacks {
     param(
         [Parameter(Mandatory)] [string] $DataDir,
-        [string] $Key,
-        [switch] $InFlightOnly
+        $Folded
     )
 
+    if ($null -eq $Folded -or $Folded.Count -eq 0) { return }
     $dir = Get-QuestarrRecentStopFallbackDir -DataDir $DataDir
-    if (-not (Test-Path $dir)) { return }
-    $cutoff = [DateTime]::UtcNow.AddMinutes(-15)
-    $limit = [DateTime]::UtcNow.AddHours(1)
-    $fallbacks = Read-QuestarrRecentStopFallbacks -DataDir $DataDir
-    foreach ($k in @($fallbacks.Keys)) {
-        $t = ([DateTime]$fallbacks[$k]).ToUniversalTime()
-        $drop = $false
-        if ($InFlightOnly) { $drop = $t -gt $limit }
-        else { $drop = ($k -eq $Key) -or ($t -le $cutoff) }
-        if ($drop) {
-            Remove-Item -LiteralPath (Join-Path $dir "$k.txt") -Force -ErrorAction SilentlyContinue
+    foreach ($k in @($Folded.Keys)) {
+        # Re-read each file right before deleting it. The writer takes no lock,
+        # so this narrows the window rather than closing it; a file left behind
+        # is harmless, because markers merge by when they were recorded.
+        $path = Join-Path $dir "$k.txt"
+        try {
+            $now = [DateTime]::Parse(
+                [System.IO.File]::ReadAllText($path).Trim(),
+                [Globalization.CultureInfo]::InvariantCulture,
+                [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal)
+        }
+        catch { continue }
+        if ($now -eq $Folded[$k]) {
+            Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
         }
     }
 }
@@ -1152,22 +1221,30 @@ function Save-QuestarrRecentStop {
 function Clear-QuestarrInFlightStops {
     param([Parameter(Mandatory)] [string] $DataDir)
 
-    # Fallback files need no lock, and no hook is running yet at startup.
-    Remove-QuestarrRecentStopFallbacks -DataDir $DataDir -InFlightOnly
-
     $mutex = Get-QuestarrQueueMutex
     $acquired = $false
     try {
         $acquired = Wait-QuestarrQueueMutex $mutex
         if (-not $acquired) { return }
-        $stops = Read-QuestarrRecentStopsFile -DataDir $DataDir
+        # Fold the fallback files in first: a fallback stop time must replace
+        # the in-flight marker of its launch before in-flight markers go.
+        $fallbacks = Read-QuestarrRecentStopFallbacks -DataDir $DataDir
+        $main = Read-QuestarrRecentStopsMainFile -DataDir $DataDir
+        $stops = Merge-QuestarrRecentStops -Map $main -Fallbacks $fallbacks
         $limit = [DateTime]::UtcNow.AddHours(1)
         $keep = @{}
         foreach ($k in $stops.Keys) {
             if (([DateTime]$stops[$k]).ToUniversalTime() -le $limit) { $keep[$k] = $stops[$k] }
         }
-        if ($keep.Count -ne $stops.Count) {
+        if ($keep.Count -ne $main.Count -or $fallbacks.Count -gt 0) {
             Write-QuestarrRecentStopsFile -DataDir $DataDir -Map $keep
+        }
+        Remove-QuestarrRecentStopFallbacks -DataDir $DataDir -Folded $fallbacks
+        # Temp files of a fallback write cut short by a crash or process exit.
+        $dir = Get-QuestarrRecentStopFallbackDir -DataDir $DataDir
+        if (Test-Path $dir) {
+            Get-ChildItem -Path $dir -Filter "*.tmp" -File -ErrorAction SilentlyContinue |
+                Remove-Item -Force -ErrorAction SilentlyContinue
         }
     }
     finally {

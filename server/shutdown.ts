@@ -32,6 +32,12 @@ function closeServer(server: Server): Promise<void> {
  */
 export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => Promise<void> {
   let started = false;
+  let exited = false;
+  const exitOnce = (code: number): void => {
+    if (exited) return;
+    exited = true;
+    deps.exit(code);
+  };
 
   // Node's closeAllConnections() skips upgraded sockets (WebSockets), so track them here
   // to be able to drop them when the grace period for in-flight work ends.
@@ -61,12 +67,14 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => P
     started = true;
     deps.log(`Received ${signal}, shutting down gracefully`);
 
+    let deadlineHit = false;
     const timer = setTimeout(() => {
+      deadlineHit = true;
       deps.log("Graceful shutdown timed out, forcing exit");
       // Still release the database (a Postgres pool in particular) before giving up.
       const dbTimer = new Promise((resolve) => setTimeout(resolve, 1000).unref?.());
       void Promise.race([closeDatabaseOnce().catch(() => undefined), dbTimer]).finally(() =>
-        deps.exit(1)
+        exitOnce(1)
       );
     }, deps.timeoutMs ?? SHUTDOWN_TIMEOUT_MS);
     timer.unref?.();
@@ -96,7 +104,9 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => P
       code = 1;
     }
     clearTimeout(grace);
+    // If the deadline already fired, its own exit(1) path owns the status; never report success.
+    if (deadlineHit) code = 1;
     clearTimeout(timer);
-    deps.exit(code);
+    exitOnce(code);
   };
 }

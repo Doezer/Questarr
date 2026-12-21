@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import { createShutdownHandler } from "../shutdown.js";
 
@@ -49,6 +50,37 @@ describe("createShutdownHandler", () => {
       void createShutdownHandler({ ...deps, timeoutMs: 50 })("SIGTERM");
       await vi.advanceTimersByTimeAsync(1100);
       expect(deps.exit).toHaveBeenCalledWith(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("still exits 1 when the database closes after the deadline fired", async () => {
+    vi.useFakeTimers();
+    try {
+      const { deps } = makeDeps();
+      deps.closeDatabase.mockReturnValue(new Promise<void>((r) => setTimeout(r, 500)));
+      void createShutdownHandler({ ...deps, timeoutMs: 50 })("SIGTERM");
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(deps.exit).toHaveBeenCalledTimes(1);
+      expect(deps.exit).toHaveBeenCalledWith(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("destroys upgraded sockets after the grace period, including late ones", async () => {
+    vi.useFakeTimers();
+    try {
+      const { deps, server } = makeDeps();
+      deps.closeSocketIO.mockReturnValue(new Promise(() => {}));
+      void createShutdownHandler({ ...deps, timeoutMs: 20000 })("SIGTERM");
+      const early = new PassThrough();
+      const late = new PassThrough();
+      server.emit("upgrade", {}, early);
+      await vi.advanceTimersByTimeAsync(3100);
+      expect(early.destroyed).toBe(true);
+      server.emit("upgrade", {}, late);
+      expect(late.destroyed).toBe(true);
     } finally {
       vi.useRealTimers();
     }

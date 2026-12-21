@@ -244,8 +244,8 @@ void (async () => {
       exit: (code) => process.exit(code),
       log,
     });
-    process.once("SIGTERM", () => void shutdown("SIGTERM"));
-    process.once("SIGINT", () => void shutdown("SIGINT"));
+    process.on("SIGTERM", () => void shutdown("SIGTERM"));
+    process.on("SIGINT", () => void shutdown("SIGINT"));
   } catch (error) {
     log("Fatal error during startup:");
     console.error(error);

@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync, utimesSync, statSync } from "fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+  rmSync,
+  utimesSync,
+  statSync,
+} from "fs";
 import { tmpdir } from "os";
 import path from "path";
 import { crc32 } from "zlib";
@@ -266,16 +274,14 @@ describe("review follow-ups", () => {
     expect(result.status).toBe("incomplete");
   });
 
-  // Windows file systems are case-insensitive: "Game.bin" and "game.bin" are the same file there.
-  it.skipIf(process.platform === "win32")(
-    "refuses the case-insensitive fallback when two files differ only in case",
-    async () => {
-      writeFileSync(path.join(dir, "Game.bin"), "a");
-      writeFileSync(path.join(dir, "game.bin"), "b");
-      writeFileSync(path.join(dir, "x.sfv"), "Game.bin 11111111\n");
-      expect(await findExpectedChecksum(path.join(dir, "game.bin"))).toBeNull();
-    }
-  );
+  it("refuses the case-insensitive fallback when two files differ only in case", async (ctx) => {
+    writeFileSync(path.join(dir, "Game.bin"), "a");
+    // On a case-insensitive directory (Windows, default macOS volumes) "game.bin" is the same file.
+    if (existsSync(path.join(dir, "game.bin"))) ctx.skip();
+    writeFileSync(path.join(dir, "game.bin"), "b");
+    writeFileSync(path.join(dir, "x.sfv"), "Game.bin 11111111\n");
+    expect(await findExpectedChecksum(path.join(dir, "game.bin"))).toBeNull();
+  });
 
   it("flags a split zip whose end record names volumes that are gone", async () => {
     // A tiny zip with only an end record that claims disk 2.

@@ -820,7 +820,8 @@ function Write-QuestarrPlayQueueFile {
     and pruned to the hold-back window on every write. Playnite only stamps
     LastActivity when a game STARTS (GamesEditor.UpdateGameState), so a
     window keyed on it would miss any session longer than the window; this
-    map is the stop time the totals hold-back actually relies on.
+    map is the stop time the totals hold-back actually relies on. Each value
+    is stored with when it was recorded ({ time; recordedAt }).
 
     Read-QuestarrRecentStopsFile returns that map merged with the lock-free
     fallback markers (see Write-QuestarrRecentStopFallback), so every reader,
@@ -828,6 +829,20 @@ function Write-QuestarrPlayQueueFile {
     under the queue lock.
 #>
 function Read-QuestarrRecentStopsFile {
+    param([Parameter(Mandatory)] [string] $DataDir)
+
+    $entries = Read-QuestarrRecentStopEntries -DataDir $DataDir
+    $map = @{}
+    foreach ($k in $entries.Keys) { $map[$k] = $entries[$k].Time }
+    return $map
+}
+
+<#
+    The merged markers as entries { Time; RecordedAt } per game id: Time is
+    the value the hold-back uses (a stop time, or launch + 24 hours while the
+    game is in flight), RecordedAt is when the hook recorded it.
+#>
+function Read-QuestarrRecentStopEntries {
     param([Parameter(Mandatory)] [string] $DataDir)
 
     # Fallbacks FIRST: a locked write updates the main file before it deletes
@@ -838,21 +853,69 @@ function Read-QuestarrRecentStopsFile {
 }
 
 <#
-    When a marker was recorded. An in-flight marker is written 24 hours ahead
-    of the launch and a real stop time is never in the future, so a value
-    still in the future is an in-flight marker set 24 hours before it. There
-    is deliberately no tolerance: an in-flight marker stays in-flight until
-    its value passes, so in a session's last minutes the real stop time still
-    beats it. Past that point the session ran 24 hours, beyond what Questarr
-    accepts, and the marker counts as a stop at its own time, older than any
-    real stop or new launch.
+    One marker. -RecordedAt is stored with the marker, so the order of two
+    markers never depends on when they are read. A value written by an
+    earlier version has none; it is inferred from the value (an in-flight
+    marker is written 24 hours ahead of its launch, a real stop is never in
+    the future) and stored with it on the next write.
 #>
-function Get-QuestarrStopEventTime {
-    param([Parameter(Mandatory)] [DateTime] $Time)
+function New-QuestarrRecentStopEntry {
+    param(
+        [Parameter(Mandatory)] [DateTime] $Time,
+        $RecordedAt = $null
+    )
 
     $t = $Time.ToUniversalTime()
-    if ($t -gt [DateTime]::UtcNow) { return $t.AddHours(-24) }
-    return $t
+    if ($null -ne $RecordedAt) {
+        $r = ([DateTime]$RecordedAt).ToUniversalTime()
+    }
+    elseif ($t -gt [DateTime]::UtcNow) {
+        $r = $t.AddHours(-24)
+    }
+    else {
+        $r = $t
+    }
+    return [PSCustomObject]@{ Time = $t; RecordedAt = $r }
+}
+
+function ConvertFrom-QuestarrUtcText {
+    param($Value)
+
+    if ($Value -is [DateTime]) { return $Value.ToUniversalTime() }
+    return [DateTime]::Parse(
+        [string]$Value,
+        [Globalization.CultureInfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal)
+}
+
+<#
+    When this Playnite run started (the process, which the background sync
+    runspace shares). Lazy, like $script:PlayStarts, because Playnite can
+    drop module-scope state.
+#>
+function Get-QuestarrRunStartedAt {
+    if ($null -eq $script:QuestarrRunStartedAt) {
+        try {
+            $script:QuestarrRunStartedAt = [System.Diagnostics.Process]::GetCurrentProcess().StartTime.ToUniversalTime()
+        }
+        catch {
+            # Unknown: drop nothing on read; the startup cleanup still runs.
+            $script:QuestarrRunStartedAt = [DateTime]::MinValue
+        }
+    }
+    return $script:QuestarrRunStartedAt
+}
+
+<#
+    An in-flight marker recorded before this Playnite run started is debris:
+    no game launched by an earlier run is still being tracked (the same rule
+    the startup cleanup applies). Readers drop it, so a marker the startup
+    cleanup could not delete never comes back.
+#>
+function Test-QuestarrStaleInFlight {
+    param($Entry, [DateTime] $RunStartedAt)
+
+    return ($Entry.Time -gt $Entry.RecordedAt.AddHours(1) -and $Entry.RecordedAt -lt $RunStartedAt)
 }
 
 <#
@@ -860,22 +923,31 @@ function Get-QuestarrStopEventTime {
     stop time beats the in-flight marker of its own launch, and the in-flight
     marker of a new launch beats an earlier stop time, whichever file holds
     which. Fallback files are written without the lock, so neither side can
-    be assumed newer. -Files are entries from Read-QuestarrRecentStopFallbackFiles.
+    be assumed newer. -Map holds entries from Read-QuestarrRecentStopsMainFile,
+    -Files entries from Read-QuestarrRecentStopFallbackFiles. In-flight
+    markers of an earlier Playnite run are dropped.
 #>
 function Merge-QuestarrRecentStops {
     param($Map, $Files)
 
+    $runStartedAt = Get-QuestarrRunStartedAt
     $merged = @{}
-    foreach ($k in $Map.Keys) { $merged[$k] = $Map[$k] }
+    foreach ($k in $Map.Keys) {
+        if (-not (Test-QuestarrStaleInFlight $Map[$k] $runStartedAt)) { $merged[$k] = $Map[$k] }
+    }
     foreach ($f in @($Files)) {
-        if (-not $merged.ContainsKey($f.Key) -or
-            (Get-QuestarrStopEventTime $f.Time) -ge (Get-QuestarrStopEventTime $merged[$f.Key])) {
-            $merged[$f.Key] = $f.Time
+        if (Test-QuestarrStaleInFlight $f $runStartedAt) { continue }
+        if (-not $merged.ContainsKey($f.Key) -or $f.RecordedAt -ge $merged[$f.Key].RecordedAt) {
+            $merged[$f.Key] = [PSCustomObject]@{ Time = $f.Time; RecordedAt = $f.RecordedAt }
         }
     }
     return $merged
 }
 
+<#
+    The main map as entries per game id. A value is either an object
+    { time; recordedAt } or, from an earlier version, a bare timestamp.
+#>
 function Read-QuestarrRecentStopsMainFile {
     param([Parameter(Mandatory)] [string] $DataDir)
 
@@ -887,10 +959,15 @@ function Read-QuestarrRecentStopsMainFile {
         $map = @{}
         foreach ($p in $raw.PSObject.Properties) {
             try {
-                $map[$p.Name] = [DateTime]::Parse(
-                    [string]$p.Value,
-                    [Globalization.CultureInfo]::InvariantCulture,
-                    [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal)
+                $v = $p.Value
+                if ($v -is [string] -or $v -is [DateTime]) {
+                    $map[$p.Name] = New-QuestarrRecentStopEntry -Time (ConvertFrom-QuestarrUtcText $v)
+                }
+                else {
+                    $map[$p.Name] = New-QuestarrRecentStopEntry `
+                        -Time (ConvertFrom-QuestarrUtcText $v.time) `
+                        -RecordedAt (ConvertFrom-QuestarrUtcText $v.recordedAt)
+                }
             }
             catch {
                 # A value that is not a timestamp is debris; ignore it.
@@ -917,8 +994,13 @@ function Write-QuestarrRecentStopsFile {
     $cutoff = [DateTime]::UtcNow.AddMinutes(-15)
     $keep = @{}
     foreach ($k in $Map.Keys) {
-        $stopUtc = ([DateTime]$Map[$k]).ToUniversalTime()
-        if ($stopUtc -gt $cutoff) { $keep[$k] = $stopUtc.ToString("o") }
+        $entry = $Map[$k]
+        if ($entry.Time -gt $cutoff) {
+            $keep[$k] = [ordered]@{
+                time       = $entry.Time.ToString("o")
+                recordedAt = $entry.RecordedAt.ToString("o")
+            }
+        }
     }
     $path = Join-Path $DataDir "recent-stops.json"
     $temp = "$path.tmp"
@@ -1035,13 +1117,15 @@ function Get-QuestarrQueuedExternalIds {
     Records one per-game timestamp in the recent-stops map under the queue
     mutex. OnGameStarted writes a time 24 hours ahead ("in flight": the
     totals hold-back treats the game as busy until its stop time replaces
-    it), OnGameStopped writes the real stop time. Returns $true when saved.
+    it), OnGameStopped writes the real stop time. -RecordedAt is when the
+    hook recorded it. Returns $true when saved.
 #>
 function Set-QuestarrRecentStop {
     param(
         [Parameter(Mandatory)] [string] $DataDir,
         [Parameter(Mandatory)] [string] $Key,
-        [Parameter(Mandatory)] [DateTime] $Time
+        [Parameter(Mandatory)] [DateTime] $Time,
+        [DateTime] $RecordedAt = [DateTime]::UtcNow
     )
 
     $mutex = Get-QuestarrQueueMutex
@@ -1055,9 +1139,9 @@ function Set-QuestarrRecentStop {
         $stops = Merge-QuestarrRecentStops `
             -Map (Read-QuestarrRecentStopsMainFile -DataDir $DataDir) -Files $files
         # A hook delayed past a later marker for the same game must not undo it.
-        if (-not $stops.ContainsKey($Key) -or
-            (Get-QuestarrStopEventTime $Time) -ge (Get-QuestarrStopEventTime $stops[$Key])) {
-            $stops[$Key] = $Time
+        $entry = New-QuestarrRecentStopEntry -Time $Time -RecordedAt $RecordedAt
+        if (-not $stops.ContainsKey($Key) -or $entry.RecordedAt -ge $stops[$Key].RecordedAt) {
+            $stops[$Key] = $entry
         }
         Write-QuestarrRecentStopsFile -DataDir $DataDir -Map $stops
         Remove-QuestarrRecentStopFallbacks -Files $files
@@ -1077,8 +1161,9 @@ function Set-QuestarrRecentStop {
 
     Every write publishes a NEW file in recent-stops.pending, named
     "<game id>~<unique id>.txt" (temp file, then Move to a name nobody else
-    uses), so writers never overwrite or race each other. Readers merge all
-    files with the map, keeping per game the marker recorded last. The next
+    uses), so writers never overwrite or race each other. The file holds the
+    marker on its first line and when it was recorded on its second. Readers
+    merge all files with the map, keeping per game the marker recorded last. The next
     locked write of any game folds them into the map and deletes exactly the
     files it read; a file published meanwhile has a new name and stays.
 #>
@@ -1091,7 +1176,8 @@ function Write-QuestarrRecentStopFallback {
     param(
         [Parameter(Mandatory)] [string] $DataDir,
         [Parameter(Mandatory)] [string] $Key,
-        [Parameter(Mandatory)] [DateTime] $Time
+        [Parameter(Mandatory)] [DateTime] $Time,
+        [DateTime] $RecordedAt = [DateTime]::UtcNow
     )
 
     if ($Key.IndexOfAny([System.IO.Path]::GetInvalidFileNameChars()) -ge 0 -or $Key.Contains("~")) {
@@ -1106,7 +1192,8 @@ function Write-QuestarrRecentStopFallback {
     $temp = Join-Path $dir "$id.tmp"
     try {
         # Readers only pick up *.txt, so they never see a half-written file.
-        [System.IO.File]::WriteAllText($temp, $Time.ToUniversalTime().ToString("o"))
+        [System.IO.File]::WriteAllText($temp, ("{0}`n{1}" -f
+                $Time.ToUniversalTime().ToString("o"), $RecordedAt.ToUniversalTime().ToString("o")))
         [System.IO.File]::Move($temp, $path)
     }
     finally {
@@ -1118,8 +1205,9 @@ function Write-QuestarrRecentStopFallback {
 }
 
 <#
-    Every fallback file as an entry { Path; Key; Time }. Unreadable files and
-    names not of the "<game id>~<unique id>.txt" form are skipped.
+    Every fallback file as an entry { Path; Key; Time; RecordedAt }.
+    Unreadable files and names not of the "<game id>~<unique id>.txt" form
+    are skipped.
 #>
 function Read-QuestarrRecentStopFallbackFiles {
     param([Parameter(Mandatory)] [string] $DataDir)
@@ -1131,19 +1219,21 @@ function Read-QuestarrRecentStopFallbackFiles {
         $sep = $file.BaseName.IndexOf("~")
         if ($sep -lt 1) { continue }
         try {
-            $time = [DateTime]::Parse(
-                [System.IO.File]::ReadAllText($file.FullName).Trim(),
-                [Globalization.CultureInfo]::InvariantCulture,
-                [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal)
+            $lines = @([System.IO.File]::ReadAllText($file.FullName).Split(
+                    [char[]]"`r`n", [StringSplitOptions]::RemoveEmptyEntries))
+            $recordedAt = $null
+            if ($lines.Count -ge 2) { $recordedAt = ConvertFrom-QuestarrUtcText $lines[1].Trim() }
+            $entry = New-QuestarrRecentStopEntry -Time (ConvertFrom-QuestarrUtcText $lines[0].Trim()) -RecordedAt $recordedAt
         }
         catch {
             # Deleted meanwhile, or debris; ignore it.
             continue
         }
         [void]$entries.Add([PSCustomObject]@{
-            Path = $file.FullName
-            Key  = $file.BaseName.Substring(0, $sep)
-            Time = $time
+            Path       = $file.FullName
+            Key        = $file.BaseName.Substring(0, $sep)
+            Time       = $entry.Time
+            RecordedAt = $entry.RecordedAt
         })
     }
     return , $entries
@@ -1154,7 +1244,9 @@ function Read-QuestarrRecentStopFallbackFiles {
     as read before the fold). Called under the queue lock. Each publish has
     its own file name, so a marker published after the read is never deleted
     here. Best effort: a file that cannot be deleted is harmless, because
-    markers merge by when they were recorded.
+    markers merge by when they were recorded (stored with each marker, so
+    the order never changes), and readers drop an in-flight marker of an
+    earlier Playnite run. The next locked write tries again.
 #>
 function Remove-QuestarrRecentStopFallbacks {
     param($Files)
@@ -1177,9 +1269,11 @@ function Save-QuestarrRecentStop {
         [Parameter(Mandatory)] [DateTime] $Time
     )
 
+    # Recorded when the hook ran, not when the lock wait ended.
+    $recordedAt = [DateTime]::UtcNow
     $lockError = "queue lock timed out"
     try {
-        if (Set-QuestarrRecentStop -DataDir $DataDir -Key $Key -Time $Time) {
+        if (Set-QuestarrRecentStop -DataDir $DataDir -Key $Key -Time $Time -RecordedAt $recordedAt) {
             return [PSCustomObject]@{ Saved = $true; Fallback = $false; Error = $null }
         }
     }
@@ -1187,7 +1281,7 @@ function Save-QuestarrRecentStop {
         $lockError = $_.Exception.Message
     }
     try {
-        Write-QuestarrRecentStopFallback -DataDir $DataDir -Key $Key -Time $Time
+        Write-QuestarrRecentStopFallback -DataDir $DataDir -Key $Key -Time $Time -RecordedAt $recordedAt
         return [PSCustomObject]@{ Saved = $true; Fallback = $true; Error = $null }
     }
     catch {
@@ -1199,9 +1293,11 @@ function Save-QuestarrRecentStop {
 }
 
 <#
-    At startup no game is running, so any "in flight" marker (a time far in
-    the future) is debris from a crash; drop it so the hold-back cannot
-    outlive the run that set it.
+    At startup no game of an earlier run is tracked, so an "in flight" marker
+    recorded before this run is debris from a crash; drop it so the
+    hold-back cannot outlive the run that set it. Readers drop such markers
+    too (Merge-QuestarrRecentStops), so a file this cleanup cannot delete
+    never brings one back; the cleanup only keeps the files small.
 #>
 function Clear-QuestarrInFlightStops {
     param([Parameter(Mandatory)] [string] $DataDir)
@@ -1211,18 +1307,13 @@ function Clear-QuestarrInFlightStops {
     try {
         $acquired = Wait-QuestarrQueueMutex $mutex
         if (-not $acquired) { return }
-        # Fold the fallback files in first: a fallback stop time must replace
-        # the in-flight marker of its launch before in-flight markers go.
+        # The merge folds the fallback files in and drops the stale in-flight
+        # markers: a fallback stop time still replaces the marker of its launch.
         $files = Read-QuestarrRecentStopFallbackFiles -DataDir $DataDir
         $main = Read-QuestarrRecentStopsMainFile -DataDir $DataDir
         $stops = Merge-QuestarrRecentStops -Map $main -Files $files
-        $limit = [DateTime]::UtcNow.AddHours(1)
-        $keep = @{}
-        foreach ($k in $stops.Keys) {
-            if (([DateTime]$stops[$k]).ToUniversalTime() -le $limit) { $keep[$k] = $stops[$k] }
-        }
-        if ($keep.Count -ne $main.Count -or $files.Count -gt 0) {
-            Write-QuestarrRecentStopsFile -DataDir $DataDir -Map $keep
+        if ($stops.Count -ne $main.Count -or $files.Count -gt 0) {
+            Write-QuestarrRecentStopsFile -DataDir $DataDir -Map $stops
         }
         Remove-QuestarrRecentStopFallbacks -Files $files
         # Temp files of a fallback write cut short by a crash or process exit.

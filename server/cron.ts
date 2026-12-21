@@ -39,6 +39,7 @@ import {
 import { appriseClient } from "./apprise.js";
 import { emitWebhookEvent, purgeWebhookDeliveries } from "./webhooks.js";
 import { refreshStaleLinuxCompat } from "./linux-compat.js";
+import { refreshStaleRequirements } from "./system-requirements.js";
 import { isLinuxAutoSearchPolicy, shouldSkipForLinux } from "../shared/linux-support.js";
 import { importManager } from "./services/index.js";
 import {
@@ -797,6 +798,7 @@ const IMPORT_TASK_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const DOWNLOAD_EVENT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const IMPORT_TASK_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const LINUX_COMPAT_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const SYSTEM_REQUIREMENTS_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const BACKUP_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 const LABEL_SHARE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
@@ -986,6 +988,14 @@ function registerCronTasks(): void {
         "Look up ProtonDB tiers and Steam Deck status for games with a Steam app id, and refresh them every two weeks.",
       intervalMs: LINUX_COMPAT_CHECK_INTERVAL_MS,
       run: refreshStaleLinuxCompat,
+    },
+    {
+      name: "system-requirements-refresh",
+      title: "System requirements",
+      description:
+        "Fetch Steam's minimum and recommended PC requirements for games with a Steam app id, and refresh them monthly.",
+      intervalMs: SYSTEM_REQUIREMENTS_CHECK_INTERVAL_MS,
+      run: refreshStaleRequirements,
     },
     {
       name: "webhook-deliveries-purge",

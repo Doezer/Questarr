@@ -1055,6 +1055,8 @@ export class MemStorage implements IStorage {
       protonTier: null,
       deckStatus: null,
       linuxCompatCheckedAt: null,
+      systemRequirements: null,
+      requirementsCheckedAt: null,
       upgradePolicy: null,
       finishBy: null,
       addedAt: new Date(),

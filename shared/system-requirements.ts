@@ -1,0 +1,134 @@
+/**
+ * Parsing of Steam's `pc_requirements` into structured system requirements.
+ *
+ * Steam returns each requirement set as free-text HTML (a `<ul>` of "Label: value" items, or
+ * `<br>`-separated lines). Nothing is guaranteed to be present or well formed, so every field is
+ * nullable and the raw text of the hardware lines is kept for display and later matching.
+ */
+
+export interface RequirementSet {
+  os: string | null;
+  cpu: string | null;
+  gpu: string | null;
+  ramMb: number | null;
+  /** Dedicated video memory, only when the text states it explicitly. */
+  vramMb: number | null;
+  diskMb: number | null;
+  notes: string | null;
+}
+
+export interface SystemRequirements {
+  minimum: RequirementSet | null;
+  recommended: RequirementSet | null;
+  source: "steam";
+}
+
+const HTML_ENTITIES: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&nbsp;": " ",
+  "&reg;": "",
+  "&trade;": "",
+};
+
+/** Turn a Steam requirements HTML fragment into plain text lines. */
+export function requirementsHtmlToLines(html: string): string[] {
+  const withBreaks = html.replace(/<\/li>|<br\s*\/?>|<\/p>/gi, "\n");
+  const text = withBreaks
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(?:amp|lt|gt|quot|#39|nbsp|reg|trade);/g, (entity) => HTML_ENTITIES[entity] ?? "");
+  return text
+    .split("\n")
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter((line) => line.length > 0);
+}
+
+const UNIT_TO_MB: Record<string, number> = { kb: 1 / 1024, mb: 1, gb: 1024, tb: 1024 * 1024 };
+
+/** First "<number> <unit>" amount found in a text, in megabytes. */
+export function parseSizeMb(text: string): number | null {
+  const match = /(\d+(?:[.,]\d+)?)\s*(tb|gb|mb|kb)\b/i.exec(text);
+  if (!match?.[1] || !match[2]) return null;
+  const amount = Number.parseFloat(match[1].replace(",", "."));
+  const factor = UNIT_TO_MB[match[2].toLowerCase()];
+  if (!Number.isFinite(amount) || factor === undefined) return null;
+  return Math.round(amount * factor);
+}
+
+/** Dedicated memory mentioned next to a graphics card ("8 GB VRAM", "with 4GB of video memory"). */
+export function parseVramMb(text: string): number | null {
+  const match =
+    /(\d+(?:[.,]\d+)?)\s*(gb|mb)\s*(?:of\s+)?(?:dedicated\s+)?(?:vram|video\s+memory)/i.exec(text);
+  return match ? parseSizeMb(`${match[1]} ${match[2]}`) : null;
+}
+
+function emptySet(): RequirementSet {
+  return { os: null, cpu: null, gpu: null, ramMb: null, vramMb: null, diskMb: null, notes: null };
+}
+
+function labelKind(label: string): keyof RequirementSet | "ignored" {
+  const key = label.toLowerCase().replace(/[*()]/g, "").trim();
+  if (key === "os" || key.startsWith("os ") || key === "operating system") return "os";
+  if (key.startsWith("processor") || key === "cpu") return "cpu";
+  if (key.startsWith("graphics") || key === "gpu" || key === "video card") return "gpu";
+  if (key.startsWith("memory") || key === "ram") return "ramMb";
+  if (
+    key.startsWith("storage") ||
+    key.startsWith("hard drive") ||
+    key.startsWith("hard disk") ||
+    key.startsWith("disk")
+  ) {
+    return "diskMb";
+  }
+  if (key.startsWith("additional notes") || key === "notes") return "notes";
+  return "ignored";
+}
+
+/** Parse one requirement set (minimum or recommended). Returns null when nothing usable is in it. */
+export function parseRequirementSet(html: string | undefined | null): RequirementSet | null {
+  if (!html || typeof html !== "string") return null;
+  const set = emptySet();
+  let found = false;
+  for (const line of requirementsHtmlToLines(html)) {
+    const colon = line.indexOf(":");
+    if (colon <= 0) continue;
+    const kind = labelKind(line.slice(0, colon));
+    const value = line.slice(colon + 1).trim();
+    if (kind === "ignored" || value.length === 0) continue;
+    if (kind === "ramMb" || kind === "diskMb") {
+      const size = parseSizeMb(value);
+      if (size === null) continue;
+      set[kind] = size;
+    } else if (kind === "gpu") {
+      set.gpu = value;
+      set.vramMb = parseVramMb(value);
+    } else if (kind === "vramMb") {
+      continue;
+    } else {
+      set[kind] = value;
+    }
+    found = true;
+  }
+  return found ? set : null;
+}
+
+/**
+ * Build structured requirements from the `pc_requirements` value of Steam's appdetails answer.
+ * Steam sends an empty array instead of an object when a game lists none.
+ */
+export function parseSteamPcRequirements(value: unknown): SystemRequirements {
+  const record =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as { minimum?: unknown; recommended?: unknown })
+      : {};
+  return {
+    minimum: parseRequirementSet(typeof record.minimum === "string" ? record.minimum : null),
+    recommended: parseRequirementSet(
+      typeof record.recommended === "string" ? record.recommended : null
+    ),
+    source: "steam",
+  };
+}

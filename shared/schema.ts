@@ -7,6 +7,7 @@ import { resolveTargetPlatform } from "./title-utils.js";
 import { isValidFinishByDate } from "./play-goal.js";
 import { getTorBoxFetchMode } from "./downloader-types.js";
 import { isLinuxAutoSearchPolicy } from "./linux-support.js";
+import type { SystemRequirements } from "./system-requirements.js";
 import { hasReversedYearRange, isEmptyCollectionRules } from "./collection-rules.js";
 
 export const users = sqliteTable("users", {
@@ -300,6 +301,9 @@ export const games = sqliteTable("games", {
   protonTier: text("proton_tier"),
   deckStatus: text("deck_status"),
   linuxCompatCheckedAt: integer("linux_compat_checked_at", { mode: "timestamp_ms" }),
+  // Steam's minimum/recommended PC requirements, parsed. Null until first checked.
+  systemRequirements: text("system_requirements", { mode: "json" }).$type<SystemRequirements>(),
+  requirementsCheckedAt: integer("requirements_checked_at", { mode: "timestamp_ms" }),
   // Per-game override of the account default upgrade policy; null = use the default.
   upgradePolicy: text("upgrade_policy"), // UPGRADE_POLICIES
   // Personal target day ("finish by"), `YYYY-MM-DD` in the user's local calendar; null = no goal.

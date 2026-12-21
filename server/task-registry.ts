@@ -185,7 +185,7 @@ export async function waitForRunningTasks(timeoutMs: number): Promise<"drained" 
   });
   try {
     const drain = (async () => {
-      while (inFlight.size > 0) await Promise.all([...inFlight]);
+      while (inFlight.size > 0) await Promise.all(inFlight);
       return "drained" as const;
     })();
     return await Promise.race([drain, timeout]);

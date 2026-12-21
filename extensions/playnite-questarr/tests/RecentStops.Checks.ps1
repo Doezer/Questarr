@@ -15,7 +15,6 @@ param([string] $ModulePath = (Join-Path $PSScriptRoot "..\Questarr.psm1"))
 $ErrorActionPreference = "Stop"
 $ModulePath = (Resolve-Path $ModulePath).Path
 Import-Module $ModulePath -Force
-$module = Get-Module Questarr
 
 $data = Join-Path ([System.IO.Path]::GetTempPath()) ("questarr-checks-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $data | Out-Null
@@ -33,8 +32,6 @@ function Get-Merged { Read-QuestarrRecentStopsFile -DataDir $data }
 function Get-Main { Read-QuestarrRecentStopsMainFile -DataDir $data }
 function Test-InFlight($Time) { $null -ne $Time -and $Time -gt [DateTime]::UtcNow }
 function Test-Near($A, $B) { $null -ne $A -and [Math]::Abs(($A - $B).TotalSeconds) -lt 1 }
-# Pretend this Playnite run started at $Time (default: the real process start).
-function Set-RunStart($Time) { & $module { param($t) $script:QuestarrRunStartedAt = $t } $Time }
 
 $g1 = [Guid]::NewGuid().ToString()
 $g2 = [Guid]::NewGuid().ToString()
@@ -97,7 +94,6 @@ try {
 
     Write-Host "Ordering stays stable once a launch marker's value has passed (run longer than 24 h)"
     Reset-Data
-    Set-RunStart ([DateTime]::UtcNow.AddDays(-2))
     $launch = [DateTime]::UtcNow.AddHours(-24).AddMinutes(-5)
     [void](Set-QuestarrRecentStop -DataDir $data -Key $g1 -Time $launch.AddHours(24) -RecordedAt $launch)
     $stop = $launch.AddHours(1)
@@ -109,24 +105,49 @@ try {
     [void](Save-QuestarrRecentStop -DataDir $data -Key $g3 -Time ([DateTime]::UtcNow))
     $merged = Get-Merged
     Check "folding brings back neither launch marker" (-not (Test-InFlight $merged[$g1]) -and -not (Test-InFlight $merged[$g2]))
-    Set-RunStart $null
 
     Write-Host "A session close to 24 hours: the real stop still replaces the launch marker"
     Reset-Data
-    Set-RunStart ([DateTime]::UtcNow.AddDays(-2))
     $launch = [DateTime]::UtcNow.AddHours(-23).AddMinutes(-56)
     [void](Set-QuestarrRecentStop -DataDir $data -Key $g1 -Time $launch.AddHours(24) -RecordedAt $launch)
     $stop = [DateTime]::UtcNow
     [void](Save-QuestarrRecentStop -DataDir $data -Key $g1 -Time $stop)
     Check "stop stored" (Test-Near (Get-Main)[$g1].Time $stop)
-    Set-RunStart $null
+
+    Write-Host "A launch marker of this run survives a backward clock correction"
+    Reset-Data
+    $launch = [DateTime]::UtcNow.AddHours(-3)    # earlier than this process started
+    [void](Set-QuestarrRecentStop -DataDir $data -Key $g1 -Time $launch.AddHours(24) -RecordedAt $launch)
+    Write-QuestarrRecentStopFallback -DataDir $data -Key $g2 -Time $launch.AddHours(24) -RecordedAt $launch
+    $merged = Get-Merged
+    Check "kept from the main map and from a fallback file" ((Test-InFlight $merged[$g1]) -and (Test-InFlight $merged[$g2]))
+
+    Write-Host "An expired stop keeps beating a launch marker that cannot be deleted"
+    Reset-Data
+    $launch = [DateTime]::UtcNow.AddMinutes(-60)
+    $stop = [DateTime]::UtcNow.AddMinutes(-20)
+    Write-QuestarrRecentStopFallback -DataDir $data -Key $g1 -Time $launch.AddHours(24) -RecordedAt $launch
+    $file = (Get-PendingFiles)[0].FullName
+    $handle = [System.IO.File]::Open($file, 'Open', 'Read', 'Read')    # readable, not deletable
+    try {
+        [void](Set-QuestarrRecentStop -DataDir $data -Key $g1 -Time $stop -RecordedAt $stop)
+        [void](Save-QuestarrRecentStop -DataDir $data -Key $g2 -Time ([DateTime]::UtcNow))
+        Check "the launch file survived (deletion failed)" (Test-Path -LiteralPath $file)
+        Check "the stop stays in the main map past the hold-back window" (Test-Near (Get-Main)[$g1].Time $stop)
+        Check "readers keep the stop, the game is not held again" (-not (Test-InFlight (Get-Merged)[$g1]))
+    }
+    finally { $handle.Dispose() }
+    [void](Save-QuestarrRecentStop -DataDir $data -Key $g2 -Time ([DateTime]::UtcNow))    # deletes the file
+    [void](Save-QuestarrRecentStop -DataDir $data -Key $g2 -Time ([DateTime]::UtcNow))
+    Check "once the file is gone, the next write prunes the expired stop" ((Get-PendingFiles).Count -eq 0 -and -not (Get-Main).ContainsKey($g1))
 
     Write-Host "Startup after a crash"
     Reset-Data
-    $before = [DateTime]::UtcNow.AddHours(-2)    # recorded before this run started
-    [void](Set-QuestarrRecentStop -DataDir $data -Key $g1 -Time $before.AddHours(24) -RecordedAt $before)
+    $before = [DateTime]::UtcNow.AddHours(-2)
+    $earlier = "earlier-run"                     # set by an earlier Playnite run
+    [void](Set-QuestarrRecentStop -DataDir $data -Key $g1 -Time $before.AddHours(24) -RecordedAt $before -Run $earlier)
     Write-QuestarrRecentStopFallback -DataDir $data -Key $g1 -Time ([DateTime]::UtcNow)
-    Write-QuestarrRecentStopFallback -DataDir $data -Key $g2 -Time $before.AddHours(24) -RecordedAt $before
+    Write-QuestarrRecentStopFallback -DataDir $data -Key $g2 -Time $before.AddHours(24) -RecordedAt $before -Run $earlier
     Write-QuestarrRecentStopFallback -DataDir $data -Key $g3 -Time ([DateTime]::UtcNow)
     Clear-QuestarrInFlightStops -DataDir $data
     $m = Get-Main
@@ -137,8 +158,8 @@ try {
 
     Write-Host "Startup cleanup cannot delete a fallback file"
     Reset-Data
-    [void](Set-QuestarrRecentStop -DataDir $data -Key $g2 -Time $before.AddHours(24) -RecordedAt $before)
-    Write-QuestarrRecentStopFallback -DataDir $data -Key $g1 -Time $before.AddHours(24) -RecordedAt $before
+    [void](Set-QuestarrRecentStop -DataDir $data -Key $g2 -Time $before.AddHours(24) -RecordedAt $before -Run $earlier)
+    Write-QuestarrRecentStopFallback -DataDir $data -Key $g1 -Time $before.AddHours(24) -RecordedAt $before -Run $earlier
     $file = (Get-PendingFiles)[0].FullName
     $handle = [System.IO.File]::Open($file, 'Open', 'Read', 'None')
     try { Clear-QuestarrInFlightStops -DataDir $data }

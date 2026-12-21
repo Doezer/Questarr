@@ -34,9 +34,9 @@ function buildToolFailure(input: ToolFailureInput): Error {
       detail = detail.replaceAll(arg.slice(2), "[redacted]");
     }
   }
-  return new ErrorType(
-    `${label} failed: ${signal ? `signal ${signal}` : `exit code ${code}`}${detail ? `: ${detail}` : ""}`
-  );
+  const reason = signal ? `signal ${signal}` : `exit code ${code}`;
+  const suffix = detail ? `: ${detail}` : "";
+  return new ErrorType(`${label} failed: ${reason}${suffix}`);
 }
 
 export function runArchiveTool(
@@ -128,7 +128,7 @@ export function runArchiveTool(
       clearTimeout(timeout);
       clearTimeout(killTimer);
       if (failure !== undefined) {
-        reject(failure);
+        reject(failure instanceof Error ? failure : new Error(String(failure)));
         return;
       }
       if (code !== 0) {

@@ -401,10 +401,11 @@ async function checkDownloader(
         fix: "Use HTTPS, or enable the insecure LAN option if the client is on a trusted network.",
       };
     }
+    const connectedDetail = result.message ? `: ${result.message}` : ".";
     return {
       ...base,
       status: "pass",
-      message: `Connected${result.message ? `: ${result.message}` : "."}`,
+      message: `Connected${connectedDetail}`,
     };
   } catch (error) {
     return {

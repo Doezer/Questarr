@@ -3415,6 +3415,31 @@ async function addNewSteamWishlistGames(
   return addedGames;
 }
 
+async function importPendingSteamGames(
+  userId: string,
+  pendingSteamAppIds: number[],
+  gameSet: SteamSyncGameSet
+): Promise<{
+  addedGames: { title: string; igdbId: number; steamAppId: number; gameId: string }[];
+  failedSteamAppIds: number[];
+}> {
+  if (pendingSteamAppIds.length === 0) return { addedGames: [], failedSteamAppIds: [] };
+
+  const steamToIgdbMap = await igdbClient.getGameIdsBySteamAppIds(pendingSteamAppIds);
+  const failedSteamAppIds = pendingSteamAppIds.filter((id) => !steamToIgdbMap.has(id));
+  const newIgdbIds = await linkExistingGamesToSteam(pendingSteamAppIds, steamToIgdbMap, gameSet);
+  if (newIgdbIds.size === 0) return { addedGames: [], failedSteamAppIds };
+
+  const addedGames = await addNewSteamWishlistGames(
+    userId,
+    pendingSteamAppIds,
+    steamToIgdbMap,
+    newIgdbIds,
+    gameSet.ownedIgdbIds
+  );
+  return { addedGames, failedSteamAppIds };
+}
+
 export async function syncUserSteamWishlist(
   userId: string,
   triggeredBy: "manual" | "system" = "system"
@@ -3471,29 +3496,11 @@ export async function syncUserSteamWishlist(
 
     const skippedCount = wishlistGames.length - pendingSteamAppIds.length;
 
-    let addedGames: { title: string; igdbId: number; steamAppId: number; gameId: string }[] = [];
-    let failedSteamAppIds: number[] = [];
-
-    if (pendingSteamAppIds.length > 0) {
-      const steamToIgdbMap = await igdbClient.getGameIdsBySteamAppIds(pendingSteamAppIds);
-      failedSteamAppIds = pendingSteamAppIds.filter((id) => !steamToIgdbMap.has(id));
-
-      const newIgdbIds = await linkExistingGamesToSteam(
-        pendingSteamAppIds,
-        steamToIgdbMap,
-        gameSet
-      );
-
-      if (newIgdbIds.size > 0) {
-        addedGames = await addNewSteamWishlistGames(
-          userId,
-          pendingSteamAppIds,
-          steamToIgdbMap,
-          newIgdbIds,
-          gameSet.ownedIgdbIds
-        );
-      }
-    }
+    const { addedGames, failedSteamAppIds } = await importPendingSteamGames(
+      userId,
+      pendingSteamAppIds,
+      gameSet
+    );
 
     const importItems = [
       ...addedGames.map((g) => ({

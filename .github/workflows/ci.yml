@@ -303,7 +303,40 @@ jobs:
           echo "auth/status: $status"
           echo "$status" | grep -q '{' || { echo "::error::Unexpected /api/auth/status response"; exit 1; }
           docker exec questarr-smoke ls /app/data
+          # unrar must execute on this architecture (RAR extraction depends on it)
+          docker exec questarr-smoke sh -c 'unrar > /tmp/unrar.out && head -n 2 /tmp/unrar.out'
+          # PID 1 must handle SIGTERM: `docker stop` should return in seconds with exit code 0,
+          # not wait out the grace period and end in SIGKILL (137)
+          start=$(date +%s)
+          docker stop -t 20 questarr-smoke
+          elapsed=$(( $(date +%s) - start ))
+          exit_code=$(docker inspect -f '{{.State.ExitCode}}' questarr-smoke)
+          echo "docker stop took ${elapsed}s, exit code ${exit_code}"
+          if [ "$exit_code" != "0" ] || [ "$elapsed" -ge 15 ]; then
+            echo "::error::Container did not shut down gracefully on SIGTERM"
+            docker logs questarr-smoke
+            exit 1
+          fi
           docker rm -f questarr-smoke
+
+      # RARLAB publishes no prebuilt arm64 unrar, so the image builds it from source. Build that
+      # stage for arm64 under emulation and run it, so an x64-only binary can never ship again.
+      - name: Set up QEMU
+        uses: step-security/setup-qemu-action@d21542abd2ae44772cf2276e75ee4ec531d598b6 # v4.4.0
+
+      - name: Build unrar for arm64
+        uses: step-security/docker-build-push-action@b736dc8a921e02a288f956d3dd9111e276a4cfec # v7.4.0
+        with:
+          context: .
+          target: unrar-build
+          platforms: linux/arm64
+          push: false
+          tags: questarr-unrar:arm64
+          load: true
+
+      - name: Check arm64 unrar runs
+        run: |
+          docker run --rm --platform linux/arm64 questarr-unrar:arm64 sh -c 'uname -m && /out/unrar > /tmp/unrar.out && head -n 2 /tmp/unrar.out'
 
       # Same image against a real Postgres server. The unit tests run Postgres through PGlite
       # (in-process), which cannot see problems specific to the real driver: pg pool and

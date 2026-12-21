@@ -1,6 +1,7 @@
 import { storage } from "./storage.js";
 import { notifyUser } from "./socket.js";
 import { igdbLogger } from "./logger.js";
+import { isShuttingDown, markShuttingDown, resetShuttingDown } from "./shutdown-state.js";
 
 export type TaskTrigger = "schedule" | "manual" | "startup";
 export type TaskResult = "success" | "error" | "skipped";
@@ -104,6 +105,7 @@ export function getTaskStatus(name: string): TaskStatus | undefined {
 }
 
 function schedule(entry: Entry, delayMs: number): void {
+  if (isShuttingDown()) return;
   if (entry.timer) clearTimeout(entry.timer);
   entry.state.nextRunAt = Date.now() + delayMs;
   entry.timer = setTimeout(() => {
@@ -156,10 +158,50 @@ async function restore(entry: Entry): Promise<void> {
 export async function executeTask(
   name: string,
   trigger: TaskTrigger
-): Promise<"started" | "already_running" | "unknown_task"> {
+): Promise<"started" | "already_running" | "unknown_task" | "stopped"> {
+  const run = runTask(name, trigger);
+  const tracked = run.then(
+    () => undefined,
+    () => undefined
+  );
+  inFlight.add(tracked);
+  try {
+    return await run;
+  } finally {
+    inFlight.delete(tracked);
+  }
+}
+
+/** Runs currently in flight, so shutdown can let them finish before the database closes. */
+const inFlight = new Set<Promise<void>>();
+
+/** Resolves "drained" once every running task is over, or "timeout" after `timeoutMs`. */
+export async function waitForRunningTasks(timeoutMs: number): Promise<"drained" | "timeout"> {
+  if (inFlight.size === 0) return "drained";
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), timeoutMs);
+    timer.unref?.();
+  });
+  try {
+    const drain = (async () => {
+      while (inFlight.size > 0) await Promise.all(inFlight);
+      return "drained" as const;
+    })();
+    return await Promise.race([drain, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runTask(
+  name: string,
+  trigger: TaskTrigger
+): Promise<"started" | "already_running" | "unknown_task" | "stopped"> {
   const entry = entries.get(name);
   if (!entry) return "unknown_task";
   if (entry.state.running) return "already_running";
+  if (isShuttingDown()) return "stopped";
 
   if (entry.timer) clearTimeout(entry.timer);
   entry.timer = null;
@@ -229,4 +271,19 @@ export function resetTaskRegistry(): void {
     if (entry.timer) clearTimeout(entry.timer);
   }
   entries.clear();
+  resetShuttingDown();
+}
+
+/** Cancels every pending task timer so no new run starts while the process shuts down. */
+export function stopTaskScheduler(): void {
+  markShuttingDown();
+  for (const entry of entries.values()) {
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.timer = null;
+  }
+}
+
+/** True once shutdown has begun and no task may start any more. */
+export function isTaskSchedulerStopped(): boolean {
+  return isShuttingDown();
 }

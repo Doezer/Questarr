@@ -55,10 +55,19 @@ function parseDigestLine(
   line: string,
   algorithm: ChecksumAlgorithm
 ): { name: string; digest: string } | null {
-  const match = /^([0-9a-fA-F]+)\s+[* ]?(.+)$/.exec(line);
-  if (!match?.[1] || !match[2]) return null;
-  const digest = match[1].toLowerCase();
-  return HEX_LENGTH[digest.length] === algorithm ? { name: match[2], digest } : null;
+  // Linear scan instead of one regex: digest, whitespace, optional `*` binary marker, name.
+  let end = 0;
+  while (end < line.length && /[0-9a-fA-F]/.test(line.charAt(end))) end++;
+  let start = end;
+  while (start < line.length && /\s/.test(line.charAt(start))) start++;
+  if (end === 0 || start === end || start >= line.length) return null;
+  const digest = line.slice(0, end).toLowerCase();
+  let name = line.slice(start);
+  // Keep the former regex behavior: `.` never matched CR, U+2028 or U+2029.
+  if (/[\r\u2028\u2029]/.test(name)) return null;
+  // A lone `*` is a literal file name, not a marker.
+  if (name.length > 1 && name.startsWith("*")) name = name.slice(1);
+  return HEX_LENGTH[digest.length] === algorithm ? { name, digest } : null;
 }
 
 /**
@@ -192,10 +201,10 @@ export async function hashFile(
   const hashes = new Map<ChecksumAlgorithm, Hash>();
   let crc = 0;
   const wantsCrc = algorithms.includes("crc32");
-  for (const algorithm of algorithms) {
-    if (algorithm !== "crc32") hashes.set(algorithm, createHash(algorithm));
+  for (const algorithm of algorithms.filter((a) => a !== "crc32")) {
+    hashes.set(algorithm, createHash(algorithm));
   }
-  const limit = options.bytesPerSecond && options.bytesPerSecond > 0 ? options.bytesPerSecond : 0;
+  const limit = Math.max(options.bytesPerSecond ?? 0, 0);
   const started = Date.now();
   let read = 0;
   const stream = createReadStream(filePath, { highWaterMark: 1024 * 1024 });

@@ -19,6 +19,8 @@ import {
   resetTaskRegistry,
   startTaskScheduler,
   STARTUP_DELAY_MS,
+  stopTaskScheduler,
+  waitForRunningTasks,
 } from "../task-registry.js";
 import { storage } from "../storage.js";
 import { notifyUser } from "../socket.js";
@@ -134,5 +136,49 @@ describe("task registry", () => {
     registerTask({ name: "t", title: "T", description: "", intervalMs: HOUR, run: async () => {} });
     await startTaskScheduler();
     expect(getTaskStatus("t")!.lastDurationMs).toBe(4);
+  });
+  it("waits for a running task, then refuses new runs once stopped", async () => {
+    let finish!: () => void;
+    registerTask({
+      name: "slow",
+      title: "Slow",
+      description: "",
+      intervalMs: HOUR,
+      run: () => new Promise<void>((r) => (finish = r)),
+    });
+    const running = executeTask("slow", "manual");
+    await Promise.resolve();
+    stopTaskScheduler();
+    let settled: "drained" | "timeout" | undefined;
+    const drained = waitForRunningTasks(5000).then((outcome) => {
+      settled = outcome;
+      return outcome;
+    });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(settled).toBeUndefined();
+    finish();
+    await running;
+    expect(await drained).toBe("drained");
+    expect(await executeTask("slow", "manual")).toBe("stopped");
+    expect(getTaskStatus("slow")!.nextRunAt).toBeNull();
+  });
+
+  it("reports a timeout when a task outlives the drain window", async () => {
+    let release!: () => void;
+    registerTask({
+      name: "stuck",
+      title: "Stuck",
+      description: "",
+      intervalMs: HOUR,
+      run: () => new Promise<void>((r) => (release = r)),
+    });
+    const running = executeTask("stuck", "manual");
+    await Promise.resolve();
+    const result = waitForRunningTasks(100);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(await result).toBe("timeout");
+    // Settle the task so it leaves the in-flight set before the next test.
+    release();
+    await running;
   });
 });

@@ -4,7 +4,12 @@ import path from "node:path";
 import { storage } from "../storage.js";
 import { routesLogger as logger } from "../logger.js";
 import { isSensitivePath } from "../path-security.js";
-import { executeTask, getTaskStatus, getTaskStatuses } from "../task-registry.js";
+import {
+  executeTask,
+  getTaskStatus,
+  getTaskStatuses,
+  isTaskSchedulerStopped,
+} from "../task-registry.js";
 
 // Allow browsing the entire container filesystem
 // Security is maintained by container isolation and explicit volume mounts
@@ -139,6 +144,9 @@ systemRouter.post("/tasks/:name/run", (req, res) => {
   }
   if (status.running) {
     return res.status(409).json({ error: "Task is already running", task: status });
+  }
+  if (isTaskSchedulerStopped()) {
+    return res.status(503).json({ error: "Server is shutting down" });
   }
   void executeTask(status.name, "manual");
   return res.status(202).json({ task: { ...status, running: true } });

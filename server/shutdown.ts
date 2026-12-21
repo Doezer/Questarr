@@ -36,8 +36,14 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => P
   // Node's closeAllConnections() skips upgraded sockets (WebSockets), so track them here
   // to be able to drop them when the grace period for in-flight work ends.
   const upgraded = new Set<Duplex>();
+  let swept = false;
   for (const server of deps.servers) {
     server.on("upgrade", (_req, socket: Duplex) => {
+      // Past the grace sweep, anything that still upgrades is dropped immediately.
+      if (swept) {
+        socket.destroy();
+        return;
+      }
       upgraded.add(socket);
       socket.once("close", () => upgraded.delete(socket));
     });
@@ -68,6 +74,7 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => P
     // After a short grace for in-flight requests, drop whatever is left. Started before
     // anything is awaited, because Socket.IO's close() waits for its listener to drain.
     const grace = setTimeout(() => {
+      swept = true;
       for (const server of deps.servers) server.closeAllConnections?.();
       for (const socket of upgraded) socket.destroy();
     }, CONNECTION_GRACE_MS);

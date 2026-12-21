@@ -11,3 +11,8 @@ export function markShuttingDown(): void {
 export function isShuttingDown(): boolean {
   return shuttingDown;
 }
+
+/** Test helper: clear the flag. */
+export function resetShuttingDown(): void {
+  shuttingDown = false;
+}

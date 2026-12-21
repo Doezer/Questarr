@@ -1,7 +1,7 @@
 import { storage } from "./storage.js";
 import { notifyUser } from "./socket.js";
 import { igdbLogger } from "./logger.js";
-import { isShuttingDown, markShuttingDown } from "./shutdown-state.js";
+import { isShuttingDown, markShuttingDown, resetShuttingDown } from "./shutdown-state.js";
 
 export type TaskTrigger = "schedule" | "manual" | "startup";
 export type TaskResult = "success" | "error" | "skipped";
@@ -232,6 +232,7 @@ export function resetTaskRegistry(): void {
     if (entry.timer) clearTimeout(entry.timer);
   }
   entries.clear();
+  resetShuttingDown();
 }
 
 /** Cancels every pending task timer so no new run starts while the process shuts down. */

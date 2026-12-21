@@ -70,7 +70,7 @@ export function parseSizeMb(text: string): number | null {
   );
   if (!match?.[1] || !match[2]) return null;
   // "1,500" and "1,000,000" use thousands separators; "1,5" is a decimal comma.
-  const digits = /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(match[1])
+  const digits = /^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(match[1])
     ? match[1].replaceAll(",", "")
     : match[1].replace(",", ".");
   const amount = Number.parseFloat(digits);
@@ -82,7 +82,9 @@ export function parseSizeMb(text: string): number | null {
 /** Dedicated memory mentioned next to a graphics card ("8 GB VRAM", "with 4GB of video memory"). */
 export function parseVramMb(text: string): number | null {
   const match =
-    /(\d+(?:[.,]\d+)?)\s*(gb|mb)\s*(?:of\s+)?(?:dedicated\s+)?(?:vram|video\s+memory)/i.exec(text);
+    /(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\s*(gb|mb)\s*(?:of\s+)?(?:dedicated\s+)?(?:vram|video\s+memory)/i.exec(
+      text
+    );
   return match ? parseSizeMb(`${match[1]} ${match[2]}`) : null;
 }
 

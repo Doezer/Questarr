@@ -40,6 +40,8 @@ describe("parseSizeMb", () => {
     expect(parseSizeMb("1,500 MB")).toBe(1500);
     expect(parseSizeMb("0,0625 GB")).toBe(64);
     expect(parseSizeMb("1,500.5 MB")).toBe(1501);
+    expect(parseSizeMb("0,125 GB")).toBe(128);
+    expect(parseVramMb("1,000,000 MB VRAM")).toBe(1000000);
     expect(parseSizeMb("1,000,000 MB")).toBe(1000000);
     expect(parseSizeMb("1,5 GB")).toBe(1536);
     expect(parseSizeMb("1 TB")).toBe(1024 * 1024);

@@ -41,7 +41,7 @@ export async function fetchSteamRequirements(
   // Only an explicit success:false means "no data"; anything else is a malformed answer.
   if (answer.success === false) return null;
   if (answer.success !== true) throw new Error("Steam answered without a success flag");
-  return parseSteamPcRequirements(answer.data?.pc_requirements);
+  return parseSteamPcRequirements(answer.data?.pc_requirements, steamAppId);
 }
 
 /** Look up and store the requirements of one game. Returns the updated game. */
@@ -61,6 +61,9 @@ export async function refreshGameRequirements(game: Game): Promise<Game | undefi
 export function refreshStaleRequirements(): Promise<unknown> {
   return refreshStaleGames({
     checkedAt: (game) => game.requirementsCheckedAt,
+    // Requirements fetched for another Steam app than the one now linked are stale at once.
+    isStale: (game) =>
+      game.systemRequirements != null && game.systemRequirements.steamAppId !== game.steamAppId,
     ttlMs: SYSTEM_REQUIREMENTS_TTL_MS,
     batchSize: REFRESH_BATCH_SIZE,
     gapMs: REQUEST_GAP_MS,

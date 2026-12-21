@@ -81,6 +81,26 @@ describe("refreshGameRequirements", () => {
 });
 
 describe("refreshStaleRequirements", () => {
+  it("re-checks a game whose stored requirements belong to another Steam app", async () => {
+    vi.useFakeTimers();
+    getAllGames.mockResolvedValue([
+      {
+        id: "a",
+        userId: "u",
+        steamAppId: 8,
+        requirementsCheckedAt: new Date(),
+        systemRequirements: { steamAppId: 7, minimum: null, recommended: null, source: "steam" },
+      },
+    ]);
+    safeFetch.mockResolvedValue(appDetails(8, { minimum: "Memory: 4 GB" }));
+    updateGame.mockResolvedValue({ id: "a", userId: "u" });
+    const run = refreshStaleRequirements();
+    await vi.runAllTimersAsync();
+    await run;
+    vi.useRealTimers();
+    expect(updateGame.mock.calls[0]?.[1].systemRequirements.steamAppId).toBe(8);
+  });
+
   it("does nothing when every game is fresh or has no Steam id", async () => {
     getAllGames.mockResolvedValue([
       { id: "a", steamAppId: null, requirementsCheckedAt: null },

@@ -18,6 +18,8 @@ export interface RequirementSet {
 }
 
 export interface SystemRequirements {
+  /** The Steam app the requirements were fetched for; a game relinked to another app is stale. */
+  steamAppId: number;
   minimum: RequirementSet | null;
   recommended: RequirementSet | null;
   source: "steam";
@@ -140,12 +142,13 @@ export function parseRequirementSet(html: string | undefined | null): Requiremen
  * Build structured requirements from the `pc_requirements` value of Steam's appdetails answer.
  * Steam sends an empty array instead of an object when a game lists none.
  */
-export function parseSteamPcRequirements(value: unknown): SystemRequirements {
+export function parseSteamPcRequirements(value: unknown, steamAppId: number): SystemRequirements {
   const record =
     value && typeof value === "object" && !Array.isArray(value)
       ? (value as { minimum?: unknown; recommended?: unknown })
       : {};
   return {
+    steamAppId,
     minimum: parseRequirementSet(typeof record.minimum === "string" ? record.minimum : null),
     recommended: parseRequirementSet(
       typeof record.recommended === "string" ? record.recommended : null

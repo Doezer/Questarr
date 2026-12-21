@@ -44,6 +44,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  */
 export async function refreshStaleGames(options: {
   checkedAt: (game: Game) => Date | null | undefined;
+  /** Extra reason to refresh a game before its TTL runs out. */
+  isStale?: (game: Game) => boolean;
   ttlMs: number;
   batchSize: number;
   gapMs: number;
@@ -58,7 +60,7 @@ export async function refreshStaleGames(options: {
     .filter(
       (game) =>
         game.steamAppId != null &&
-        time(game) < cutoff &&
+        (time(game) < cutoff || options.isStale?.(game) === true) &&
         Date.now() - (recentFailures.get(failureKey(game)) ?? 0) >= FAILURE_BACKOFF_MS
     )
     .sort((a, b) => time(a) - time(b))

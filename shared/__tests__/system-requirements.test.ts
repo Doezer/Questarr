@@ -93,13 +93,18 @@ describe("parseRequirementSet", () => {
 
 describe("parseSteamPcRequirements", () => {
   it("handles both sets", () => {
-    const result = parseSteamPcRequirements({ minimum: LIST_HTML, recommended: "Memory: 16 GB" });
+    const result = parseSteamPcRequirements(
+      { minimum: LIST_HTML, recommended: "Memory: 16 GB" },
+      42
+    );
+    expect(result.steamAppId).toBe(42);
     expect(result.source).toBe("steam");
     expect(result.minimum?.ramMb).toBe(8192);
     expect(result.recommended?.ramMb).toBe(16384);
   });
   it("treats Steam's empty array as no requirements", () => {
-    expect(parseSteamPcRequirements([])).toEqual({
+    expect(parseSteamPcRequirements([], 7)).toEqual({
+      steamAppId: 7,
       minimum: null,
       recommended: null,
       source: "steam",

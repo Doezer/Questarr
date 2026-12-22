@@ -4,13 +4,13 @@ CREATE TABLE "hardware_profiles" (
 	"name" text NOT NULL,
 	"kind" text DEFAULT 'custom' NOT NULL,
 	"preset_key" text,
+	"is_default_filter" boolean DEFAULT false NOT NULL,
 	"cpu_name" text,
 	"gpu_name" text,
 	"ram_mb" integer,
 	"vram_mb" integer,
 	"disk_free_mb" integer,
 	"os" text,
-	"is_default_filter" boolean DEFAULT false NOT NULL,
 	"created_at" bigint DEFAULT (EXTRACT(EPOCH FROM now()) * 1000)::bigint,
 	"updated_at" bigint DEFAULT (EXTRACT(EPOCH FROM now()) * 1000)::bigint
 );

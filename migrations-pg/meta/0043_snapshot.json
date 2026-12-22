@@ -1,5 +1,5 @@
 {
-  "id": "7c17200b-c59d-4577-895c-0d01a11f63be",
+  "id": "569e9b87-9dd6-4356-9f33-0a413ad2a8d5",
   "prevId": "43861d9a-97e1-4ce2-a043-981621eccbfe",
   "version": "7",
   "dialect": "postgresql",
@@ -2662,6 +2662,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "is_default_filter": {
+          "name": "is_default_filter",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "cpu_name": {
           "name": "cpu_name",
           "type": "text",
@@ -2697,13 +2704,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "is_default_filter": {
-          "name": "is_default_filter",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "created_at": {
           "name": "created_at",

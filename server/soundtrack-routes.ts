@@ -116,8 +116,12 @@ router.get(
           filePath,
           fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0)
         );
-      } catch {
-        return res.status(404).json({ error: "Track not found" });
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP" || code === "EACCES") {
+          return res.status(404).json({ error: "Track not found" });
+        }
+        throw error;
       }
       let streaming = false;
       try {

@@ -56,4 +56,22 @@ describe("DatabaseStorage hardware profiles", () => {
     ).toBeUndefined();
     expect(await storage.deleteHardwareProfile(a.id, userId)).toBe(true);
   });
+
+  it("leaves the current default alone when the promotion target is gone", async () => {
+    const a = await storage.createHardwareProfile({
+      ...base,
+      userId,
+      name: "A",
+      isDefaultFilter: true,
+    });
+    const b = await storage.createHardwareProfile({ ...base, userId, name: "B" });
+    await storage.deleteHardwareProfile(b.id, userId);
+    const promote = (
+      storage as unknown as {
+        makeDefaultProfile(userId: string, id: string): Promise<unknown>;
+      }
+    ).makeDefaultProfile(userId, b.id);
+    expect(await promote).toBeUndefined();
+    expect((await storage.getHardwareProfile(a.id, userId))?.isDefaultFilter).toBe(true);
+  });
 });

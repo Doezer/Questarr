@@ -4190,13 +4190,21 @@ export class DatabaseStorage implements IStorage {
 
   // Only one profile per user can drive the library filter by default. A single UPDATE flips
   // every profile of the user at once, so two concurrent requests can never leave two defaults.
-  private async makeDefaultProfile(userId: string, id: string): Promise<HardwareProfile> {
+  private async makeDefaultProfile(
+    userId: string,
+    id: string
+  ): Promise<HardwareProfile | undefined> {
+    const target = db
+      .select({ id: hardwareProfiles.id })
+      .from(hardwareProfiles)
+      .where(and(eq(hardwareProfiles.id, id), eq(hardwareProfiles.userId, userId)));
+    // Nothing changes when the target was deleted in the meantime, so the current default stays.
     const rows = await db
       .update(hardwareProfiles)
       .set({ isDefaultFilter: sql`(${hardwareProfiles.id} = ${id})` })
-      .where(eq(hardwareProfiles.userId, userId))
+      .where(and(eq(hardwareProfiles.userId, userId), exists(target)))
       .returning();
-    return firstOrThrow(rows.filter((row) => row.id === id));
+    return rows.find((row) => row.id === id);
   }
 
   async createHardwareProfile(
@@ -4214,7 +4222,8 @@ export class DatabaseStorage implements IStorage {
       })
       .returning();
     const created = firstOrThrow(rows);
-    return profile.isDefaultFilter ? this.makeDefaultProfile(created.userId, created.id) : created;
+    if (!profile.isDefaultFilter) return created;
+    return (await this.makeDefaultProfile(created.userId, created.id)) ?? created;
   }
 
   async updateHardwareProfile(

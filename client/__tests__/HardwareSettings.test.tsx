@@ -97,6 +97,41 @@ describe("HardwareSettings", () => {
     await waitFor(() => expect(screen.queryByLabelText("Profile name")).not.toBeInTheDocument());
   });
 
+  it("tells a failed load apart from an empty list and offers a retry", async () => {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+          queryFn: async ({ queryKey }) => {
+            if (queryKey[0] === "/api/hardware-presets") return [];
+            throw new Error("offline");
+          },
+        },
+      },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <HardwareSettings />
+      </QueryClientProvider>
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not be loaded");
+    expect(screen.queryByText("No hardware profile yet.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
+  it("keeps the stored size when only the name changes", async () => {
+    renderCard([{ ...PROFILE, ramMb: 1537 }]);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit profile Desktop" }));
+    fireEvent.change(screen.getByLabelText("Profile name"), { target: { value: "Desk" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    await waitFor(() => expect(apiRequest).toHaveBeenCalled());
+    expect(apiRequest).toHaveBeenCalledWith(
+      "PATCH",
+      `/api/hardware-profiles/${PROFILE.id}`,
+      expect.objectContaining({ name: "Desk", ramMb: 1537 })
+    );
+  });
+
   it("deletes a profile after confirmation", async () => {
     renderCard([PROFILE]);
     fireEvent.click(await screen.findByRole("button", { name: "Delete profile Desktop" }));

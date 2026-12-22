@@ -120,7 +120,7 @@ Your own labels for games. Tags belong to the user; a game must belong to the ca
 
 ## Hardware profiles
 
-The player's PCs and handhelds, compared with each game's Steam requirements. Profiles belong to the user and are never shared. Sizes are in megabytes. Errors are `{ error }` JSON (400 validation, 404 not found, 500 server error).
+The player's PCs and handhelds, stored so they can later be compared with each game's Steam requirements. These endpoints only store profiles; they return no comparison results yet. Profiles belong to the user and are never shared. Sizes are in megabytes. Errors are `{ error }` JSON (400 validation, 404 not found, 500 server error).
 
 | Method | Path                                | Request Body                                                                                                                 | Response                                                         |
 | ------ | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |

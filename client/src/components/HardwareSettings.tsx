@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Cpu, Pencil, Plus, Trash2 } from "lucide-react";
 import {
@@ -58,7 +58,8 @@ const EMPTY_DRAFT: Draft = {
 };
 
 function mbToGb(mb: number | null): string {
-  return mb === null ? "" : String(Math.round((mb / 1024) * 100) / 100);
+  // Four decimals keep every whole number of MB intact when the value is read back.
+  return mb === null ? "" : String(Number((mb / 1024).toFixed(4)));
 }
 
 /** An empty field means "unknown" (null); anything else must be a number of GB or it is invalid. */
@@ -134,7 +135,12 @@ function summary(profile: HardwareProfile): string {
 export function HardwareSettings() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { data: profileData } = useQuery<HardwareProfile[]>({ queryKey: PROFILES_KEY });
+  const {
+    data: profileData,
+    isError: profilesFailed,
+    isPending: profilesLoading,
+    refetch: refetchProfiles,
+  } = useQuery<HardwareProfile[]>({ queryKey: PROFILES_KEY });
   const { data: presetData } = useQuery<HardwarePreset[]>({ queryKey: PRESETS_KEY });
   const profiles = useMemo(() => (Array.isArray(profileData) ? profileData : []), [profileData]);
   const presets = useMemo(() => (Array.isArray(presetData) ? presetData : []), [presetData]);
@@ -143,6 +149,8 @@ export function HardwareSettings() {
   const [editingId, setEditingId] = useState<string | "new" | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [toDelete, setToDelete] = useState<HardwareProfile | null>(null);
+  // Bumped whenever the form is opened or closed, so a late save only closes its own form.
+  const editorSession = useRef(0);
 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: PROFILES_KEY });
   const fail = (fallback: string) => (error: Error) =>
@@ -151,13 +159,13 @@ export function HardwareSettings() {
       variant: "destructive",
     });
 
-  const save = useMutation<void, Error, { id: string | "new"; draft: Draft }>({
+  const save = useMutation<void, Error, { id: string | "new"; draft: Draft; session: number }>({
     mutationFn: async ({ id, draft: value }) => {
       if (id === "new") await apiRequest("POST", "/api/hardware-profiles", bodyFromDraft(value));
       else await apiRequest("PATCH", `/api/hardware-profiles/${id}`, bodyFromDraft(value));
     },
-    onSuccess: () => {
-      setEditingId(null);
+    onSuccess: (_result, variables) => {
+      if (editorSession.current === variables.session) setEditingId(null);
       refresh();
     },
     onError: fail("Could not save the profile"),
@@ -169,7 +177,7 @@ export function HardwareSettings() {
     },
     onSuccess: (_result, id) => {
       setToDelete(null);
-      setEditingId((current) => (current === id ? null : current));
+      if (editingId === id) closeEditor();
       refresh();
     },
     onError: fail("Could not delete the profile"),
@@ -178,8 +186,14 @@ export function HardwareSettings() {
   const badSizes = invalidSizeLabels(draft);
 
   const open = (id: string | "new", next: Draft) => {
+    editorSession.current += 1;
     setEditingId(id);
     setDraft(next);
+  };
+
+  const closeEditor = () => {
+    editorSession.current += 1;
+    setEditingId(null);
   };
 
   const onPreset = (key: string) => {
@@ -213,12 +227,21 @@ export function HardwareSettings() {
           Hardware
         </CardTitle>
         <CardDescription>
-          Describe the PCs and handhelds you play on. Questarr compares them with each game's Steam
-          requirements. Profiles stay on this server and are never shared.
+          Describe the PCs and handhelds you play on, so Questarr can compare them with each game's
+          Steam requirements. Profiles stay on this server and are never shared.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {profiles.length === 0 && editingId === null && (
+        {profilesLoading && <p className="text-sm text-muted-foreground">Loading profiles…</p>}
+        {profilesFailed && (
+          <p role="alert" className="text-sm text-destructive">
+            Your profiles could not be loaded.{" "}
+            <button type="button" className="underline" onClick={() => void refetchProfiles()}>
+              Retry
+            </button>
+          </p>
+        )}
+        {!profilesLoading && !profilesFailed && profiles.length === 0 && editingId === null && (
           <p className="text-sm text-muted-foreground">No hardware profile yet.</p>
         )}
 
@@ -269,7 +292,8 @@ export function HardwareSettings() {
             aria-label={editingId === "new" ? "New hardware profile" : "Edit hardware profile"}
             onSubmit={(event) => {
               event.preventDefault();
-              if (draft.name.trim() && badSizes.length === 0) save.mutate({ id: editingId, draft });
+              if (draft.name.trim() && badSizes.length === 0)
+                save.mutate({ id: editingId, draft, session: editorSession.current });
             }}
           >
             <div className="space-y-1">
@@ -317,7 +341,7 @@ export function HardwareSettings() {
               >
                 Save profile
               </Button>
-              <Button type="button" variant="ghost" onClick={() => setEditingId(null)}>
+              <Button type="button" variant="ghost" onClick={closeEditor}>
                 Cancel
               </Button>
             </div>

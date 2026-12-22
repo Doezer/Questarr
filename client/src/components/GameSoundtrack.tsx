@@ -1,0 +1,68 @@
+import { Pause, Play } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useSoundtrackPlayer, type SoundtrackTrack } from "@/lib/soundtrack-player";
+
+interface GameSoundtrackProps {
+  readonly gameId: string;
+  readonly gameTitle: string;
+  readonly coverUrl?: string | null;
+  readonly tracks: readonly SoundtrackTrack[];
+}
+
+/** Track list for a game's soundtrack files. */
+export default function GameSoundtrack({
+  gameId,
+  gameTitle,
+  coverUrl,
+  tracks,
+}: GameSoundtrackProps) {
+  const player = useSoundtrackPlayer();
+
+  const items = tracks.map((track) => ({ gameId, gameTitle, coverUrl, track }));
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">
+          {tracks.length} track{tracks.length === 1 ? "" : "s"} found in the game folder
+        </p>
+        <Button size="sm" onClick={() => player.playQueue(items, 0)}>
+          <Play className="mr-1 h-4 w-4" />
+          Play all
+        </Button>
+      </div>
+      <ol className="divide-y divide-border rounded-md border border-border">
+        {tracks.map((track, i) => {
+          const isCurrent =
+            player.current?.gameId === gameId && player.current.track.id === track.id;
+          return (
+            <li key={track.id} className="flex items-center gap-2 px-2 py-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-10 w-10 shrink-0"
+                aria-label={`${isCurrent && player.playing ? "Pause" : "Play"} ${track.title}`}
+                onClick={() => (isCurrent ? player.toggle() : player.playQueue(items, i))}
+              >
+                {isCurrent && player.playing ? (
+                  <Pause className="h-4 w-4" />
+                ) : (
+                  <Play className="h-4 w-4" />
+                )}
+              </Button>
+              <div className="min-w-0 flex-1">
+                <p className={`truncate text-sm ${isCurrent ? "font-semibold text-primary" : ""}`}>
+                  {track.title}
+                </p>
+                {track.folder ? (
+                  <p className="truncate text-xs text-muted-foreground">{track.folder}</p>
+                ) : null}
+              </div>
+              <span className="text-xs uppercase text-muted-foreground">{track.format}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}

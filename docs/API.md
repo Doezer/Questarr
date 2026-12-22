@@ -120,6 +120,20 @@ Your own labels for games. Tags belong to the user; a game must belong to the ca
 | POST   | `/api/games/:gameId/tags`        | `{ tagId }`                                      | 201 with the link; 404 game or tag, 409 already added                                                  |
 | DELETE | `/api/games/:gameId/tags/:tagId` | —                                                | `{ success: true }`; 404 if the game does not have it                                                  |
 
+## Hardware profiles
+
+The player's PCs and handhelds, stored so they can later be compared with each game's Steam requirements. These endpoints only store profiles; they return no comparison results yet. Profiles belong to the user and are never shared. Sizes are in megabytes. Errors are `{ error }` JSON (400 validation, 404 not found, 500 server error).
+
+| Method | Path                                | Request Body                                                                                                                 | Response                                                         |
+| ------ | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| GET    | `/api/hardware-presets`             | —                                                                                                                            | Array of handheld presets (Steam Deck, ROG Ally, Legion Go)      |
+| GET    | `/api/hardware-profiles`            | —                                                                                                                            | Array of the caller's profiles                                   |
+| POST   | `/api/hardware-profiles`            | `{ name, presetKey?, cpuName?, gpuName?, ramMb?, vramMb?, diskFreeMb?, os?, isDefaultFilter? }` (a preset fills in the rest) | 201 with the profile; 400 for an unknown preset or invalid value |
+| PATCH  | `/api/hardware-profiles/:profileId` | Any of the POST fields                                                                                                       | The updated profile; 400 if no field given, 404                  |
+| DELETE | `/api/hardware-profiles/:profileId` | —                                                                                                                            | 204; 404 if not found                                            |
+
+Only one profile per user can have `isDefaultFilter: true`; setting it clears the others.
+
 ## Collections
 
 User-defined groups of games. A `manual` collection holds an explicit list of games; a `smart` collection stores `rules` and its games are computed from the user's library on every read. Hidden games and games excluded by the user's content-filter settings are never included. All routes require JWT and only see the requester's own collections (404 otherwise).

@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { and, count, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { db as appDb } from "../db.js";
 import * as pgSchema from "../../shared/schema.pg.js";
@@ -21,11 +21,13 @@ import type {
   InsertPlatformMapping,
   InsertUser,
   User,
+  HardwareProfile,
 } from "../../shared/schema.js";
 import type {
   ExpectedPlaySession,
   PlaySessionReplacement,
   SyncIndexersResult,
+  DefaultProfileChange,
 } from "./transactional-ops.js";
 
 /**
@@ -40,8 +42,16 @@ import type {
  * Postgres tables and their real types directly instead of the app-wide
  * SQLite-shaped view of the schema.
  */
-const { apiKeys, gamePlaySessions, games, indexers, platformMappings, systemConfig, users } =
-  pgSchema;
+const {
+  apiKeys,
+  gamePlaySessions,
+  games,
+  hardwareProfiles,
+  indexers,
+  platformMappings,
+  systemConfig,
+  users,
+} = pgSchema;
 const db = appDb as unknown as NodePgDatabase<typeof pgSchema>;
 
 export async function seedPlatformMappingsIfEmpty(
@@ -257,4 +267,43 @@ export async function replaceGamePlaySessions(
     if (error instanceof PlaySessionsChangedError) return undefined;
     throw error;
   }
+}
+
+export async function saveDefaultHardwareProfile(
+  userId: string,
+  id: string,
+  change: DefaultProfileChange
+): Promise<HardwareProfile | undefined> {
+  return db.transaction(async (tx) => {
+    // One default save at a time per user. Locking the user row also covers profiles that another
+    // save has not committed yet, which row locks on the profiles themselves cannot.
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("no key update");
+
+    const own = and(eq(hardwareProfiles.id, id), eq(hardwareProfiles.userId, userId));
+    const now = new Date();
+    const [saved] =
+      "insert" in change
+        ? await tx
+            .insert(hardwareProfiles)
+            .values({
+              ...change.insert,
+              id,
+              userId,
+              isDefaultFilter: true,
+              createdAt: now,
+              updatedAt: now,
+            })
+            .returning()
+        : await tx
+            .update(hardwareProfiles)
+            .set({ ...change.update, isDefaultFilter: true, updatedAt: now })
+            .where(own)
+            .returning();
+    if (!saved) return undefined;
+    await tx
+      .update(hardwareProfiles)
+      .set({ isDefaultFilter: false })
+      .where(and(eq(hardwareProfiles.userId, userId), ne(hardwareProfiles.id, id)));
+    return saved as HardwareProfile;
+  });
 }

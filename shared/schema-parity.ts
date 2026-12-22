@@ -281,6 +281,18 @@ export type _InsertDdlHosterUsage = Expect<
     typeof pgSchema.ddlHosterUsage.$inferInsert
   >
 >;
+export type _SelectHardwareProfiles = Expect<
+  Equal<
+    typeof sqliteSchema.hardwareProfiles.$inferSelect,
+    typeof pgSchema.hardwareProfiles.$inferSelect
+  >
+>;
+export type _InsertHardwareProfiles = Expect<
+  Equal<
+    typeof sqliteSchema.hardwareProfiles.$inferInsert,
+    typeof pgSchema.hardwareProfiles.$inferInsert
+  >
+>;
 export type _SelectWebhookSubscriptions = Expect<
   Equal<
     typeof sqliteSchema.webhookSubscriptions.$inferSelect,

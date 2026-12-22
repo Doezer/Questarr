@@ -91,6 +91,9 @@ import {
   type UpdateTag,
   type GameTag,
   type InsertGameTag,
+  type HardwareProfile,
+  type InsertHardwareProfile,
+  type UpdateHardwareProfile,
   type UpgradePolicy,
   DEFAULT_UPGRADE_POLICY,
   type DetectedVersionSource,
@@ -146,6 +149,7 @@ import {
   classificationCandidates,
   tags,
   gameTags,
+  hardwareProfiles,
 } from "./db/tables.js";
 import { randomUUID } from "crypto";
 import { db } from "./db.js";
@@ -395,6 +399,19 @@ export interface IStorage {
   getCollectionLinks(userId: string): Promise<{ collectionId: string; gameId: string }[]>;
   addGameToCollection(collectionId: string, gameId: string): Promise<boolean>;
   removeGameFromCollection(collectionId: string, gameId: string): Promise<boolean>;
+
+  // Hardware profiles (the player's PC or handheld, compared with Steam requirements)
+  getHardwareProfiles(userId: string): Promise<HardwareProfile[]>;
+  getHardwareProfile(id: string, userId: string): Promise<HardwareProfile | undefined>;
+  createHardwareProfile(
+    profile: InsertHardwareProfile & { userId: string }
+  ): Promise<HardwareProfile>;
+  updateHardwareProfile(
+    id: string,
+    userId: string,
+    patch: UpdateHardwareProfile
+  ): Promise<HardwareProfile | undefined>;
+  deleteHardwareProfile(id: string, userId: string): Promise<boolean>;
 
   // Tag methods (user-defined labels for games)
   getTags(userId: string): Promise<Tag[]>;
@@ -831,6 +848,7 @@ export class MemStorage implements IStorage {
   private collections: Map<string, Collection>;
   private collectionGames: Map<string, { id: string; collectionId: string; gameId: string }>;
   private tags: Map<string, Tag>;
+  private hardwareProfiles: Map<string, HardwareProfile>;
   private gameTags: Map<string, GameTag>;
   private gameJournalEntries: Map<string, GameJournalEntry>;
   private gameMilestones: Map<string, GameMilestone>;
@@ -873,6 +891,7 @@ export class MemStorage implements IStorage {
     this.collections = new Map();
     this.collectionGames = new Map();
     this.tags = new Map();
+    this.hardwareProfiles = new Map();
     this.gameTags = new Map();
     this.gameJournalEntries = new Map();
     this.gameMilestones = new Map();
@@ -1404,6 +1423,74 @@ export class MemStorage implements IStorage {
       }
     }
     return false;
+  }
+
+  // Hardware profile methods (in-memory implementation)
+  async getHardwareProfiles(userId: string): Promise<HardwareProfile[]> {
+    return Array.from(this.hardwareProfiles.values())
+      .filter((p) => p.userId === userId)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async getHardwareProfile(id: string, userId: string): Promise<HardwareProfile | undefined> {
+    const profile = this.hardwareProfiles.get(id);
+    return profile?.userId === userId ? profile : undefined;
+  }
+
+  private clearOtherDefaultProfiles(userId: string, keepId: string): void {
+    for (const [id, profile] of this.hardwareProfiles) {
+      if (profile.userId === userId && id !== keepId && profile.isDefaultFilter) {
+        this.hardwareProfiles.set(id, { ...profile, isDefaultFilter: false });
+      }
+    }
+  }
+
+  async createHardwareProfile(
+    profile: InsertHardwareProfile & { userId: string }
+  ): Promise<HardwareProfile> {
+    const id = randomUUID();
+    const now = new Date();
+    const created: HardwareProfile = {
+      id,
+      userId: profile.userId,
+      name: profile.name,
+      kind: profile.kind ?? "custom",
+      presetKey: profile.presetKey ?? null,
+      cpuName: profile.cpuName ?? null,
+      gpuName: profile.gpuName ?? null,
+      ramMb: profile.ramMb ?? null,
+      vramMb: profile.vramMb ?? null,
+      diskFreeMb: profile.diskFreeMb ?? null,
+      os: profile.os ?? null,
+      isDefaultFilter: profile.isDefaultFilter ?? false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.hardwareProfiles.set(id, created);
+    if (created.isDefaultFilter) this.clearOtherDefaultProfiles(created.userId, id);
+    return created;
+  }
+
+  async updateHardwareProfile(
+    id: string,
+    userId: string,
+    patch: UpdateHardwareProfile
+  ): Promise<HardwareProfile | undefined> {
+    const existing = this.hardwareProfiles.get(id);
+    if (!existing || existing.userId !== userId) return undefined;
+    const defined = Object.fromEntries(
+      Object.entries(patch).filter(([, value]) => value !== undefined)
+    ) as Partial<HardwareProfile>;
+    const updated: HardwareProfile = { ...existing, ...defined, id, userId, updatedAt: new Date() };
+    this.hardwareProfiles.set(id, updated);
+    if (updated.isDefaultFilter) this.clearOtherDefaultProfiles(userId, id);
+    return updated;
+  }
+
+  async deleteHardwareProfile(id: string, userId: string): Promise<boolean> {
+    const profile = this.hardwareProfiles.get(id);
+    if (!profile || profile.userId !== userId) return false;
+    return this.hardwareProfiles.delete(id);
   }
 
   // Tag methods (SQLite implementation)
@@ -4080,6 +4167,68 @@ export class DatabaseStorage implements IStorage {
       .where(
         and(eq(collectionGames.collectionId, collectionId), eq(collectionGames.gameId, gameId))
       )
+      .returning();
+    return result.length > 0;
+  }
+
+  // Hardware profile methods (DatabaseStorage implementation)
+  async getHardwareProfiles(userId: string): Promise<HardwareProfile[]> {
+    return db
+      .select()
+      .from(hardwareProfiles)
+      .where(eq(hardwareProfiles.userId, userId))
+      .orderBy(asc(hardwareProfiles.name));
+  }
+
+  async getHardwareProfile(id: string, userId: string): Promise<HardwareProfile | undefined> {
+    const result = await db
+      .select()
+      .from(hardwareProfiles)
+      .where(and(eq(hardwareProfiles.id, id), eq(hardwareProfiles.userId, userId)))
+      .limit(1);
+    return result[0];
+  }
+
+  // Only one profile per user can drive the library filter by default, so saving a default goes
+  // through a transaction that also clears the previous one.
+  async createHardwareProfile(
+    profile: InsertHardwareProfile & { userId: string }
+  ): Promise<HardwareProfile> {
+    const id = randomUUID();
+    if (profile.isDefaultFilter) {
+      const saved = await transactionalOps.saveDefaultHardwareProfile(profile.userId, id, {
+        insert: profile,
+      });
+      return firstOrThrow(saved ? [saved] : []);
+    }
+    const now = new Date();
+    const rows = await db
+      .insert(hardwareProfiles)
+      .values({ ...profile, id, createdAt: now, updatedAt: now })
+      .returning();
+    return firstOrThrow(rows);
+  }
+
+  async updateHardwareProfile(
+    id: string,
+    userId: string,
+    patch: UpdateHardwareProfile
+  ): Promise<HardwareProfile | undefined> {
+    if (patch.isDefaultFilter === true) {
+      return transactionalOps.saveDefaultHardwareProfile(userId, id, { update: patch });
+    }
+    const result = await db
+      .update(hardwareProfiles)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(and(eq(hardwareProfiles.id, id), eq(hardwareProfiles.userId, userId)))
+      .returning();
+    return result[0];
+  }
+
+  async deleteHardwareProfile(id: string, userId: string): Promise<boolean> {
+    const result = await db
+      .delete(hardwareProfiles)
+      .where(and(eq(hardwareProfiles.id, id), eq(hardwareProfiles.userId, userId)))
       .returning();
     return result.length > 0;
   }

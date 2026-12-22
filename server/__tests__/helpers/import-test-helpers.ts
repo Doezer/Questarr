@@ -33,6 +33,8 @@ export function makeGame(overrides: Partial<Game> = {}): Game {
     protonTier: null,
     deckStatus: null,
     linuxCompatCheckedAt: null,
+    systemRequirements: null,
+    requirementsCheckedAt: null,
     finishBy: null,
     upgradePolicy: null,
     statusSyncSource: null,

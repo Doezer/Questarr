@@ -1107,8 +1107,12 @@ class IGDBClient {
     return results;
   }
 
-  async getGameById(id: number): Promise<IGDBGame | null> {
-    if (!(await this.ensureConfigured())) return null;
+  async getGameById(id: number, options: { strict?: boolean } = {}): Promise<IGDBGame | null> {
+    if (!(await this.ensureConfigured())) {
+      // A caller that must tell "IGDB is unavailable" from "no such game" asks for strict.
+      if (options.strict) throw new Error("IGDB is not configured");
+      return null;
+    }
 
     const igdbQuery = `
       fields ${IGDB_GAME_FIELDS};

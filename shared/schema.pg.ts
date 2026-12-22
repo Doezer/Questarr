@@ -29,6 +29,7 @@ import type {
   ImportTaskType,
 } from "./schema.js";
 import type { FormatSpec, ReleaseProfile } from "./release-scoring.js";
+import type { SystemRequirements } from "./system-requirements.js";
 
 /**
  * Postgres mirror of shared/schema.ts.
@@ -201,6 +202,8 @@ export const games = pgTable("games", {
   protonTier: text("proton_tier"),
   deckStatus: text("deck_status"),
   linuxCompatCheckedAt: timestampMs("linux_compat_checked_at"),
+  systemRequirements: jsonb("system_requirements").$type<SystemRequirements>(),
+  requirementsCheckedAt: timestampMs("requirements_checked_at"),
   upgradePolicy: text("upgrade_policy"),
   finishBy: text("finish_by"),
   searchResultsAvailable: boolean("search_results_available").default(false).notNull(),

@@ -7,6 +7,7 @@ import { resolveTargetPlatform } from "./title-utils.js";
 import { isValidFinishByDate } from "./play-goal.js";
 import { getTorBoxFetchMode } from "./downloader-types.js";
 import { isLinuxAutoSearchPolicy } from "./linux-support.js";
+import type { SystemRequirements } from "./system-requirements.js";
 import { hasReversedYearRange, isEmptyCollectionRules } from "./collection-rules.js";
 
 export const users = sqliteTable("users", {
@@ -300,6 +301,9 @@ export const games = sqliteTable("games", {
   protonTier: text("proton_tier"),
   deckStatus: text("deck_status"),
   linuxCompatCheckedAt: integer("linux_compat_checked_at", { mode: "timestamp_ms" }),
+  // Steam's minimum/recommended PC requirements, parsed. Null until first checked.
+  systemRequirements: text("system_requirements", { mode: "json" }).$type<SystemRequirements>(),
+  requirementsCheckedAt: integer("requirements_checked_at", { mode: "timestamp_ms" }),
   // Per-game override of the account default upgrade policy; null = use the default.
   upgradePolicy: text("upgrade_policy"), // UPGRADE_POLICIES
   // Personal target day ("finish by"), `YYYY-MM-DD` in the user's local calendar; null = no goal.
@@ -915,6 +919,18 @@ export const insertGameSchema = createInsertSchema(games, {
       .nullable()
       .optional()
       .transform((val) => val ?? false),
+  // Same 0.5-10 half-step scale the rating endpoint enforces, so a game cannot be created with a
+  // rating the update schema would reject.
+  userRating: () =>
+    z
+      .number()
+      .min(0.5, "userRating must be at least 0.5")
+      .max(10, "userRating must be at most 10")
+      .refine((v) => v * 2 === Math.round(v * 2), {
+        message: "userRating must be in 0.5 increments",
+      })
+      .nullable()
+      .optional(),
 })
   .omit({
     id: true,

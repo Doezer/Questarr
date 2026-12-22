@@ -110,6 +110,7 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
     // Stop the previous track now, so it cannot end (and advance the queue) while this one loads.
     audio.pause();
     audio.removeAttribute("src");
+    audio.load();
     setPosition(0);
     setPlaying(false);
     apiFetch(url, { signal: controller.signal })

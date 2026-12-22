@@ -336,8 +336,11 @@ export async function reportServerError(err: unknown, context: ErrorContext): Pr
     // The same-problem key includes the triggering error itself: the log window
     // alone can be dominated by older warnings (or be empty when server.log is
     // unreadable), which would otherwise hide a genuinely different crash.
+    // Query errors share their banner text once the values are redacted, so the
+    // database's own message is what tells two failures of one query apart.
+    const cause = err instanceof Error && err.cause instanceof Error ? err.cause.message : "";
     const dedupKey = hashText(
-      `${context.source}|${err instanceof Error ? err.name : ""}|${errorMessage}\n${envelope.signature}`
+      `${context.source}|${err instanceof Error ? err.name : ""}|${errorMessage}|${cause}\n${envelope.signature}`
     );
     if (
       diagnostics.lines.length > 0 &&

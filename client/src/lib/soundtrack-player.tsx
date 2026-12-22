@@ -24,6 +24,8 @@ export type SoundtrackSource = "local" | "server";
 export interface QueueItem {
   /** Where the track is streamed from; the game folder unless stated. */
   source?: SoundtrackSource | undefined;
+  /** Which music server the track id belongs to. */
+  server?: string | undefined;
   gameId: string;
   gameTitle: string;
   coverUrl?: string | null | undefined;
@@ -33,10 +35,12 @@ export interface QueueItem {
 export function soundtrackStreamUrl(
   gameId: string,
   trackId: string,
-  source: SoundtrackSource = "local"
+  source: SoundtrackSource = "local",
+  server = ""
 ): string {
   const base = source === "server" ? "music" : "soundtrack";
-  return withBasePath(`/api/games/${gameId}/${base}/tracks/${trackId}/stream`);
+  const query = source === "server" ? `?server=${encodeURIComponent(server)}` : "";
+  return withBasePath(`/api/games/${gameId}/${base}/tracks/${trackId}/stream${query}`);
 }
 
 interface SoundtrackPlayerValue {
@@ -104,7 +108,12 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
     const audio = audioRef.current;
     if (!audio || !current) return;
     setDuration(0);
-    const url = soundtrackStreamUrl(current.gameId, current.track.id, current.source);
+    const url = soundtrackStreamUrl(
+      current.gameId,
+      current.track.id,
+      current.source,
+      current.server
+    );
     const start = () => audio.play().catch(() => setPlaying(false));
     if (!getBearerToken()) {
       audio.src = url;

@@ -29,7 +29,9 @@ const EMPTY: MusicServerForm = { provider: "subsonic", url: "", username: "", se
 export function MusicServerSettings() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { data } = useQuery<MusicServerForm>({ queryKey: ["/api/settings/music-server"] });
+  const { data, isError, refetch } = useQuery<MusicServerForm>({
+    queryKey: ["/api/settings/music-server"],
+  });
   const [form, setForm] = useState<MusicServerForm>(EMPTY);
 
   useEffect(() => {
@@ -45,11 +47,12 @@ export function MusicServerSettings() {
     mutationFn: async () => {
       await apiRequest("POST", "/api/settings/music-server", form);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/settings/music-server"] });
+    onSuccess: async () => {
       // Game pages may hold tracks from the previous server.
       queryClient.removeQueries({ queryKey: ["music"] });
       toast({ title: "Music server settings saved" });
+      // Awaited so the fields stay locked until the saved values are back.
+      await queryClient.invalidateQueries({ queryKey: ["/api/settings/music-server"] });
     },
     onError: fail("Could not save the music server settings"),
   });
@@ -75,76 +78,89 @@ export function MusicServerSettings() {
         </div>
         <CardDescription>
           Play a game&apos;s soundtrack from Navidrome (or another Subsonic server) or Jellyfin when
-          the game folder has none. Audio goes through Questarr, so your browser never sees these
-          credentials.
+          the game folder has none. Audio goes through Questarr, so your browser never connects to
+          the music server directly.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="space-y-2">
-          <Label htmlFor="music-provider">Server type</Label>
-          <Select
-            value={form.provider}
-            onValueChange={(value) => set("provider", value as MusicServerForm["provider"])}
-          >
-            <SelectTrigger id="music-provider">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="subsonic">Navidrome / Subsonic</SelectItem>
-              <SelectItem value="jellyfin">Jellyfin</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="music-url">Server URL</Label>
-          <Input
-            id="music-url"
-            type="url"
-            placeholder={jellyfin ? "http://jellyfin:8096" : "http://navidrome:4533"}
-            value={form.url}
-            onChange={(e) => set("url", e.target.value)}
-          />
-          {/^http:\/\//i.test(form.url) && (
-            <p className="text-xs text-muted-foreground">
-              Over plain HTTP, credentials can be read on the network. Use HTTPS outside your LAN.
-            </p>
-          )}
-        </div>
-        {!jellyfin && (
-          <div className="space-y-2">
-            <Label htmlFor="music-username">Username</Label>
-            <Input
-              id="music-username"
-              autoComplete="off"
-              value={form.username}
-              onChange={(e) => set("username", e.target.value)}
-            />
+        {isError && !data && (
+          <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
+            <span>Could not read the saved settings.</span>
+            <Button variant="outline" size="sm" onClick={() => refetch()}>
+              Retry
+            </Button>
           </div>
         )}
-        <div className="space-y-2">
-          <Label htmlFor="music-secret">{jellyfin ? "API key" : "Password"}</Label>
-          <Input
-            id="music-secret"
-            type="password"
-            autoComplete="new-password"
-            value={form.secret}
-            onChange={(e) => set("secret", e.target.value)}
-          />
-        </div>
-        <p className="text-xs text-muted-foreground">Leave the URL empty and save to disconnect.</p>
-        <div className="flex justify-end gap-2">
-          <Button
-            variant="outline"
-            onClick={() => test.mutate()}
-            disabled={test.isPending || !form.url}
-          >
-            {test.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
-            Test
-          </Button>
-          <Button onClick={() => save.mutate()} disabled={save.isPending}>
-            {save.isPending ? "Saving..." : "Save"}
-          </Button>
-        </div>
+        {/* Locked until the saved values are known, so a save cannot wipe them. */}
+        <fieldset disabled={!data || save.isPending} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="music-provider">Server type</Label>
+            <Select
+              value={form.provider}
+              onValueChange={(value) => set("provider", value as MusicServerForm["provider"])}
+            >
+              <SelectTrigger id="music-provider">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="subsonic">Navidrome / Subsonic</SelectItem>
+                <SelectItem value="jellyfin">Jellyfin</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="music-url">Server URL</Label>
+            <Input
+              id="music-url"
+              type="url"
+              placeholder={jellyfin ? "http://jellyfin:8096" : "http://navidrome:4533"}
+              value={form.url}
+              onChange={(e) => set("url", e.target.value)}
+            />
+            {/^http:\/\//i.test(form.url) && (
+              <p className="text-xs text-muted-foreground">
+                Over plain HTTP, credentials can be read on the network. Use HTTPS outside your LAN.
+              </p>
+            )}
+          </div>
+          {!jellyfin && (
+            <div className="space-y-2">
+              <Label htmlFor="music-username">Username</Label>
+              <Input
+                id="music-username"
+                autoComplete="off"
+                value={form.username}
+                onChange={(e) => set("username", e.target.value)}
+              />
+            </div>
+          )}
+          <div className="space-y-2">
+            <Label htmlFor="music-secret">{jellyfin ? "API key" : "Password"}</Label>
+            <Input
+              id="music-secret"
+              type="password"
+              autoComplete="new-password"
+              value={form.secret}
+              onChange={(e) => set("secret", e.target.value)}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Leave the URL empty and save to disconnect.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="outline"
+              onClick={() => test.mutate()}
+              disabled={test.isPending || !form.url}
+            >
+              {test.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
+              Test
+            </Button>
+            <Button onClick={() => save.mutate()} disabled={save.isPending}>
+              {save.isPending ? "Saving..." : "Save"}
+            </Button>
+          </div>
+        </fieldset>
       </CardContent>
     </Card>
   );

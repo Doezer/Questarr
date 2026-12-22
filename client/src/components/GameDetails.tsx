@@ -1103,7 +1103,11 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   // The music server is only asked when the game folder has no soundtrack of its own.
   const needsServer =
     isLibraryGame && (!game.libraryPath || (localScanned && soundtrackTracks.length === 0));
-  const { data: serverSoundtrack } = useQuery<ServerSoundtrackData>({
+  const {
+    data: serverSoundtrack,
+    isError: serverFailed,
+    refetch: retryServer,
+  } = useQuery<ServerSoundtrackData>({
     queryKey: ["music", game.id],
     queryFn: async () => {
       const res = await apiRequest("GET", `/api/games/${game.id}/music`);
@@ -1114,7 +1118,8 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     retry: false,
   });
   const fromServer = needsServer && serverSoundtrack?.configured ? serverSoundtrack : null;
-  const hasSoundtrack = soundtrackTracks.length > 0 || fromServer !== null;
+  const serverUnavailable = needsServer && serverFailed && !serverSoundtrack;
+  const hasSoundtrack = soundtrackTracks.length > 0 || fromServer !== null || serverUnavailable;
   const soundtrackCount = soundtrackTracks.length || fromServer?.tracks.length || 0;
 
   const navItems: SectionNavItem[] = [
@@ -1867,7 +1872,16 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                 icon={<Music className="h-5 w-5" />}
                 count={soundtrackCount}
               >
-                {fromServer ? (
+                {serverUnavailable ? (
+                  <div role="alert" className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm text-muted-foreground">
+                      Could not load the soundtrack from your music server.
+                    </p>
+                    <Button variant="outline" size="sm" onClick={() => retryServer()}>
+                      Retry
+                    </Button>
+                  </div>
+                ) : fromServer ? (
                   <ServerSoundtrack
                     key={game.id}
                     gameId={game.id}

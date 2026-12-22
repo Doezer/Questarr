@@ -58,7 +58,12 @@ function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       .update("pw" + url.searchParams.get("s"))
       .digest("hex");
     if (url.searchParams.get("t") !== expected) {
-      return json({ "subsonic-response": { status: "failed", error: { message: "Wrong" } } });
+      return json({
+        "subsonic-response": {
+          status: "failed",
+          error: { code: 40, message: `Wrong for ${req.url}` },
+        },
+      });
     }
     if (url.pathname === "/rest/ping.view") return sub({});
     if (url.pathname === "/rest/search3.view") {
@@ -73,11 +78,17 @@ function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     }
     if (url.pathname === "/rest/getAlbum.view") {
       if (url.searchParams.get("id") === "gone") {
-        return json({ "subsonic-response": { status: "failed", error: { message: "gone" } } });
+        return json({
+          "subsonic-response": { status: "failed", error: { code: 70, message: "gone" } },
+        });
       }
       return sub({ album: { song: [{ id: "tr-1", title: "No Escape", suffix: "mp3" }] } });
     }
     if (url.searchParams.get("id") === "missing") return sub({});
+    if (url.searchParams.get("id") === "past-end") {
+      res.writeHead(416, { "content-range": "bytes */5", "content-length": "9" });
+      return res.end("too far..");
+    }
     return audio();
   }
   if (req.headers.authorization !== 'MediaBrowser Token="key"') {
@@ -98,6 +109,18 @@ function handle(req: http.IncomingMessage, res: http.ServerResponse) {
 const app = express();
 app.use(express.json());
 app.use(musicServerRoutes);
+
+/** The id the track list and album search name the current server by. */
+const currentServer = async () =>
+  (await request(app).get(`/api/games/${gameId}/music/albums`)).body.server as string;
+const stream = async (trackId: string) =>
+  request(app).get(
+    `/api/games/${gameId}/music/tracks/${trackId}/stream?server=${await currentServer()}`
+  );
+const choose = async (album: object) =>
+  request(app)
+    .put(`/api/games/${gameId}/music/album`)
+    .send({ album, server: await currentServer() });
 
 const save = (body: Record<string, string>) =>
   request(app)
@@ -144,7 +167,7 @@ describe("matchAlbum", () => {
 describe("music server routes", () => {
   it("stores the secret encrypted and never returns it", async () => {
     await save({}).expect(200);
-    expect(config.get("music.secret")).toBe("enc:pw");
+    expect(JSON.parse(config.get("music.server")!).secret).toBe("enc:pw");
     const res = await request(app).get("/api/settings/music-server").expect(200);
     expect(res.body.secret).toBe("********");
   });
@@ -164,7 +187,9 @@ describe("music server routes", () => {
         .post("/api/settings/music-server/test")
         .send({ provider, url: base, username: "u", secret });
     await test("pw").expect(200);
-    expect((await test("nope").expect(502)).body.error).toBe("Wrong");
+    expect((await test("nope").expect(502)).body.error).toBe(
+      "The music server refused the credentials"
+    );
     await test("key", "jellyfin").expect(200);
     await test("bad", "jellyfin").expect(502);
     await test("").expect(400);
@@ -183,29 +208,28 @@ describe("music server routes", () => {
       { id: "tr-1", title: "No Escape", folder: "", format: "mp3", size: 0 },
     ]);
     const part = await request(app)
-      .get(`/api/games/${gameId}/music/tracks/tr-1/stream`)
+      .get(`/api/games/${gameId}/music/tracks/tr-1/stream?server=${res.body.server}`)
       .set("Range", "bytes=0-1")
       .expect(206);
     expect(part.headers["content-range"]).toBe("bytes 0-1/5");
     expect(seen.at(-1)?.url).toContain("format=raw");
     // The password itself never goes over the wire.
     expect(seen.every((s) => !s.url.includes("pw&") && !s.url.includes("p=pw"))).toBe(true);
-    await request(app).get(`/api/games/${gameId}/music/tracks/missing/stream`).expect(404);
+    expect((await stream("missing")).status).toBe(404);
   });
 
   it("works with Jellyfin, authenticating by header only", async () => {
     await save({ provider: "jellyfin", username: "", secret: "key" });
     const res = await request(app).get(`/api/games/${gameId}/music`).expect(200);
     expect(res.body.tracks[0]).toMatchObject({ id: "t1", folder: "Disc 2", format: "m4a" });
-    const stream = await request(app).get(`/api/games/${gameId}/music/tracks/t1/stream`);
-    expect(stream.status).toBe(200);
+    expect((await stream("t1")).status).toBe(200);
     expect(seen.at(-1)?.url).toBe("/Audio/t1/stream?static=true");
   });
 
   it("remembers the chosen album for this server only", async () => {
     await save({});
     const album = { id: "al-2", name: "Picked", artist: "D", trackCount: null };
-    await request(app).put(`/api/games/${gameId}/music/album`).send({ album }).expect(200);
+    expect((await choose(album)).status).toBe(200);
     const res = await request(app).get(`/api/games/${gameId}/music`);
     expect(res.body.album.name).toBe("Picked");
     await save({ provider: "jellyfin", secret: "key" });
@@ -216,7 +240,7 @@ describe("music server routes", () => {
   it("matches again when the remembered album is gone", async () => {
     await save({});
     const album = { id: "gone", name: "Old", artist: "D", trackCount: null };
-    await request(app).put(`/api/games/${gameId}/music/album`).send({ album }).expect(200);
+    expect((await choose(album)).status).toBe(200);
     const res = await request(app).get(`/api/games/${gameId}/music`).expect(200);
     expect(res.body.album.id).toBe("al-1");
   });
@@ -224,7 +248,7 @@ describe("music server routes", () => {
   it("clears the secret when the field is emptied", async () => {
     await save({});
     await save({ secret: "" }).expect(200);
-    expect(config.get("music.secret")).toBe("");
+    expect(JSON.parse(config.get("music.server")!).secret).toBe("");
   });
 
   it("searches albums", async () => {
@@ -232,6 +256,28 @@ describe("music server routes", () => {
     const res = await request(app).get(`/api/games/${gameId}/music/albums?q=hades`).expect(200);
     expect(res.body.albums).toHaveLength(2);
     expect(seen.at(-1)?.url).toContain("query=hades");
+  });
+
+  it("refuses track and album ids from a server that was since replaced", async () => {
+    await save({});
+    const old = await currentServer();
+    await save({ provider: "jellyfin", secret: "key" });
+    await request(app).get(`/api/games/${gameId}/music/tracks/t1/stream?server=${old}`).expect(409);
+    const album = { id: "al-1", name: "Old", artist: "D", trackCount: null };
+    await request(app)
+      .put(`/api/games/${gameId}/music/album`)
+      .send({ album, server: old })
+      .expect(409);
+  });
+
+  it("drops the length of a 416 body it does not relay", async () => {
+    await save({});
+    const res = await request(app)
+      .get(`/api/games/${gameId}/music/tracks/past-end/stream?server=${await currentServer()}`)
+      .set("Range", "bytes=99-")
+      .expect(416);
+    expect(res.headers["content-range"]).toBe("bytes */5");
+    expect(res.headers["content-length"]).not.toBe("9");
   });
 
   it("hides other users' games", async () => {

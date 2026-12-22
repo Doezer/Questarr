@@ -1,7 +1,7 @@
 /**
  * Self-hosted music servers (Subsonic API such as Navidrome, or Jellyfin) used to play a game's
  * soundtrack when it has none on disk. Settings live in system_config with the secret encrypted;
- * audio is proxied, so the browser never sees the server's address or credentials.
+ * audio is proxied, so the browser never connects to the server itself.
  *
  * Another source can be added by implementing MusicProvider.
  */
@@ -46,13 +46,8 @@ export interface MusicProvider {
 
 export class MusicServerError extends Error {}
 
-const KEYS = {
-  provider: "music.provider",
-  url: "music.url",
-  username: "music.username",
-  secret: "music.secret",
-} as const;
-
+// One row, so a read can never pair one server's address with another server's credential.
+const SETTINGS_KEY = "music.server";
 export const MUSIC_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const SEARCH_LIMIT = 20;
 
@@ -64,24 +59,30 @@ export function normalizeServerUrl(url: string): string {
 }
 
 export async function readMusicServerSettings(): Promise<MusicServerSettings> {
-  const [provider, url, username, secret] = await Promise.all(
-    [KEYS.provider, KEYS.url, KEYS.username, KEYS.secret].map((k) => storage.getSystemConfig(k))
-  );
+  const raw = await storage.getSystemConfig(SETTINGS_KEY);
+  let saved: Partial<MusicServerSettings> = {};
+  try {
+    saved = raw ? (JSON.parse(raw) as Partial<MusicServerSettings>) : {};
+  } catch {
+    // An unreadable row counts as not configured.
+  }
   return {
-    provider: provider === "jellyfin" ? "jellyfin" : "subsonic",
-    url: url ?? "",
-    username: username ?? "",
-    secret: (await decryptCredential(secret ?? "")) ?? "",
+    provider: saved.provider === "jellyfin" ? "jellyfin" : "subsonic",
+    url: saved.url ?? "",
+    username: saved.username ?? "",
+    secret: (await decryptCredential(saved.secret ?? "")) ?? "",
   };
 }
 
 export async function writeMusicServerSettings(settings: MusicServerSettings): Promise<void> {
-  await storage.setSystemConfigBatch([
-    { key: KEYS.provider, value: settings.provider },
-    { key: KEYS.url, value: normalizeServerUrl(settings.url) },
-    { key: KEYS.username, value: settings.username },
-    { key: KEYS.secret, value: await encryptCredential(settings.secret) },
-  ]);
+  await storage.setSystemConfig(
+    SETTINGS_KEY,
+    JSON.stringify({
+      ...settings,
+      url: normalizeServerUrl(settings.url),
+      secret: await encryptCredential(settings.secret),
+    })
+  );
 }
 
 export function isConfigured(settings: MusicServerSettings): boolean {
@@ -134,11 +135,21 @@ interface SubsonicSong {
 
 interface SubsonicBody {
   status?: string;
-  error?: { message?: string };
+  error?: { code?: number };
   searchResult3?: {
     album?: { id: string; name?: string; title?: string; artist?: string; songCount?: number }[];
   };
   album?: { song?: SubsonicSong[] };
+}
+
+/** The server's own wording is not passed on: it may repeat the request URL and its token. */
+function subsonicError(code: unknown): MusicServerError {
+  if (code === 40 || code === 50) {
+    return new MusicServerError("The music server refused the credentials");
+  }
+  return new MusicServerError(
+    `The music server reported an error${typeof code === "number" ? ` (${code})` : ""}`
+  );
 }
 
 function subsonicProvider(settings: MusicServerSettings): MusicProvider {
@@ -167,9 +178,7 @@ function subsonicProvider(settings: MusicServerSettings): MusicProvider {
     };
     const body = json?.["subsonic-response"];
     if (!body) throw new MusicServerError("This address does not speak the Subsonic API");
-    if (body.status !== "ok") {
-      throw new MusicServerError(body.error?.message ?? "The music server reported an error");
-    }
+    if (body.status !== "ok") throw subsonicError(body.error?.code);
     return body;
   };
 
@@ -323,9 +332,17 @@ export function matchAlbum(title: string, albums: readonly MusicAlbum[]): MusicA
   );
 }
 
+/** Names the server that album and track ids came from, without repeating its address. */
+export function serverId(settings: MusicServerSettings): string {
+  return crypto
+    .createHash("sha256")
+    .update(`${settings.provider}:${settings.url}`)
+    .digest("hex")
+    .slice(0, 16);
+}
+
 /** The album remembered for a game is only valid on the server it was picked on. */
 const albumKey = (gameId: string) => `music.album.${gameId}`;
-const serverId = (s: MusicServerSettings) => `${s.provider}:${s.url}`;
 
 export async function readChosenAlbum(
   gameId: string,

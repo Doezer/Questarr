@@ -12,6 +12,7 @@ interface GameSoundtrackProps {
   readonly coverUrl?: string | null | undefined;
   readonly tracks: readonly SoundtrackTrack[];
   readonly source?: SoundtrackSource;
+  readonly server?: string | undefined;
 }
 
 /** Track list for a game's soundtrack, from its folder or from the music server. */
@@ -21,10 +22,11 @@ export default function GameSoundtrack({
   coverUrl,
   tracks,
   source = "local",
+  server,
 }: GameSoundtrackProps) {
   const player = useSoundtrackPlayer();
 
-  const items = tracks.map((track) => ({ source, gameId, gameTitle, coverUrl, track }));
+  const items = tracks.map((track) => ({ source, server, gameId, gameTitle, coverUrl, track }));
 
   return (
     <div className="space-y-2">

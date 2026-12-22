@@ -16,6 +16,7 @@ import {
   normalizeServerUrl,
   readChosenAlbum,
   readMusicServerSettings,
+  serverId,
   writeChosenAlbum,
   writeMusicServerSettings,
   type MusicServerSettings,
@@ -55,6 +56,16 @@ async function resolveCandidate(body: unknown): Promise<MusicServerSettings | st
   return { ...typed, url, secret: saved.secret };
 }
 
+// One save at a time: a save that keeps the saved secret must not overtake a later disconnect.
+let saving: Promise<unknown> = Promise.resolve();
+function inTurn<T>(task: () => Promise<T>): Promise<T> {
+  const result = saving.then(task);
+  saving = result.catch(() => undefined);
+  return result;
+}
+
+const SERVER_CHANGED = "The music server has changed. Reload and try again.";
+
 function sendError(res: Response, error: unknown, message: string) {
   if (error instanceof z.ZodError) {
     return res.status(400).json({ error: error.issues.map((i) => i.message).join(", ") });
@@ -75,9 +86,13 @@ router.get("/api/settings/music-server", authenticateToken, async (_req, res) =>
 
 router.post("/api/settings/music-server", authenticateToken, async (req, res) => {
   try {
-    const candidate = await resolveCandidate(req.body);
-    if (typeof candidate === "string") return res.status(400).json({ error: candidate });
-    await writeMusicServerSettings(candidate);
+    const problem = await inTurn(async () => {
+      const candidate = await resolveCandidate(req.body);
+      if (typeof candidate === "string") return candidate;
+      await writeMusicServerSettings(candidate);
+      return null;
+    });
+    if (problem) return res.status(400).json({ error: problem });
     return res.json({ success: true });
   } catch (error) {
     return sendError(res, error, "Failed to save music server settings");
@@ -143,6 +158,7 @@ router.get("/api/games/:id/music", ...gameRoute, async (req: Request, res: Respo
     return res.json({
       configured: true,
       album,
+      server: serverId(settings),
       tracks: tracks.filter((t) => MUSIC_ID_PATTERN.test(t.id)),
     });
   } catch (error) {
@@ -158,13 +174,18 @@ router.get("/api/games/:id/music/albums", ...gameRoute, async (req: Request, res
     if (!isConfigured(settings)) return res.json({ albums: [] });
     const typed = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 200) : "";
     const albums = await createMusicProvider(settings).searchAlbums(typed || game.title);
-    return res.json({ albums: albums.filter((a) => MUSIC_ID_PATTERN.test(a.id)) });
+    return res.json({
+      server: serverId(settings),
+      albums: albums.filter((a) => MUSIC_ID_PATTERN.test(a.id)),
+    });
   } catch (error) {
     return sendError(res, error, "Failed to search the music server");
   }
 });
 
 const chosenAlbumSchema = z.object({
+  /** The server the album was picked from, as returned by the search. */
+  server: z.string().max(64),
   album: z
     .object({
       id: z.string().regex(MUSIC_ID_PATTERN),
@@ -179,8 +200,10 @@ router.put("/api/games/:id/music/album", ...gameRoute, async (req: Request, res:
   try {
     const game = await requireGame(req, res);
     if (!game) return;
-    const { album } = chosenAlbumSchema.parse(req.body);
-    await writeChosenAlbum(game.id, await readMusicServerSettings(), album);
+    const { album, server } = chosenAlbumSchema.parse(req.body);
+    const settings = await readMusicServerSettings();
+    if (server !== serverId(settings)) return res.status(409).json({ error: SERVER_CHANGED });
+    await writeChosenAlbum(game.id, settings, album);
     return res.json({ success: true });
   } catch (error) {
     return sendError(res, error, "Failed to remember the album");
@@ -203,6 +226,10 @@ router.get(
       const settings = await readMusicServerSettings();
       if (!isConfigured(settings) || !MUSIC_ID_PATTERN.test(trackId)) {
         return res.status(404).json({ error: "Track not found" });
+      }
+      // A queued track id means nothing, or another song, on a different server.
+      if (req.query.server !== serverId(settings)) {
+        return res.status(409).json({ error: SERVER_CHANGED });
       }
       const range = /^bytes=\d*-\d*$/.test(req.headers.range ?? "") ? req.headers.range : undefined;
       // Only the wait for the headers is timed; a long track may stream for as long as it plays.
@@ -232,6 +259,8 @@ router.get(
       }
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("X-Content-Type-Options", "nosniff");
+      // The body of a 416 is not relayed, so neither is its length.
+      if (upstream.status === 416) res.removeHeader("content-length");
       if (!upstream.body || upstream.status === 416) {
         controller.abort();
         return res.end();

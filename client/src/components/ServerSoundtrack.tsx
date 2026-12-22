@@ -18,6 +18,7 @@ export interface MusicAlbum {
 
 export interface ServerSoundtrackData {
   configured: boolean;
+  server?: string | undefined;
   album: MusicAlbum | null;
   tracks: SoundtrackTrack[];
 }
@@ -42,7 +43,7 @@ export default function ServerSoundtrack({
   const [query, setQuery] = useState(gameTitle);
   const [submitted, setSubmitted] = useState(gameTitle);
 
-  const search = useQuery<{ albums: MusicAlbum[] }>({
+  const search = useQuery<{ server: string; albums: MusicAlbum[] }>({
     queryKey: ["music", gameId, "albums", submitted],
     queryFn: async () => {
       const res = await apiRequest(
@@ -56,18 +57,24 @@ export default function ServerSoundtrack({
 
   const choose = useMutation({
     mutationFn: async (album: MusicAlbum) => {
-      await apiRequest("PUT", `/api/games/${gameId}/music/album`, { album });
+      await apiRequest("PUT", `/api/games/${gameId}/music/album`, {
+        album,
+        server: search.data?.server,
+      });
     },
     onSuccess: () => {
       setPicking(false);
       queryClient.invalidateQueries({ queryKey: ["music", gameId] });
     },
-    onError: (error) =>
+    onError: (error) => {
+      // The server may have been changed elsewhere: fetch what belongs to the current one.
+      queryClient.invalidateQueries({ queryKey: ["music", gameId] });
       toast({
         title: "Could not use this album",
         description: apiErrorMessage(error),
         variant: "destructive",
-      }),
+      });
+    },
   });
 
   const submit = (event: FormEvent) => {
@@ -139,6 +146,7 @@ export default function ServerSoundtrack({
           coverUrl={coverUrl}
           tracks={data.tracks}
           source="server"
+          server={data.server}
         />
       )}
     </div>

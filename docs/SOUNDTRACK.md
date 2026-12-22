@@ -23,6 +23,6 @@ An album is picked automatically only when its name is the game's title, apart f
 "Original Soundtrack". Otherwise use **Choose album** on the game page; the choice is remembered for
 that game and that server.
 
-Audio is relayed by Questarr, so your browser never receives the server's address or credentials.
+Audio is relayed by Questarr, so your browser never connects to the music server directly.
 The password or API key is stored encrypted. Files are played as they are, without transcoding, so
 your browser must support the format.

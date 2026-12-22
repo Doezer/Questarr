@@ -78,7 +78,7 @@ export function createApp() {
 
         // Hardware profiles are private to their owner, but the shared log is readable by every
         // signed-in user, so their response bodies are never written to it.
-        const isPrivateBody = path.startsWith("/api/hardware-profiles");
+        const isPrivateBody = /^\/api\/hardware-profiles/i.test(path);
 
         expressLogger.info(
           {

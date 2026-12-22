@@ -15,6 +15,7 @@ import {
   saveBackupSettings,
 } from "../backup/backup-service.js";
 import { getBackupDir } from "../backup/paths.js";
+import { isShuttingDown } from "../shutdown-state.js";
 import { RestoreError, stageRestore } from "../backup/restore.js";
 import { clearRestoreResult, readRestoreResult } from "../backup/restore-boot.js";
 import { dialect } from "../db.js";
@@ -130,6 +131,9 @@ backupsRouter.put("/settings", sensitiveEndpointLimiter, async (req, res) => {
 
 // POST /api/system/backups - start a manual backup; returns at once, the list shows the result
 backupsRouter.post("/", sensitiveEndpointLimiter, (_req, res) => {
+  if (isShuttingDown()) {
+    return res.status(503).json({ error: "Server is shutting down" });
+  }
   if (getBackupState().running) {
     return res.status(409).json({ error: "A backup is already running" });
   }

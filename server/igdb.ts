@@ -27,6 +27,11 @@ const FRANCHISE_MEMBER_FIELDS =
 // remaster and expanded game. DLC, bundles, mods, seasons and ports are left out as noise.
 const FRANCHISE_GAME_TYPES = new Set([0, 4, 8, 9, 10]);
 
+interface IGDBFranchiseMember {
+  name?: string;
+  games?: IGDBGame[];
+}
+
 interface IGDBFranchiseSource {
   franchise?: { name?: string; games?: IGDBGame[] };
   franchises?: Array<{ name?: string; games?: IGDBGame[] }>;
@@ -362,6 +367,31 @@ function buildSearchApproaches(
     // Approach 4: Partial name matching without category
     `fields ${IGDB_GAME_FIELDS}; ${withFilters([partialNameCondition])}sort rating desc; limit ${requestLimit};`,
   ];
+}
+
+/** Groups franchise/collection sources by name, dropping the game itself and non-game types. */
+function mergeFranchiseSources(
+  sources: IGDBFranchiseMember[],
+  gameId: number
+): Map<string, IGDBFranchiseGroup> {
+  const byName = new Map<string, IGDBFranchiseGroup>();
+  for (const source of sources) {
+    if (!source.name) continue;
+    const key = source.name.trim().toLowerCase();
+    const group = byName.get(key) ?? { name: source.name, games: [] };
+    const seen = new Set(group.games.map((g) => g.id));
+    for (const game of source.games ?? []) {
+      const skip =
+        game.id === gameId ||
+        seen.has(game.id) ||
+        (game.game_type !== undefined && !FRANCHISE_GAME_TYPES.has(game.game_type));
+      if (skip) continue;
+      seen.add(game.id);
+      group.games.push(game);
+    }
+    byName.set(key, group);
+  }
+  return byName;
 }
 
 class IGDBClient {
@@ -801,8 +831,6 @@ class IGDBClient {
     const sanitizedQuery = sanitizeIgdbInput(query);
     if (!sanitizedQuery) return [];
 
-    let attemptCount = 0;
-
     // NOTE: platformId/releaseYear are intentionally NOT turned into `where`
     // clauses here. An edition (e.g. "Game: Gold Edition") can carry its own
     // platform list / first_release_date that differs from its canonical
@@ -831,51 +859,15 @@ class IGDBClient {
     // Try multiple search approaches to maximize results
     const searchApproaches = buildSearchApproaches(foldedQuery, sanitizedQuery, requestLimit);
 
-    for (let i = 0; i < searchApproaches.length && attemptCount < MAX_SEARCH_ATTEMPTS; i++) {
-      const approach = searchApproaches[i];
-      if (approach === undefined) continue;
-      try {
-        attemptCount++;
-        igdbLogger.debug(
-          {
-            approach: i + 1,
-            query: sanitizedQuery,
-            attempt: attemptCount,
-            maxAttempts: MAX_SEARCH_ATTEMPTS,
-          },
-          `trying approach ${i + 1}`
-        );
-        // Cache search results for 15 minutes to reduce redundant API calls
-        const results = await this.makeRequest<IGDBGame[]>("games", approach, 15 * 60 * 1000);
-        if (results.length > 0) {
-          igdbLogger.info(
-            { approach: i + 1, query: sanitizedQuery, resultCount: results.length },
-            `search approach ${i + 1} found ${results.length} results`
-          );
-          // postProcessSearchResults can legitimately return an empty array
-          // even though the raw response wasn't empty -- canonicalization
-          // can collapse this approach's rows onto parents that don't match
-          // a platformId/releaseYear filter, or dedupe collapses everything
-          // onto ids already excluded. Only return here if there's something
-          // to show; otherwise fall through to the next search approach
-          // instead of returning an empty result out from under a query
-          // that a later, less-targeted approach might still satisfy.
-          const processedResults = await this.postProcessSearchResults(results, limit, {
-            ...options,
-            rankQuery: options.rankQuery ?? query,
-          });
-          if (processedResults.length > 0) {
-            return processedResults;
-          }
-        }
-      } catch (error) {
-        igdbLogger.warn(
-          { approach: i + 1, query: sanitizedQuery },
-          `search approach ${i + 1} failed`
-        );
-        if (options.strict) throw new Error("IGDB search failed", { cause: error });
-      }
-    }
+    const found = await this.runSearchApproaches(
+      searchApproaches,
+      query,
+      sanitizedQuery,
+      limit,
+      options
+    );
+    if (found.results) return found.results;
+    const attemptCount = found.attempts;
 
     // Check if we've reached the max attempts before trying word search
     if (attemptCount >= MAX_SEARCH_ATTEMPTS) {
@@ -900,6 +892,60 @@ class IGDBClient {
 
     igdbLogger.info({ query: sanitizedQuery }, `search found no results`);
     return [];
+  }
+
+  /**
+   * Tries each search approach in order, within MAX_SEARCH_ATTEMPTS. Returns the first non-empty
+   * post-processed result set, or the number of attempts used when none produced anything.
+   */
+  private async runSearchApproaches(
+    searchApproaches: string[],
+    query: string,
+    sanitizedQuery: string,
+    limit: number,
+    options: SearchGamesOptions
+  ): Promise<{ results: IGDBGame[] | null; attempts: number }> {
+    let attemptCount = 0;
+    for (let i = 0; i < searchApproaches.length && attemptCount < MAX_SEARCH_ATTEMPTS; i++) {
+      const approach = searchApproaches[i];
+      if (approach === undefined) continue;
+      try {
+        attemptCount++;
+        igdbLogger.debug(
+          {
+            approach: i + 1,
+            query: sanitizedQuery,
+            attempt: attemptCount,
+            maxAttempts: MAX_SEARCH_ATTEMPTS,
+          },
+          `trying approach ${i + 1}`
+        );
+        // Cache search results for 15 minutes to reduce redundant API calls
+        const results = await this.makeRequest<IGDBGame[]>("games", approach, 15 * 60 * 1000);
+        if (results.length === 0) continue;
+        igdbLogger.info(
+          { approach: i + 1, query: sanitizedQuery, resultCount: results.length },
+          `search approach ${i + 1} found ${results.length} results`
+        );
+        // postProcessSearchResults can legitimately return an empty array even though the raw
+        // response wasn't empty (canonicalization onto parents that fail a platformId/releaseYear
+        // filter, or dedupe onto excluded ids). Only return when there is something to show;
+        // otherwise fall through to the next, less-targeted approach.
+        const processedResults = await this.postProcessSearchResults(results, limit, {
+          ...options,
+          rankQuery: options.rankQuery ?? query,
+        });
+        if (processedResults.length > 0)
+          return { results: processedResults, attempts: attemptCount };
+      } catch (error) {
+        igdbLogger.warn(
+          { approach: i + 1, query: sanitizedQuery },
+          `search approach ${i + 1} failed`
+        );
+        if (options.strict) throw new Error("IGDB search failed", { cause: error });
+      }
+    }
+    return { results: null, attempts: attemptCount };
   }
 
   /**
@@ -1061,8 +1107,12 @@ class IGDBClient {
     return results;
   }
 
-  async getGameById(id: number): Promise<IGDBGame | null> {
-    if (!(await this.ensureConfigured())) return null;
+  async getGameById(id: number, options: { strict?: boolean } = {}): Promise<IGDBGame | null> {
+    if (!(await this.ensureConfigured())) {
+      // A caller that must tell "IGDB is unavailable" from "no such game" asks for strict.
+      if (options.strict) throw new Error("IGDB is not configured");
+      return null;
+    }
 
     const igdbQuery = `
       fields ${IGDB_GAME_FIELDS};
@@ -1151,20 +1201,7 @@ class IGDBClient {
       ...(row.collections ?? []),
       ...(row.collection ? [row.collection] : []),
     ];
-    const byName = new Map<string, IGDBFranchiseGroup>();
-    for (const source of sources) {
-      if (!source.name) continue;
-      const key = source.name.trim().toLowerCase();
-      const group = byName.get(key) ?? { name: source.name, games: [] };
-      const seen = new Set(group.games.map((g) => g.id));
-      for (const game of source.games ?? []) {
-        if (game.id === id || seen.has(game.id)) continue;
-        if (game.game_type !== undefined && !FRANCHISE_GAME_TYPES.has(game.game_type)) continue;
-        seen.add(game.id);
-        group.games.push(game);
-      }
-      byName.set(key, group);
-    }
+    const byName = mergeFranchiseSources(sources, id);
     const releaseOf = (g: IGDBGame) => g.first_release_date ?? Number.MAX_SAFE_INTEGER;
     return [...byName.values()]
       .filter((group) => group.games.length > 0)

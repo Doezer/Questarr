@@ -33,6 +33,8 @@ export function makeGame(overrides: Partial<Game> = {}): Game {
     protonTier: null,
     deckStatus: null,
     linuxCompatCheckedAt: null,
+    systemRequirements: null,
+    requirementsCheckedAt: null,
     finishBy: null,
     upgradePolicy: null,
     statusSyncSource: null,
@@ -73,6 +75,7 @@ export function makeImportConfig(overrides: Partial<ImportConfig> = {}): ImportC
     upgradeReplaceMode: "off",
     folderForSingleFiles: false,
     addonSubfolders: false,
+    hardlinkOnly: false,
     ...overrides,
   };
 }

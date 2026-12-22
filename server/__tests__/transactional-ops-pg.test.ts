@@ -123,4 +123,39 @@ describe("Postgres transactional ops", () => {
     expect(merged).toHaveLength(1);
     expect(await storage().getGamePlaySessions(game.id, user.id)).toHaveLength(2);
   });
+
+  it("keeps one default hardware profile and leaves it alone when the target is gone", async () => {
+    const user = await storage().createUser({ username: "rig-owner", passwordHash: "h" });
+    const profile = (name: string) =>
+      storage().createHardwareProfile({
+        userId: user.id,
+        name,
+        kind: "custom",
+        presetKey: null,
+        cpuName: null,
+        gpuName: null,
+        ramMb: null,
+        vramMb: null,
+        diskFreeMb: null,
+        os: null,
+        isDefaultFilter: true,
+      });
+    const defaults = async () =>
+      (await storage().getHardwareProfiles(user.id))
+        .filter((p) => p.isDefaultFilter)
+        .map((p) => p.name);
+
+    const a = await profile("A");
+    const b = await profile("B");
+    expect(await defaults()).toEqual(["B"]);
+
+    await storage().updateHardwareProfile(a.id, user.id, { isDefaultFilter: true });
+    expect(await defaults()).toEqual(["A"]);
+
+    await storage().deleteHardwareProfile(b.id, user.id);
+    expect(
+      await storage().updateHardwareProfile(b.id, user.id, { isDefaultFilter: true })
+    ).toBeUndefined();
+    expect(await defaults()).toEqual(["A"]);
+  });
 });

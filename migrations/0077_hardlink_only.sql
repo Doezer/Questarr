@@ -1,0 +1,1 @@
+ALTER TABLE `user_settings` ADD `hardlink_only` integer DEFAULT false NOT NULL;

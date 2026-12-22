@@ -42,7 +42,7 @@ async function getJwtSecret(): Promise<string> {
       return cachedJwtSecret;
     }
   } catch (error) {
-    logger.warn("Failed to load JWT secret from database, generating new one: %s", error);
+    logger.warn({ error }, "Failed to load JWT secret from database, generating new one");
   }
 
   // Generate new secret
@@ -52,7 +52,7 @@ async function getJwtSecret(): Promise<string> {
     await storage.setSystemConfig("jwt_secret", newSecret);
     logger.info("Generated and stored new JWT secret in database");
   } catch (error) {
-    logger.error("Failed to store JWT secret in database: %s", error);
+    logger.error({ error }, "Failed to store JWT secret in database");
   }
 
   cachedJwtSecret = newSecret;

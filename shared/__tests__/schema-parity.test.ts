@@ -41,6 +41,7 @@ const EXPECTED_TABLES = [
   "gameStatusEvents",
   "gameTags",
   "games",
+  "hardwareProfiles",
   "importTaskItems",
   "importTasks",
   "indexers",

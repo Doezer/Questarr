@@ -7,6 +7,7 @@ import { resolveTargetPlatform } from "./title-utils.js";
 import { isValidFinishByDate } from "./play-goal.js";
 import { getTorBoxFetchMode } from "./downloader-types.js";
 import { isLinuxAutoSearchPolicy } from "./linux-support.js";
+import type { SystemRequirements } from "./system-requirements.js";
 import { hasReversedYearRange, isEmptyCollectionRules } from "./collection-rules.js";
 
 export const users = sqliteTable("users", {
@@ -105,6 +106,9 @@ export const userSettings = sqliteTable("user_settings", {
   // A release categorized as an update or DLC goes into `update/` or `dlc/` inside the game's
   // folder instead of next to the base game (the layout RomM reads).
   addonSubfolders: integer("addon_subfolders", { mode: "boolean" }).notNull().default(false),
+  // With the Hardlink transfer mode: a file that cannot be linked fails the import (and the links
+  // it made are removed) instead of being copied.
+  hardlinkOnly: integer("hardlink_only", { mode: "boolean" }).notNull().default(false),
   // Telemetry: opt-in, off by default. When enabled, automatically-detected server
   // errors are sent as a diagnostic report without prompting (see server/error-telemetry.ts).
   telemetryEnabled: integer("telemetry_enabled", { mode: "boolean" }).notNull().default(false),
@@ -158,6 +162,7 @@ export interface ImportConfig {
   upgradeReplaceMode: UpgradeReplaceMode;
   folderForSingleFiles: boolean;
   addonSubfolders: boolean;
+  hardlinkOnly: boolean;
 }
 
 // gameDownloads.status value for a download whose linked game record can't be
@@ -203,6 +208,7 @@ export const importConfigSchema = z.object({
   upgradeReplaceMode: upgradeReplaceModeSchema,
   folderForSingleFiles: z.boolean(),
   addonSubfolders: z.boolean(),
+  hardlinkOnly: z.boolean(),
 });
 
 // A DLC/expansion IGDB reports as related to a game, carried through from
@@ -295,6 +301,9 @@ export const games = sqliteTable("games", {
   protonTier: text("proton_tier"),
   deckStatus: text("deck_status"),
   linuxCompatCheckedAt: integer("linux_compat_checked_at", { mode: "timestamp_ms" }),
+  // Steam's minimum/recommended PC requirements, parsed. Null until first checked.
+  systemRequirements: text("system_requirements", { mode: "json" }).$type<SystemRequirements>(),
+  requirementsCheckedAt: integer("requirements_checked_at", { mode: "timestamp_ms" }),
   // Per-game override of the account default upgrade policy; null = use the default.
   upgradePolicy: text("upgrade_policy"), // UPGRADE_POLICIES
   // Personal target day ("finish by"), `YYYY-MM-DD` in the user's local calendar; null = no goal.
@@ -845,6 +854,35 @@ export const tags = sqliteTable(
   (t) => [index("tags_user_idx").on(t.userId)]
 );
 
+export const hardwareProfiles = sqliteTable(
+  "hardware_profiles",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    // "custom" (typed in by the user) or "preset" (copied from shared/hardware-presets.ts).
+    kind: text("kind").notNull().default("custom"),
+    presetKey: text("preset_key"),
+    cpuName: text("cpu_name"),
+    gpuName: text("gpu_name"),
+    ramMb: integer("ram_mb"),
+    vramMb: integer("vram_mb"),
+    // Free disk space is typed in by the user: the server cannot see the player's PC.
+    diskFreeMb: integer("disk_free_mb"),
+    os: text("os"),
+    isDefaultFilter: integer("is_default_filter", { mode: "boolean" }).notNull().default(false),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).default(
+      sql`(strftime('%s', 'now') * 1000)`
+    ),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).default(
+      sql`(strftime('%s', 'now') * 1000)`
+    ),
+  },
+  (t) => [index("hardware_profiles_user_idx").on(t.userId)]
+);
+
 export const gameTags = sqliteTable(
   "game_tags",
   {
@@ -910,6 +948,18 @@ export const insertGameSchema = createInsertSchema(games, {
       .nullable()
       .optional()
       .transform((val) => val ?? false),
+  // Same 0.5-10 half-step scale the rating endpoint enforces, so a game cannot be created with a
+  // rating the update schema would reject.
+  userRating: () =>
+    z
+      .number()
+      .min(0.5, "userRating must be at least 0.5")
+      .max(10, "userRating must be at most 10")
+      .refine((v) => v * 2 === Math.round(v * 2), {
+        message: "userRating must be in 0.5 increments",
+      })
+      .nullable()
+      .optional(),
 })
   .omit({
     id: true,
@@ -1150,6 +1200,25 @@ export const insertTagSchema = createInsertSchema(tags, {
 });
 
 export const updateTagSchema = insertTagSchema.partial();
+
+export const insertHardwareProfileSchema = createInsertSchema(hardwareProfiles, {
+  name: (schema) => schema.trim().min(1, "Profile name cannot be empty").max(100),
+  kind: z.enum(["custom", "preset"]),
+  presetKey: (schema) => schema.trim().max(60).nullable(),
+  cpuName: (schema) => schema.trim().max(200).nullable(),
+  gpuName: (schema) => schema.trim().max(200).nullable(),
+  os: (schema) => schema.trim().max(100).nullable(),
+  ramMb: z.number().int().min(0).max(4_194_304).nullable(),
+  vramMb: z.number().int().min(0).max(1_048_576).nullable(),
+  diskFreeMb: z.number().int().min(0).max(1_073_741_824).nullable(),
+}).omit({
+  id: true,
+  userId: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const updateHardwareProfileSchema = insertHardwareProfileSchema.partial();
 
 export const insertGameTagSchema = createInsertSchema(gameTags, {
   gameId: (schema) => schema.trim().min(1),
@@ -1646,6 +1715,10 @@ export type NewWebhookDeliveryInput = Omit<WebhookDelivery, "id" | "createdAt">;
 export type Tag = typeof tags.$inferSelect;
 export type InsertTag = z.infer<typeof insertTagSchema>;
 export type UpdateTag = z.infer<typeof updateTagSchema>;
+
+export type HardwareProfile = typeof hardwareProfiles.$inferSelect;
+export type InsertHardwareProfile = z.infer<typeof insertHardwareProfileSchema>;
+export type UpdateHardwareProfile = z.infer<typeof updateHardwareProfileSchema>;
 
 export type GameTag = typeof gameTags.$inferSelect;
 export type InsertGameTag = z.infer<typeof insertGameTagSchema>;

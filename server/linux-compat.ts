@@ -1,7 +1,7 @@
 import { safeFetch } from "./ssrf.js";
 import { storage } from "./storage.js";
 import { notifyUser } from "./socket.js";
-import { igdbLogger } from "./logger.js";
+import { refreshStaleGames } from "./game-refresh.js";
 import { isProtonTier, type DeckStatus, type ProtonTier } from "../shared/linux-support.js";
 import type { Game } from "../shared/schema.js";
 
@@ -93,36 +93,15 @@ export async function refreshGameLinuxCompat(game: Game): Promise<Game | undefin
   return updated;
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 /** Scheduled task: refresh games with a Steam app id whose data is missing or stale. */
-export async function refreshStaleLinuxCompat(): Promise<unknown> {
-  const cutoff = Date.now() - LINUX_COMPAT_TTL_MS;
-  const stale = (await storage.getAllGames())
-    .filter(
-      (game) =>
-        game.steamAppId != null &&
-        (game.linuxCompatCheckedAt == null || game.linuxCompatCheckedAt.getTime() < cutoff)
-    )
-    .sort(
-      (a, b) => (a.linuxCompatCheckedAt?.getTime() ?? 0) - (b.linuxCompatCheckedAt?.getTime() ?? 0)
-    )
-    .slice(0, REFRESH_BATCH_SIZE);
-  if (stale.length === 0) {
-    return { skipped: true, message: "No game needs a Linux compatibility check." };
-  }
-
-  let refreshed = 0;
-  for (const game of stale) {
-    try {
-      await refreshGameLinuxCompat(game);
-      refreshed++;
-    } catch (error) {
-      // Leave the check time untouched so the game is retried on the next run.
-      igdbLogger.debug({ gameId: game.id, error }, "Linux compatibility lookup failed");
-    }
-    await sleep(REQUEST_GAP_MS);
-  }
-  igdbLogger.info({ refreshed, attempted: stale.length }, "Refreshed Linux compatibility data");
-  return undefined;
+export function refreshStaleLinuxCompat(): Promise<unknown> {
+  return refreshStaleGames({
+    checkedAt: (game) => game.linuxCompatCheckedAt,
+    ttlMs: LINUX_COMPAT_TTL_MS,
+    batchSize: REFRESH_BATCH_SIZE,
+    gapMs: REQUEST_GAP_MS,
+    refresh: refreshGameLinuxCompat,
+    emptyMessage: "No game needs a Linux compatibility check.",
+    label: "Linux compatibility data",
+  });
 }

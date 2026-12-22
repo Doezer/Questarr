@@ -547,6 +547,27 @@
       "when": 1797314522644,
       "tag": "0076_tranquil_whizzer",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "6",
+      "when": 1797845092274,
+      "tag": "0077_hardlink_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "6",
+      "when": 1797889619081,
+      "tag": "0078_modern_hellion",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "6",
+      "when": 1797929525321,
+      "tag": "0079_amusing_morlocks",
+      "breakpoints": true
     }
   ]
 }

@@ -137,6 +137,13 @@ describe("MemStorage - Game query methods", () => {
     expect(found?.igdbId).toBe(42);
   });
 
+  it("addGame keeps the rating it was created with", async () => {
+    const rated = await storage.addGame(makeGame({ userId: "u1", userRating: 9.5 }));
+    const unrated = await storage.addGame(makeGame({ userId: "u1", title: "Unrated" }));
+    expect(rated.userRating).toBe(9.5);
+    expect(unrated.userRating).toBeNull();
+  });
+
   it("getGameByIgdbId returns undefined for missing igdbId", async () => {
     const result = await storage.getGameByIgdbId(99);
     expect(result).toBeUndefined();

@@ -8,6 +8,9 @@ import type {
   InsertPlatformMapping,
   InsertUser,
   User,
+  HardwareProfile,
+  InsertHardwareProfile,
+  UpdateHardwareProfile,
 } from "../../shared/schema.js";
 import * as sqliteOps from "./transactional-ops.sqlite.js";
 import * as pgOps from "./transactional-ops.pg.js";
@@ -25,6 +28,9 @@ export interface PlaySessionReplacement {
   endedAt: Date;
   source: string;
 }
+
+export type DefaultProfileChange =
+  { insert: InsertHardwareProfile } | { update: UpdateHardwareProfile };
 
 export interface SyncIndexersResult {
   added: number;
@@ -74,6 +80,16 @@ export interface TransactionalOps {
     indexersToSync: Partial<Indexer>[],
     encryptionKey: Buffer
   ): Promise<SyncIndexersResult>;
+
+  /**
+   * Insert or update a hardware profile and make it the user's only default, all or nothing.
+   * Resolves to `undefined`, changing nothing, when the profile to update does not exist.
+   */
+  saveDefaultHardwareProfile(
+    userId: string,
+    id: string,
+    change: DefaultProfileChange
+  ): Promise<HardwareProfile | undefined>;
 
   /** Create an API key, enforcing the per-user cap inside the transaction. */
   addApiKey(key: NewApiKeyInput, maxKeys: number): Promise<ApiKeyPublic>;

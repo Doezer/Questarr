@@ -76,6 +76,10 @@ export function createApp() {
           path === "/api/igdb/upcoming" ||
           path.match(/^\/api\/indexers\/[^/]+\/categories$/);
 
+        // Hardware profiles are private to their owner, but the shared log is readable by every
+        // signed-in user, so their response bodies are never written to it.
+        const isPrivateBody = /^\/api\/hardware-profiles/i.test(path);
+
         expressLogger.info(
           {
             requestId: res.locals.requestId,
@@ -83,7 +87,8 @@ export function createApp() {
             path,
             statusCode: res.statusCode,
             duration,
-            response: isNoisyEndpoint ? undefined : truncateLogData(capturedJsonResponse),
+            response:
+              isNoisyEndpoint || isPrivateBody ? undefined : truncateLogData(capturedJsonResponse),
           },
           `${req.method} ${path} ${res.statusCode} in ${duration}ms`
         );

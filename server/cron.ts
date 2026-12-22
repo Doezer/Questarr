@@ -39,6 +39,7 @@ import {
 import { appriseClient } from "./apprise.js";
 import { emitWebhookEvent, purgeWebhookDeliveries } from "./webhooks.js";
 import { refreshStaleLinuxCompat } from "./linux-compat.js";
+import { refreshStaleRequirements } from "./system-requirements.js";
 import { isLinuxAutoSearchPolicy, shouldSkipForLinux } from "../shared/linux-support.js";
 import { importManager } from "./services/index.js";
 import {
@@ -797,6 +798,7 @@ const IMPORT_TASK_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const DOWNLOAD_EVENT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const IMPORT_TASK_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const LINUX_COMPAT_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const SYSTEM_REQUIREMENTS_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const BACKUP_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 const LABEL_SHARE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
@@ -986,6 +988,14 @@ function registerCronTasks(): void {
         "Look up ProtonDB tiers and Steam Deck status for games with a Steam app id, and refresh them every two weeks.",
       intervalMs: LINUX_COMPAT_CHECK_INTERVAL_MS,
       run: refreshStaleLinuxCompat,
+    },
+    {
+      name: "system-requirements-refresh",
+      title: "System requirements",
+      description:
+        "Fetch Steam's minimum and recommended PC requirements for games with a Steam app id, and refresh them monthly.",
+      intervalMs: SYSTEM_REQUIREMENTS_CHECK_INTERVAL_MS,
+      run: refreshStaleRequirements,
     },
     {
       name: "webhook-deliveries-purge",
@@ -1930,7 +1940,7 @@ async function syncRunningDownloadStatus(
     const message = `Download aborted for "${gameTitle}": ${newErrorMessage}`;
     emitDownloadFailed(download, game, newErrorMessage ?? "Download aborted");
 
-    if (prefs.downloadFailed.inApp) {
+    if (prefs.downloadFailed.inApp || prefs.downloadFailed.apprise) {
       // A failing notification must not skip the game-status settlement below.
       try {
         const notification = await storage.addNotification({
@@ -1940,7 +1950,9 @@ async function syncRunningDownloadStatus(
           link: `modal:game:${download.gameId}`,
           userId: game?.userId ?? undefined,
         });
-        notifyUser("notification", notification, notification.userId);
+        if (prefs.downloadFailed.inApp) {
+          notifyUser("notification", notification, notification.userId);
+        }
         if (prefs.downloadFailed.apprise) void appriseClient.send(notification);
       } catch (notifyError) {
         igdbLogger.warn(
@@ -3157,6 +3169,26 @@ function formatAutoSearchCooldownMessage(nextEligibleAt: number): string {
   return `No indexer was queried: every user's Search interval (Settings) has not elapsed yet. The next search is due after ${dueAt} UTC.`;
 }
 
+type XrelLatestRelease = Awaited<ReturnType<typeof xrelClient.getLatestReleases>>["list"][number];
+
+function preprocessXrelReleases(releases: XrelLatestRelease[]) {
+  return releases.map((rel) => {
+    const extTitleNorm = rel.ext_info?.title ? normalizeTitle(rel.ext_info.title) : null;
+    const dirNorm = normalizeTitle(cleanReleaseName(rel.dirname));
+    const extRegex =
+      extTitleNorm && extTitleNorm.length >= 5
+        ? new RegExp(`\\b${extTitleNorm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i")
+        : null;
+    return {
+      rel,
+      extTitleNorm,
+      dirNorm,
+      dirLower: rel.dirname.toLowerCase().replace(/[._-]/g, " "),
+      extRegex,
+    };
+  });
+}
+
 export async function checkXrelReleases() {
   igdbLogger.debug("Checking xREL.to for wanted games...");
 
@@ -3178,22 +3210,7 @@ export async function checkXrelReleases() {
     }
 
     // ⚡ Bolt: Pre-process releases once to avoid redundant normalization in the nested loop
-    const processedReleases = latestReleases.map((rel) => {
-      const extTitleNorm = rel.ext_info?.title ? normalizeTitle(rel.ext_info.title) : null;
-      const dirCleaned = cleanReleaseName(rel.dirname);
-      const dirNorm = normalizeTitle(dirCleaned);
-      const extRegex =
-        extTitleNorm && extTitleNorm.length >= 5
-          ? new RegExp(`\\b${extTitleNorm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i")
-          : null;
-      return {
-        rel,
-        extTitleNorm,
-        dirNorm,
-        dirLower: rel.dirname.toLowerCase().replace(/[._-]/g, " "),
-        extRegex,
-      };
-    });
+    const processedReleases = preprocessXrelReleases(latestReleases);
     const allGames = await storage.getAllGames();
     const wantedGames = allGames
       .filter((g) => g.userId && g.status === "wanted" && !g.hidden)
@@ -3422,6 +3439,31 @@ async function addNewSteamWishlistGames(
   return addedGames;
 }
 
+async function importPendingSteamGames(
+  userId: string,
+  pendingSteamAppIds: number[],
+  gameSet: SteamSyncGameSet
+): Promise<{
+  addedGames: { title: string; igdbId: number; steamAppId: number; gameId: string }[];
+  failedSteamAppIds: number[];
+}> {
+  if (pendingSteamAppIds.length === 0) return { addedGames: [], failedSteamAppIds: [] };
+
+  const steamToIgdbMap = await igdbClient.getGameIdsBySteamAppIds(pendingSteamAppIds);
+  const failedSteamAppIds = pendingSteamAppIds.filter((id) => !steamToIgdbMap.has(id));
+  const newIgdbIds = await linkExistingGamesToSteam(pendingSteamAppIds, steamToIgdbMap, gameSet);
+  if (newIgdbIds.size === 0) return { addedGames: [], failedSteamAppIds };
+
+  const addedGames = await addNewSteamWishlistGames(
+    userId,
+    pendingSteamAppIds,
+    steamToIgdbMap,
+    newIgdbIds,
+    gameSet.ownedIgdbIds
+  );
+  return { addedGames, failedSteamAppIds };
+}
+
 export async function syncUserSteamWishlist(
   userId: string,
   triggeredBy: "manual" | "system" = "system"
@@ -3478,29 +3520,11 @@ export async function syncUserSteamWishlist(
 
     const skippedCount = wishlistGames.length - pendingSteamAppIds.length;
 
-    let addedGames: { title: string; igdbId: number; steamAppId: number; gameId: string }[] = [];
-    let failedSteamAppIds: number[] = [];
-
-    if (pendingSteamAppIds.length > 0) {
-      const steamToIgdbMap = await igdbClient.getGameIdsBySteamAppIds(pendingSteamAppIds);
-      failedSteamAppIds = pendingSteamAppIds.filter((id) => !steamToIgdbMap.has(id));
-
-      const newIgdbIds = await linkExistingGamesToSteam(
-        pendingSteamAppIds,
-        steamToIgdbMap,
-        gameSet
-      );
-
-      if (newIgdbIds.size > 0) {
-        addedGames = await addNewSteamWishlistGames(
-          userId,
-          pendingSteamAppIds,
-          steamToIgdbMap,
-          newIgdbIds,
-          gameSet.ownedIgdbIds
-        );
-      }
-    }
+    const { addedGames, failedSteamAppIds } = await importPendingSteamGames(
+      userId,
+      pendingSteamAppIds,
+      gameSet
+    );
 
     const importItems = [
       ...addedGames.map((g) => ({

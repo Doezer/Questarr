@@ -29,6 +29,7 @@ import type {
   ImportTaskType,
 } from "./schema.js";
 import type { FormatSpec, ReleaseProfile } from "./release-scoring.js";
+import type { SystemRequirements } from "./system-requirements.js";
 
 /**
  * Postgres mirror of shared/schema.ts.
@@ -145,6 +146,7 @@ export const userSettings = pgTable("user_settings", {
   // releases do, instead of directly in the platform folder.
   folderForSingleFiles: boolean("folder_for_single_files").notNull().default(true),
   addonSubfolders: boolean("addon_subfolders").notNull().default(false),
+  hardlinkOnly: boolean("hardlink_only").notNull().default(false),
   // Telemetry: opt-in, off by default. When enabled, automatically-detected server
   // errors are sent as a diagnostic report without prompting (see server/error-telemetry.ts).
   telemetryEnabled: boolean("telemetry_enabled").notNull().default(false),
@@ -200,6 +202,8 @@ export const games = pgTable("games", {
   protonTier: text("proton_tier"),
   deckStatus: text("deck_status"),
   linuxCompatCheckedAt: timestampMs("linux_compat_checked_at"),
+  systemRequirements: jsonb("system_requirements").$type<SystemRequirements>(),
+  requirementsCheckedAt: timestampMs("requirements_checked_at"),
   upgradePolicy: text("upgrade_policy"),
   finishBy: text("finish_by"),
   searchResultsAvailable: boolean("search_results_available").default(false).notNull(),
@@ -431,6 +435,29 @@ export const tags = pgTable(
     updatedAt: timestampMs("updated_at").default(sql`(EXTRACT(EPOCH FROM now()) * 1000)::bigint`),
   },
   (t) => [index("tags_user_idx").on(t.userId)]
+);
+
+export const hardwareProfiles = pgTable(
+  "hardware_profiles",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    kind: text("kind").notNull().default("custom"),
+    presetKey: text("preset_key"),
+    isDefaultFilter: boolean("is_default_filter").notNull().default(false),
+    cpuName: text("cpu_name"),
+    gpuName: text("gpu_name"),
+    ramMb: integer("ram_mb"),
+    vramMb: integer("vram_mb"),
+    diskFreeMb: integer("disk_free_mb"),
+    os: text("os"),
+    createdAt: timestampMs("created_at").default(sql`(EXTRACT(EPOCH FROM now()) * 1000)::bigint`),
+    updatedAt: timestampMs("updated_at").default(sql`(EXTRACT(EPOCH FROM now()) * 1000)::bigint`),
+  },
+  (t) => [index("hardware_profiles_user_idx").on(t.userId)]
 );
 
 export const gameTags = pgTable(

@@ -854,6 +854,35 @@ export const tags = sqliteTable(
   (t) => [index("tags_user_idx").on(t.userId)]
 );
 
+export const hardwareProfiles = sqliteTable(
+  "hardware_profiles",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    // "custom" (typed in by the user) or "preset" (copied from shared/hardware-presets.ts).
+    kind: text("kind").notNull().default("custom"),
+    presetKey: text("preset_key"),
+    cpuName: text("cpu_name"),
+    gpuName: text("gpu_name"),
+    ramMb: integer("ram_mb"),
+    vramMb: integer("vram_mb"),
+    // Free disk space is typed in by the user: the server cannot see the player's PC.
+    diskFreeMb: integer("disk_free_mb"),
+    os: text("os"),
+    isDefaultFilter: integer("is_default_filter", { mode: "boolean" }).notNull().default(false),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).default(
+      sql`(strftime('%s', 'now') * 1000)`
+    ),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).default(
+      sql`(strftime('%s', 'now') * 1000)`
+    ),
+  },
+  (t) => [index("hardware_profiles_user_idx").on(t.userId)]
+);
+
 export const gameTags = sqliteTable(
   "game_tags",
   {
@@ -1159,6 +1188,25 @@ export const insertTagSchema = createInsertSchema(tags, {
 });
 
 export const updateTagSchema = insertTagSchema.partial();
+
+export const insertHardwareProfileSchema = createInsertSchema(hardwareProfiles, {
+  name: (schema) => schema.trim().min(1, "Profile name cannot be empty").max(100),
+  kind: z.enum(["custom", "preset"]),
+  presetKey: (schema) => schema.trim().max(60).nullable(),
+  cpuName: (schema) => schema.trim().max(200).nullable(),
+  gpuName: (schema) => schema.trim().max(200).nullable(),
+  os: (schema) => schema.trim().max(100).nullable(),
+  ramMb: z.number().int().min(0).max(4_194_304).nullable(),
+  vramMb: z.number().int().min(0).max(1_048_576).nullable(),
+  diskFreeMb: z.number().int().min(0).max(1_073_741_824).nullable(),
+}).omit({
+  id: true,
+  userId: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const updateHardwareProfileSchema = insertHardwareProfileSchema.partial();
 
 export const insertGameTagSchema = createInsertSchema(gameTags, {
   gameId: (schema) => schema.trim().min(1),
@@ -1655,6 +1703,10 @@ export type NewWebhookDeliveryInput = Omit<WebhookDelivery, "id" | "createdAt">;
 export type Tag = typeof tags.$inferSelect;
 export type InsertTag = z.infer<typeof insertTagSchema>;
 export type UpdateTag = z.infer<typeof updateTagSchema>;
+
+export type HardwareProfile = typeof hardwareProfiles.$inferSelect;
+export type InsertHardwareProfile = z.infer<typeof insertHardwareProfileSchema>;
+export type UpdateHardwareProfile = z.infer<typeof updateHardwareProfileSchema>;
 
 export type GameTag = typeof gameTags.$inferSelect;
 export type InsertGameTag = z.infer<typeof insertGameTagSchema>;

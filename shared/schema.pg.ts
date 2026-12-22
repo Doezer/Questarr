@@ -437,6 +437,29 @@ export const tags = pgTable(
   (t) => [index("tags_user_idx").on(t.userId)]
 );
 
+export const hardwareProfiles = pgTable(
+  "hardware_profiles",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    kind: text("kind").notNull().default("custom"),
+    presetKey: text("preset_key"),
+    cpuName: text("cpu_name"),
+    gpuName: text("gpu_name"),
+    ramMb: integer("ram_mb"),
+    vramMb: integer("vram_mb"),
+    diskFreeMb: integer("disk_free_mb"),
+    os: text("os"),
+    isDefaultFilter: boolean("is_default_filter").notNull().default(false),
+    createdAt: timestampMs("created_at").default(sql`(EXTRACT(EPOCH FROM now()) * 1000)::bigint`),
+    updatedAt: timestampMs("updated_at").default(sql`(EXTRACT(EPOCH FROM now()) * 1000)::bigint`),
+  },
+  (t) => [index("hardware_profiles_user_idx").on(t.userId)]
+);
+
 export const gameTags = pgTable(
   "game_tags",
   {

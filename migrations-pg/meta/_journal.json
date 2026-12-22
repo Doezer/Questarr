@@ -302,6 +302,13 @@
       "when": 1797889619753,
       "tag": "0042_bent_landau",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797929526241,
+      "tag": "0043_aspiring_wasp",
+      "breakpoints": true
     }
   ]
 }

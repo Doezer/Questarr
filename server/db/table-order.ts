@@ -53,6 +53,8 @@ export const TABLE_ORDER = [
   "classificationCache",
   // References users and games; nothing references it.
   "integrationRequests",
+  // References users; nothing references it.
+  "hardwareProfiles",
   // Reference users / webhookSubscriptions; deliveries come after their subscription.
   "webhookSubscriptions",
   "webhookDeliveries",

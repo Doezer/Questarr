@@ -391,6 +391,7 @@ import { playSessionRoutes } from "./play-session-routes.js";
 import { backlogRoutes } from "./backlog-routes.js";
 import { questRoutes } from "./quest-routes.js";
 import { default as tagRoutes } from "./tag-routes.js";
+import { default as hardwareProfileRoutes } from "./hardware-profile-routes.js";
 import {
   getContentFilterFlags,
   isContentFiltered,
@@ -1475,6 +1476,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use(questRoutes);
   app.use(collectionRoutes);
   app.use(tagRoutes);
+  app.use(hardwareProfileRoutes);
 
   // ── Server logs ──────────────────────────────────────────────────────────────
 

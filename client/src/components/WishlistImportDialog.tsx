@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { useLocalStorageState } from "@/hooks/use-local-storage-state";
 import { apiRequest } from "@/lib/queryClient";
+import { parseWatcharrExport, type WatcharrGameEntry } from "@shared/watcharr-import";
 import { parseWishlistCsv, parseWishlistText } from "@/lib/wishlist-import";
 
 type Store = "gog" | "epic" | "other";
@@ -78,7 +79,69 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
     onError,
   });
 
-  const busy = gogMutation.isPending || pasteMutation.isPending;
+  const [watcharrGames, setWatcharrGames] = useState<WatcharrGameEntry[]>([]);
+  const [watcharrError, setWatcharrError] = useState<string | null>(null);
+  const watcharrReadGeneration = useRef(0);
+  const readWatcharrFile = async (file: File | undefined) => {
+    if (!file) return;
+    setResult(null);
+    // Importing while the replacement file is still being read would send the previous file.
+    setWatcharrGames([]);
+    setWatcharrError(null);
+    watcharrReadGeneration.current += 1;
+    const generation = watcharrReadGeneration.current;
+    try {
+      const { games } = parseWatcharrExport(JSON.parse(await file.text()));
+      if (generation !== watcharrReadGeneration.current) return;
+      setWatcharrGames(games);
+      setWatcharrError(games.length === 0 ? "No games found in this export." : null);
+    } catch {
+      if (generation !== watcharrReadGeneration.current) return;
+      setWatcharrGames([]);
+      setWatcharrError("This file is not a Watcharr export (watcharr-export.json).");
+    }
+  };
+  // Games are sent in batches the server can match against IGDB within one request.
+  const watcharrMutation = useMutation({
+    mutationFn: async () => {
+      const total: ImportSummary = { received: 0, added: 0, existing: 0, notFound: 0 };
+      let incomplete = false;
+      for (let i = 0; i < watcharrGames.length; i += 100) {
+        try {
+          const res = await apiRequest("POST", "/api/watcharr/import", {
+            games: watcharrGames.slice(i, i + 100),
+          });
+          const part = (await res.json()) as ImportSummary & {
+            failed?: number;
+            unfinished?: number;
+          };
+          total.received += part.received;
+          total.added += part.added;
+          total.existing += part.existing;
+          total.notFound += part.notFound;
+          // Entries whose lookup failed (or that the server did not reach after repeated failures)
+          // are not lost: running the import again skips what is saved and retries them.
+          if (part.failed || part.unfinished) incomplete = true;
+          if (part.unfinished) break;
+        } catch (error) {
+          // Earlier batches are already saved: report them instead of losing the totals. Running
+          // the import again skips what was added and continues with the rest.
+          if (total.received === 0) throw error;
+          incomplete = true;
+          break;
+        }
+      }
+      if (incomplete) {
+        const done = total.added + total.existing + total.notFound;
+        return { ...total, truncated: true, remaining: watcharrGames.length - done };
+      }
+      return total;
+    },
+    onSuccess,
+    onError,
+  });
+
+  const busy = gogMutation.isPending || pasteMutation.isPending || watcharrMutation.isPending;
 
   // A slow file read must not overwrite what the user typed or picked after it started.
   const readGeneration = useRef(0);
@@ -101,16 +164,17 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Import a store wishlist</DialogTitle>
+          <DialogTitle>Import a wishlist or list</DialogTitle>
           <DialogDescription>
-            New games are added as wanted. Games already in your library are left as they are.
+            New games are added to your library. Games you already have are left as they are.
           </DialogDescription>
         </DialogHeader>
 
         <Tabs defaultValue="gog" onValueChange={() => setResult(null)}>
-          <TabsList className="grid w-full grid-cols-2">
+          <TabsList className="grid w-full grid-cols-3">
             <TabsTrigger value="gog">GOG profile</TabsTrigger>
             <TabsTrigger value="paste">Paste or file</TabsTrigger>
+            <TabsTrigger value="watcharr">Watcharr</TabsTrigger>
           </TabsList>
 
           <TabsContent value="gog" className="space-y-3">
@@ -191,6 +255,32 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
             {titles.length > 200 && (
               <p className="text-xs text-destructive">Import at most 200 titles at a time.</p>
             )}
+          </TabsContent>
+
+          <TabsContent value="watcharr" className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="watcharr-file">Watcharr export file</Label>
+              <input
+                id="watcharr-file"
+                type="file"
+                accept=".json,application/json"
+                className="block w-full text-sm"
+                onChange={(e) => void readWatcharrFile(e.target.files?.[0])}
+              />
+              <p className="text-xs text-muted-foreground">
+                Export your list from your Watcharr profile. Planned games become wanted; played,
+                paused and dropped games are added to your library with their status and rating.
+              </p>
+              {watcharrError && <p className="text-xs text-destructive">{watcharrError}</p>}
+            </div>
+            <Button
+              className="w-full"
+              disabled={busy || watcharrGames.length === 0}
+              onClick={() => watcharrMutation.mutate()}
+            >
+              {watcharrMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Import {watcharrGames.length > 0 ? `${watcharrGames.length} games` : ""}
+            </Button>
           </TabsContent>
         </Tabs>
 

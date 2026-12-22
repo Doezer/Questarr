@@ -3,6 +3,7 @@ import { normalizeTitle } from "../shared/title-utils.js";
 import { quickAddGameByTitle } from "./game-quick-add.js";
 import { notifyUser } from "./socket.js";
 import { libraryTitlesAgree, toSyncSource } from "./play-status-sync.js";
+import { routesLogger } from "./logger.js";
 import type { Game } from "../shared/schema.js";
 
 export type LibraryImportResult = {
@@ -112,4 +113,99 @@ async function runWishlistImport(
     results.push({ externalId: entry.externalId, title: entry.title, ...outcome });
   }
   return { counts, results };
+}
+
+const MAX_CONSECUTIVE_FAILURES = 3;
+
+export type WatcharrImportEntry = {
+  title: string;
+  igdbId?: number | undefined;
+  status: "wanted" | "playing" | "completed" | "shelved" | "owned";
+  rating?: number | undefined;
+};
+
+/**
+ * Adds games from a Watcharr export. A planned game becomes "wanted"; the others are games the
+ * user has played, so they are added with the matching status (playing, completed, shelved) and rating. A game
+ * Questarr already holds is left exactly as it is. An IGDB id from the export is used directly;
+ * without one the title is matched and must agree with the IGDB match.
+ */
+export async function importWatcharr(
+  userId: string,
+  entries: WatcharrImportEntry[]
+): Promise<{ counts: WishlistImportCounts; results: LibraryImportResult[]; failed: number }> {
+  return withUserImportLock(userId, async () => {
+    const library = await storage.getUserGames(userId, true);
+    const byIgdb = new Set(library.filter((g) => g.igdbId != null).map((g) => g.igdbId!));
+    // IGDB ids behind each title. A title only counts as a duplicate of an entry that carries an
+    // IGDB id when the library game has no id of its own or the same one.
+    const titleIds = new Map<string, Set<number | null>>();
+    const noteTitle = (title: string, igdbId: number | null | undefined) => {
+      const key = normalizeTitle(title);
+      if (!key) return;
+      const ids = titleIds.get(key) ?? new Set<number | null>();
+      ids.add(igdbId ?? null);
+      titleIds.set(key, ids);
+    };
+    for (const g of library) noteTitle(g.title, g.igdbId);
+    const isKnown = (entry: WatcharrImportEntry) => {
+      if (entry.igdbId && byIgdb.has(entry.igdbId)) return true;
+      const ids = titleIds.get(normalizeTitle(entry.title));
+      if (!ids) return false;
+      return !entry.igdbId || ids.has(null) || ids.has(entry.igdbId);
+    };
+    const counts: WishlistImportCounts = { added: 0, existing: 0, notFound: 0 };
+    const results: LibraryImportResult[] = [];
+    let failed = 0;
+    let consecutiveFailures = 0;
+    for (const entry of entries) {
+      const base = {
+        externalId: entry.igdbId ? String(entry.igdbId) : undefined,
+        title: entry.title,
+      };
+      if (isKnown(entry)) {
+        counts.existing += 1;
+        results.push({ ...base, result: "existing" });
+        continue;
+      }
+      let added;
+      try {
+        added = await quickAddGameByTitle(userId, entry.title, {
+          status: entry.status === "wanted" ? "wanted" : entry.status,
+          source: "api",
+          strict: true,
+          ...(entry.igdbId ? { igdbId: entry.igdbId } : {}),
+          ...(entry.rating !== undefined ? { userRating: entry.rating } : {}),
+          acceptMatch: (matched) =>
+            entry.igdbId !== undefined || libraryTitlesAgree(entry.title, matched),
+        });
+      } catch (error) {
+        // IGDB or the database failed for this entry. It is not "not found", so it is counted as
+        // failed and left for a repeated import. One bad entry must not block the rest, but a run
+        // of failures means an outage: stop there and let the caller continue later.
+        routesLogger.warn({ error, title: entry.title }, "Watcharr import entry failed");
+        failed += 1;
+        consecutiveFailures += 1;
+        if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) break;
+        continue;
+      }
+      consecutiveFailures = 0;
+      if (added.outcome === "not_found") {
+        counts.notFound += 1;
+        results.push({ ...base, result: "not_found" });
+        continue;
+      }
+      if (added.outcome === "duplicate") {
+        counts.existing += 1;
+        results.push({ ...base, result: "existing", gameId: added.game.id });
+        continue;
+      }
+      if (added.game.igdbId != null) byIgdb.add(added.game.igdbId);
+      noteTitle(added.game.title, added.game.igdbId);
+      notifyUser("gameUpdated", added.game.id, userId);
+      counts.added += 1;
+      results.push({ ...base, result: "added", gameId: added.game.id });
+    }
+    return { counts, results, failed };
+  });
 }

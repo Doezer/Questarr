@@ -85,6 +85,9 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
   const readWatcharrFile = async (file: File | undefined) => {
     if (!file) return;
     setResult(null);
+    // Importing while the replacement file is still being read would send the previous file.
+    setWatcharrGames([]);
+    setWatcharrError(null);
     watcharrReadGeneration.current += 1;
     const generation = watcharrReadGeneration.current;
     try {
@@ -107,11 +110,15 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
           const res = await apiRequest("POST", "/api/watcharr/import", {
             games: watcharrGames.slice(i, i + 100),
           });
-          const part = (await res.json()) as ImportSummary;
+          const part = (await res.json()) as ImportSummary & { unfinished?: number };
           total.received += part.received;
           total.added += part.added;
           total.existing += part.existing;
           total.notFound += part.notFound;
+          // The server stopped early (a lookup failed): what is left is not lost, run it again.
+          if (part.unfinished) {
+            return { ...total, truncated: true, remaining: watcharrGames.length - total.received };
+          }
         } catch (error) {
           // Earlier batches are already saved: report them instead of losing the totals. Running
           // the import again skips what was added and continues with the rest.

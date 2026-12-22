@@ -30,7 +30,12 @@ const watcharrSchema = z.object({
         title: z.string().trim().min(1).max(500),
         igdbId: z.number().int().positive().optional(),
         status: z.enum(["wanted", "playing", "completed", "shelved", "owned"]),
-        rating: z.number().min(0.5).max(10).optional(),
+        rating: z
+          .number()
+          .min(0.5)
+          .max(10)
+          .refine((v) => Number.isInteger(v * 2), "Rating must be in 0.5 steps")
+          .optional(),
       })
     )
     .min(1)
@@ -75,7 +80,12 @@ router.post("/api/watcharr/import", authenticateToken, igdbRateLimiter, async (r
   }
   try {
     const { counts, results } = await importWatcharr(req.user!.id, parsed.data.games);
-    return res.json({ received: parsed.data.games.length, ...counts, results });
+    return res.json({
+      received: results.length,
+      unfinished: parsed.data.games.length - results.length,
+      ...counts,
+      results,
+    });
   } catch (error) {
     routesLogger.error({ error }, "Watcharr import failed");
     return res.status(500).json({ error: "Failed to import the Watcharr games" });

@@ -35,7 +35,9 @@ export async function quickAddGameByTitle(
   userId: string,
   title: string,
   options: {
-    status?: "wanted" | "owned";
+    status?: "wanted" | "owned" | "playing" | "shelved" | "completed";
+    /** Personal rating on the 0.5-10 scale, set when the game is created. */
+    userRating?: number;
     source?: Game["source"];
     /** Exact IGDB id (e.g. from a request app); skips the free-text title match. */
     igdbId?: number;
@@ -71,6 +73,7 @@ export async function quickAddGameByTitle(
     title: match.title,
     igdbId: match.igdbId,
     status: options.status ?? "wanted",
+    ...(options.userRating !== undefined ? { userRating: options.userRating } : {}),
     platform: "PC", // Default platform, user can change later
     platforms: match.platforms,
     genres: match.genres,

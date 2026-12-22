@@ -46,7 +46,7 @@ function gameObject(entry: Record<string, unknown>): Record<string, unknown> | u
 function normalizeRating(raw: unknown): number | undefined {
   if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return undefined;
   const rounded = Math.round(Math.min(raw, 10) * 2) / 2;
-  return rounded >= 0.5 ? rounded : undefined;
+  return Math.max(rounded, 0.5);
 }
 
 export interface WatcharrParseResult {

@@ -19,6 +19,13 @@ describe("parseWatcharrExport", () => {
     ]);
   });
 
+  it("clamps a tiny positive rating to 0.5", () => {
+    const { games } = parseWatcharrExport([
+      { status: "FINISHED", rating: 0.2, game: { name: "Z" } },
+    ]);
+    expect(games[0]?.rating).toBe(0.5);
+  });
+
   it("rejects a file that is not a list", () => {
     expect(() => parseWatcharrExport({ a: 1 })).toThrow(/Watcharr export/);
   });

@@ -123,7 +123,7 @@ export type WatcharrImportEntry = {
 
 /**
  * Adds games from a Watcharr export. A planned game becomes "wanted"; the others are games the
- * user has played, so they are added as "owned" and given the matching status and rating. A game
+ * user has played, so they are added with the matching status (playing, completed, shelved) and rating. A game
  * Questarr already holds is left exactly as it is. An IGDB id from the export is used directly;
  * without one the title is matched and must agree with the IGDB match.
  */
@@ -133,8 +133,24 @@ export async function importWatcharr(
 ): Promise<{ counts: WishlistImportCounts; results: LibraryImportResult[] }> {
   return withUserImportLock(userId, async () => {
     const library = await storage.getUserGames(userId, true);
-    const known = buildKnownLibrary(library);
     const byIgdb = new Set(library.filter((g) => g.igdbId != null).map((g) => g.igdbId!));
+    // IGDB ids behind each title. A title only counts as a duplicate of an entry that carries an
+    // IGDB id when the library game has no id of its own or the same one.
+    const titleIds = new Map<string, Set<number | null>>();
+    const noteTitle = (title: string, igdbId: number | null | undefined) => {
+      const key = normalizeTitle(title);
+      if (!key) return;
+      const ids = titleIds.get(key) ?? new Set<number | null>();
+      ids.add(igdbId ?? null);
+      titleIds.set(key, ids);
+    };
+    for (const g of library) noteTitle(g.title, g.igdbId);
+    const isKnown = (entry: WatcharrImportEntry) => {
+      if (entry.igdbId && byIgdb.has(entry.igdbId)) return true;
+      const ids = titleIds.get(normalizeTitle(entry.title));
+      if (!ids) return false;
+      return !entry.igdbId || ids.has(null) || ids.has(entry.igdbId);
+    };
     const counts: WishlistImportCounts = { added: 0, existing: 0, notFound: 0 };
     const results: LibraryImportResult[] = [];
     for (const entry of entries) {
@@ -142,21 +158,26 @@ export async function importWatcharr(
         externalId: entry.igdbId ? String(entry.igdbId) : undefined,
         title: entry.title,
       };
-      if (
-        (entry.igdbId && byIgdb.has(entry.igdbId)) ||
-        known.byTitle.has(normalizeTitle(entry.title))
-      ) {
+      if (isKnown(entry)) {
         counts.existing += 1;
         results.push({ ...base, result: "existing" });
         continue;
       }
-      const added = await quickAddGameByTitle(userId, entry.title, {
-        status: entry.status === "wanted" ? "wanted" : "owned",
-        source: "api",
-        ...(entry.igdbId ? { igdbId: entry.igdbId } : {}),
-        acceptMatch: (matched) =>
-          entry.igdbId !== undefined || libraryTitlesAgree(entry.title, matched),
-      });
+      let added;
+      try {
+        added = await quickAddGameByTitle(userId, entry.title, {
+          status: entry.status === "wanted" ? "wanted" : entry.status,
+          source: "api",
+          ...(entry.igdbId ? { igdbId: entry.igdbId } : {}),
+          ...(entry.rating !== undefined ? { userRating: entry.rating } : {}),
+          acceptMatch: (matched) =>
+            entry.igdbId !== undefined || libraryTitlesAgree(entry.title, matched),
+        });
+      } catch {
+        // IGDB or the database failed (an outage, say). Stop here and return what is done: the
+        // rest was not looked at, so it is not "not found", and a repeated import continues.
+        break;
+      }
       if (added.outcome === "not_found") {
         counts.notFound += 1;
         results.push({ ...base, result: "not_found" });
@@ -167,19 +188,8 @@ export async function importWatcharr(
         results.push({ ...base, result: "existing", gameId: added.game.id });
         continue;
       }
-      const updates: Partial<Game> = {};
-      if (entry.status !== "wanted" && entry.status !== "owned") updates.status = entry.status;
-      if (entry.rating !== undefined) updates.userRating = entry.rating;
-      if (Object.keys(updates).length > 0) {
-        try {
-          await storage.updateGame(added.game.id, updates);
-        } catch {
-          // The game is in the library; keep going so the rest of the batch and its counts survive.
-        }
-      }
       if (added.game.igdbId != null) byIgdb.add(added.game.igdbId);
-      const key = normalizeTitle(added.game.title);
-      if (key) known.byTitle.add(key);
+      noteTitle(added.game.title, added.game.igdbId);
       notifyUser("gameUpdated", added.game.id, userId);
       counts.added += 1;
       results.push({ ...base, result: "added", gameId: added.game.id });

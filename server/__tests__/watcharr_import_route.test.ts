@@ -73,23 +73,50 @@ describe("POST /api/watcharr/import", () => {
       "Celeste",
       expect.objectContaining({ status: "wanted", igdbId: 26226 })
     );
-    // A played game is added as owned, then given its curated status and rating.
+    // A played game is created with its curated status and rating in one step.
     expect(quickAddGameByTitle).toHaveBeenCalledWith(
       "u1",
       "Hades",
-      expect.objectContaining({ status: "owned", igdbId: 113112 })
+      expect.objectContaining({ status: "completed", userRating: 9.5, igdbId: 113112 })
     );
-    expect(storage.updateGame).toHaveBeenCalledTimes(1);
-    expect(storage.updateGame).toHaveBeenCalledWith("new-113112", {
-      status: "completed",
-      userRating: 9.5,
-    });
+    expect(storage.updateGame).not.toHaveBeenCalled();
   });
 
   it("rejects an invalid body", async () => {
     const res = await request(app)
       .post("/api/watcharr/import")
       .send({ games: [{ title: "X", status: "bogus" }] });
+    expect(res.status).toBe(400);
+  });
+
+  it("imports a game whose title matches one in the library but whose IGDB id differs", async () => {
+    const res = await request(app)
+      .post("/api/watcharr/import")
+      .send({ games: [{ title: "Already Here", igdbId: 2, status: "completed" }] });
+    expect(res.body).toMatchObject({ added: 1, existing: 0 });
+  });
+
+  it("returns the finished entries when a later lookup fails", async () => {
+    (quickAddGameByTitle as Mock)
+      .mockResolvedValueOnce({ outcome: "added", game: { id: "a", title: "A", igdbId: 11 } })
+      .mockRejectedValueOnce(new Error("IGDB 503"));
+    const res = await request(app)
+      .post("/api/watcharr/import")
+      .send({
+        games: [
+          { title: "A", igdbId: 11, status: "wanted" },
+          { title: "B", igdbId: 12, status: "wanted" },
+          { title: "C", igdbId: 13, status: "wanted" },
+        ],
+      });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ received: 1, unfinished: 2, added: 1, notFound: 0 });
+  });
+
+  it("rejects a rating that is not a half step", async () => {
+    const res = await request(app)
+      .post("/api/watcharr/import")
+      .send({ games: [{ title: "X", status: "wanted", rating: 9.25 }] });
     expect(res.status).toBe(400);
   });
 });

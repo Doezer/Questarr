@@ -85,6 +85,15 @@ and rechecks ownership. Workers checkpoint bounded batches and safely deduplicat
 a replay after restart. The browser renders only 50 preview rows and polls active
 progress every two seconds; recent result payloads are capped at ten rows.
 
+### Music server relay
+
+`server/music-server.ts` sends requests to an address the signed-in owner configures. Private
+addresses are allowed (the server usually sits on the LAN) and redirects are refused. The secret is
+encrypted at rest, never returned to the browser and only reused for the address and server type it
+was saved for. Subsonic's token scheme requires MD5 over password and salt, carried in the query
+string, so use HTTPS outside a trusted network. Upstream errors are reported without the request
+URL, and only audio responses are relayed.
+
 ## Out of scope / already covered elsewhere
 
 - Full credential inventory, rotation procedures, and per-secret storage

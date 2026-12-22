@@ -55,30 +55,41 @@ export function titleFromFileName(fileName: string): string {
 interface RawFile {
   relative: string;
   size: number;
-  inSoundtrackFolder: boolean;
 }
 
+interface WalkState {
+  files: RawFile[];
+  /** Directories left to visit, so a huge tree cannot keep the scan busy. */
+  dirBudget: number;
+}
+
+const MAX_DIRS = 5000;
+
+/**
+ * Walks the folder once. With `onlySoundtrackFolders` set it records audio only inside folders that
+ * look like a soundtrack folder, however deep they sit; otherwise it records every audio file.
+ * Both modes stop recording at `limit` files and stop descending once it is reached.
+ */
 async function walk(
   root: string,
   dir: string,
   depth: number,
   inSoundtrackFolder: boolean,
-  out: RawFile[]
+  onlySoundtrackFolders: boolean,
+  limit: number,
+  state: WalkState
 ): Promise<void> {
-  if (depth > MAX_DEPTH || out.length >= MAX_TRACKS * 4) return;
+  if (depth > MAX_DEPTH || state.files.length >= limit || state.dirBudget <= 0) return;
+  state.dirBudget -= 1;
   let entries: fs.Dirent[];
   try {
     entries = await fs.readdir(dir, { withFileTypes: true });
   } catch {
     return;
   }
-  // Soundtrack-named folders first, so the file cap cannot run out in a large voice or SFX folder
-  // before the real soundtrack folder is reached.
-  const rank = (e: fs.Dirent) => (e.isDirectory() && SOUNDTRACK_FOLDER_RE.test(e.name) ? 0 : 1);
-  entries.sort(
-    (a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { numeric: true })
-  );
+  entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   for (const entry of entries) {
+    if (state.files.length >= limit) return;
     if (entry.isSymbolicLink()) continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
@@ -88,16 +99,20 @@ async function walk(
         full,
         depth + 1,
         inSoundtrackFolder || SOUNDTRACK_FOLDER_RE.test(entry.name),
-        out
+        onlySoundtrackFolders,
+        limit,
+        state
       );
-    } else if (entry.isFile() && AUDIO_MIME_TYPES[path.extname(entry.name).toLowerCase()]) {
+    } else if (
+      entry.isFile() &&
+      (inSoundtrackFolder || !onlySoundtrackFolders) &&
+      AUDIO_MIME_TYPES[path.extname(entry.name).toLowerCase()]
+    ) {
       try {
-        const stat = await fs.stat(full);
-        out.push({
-          relative: path.relative(root, full),
-          size: stat.size,
-          inSoundtrackFolder,
-        });
+        // lstat, so a file swapped for a link after the listing is not followed.
+        const stat = await fs.lstat(full);
+        if (stat.isFile())
+          state.files.push({ relative: path.relative(root, full), size: stat.size });
       } catch {
         // Unreadable file: skip it.
       }
@@ -106,18 +121,20 @@ async function walk(
 }
 
 /**
- * Finds audio files in a game's folder. When any of them sits inside a folder that looks like a
- * soundtrack folder (Soundtrack, OST, Music, BGM, Audio), only those are returned: that keeps
- * voice-over and sound-effect files in the game data out of the list. Otherwise every audio file
- * is returned, which covers a loose album dropped at the top of the folder.
+ * Finds audio files in a game's folder. Folders that look like a soundtrack folder (Soundtrack,
+ * OST, Music, BGM, Audio) are looked for first, at any depth, so voice-over and sound-effect
+ * files in the game data stay out of the list. Only when there is none does it fall back to
+ * every audio file, which covers a loose album dropped into the game folder.
  */
 export async function scanSoundtrack(gameFolder: string): Promise<SoundtrackTrack[]> {
   const root = path.resolve(gameFolder);
-  const files: RawFile[] = [];
-  await walk(root, root, 0, false, files);
-  const preferred = files.filter((f) => f.inSoundtrackFolder);
-  const selected = (preferred.length > 0 ? preferred : files).slice(0, MAX_TRACKS);
-  return selected.map((f) => ({
+  let state: WalkState = { files: [], dirBudget: MAX_DIRS };
+  await walk(root, root, 0, false, true, MAX_TRACKS, state);
+  if (state.files.length === 0) {
+    state = { files: [], dirBudget: MAX_DIRS };
+    await walk(root, root, 0, false, false, MAX_TRACKS, state);
+  }
+  return state.files.map((f) => ({
     id: encodeTrackId(f.relative),
     title: titleFromFileName(path.basename(f.relative)),
     folder: path.dirname(f.relative) === "." ? "" : path.dirname(f.relative),

@@ -64,6 +64,18 @@ describe("soundtrack scanner", () => {
     expect(tracks[0]?.folder).toBe("Soundtrack");
   });
 
+  it("finds a nested soundtrack folder even when game data holds many audio files", async () => {
+    for (let i = 0; i < 600; i++) await touch(`data/voice/line${i}.ogg`, "v");
+    await touch("extras/OST/theme.mp3");
+    const tracks = await scanSoundtrack(dir);
+    expect(tracks.map((t) => t.title)).toEqual(["theme"]);
+  });
+
+  it("caps the fallback list", async () => {
+    for (let i = 0; i < 520; i++) await touch(`loose/t${i}.mp3`, "v");
+    expect((await scanSoundtrack(dir)).length).toBe(500);
+  });
+
   it("falls back to every audio file when no soundtrack folder exists", async () => {
     await touch("album/01 One.flac");
     await touch("cover.jpg");
@@ -104,6 +116,35 @@ describe("soundtrack routes", () => {
       .get(`/api/games/${gameId}/soundtrack/tracks/${trackId}/stream`)
       .set("Range", "bytes=0-3");
     expect(partial.status).toBe(206);
+    expect(partial.headers["content-range"]).toBe("bytes 0-3/10");
+    expect(partial.body.length).toBe(4);
+    expect(full.headers["cache-control"]).toBe("no-store");
+
+    const suffix = await request(app)
+      .get(`/api/games/${gameId}/soundtrack/tracks/${trackId}/stream`)
+      .set("Range", "bytes=-3");
+    expect(suffix.headers["content-range"]).toBe("bytes 7-9/10");
+
+    const past = await request(app)
+      .get(`/api/games/${gameId}/soundtrack/tracks/${trackId}/stream`)
+      .set("Range", "bytes=10-");
+    expect(past.status).toBe(416);
+    expect(past.headers["content-range"]).toBe("bytes */10");
+  });
+
+  it("refuses a track that is a symlink", async () => {
+    await touch("OST/real.mp3", "x");
+    const outside = path.join(path.dirname(dir), "outside-secret.mp3");
+    await fs.writeFile(outside, "secret");
+    try {
+      await fs.symlink(outside, path.join(dir, "OST", "link.mp3"));
+      const res = await request(app).get(
+        `/api/games/${gameId}/soundtrack/tracks/${encodeTrackId("OST/link.mp3")}/stream`
+      );
+      expect(res.status).toBe(404);
+    } finally {
+      await fs.rm(outside, { force: true });
+    }
   });
 
   it("rejects traversal and non-audio ids", async () => {

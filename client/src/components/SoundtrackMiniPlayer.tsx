@@ -1,4 +1,4 @@
-import { Pause, Play, SkipBack, SkipForward, Volume2, X } from "lucide-react";
+import { Pause, Play, SkipBack, SkipForward, Volume2, VolumeX, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { useSoundtrackPlayer } from "@/lib/soundtrack-player";
@@ -93,7 +93,15 @@ export default function SoundtrackMiniPlayer() {
         <span className="w-9 text-[11px] tabular-nums text-muted-foreground">
           {formatTime(player.duration)}
         </span>
-        <Volume2 className="ml-1 hidden h-4 w-4 text-muted-foreground md:block" aria-hidden />
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={player.volume === 0 ? "Unmute" : "Mute"}
+          onClick={() => player.setVolume(player.volume === 0 ? 0.8 : 0)}
+          className="h-10 w-10 shrink-0"
+        >
+          {player.volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+        </Button>
         <Slider
           aria-label="Volume"
           min={0}

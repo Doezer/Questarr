@@ -1086,8 +1086,9 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const franchiseCount = franchiseGroups?.reduce((n, g) => n + g.games.length, 0) ?? 0;
 
   const { data: soundtrackData } = useQuery<{ tracks: SoundtrackTrack[] }>({
-    queryKey: [`/api/games/${game.id}/soundtrack`],
-    enabled: isLibraryGame,
+    queryKey: [`/api/games/${game.id}/soundtrack`, game.libraryPath ?? null],
+    // Only once the game has a folder; the key includes it so a later scan triggers a refetch.
+    enabled: isLibraryGame && !!game.libraryPath,
     staleTime: 60_000,
   });
   const soundtrackTracks = soundtrackData?.tracks ?? [];

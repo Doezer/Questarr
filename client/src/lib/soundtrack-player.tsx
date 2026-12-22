@@ -93,6 +93,7 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !current) return;
+    setDuration(0);
     audio.src = soundtrackStreamUrl(current.gameId, current.track.id);
     audio.play().catch(() => setPlaying(false));
   }, [current?.gameId, current?.track.id, playRequest]); // eslint-disable-line react-hooks/exhaustive-deps

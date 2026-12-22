@@ -208,8 +208,10 @@ function AppShell() {
       <QueryClientProvider client={queryClient}>
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
           <AuthProvider>
-            <Router />
-            <Toaster />
+            <SoundtrackPlayerProvider>
+              <Router />
+              <Toaster />
+            </SoundtrackPlayerProvider>
           </AuthProvider>
         </ThemeProvider>
       </QueryClientProvider>
@@ -220,8 +222,8 @@ function AppShell() {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
         <AuthProvider>
-          <TooltipProvider>
-            <SoundtrackPlayerProvider>
+          <SoundtrackPlayerProvider>
+            <TooltipProvider>
               <SidebarProvider style={style as React.CSSProperties}>
                 <div className="flex h-screen w-full overflow-hidden">
                   <AppSidebar activeItem={location} onNavigate={navigate} />
@@ -236,9 +238,9 @@ function AppShell() {
                 </div>
               </SidebarProvider>
               <SoundtrackMiniPlayer />
-            </SoundtrackPlayerProvider>
-            <Toaster />
-          </TooltipProvider>
+              <Toaster />
+            </TooltipProvider>
+          </SoundtrackPlayerProvider>
         </AuthProvider>
       </ThemeProvider>
     </QueryClientProvider>

@@ -109,6 +109,15 @@ describe("soundtrack player", () => {
     expect(play.mock.calls.length).toBeGreaterThan(before);
   });
 
+  it("lets the user unmute from the mini-player", () => {
+    localStorage.setItem("questarr:soundtrack-volume", "0");
+    render(<Harness />);
+    fireEvent.click(screen.getByText("Play all"));
+    fireEvent.click(screen.getByLabelText("Unmute"));
+    expect(localStorage.getItem("questarr:soundtrack-volume")).toBe("0.8");
+    expect(screen.getByLabelText("Mute")).toBeInTheDocument();
+  });
+
   it("restores a muted volume from storage", () => {
     localStorage.setItem("questarr:soundtrack-volume", "0");
     render(

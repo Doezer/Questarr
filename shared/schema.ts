@@ -919,6 +919,18 @@ export const insertGameSchema = createInsertSchema(games, {
       .nullable()
       .optional()
       .transform((val) => val ?? false),
+  // Same 0.5-10 half-step scale the rating endpoint enforces, so a game cannot be created with a
+  // rating the update schema would reject.
+  userRating: () =>
+    z
+      .number()
+      .min(0.5, "userRating must be at least 0.5")
+      .max(10, "userRating must be at most 10")
+      .refine((v) => v * 2 === Math.round(v * 2), {
+        message: "userRating must be in 0.5 increments",
+      })
+      .nullable()
+      .optional(),
 })
   .omit({
     id: true,

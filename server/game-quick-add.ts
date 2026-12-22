@@ -52,9 +52,15 @@ export async function quickAddGameByTitle(
     acceptMatch?: (matchedTitle: string) => boolean;
   } = {}
 ): Promise<QuickAddResult> {
-  const igdbResult = options.igdbId
-    ? await igdbClient.getGameById(options.igdbId)
-    : (await igdbClient.searchGames(title, 1, options.strict ? { strict: true } : undefined))[0];
+  const strictOption = options.strict ? { strict: true } : undefined;
+  let igdbResult;
+  if (options.igdbId) {
+    igdbResult = strictOption
+      ? await igdbClient.getGameById(options.igdbId, strictOption)
+      : await igdbClient.getGameById(options.igdbId);
+  } else {
+    igdbResult = (await igdbClient.searchGames(title, 1, strictOption))[0];
+  }
   if (!igdbResult) {
     return { outcome: "not_found" };
   }

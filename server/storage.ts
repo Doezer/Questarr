@@ -4242,7 +4242,9 @@ export class DatabaseStorage implements IStorage {
       .where(and(eq(hardwareProfiles.id, id), eq(hardwareProfiles.userId, userId)))
       .returning();
     const updated = result[0];
-    return updated && wantsDefault ? this.makeDefaultProfile(userId, id) : updated;
+    if (!updated || !wantsDefault) return updated;
+    // The row was updated; if it vanished before promotion, report the update itself.
+    return (await this.makeDefaultProfile(userId, id)) ?? updated;
   }
 
   async deleteHardwareProfile(id: string, userId: string): Promise<boolean> {

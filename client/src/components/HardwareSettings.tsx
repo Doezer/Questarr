@@ -177,7 +177,11 @@ export function HardwareSettings() {
     },
     onSuccess: (_result, id) => {
       setToDelete(null);
-      if (editingId === id) closeEditor();
+      setEditingId((current) => {
+        if (current !== id) return current;
+        editorSession.current += 1;
+        return null;
+      });
       refresh();
     },
     onError: fail("Could not delete the profile"),

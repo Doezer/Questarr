@@ -21,6 +21,7 @@ import type {
   InsertPlatformMapping,
   InsertUser,
   User,
+  HardwareProfile,
 } from "../../shared/schema.js";
 import type {
   ExpectedPlaySession,
@@ -40,8 +41,16 @@ import type {
  * Postgres tables and their real types directly instead of the app-wide
  * SQLite-shaped view of the schema.
  */
-const { apiKeys, gamePlaySessions, games, indexers, platformMappings, systemConfig, users } =
-  pgSchema;
+const {
+  apiKeys,
+  gamePlaySessions,
+  games,
+  hardwareProfiles,
+  indexers,
+  platformMappings,
+  systemConfig,
+  users,
+} = pgSchema;
 const db = appDb as unknown as NodePgDatabase<typeof pgSchema>;
 
 export async function seedPlatformMappingsIfEmpty(
@@ -257,4 +266,27 @@ export async function replaceGamePlaySessions(
     if (error instanceof PlaySessionsChangedError) return undefined;
     throw error;
   }
+}
+
+export async function promoteDefaultHardwareProfile(
+  userId: string,
+  id: string
+): Promise<HardwareProfile | undefined> {
+  return db.transaction(async (tx) => {
+    // Lock every profile of the user, in one fixed order so two promotions cannot deadlock. A
+    // concurrent delete or promotion now waits, so the target cannot vanish before the UPDATE.
+    const locked = await tx
+      .select({ id: hardwareProfiles.id })
+      .from(hardwareProfiles)
+      .where(eq(hardwareProfiles.userId, userId))
+      .orderBy(hardwareProfiles.id)
+      .for("update");
+    if (!locked.some((row) => row.id === id)) return undefined;
+    const rows = await tx
+      .update(hardwareProfiles)
+      .set({ isDefaultFilter: sql`(${hardwareProfiles.id} = ${id})` })
+      .where(eq(hardwareProfiles.userId, userId))
+      .returning();
+    return rows.find((row) => row.id === id) as HardwareProfile | undefined;
+  });
 }

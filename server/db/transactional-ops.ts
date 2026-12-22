@@ -8,6 +8,7 @@ import type {
   InsertPlatformMapping,
   InsertUser,
   User,
+  HardwareProfile,
 } from "../../shared/schema.js";
 import * as sqliteOps from "./transactional-ops.sqlite.js";
 import * as pgOps from "./transactional-ops.pg.js";
@@ -74,6 +75,12 @@ export interface TransactionalOps {
     indexersToSync: Partial<Indexer>[],
     encryptionKey: Buffer
   ): Promise<SyncIndexersResult>;
+
+  /**
+   * Make `id` the only default hardware profile of the user. Resolves to `undefined`, changing
+   * nothing, when the profile does not exist (any more) or belongs to someone else.
+   */
+  promoteDefaultHardwareProfile(userId: string, id: string): Promise<HardwareProfile | undefined>;
 
   /** Create an API key, enforcing the per-user cap inside the transaction. */
   addApiKey(key: NewApiKeyInput, maxKeys: number): Promise<ApiKeyPublic>;

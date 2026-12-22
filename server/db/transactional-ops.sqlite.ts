@@ -1,11 +1,12 @@
 import { randomUUID } from "crypto";
-import { and, count, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { and, count, eq, exists, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { db } from "../db.js";
 import {
   EDITABLE_PLAY_SESSION_SOURCES,
   apiKeys,
   gamePlaySessions,
   games,
+  hardwareProfiles,
   indexers,
   platformMappings,
   systemConfig,
@@ -28,6 +29,7 @@ import type {
   InsertPlatformMapping,
   InsertUser,
   User,
+  HardwareProfile,
 } from "../../shared/schema.js";
 import type {
   ExpectedPlaySession,
@@ -240,4 +242,22 @@ export async function replaceGamePlaySessions(
     if (error instanceof PlaySessionsChangedError) return undefined;
     throw error;
   }
+}
+
+export async function promoteDefaultHardwareProfile(
+  userId: string,
+  id: string
+): Promise<HardwareProfile | undefined> {
+  // SQLite serializes writers, so one UPDATE is atomic and needs no transaction or row lock.
+  const target = db
+    .select({ id: hardwareProfiles.id })
+    .from(hardwareProfiles)
+    .where(and(eq(hardwareProfiles.id, id), eq(hardwareProfiles.userId, userId)));
+  const rows = db
+    .update(hardwareProfiles)
+    .set({ isDefaultFilter: sql`(${hardwareProfiles.id} = ${id})` })
+    .where(and(eq(hardwareProfiles.userId, userId), exists(target)))
+    .returning()
+    .all();
+  return rows.find((row) => row.id === id);
 }

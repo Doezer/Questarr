@@ -42,8 +42,12 @@ export default function GameSoundtrack({
       </div>
       <ol className="divide-y divide-border rounded-md border border-border">
         {tracks.map((track, i) => {
+          // The same id on another source or server is a different song.
           const isCurrent =
-            player.current?.gameId === gameId && player.current.track.id === track.id;
+            player.current?.gameId === gameId &&
+            player.current.track.id === track.id &&
+            (player.current.source ?? "local") === source &&
+            player.current.server === server;
           return (
             <li key={track.id} className="flex items-center gap-2 px-2 py-1">
               <Button

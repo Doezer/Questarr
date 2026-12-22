@@ -56,7 +56,7 @@ async function resolveCandidate(body: unknown): Promise<MusicServerSettings | st
   return { ...typed, url, secret: saved.secret };
 }
 
-// One save at a time: a save that keeps the saved secret must not overtake a later disconnect.
+// One write at a time, so a slow save cannot overtake a later disconnect or server change.
 let saving: Promise<unknown> = Promise.resolve();
 function inTurn<T>(task: () => Promise<T>): Promise<T> {
   const result = saving.then(task);
@@ -201,9 +201,14 @@ router.put("/api/games/:id/music/album", ...gameRoute, async (req: Request, res:
     const game = await requireGame(req, res);
     if (!game) return;
     const { album, server } = chosenAlbumSchema.parse(req.body);
-    const settings = await readMusicServerSettings();
-    if (server !== serverId(settings)) return res.status(409).json({ error: SERVER_CHANGED });
-    await writeChosenAlbum(game.id, settings, album);
+    // In turn with settings saves, so a late choice cannot replace one made on a newer server.
+    const stale = await inTurn(async () => {
+      const settings = await readMusicServerSettings();
+      if (server !== serverId(settings)) return true;
+      await writeChosenAlbum(game.id, settings, album);
+      return false;
+    });
+    if (stale) return res.status(409).json({ error: SERVER_CHANGED });
     return res.json({ success: true });
   } catch (error) {
     return sendError(res, error, "Failed to remember the album");

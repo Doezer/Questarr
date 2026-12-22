@@ -62,7 +62,8 @@ export async function readMusicServerSettings(): Promise<MusicServerSettings> {
   const raw = await storage.getSystemConfig(SETTINGS_KEY);
   let saved: Partial<MusicServerSettings> = {};
   try {
-    saved = raw ? (JSON.parse(raw) as Partial<MusicServerSettings>) : {};
+    // `?? {}`: a row holding the text "null" parses without throwing.
+    saved = (raw ? (JSON.parse(raw) as Partial<MusicServerSettings> | null) : null) ?? {};
   } catch {
     // An unreadable row counts as not configured.
   }

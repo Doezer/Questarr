@@ -89,9 +89,12 @@ export const HardwareCardBadge = memo(function HardwareCardBadge({
   );
 });
 
+function gigabytes(mb: number | null): string | null {
+  if (mb === null) return null;
+  return mb >= 1024 ? `${Math.round((mb / 1024) * 10) / 10} GB` : `${mb} MB`;
+}
+
 function requirementLines(set: RequirementSet): [string, string][] {
-  const gigabytes = (mb: number | null) =>
-    mb === null ? null : mb >= 1024 ? `${Math.round((mb / 1024) * 10) / 10} GB` : `${mb} MB`;
   const lines: [string, string | null][] = [
     ["OS", set.os],
     ["CPU", set.cpu],

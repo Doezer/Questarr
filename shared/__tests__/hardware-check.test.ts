@@ -40,6 +40,9 @@ describe("model names", () => {
       "fx-6300",
     ]);
     expect(extractCpuModels("Intel Core i5 3.0 GHz")).toEqual([]);
+    expect(extractCpuModels("Intel Core i7-1065G7")).toEqual(["i7-1065g7"]);
+    expect(extractGpuModels("GTX 970 or mobile equivalent")).toEqual(["gtx 970"]);
+    expect(extractGpuModels("GTX 1060 / RTX 3060 Laptop")).toEqual(["gtx 1060", "rtx 3060 laptop"]);
   });
 });
 

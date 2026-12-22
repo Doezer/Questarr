@@ -9,10 +9,20 @@ const RADEON_RE = /\b(rx|r9|r7|r5|hd)[\s-]?(\d{3,4})(?:[\s-]?(xtx|xt|gre|m|x)\b)
 const VEGA_RE = /\brx[\s-]?vega[\s-]?(56|64)\b/g;
 const ARC_RE = /\barc[\s-]?([ab]\d{3}m?)\b/g;
 
-const INTEL_CORE_RE = /\bi([3579])[\s-]?(\d{3,5})([a-z]{0,2})\b/g;
+const INTEL_CORE_RE = /\bi([3579])[\s-]?(\d{3,5})([a-z]{0,2}\d?)\b/g;
 const INTEL_ULTRA_RE = /\bultra[\s-]?([579])[\s-]?(\d{3}[a-z]{0,2})\b/g;
 const RYZEN_RE = /\bryzen[\s-]?([3579])[\s-]?(?:pro[\s-])?(\d{4}[a-z0-9]{0,3})\b/g;
 const FX_RE = /\bfx[\s-]?(\d{4})\b/g;
+
+// A laptop marker counts only when it directly follows the model, so that "GTX 970 or mobile
+// equivalent" and the other cards of a mixed line stay desktop models.
+const LAPTOP_RE =
+  /^[\s(-]*(?:ada(?:\s+generation)?\s+)?(?:\d+\s?gb[\s)(-]*)?(?:with\s+)?(?:laptop|mobile|max-q)\b/;
+
+function laptopSuffix(value: string, match: RegExpMatchArray): string {
+  const rest = value.slice((match.index ?? 0) + match[0].length);
+  return LAPTOP_RE.test(rest) ? " laptop" : "";
+}
 
 function clean(text: string): string {
   return text.toLowerCase().replace(/[®™]|\((?:r|tm)\)/g, "");
@@ -25,15 +35,19 @@ function unique(keys: string[]): string[] {
 /** Graphics card models named in a text, in the order of the families above. */
 export function extractGpuModels(text: string): string[] {
   const value = clean(text);
-  const laptop = /\b(?:laptop|mobile|max-q)\b/.test(value) ? " laptop" : "";
   const keys: string[] = [];
-  for (const [, family, number, mobile, ti, superSuffix] of value.matchAll(NVIDIA_RE)) {
+  for (const match of value.matchAll(NVIDIA_RE)) {
+    const [, family, number, mobile, ti, superSuffix] = match;
     keys.push(
-      [`${family} ${number}${mobile ?? ""}`, ti, superSuffix].filter(Boolean).join(" ") + laptop
+      [`${family} ${number}${mobile ?? ""}`, ti, superSuffix].filter(Boolean).join(" ") +
+        laptopSuffix(value, match)
     );
   }
-  for (const [, family, number, suffix] of value.matchAll(RADEON_RE)) {
-    keys.push([`${family} ${number}`, suffix].filter(Boolean).join(" ") + laptop);
+  for (const match of value.matchAll(RADEON_RE)) {
+    const [, family, number, suffix] = match;
+    keys.push(
+      [`${family} ${number}`, suffix].filter(Boolean).join(" ") + laptopSuffix(value, match)
+    );
   }
   for (const [, number] of value.matchAll(VEGA_RE)) keys.push(`rx vega ${number}`);
   for (const [, model] of value.matchAll(ARC_RE)) keys.push(`arc ${model}`);

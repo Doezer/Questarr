@@ -173,6 +173,7 @@ export async function importWatcharr(
         added = await quickAddGameByTitle(userId, entry.title, {
           status: entry.status === "wanted" ? "wanted" : entry.status,
           source: "api",
+          strict: true,
           ...(entry.igdbId ? { igdbId: entry.igdbId } : {}),
           ...(entry.rating !== undefined ? { userRating: entry.rating } : {}),
           acceptMatch: (matched) =>

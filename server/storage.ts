@@ -3635,6 +3635,7 @@ export class DatabaseStorage implements IStorage {
       videos: insertGame.videos ?? null,
       steamAppId: insertGame.steamAppId ?? null,
       source: insertGame.source ?? null,
+      userRating: insertGame.userRating ?? null,
       igdbWebsites: insertGame.igdbWebsites ?? null,
       expansions: insertGame.expansions ?? null,
       aggregatedRating: insertGame.aggregatedRating ?? null,

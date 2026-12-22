@@ -141,6 +141,20 @@ describe("DatabaseStorage Extended Coverage", () => {
   });
 
   describe("Games", () => {
+    it("keeps the personal rating and curated status a game is created with", async () => {
+      const userId = await createUser();
+      const game = await storage.addGame({
+        title: "Imported Game",
+        status: "completed",
+        userRating: 9.5,
+        userId,
+        igdbId: 456,
+      });
+      expect(game.userRating).toBe(9.5);
+      expect((await storage.getGame(game.id))?.userRating).toBe(9.5);
+      expect((await storage.getGame(game.id))?.status).toBe("completed");
+    });
+
     it("adds, fetches, and updates a game's status, hidden, and rating", async () => {
       const userId = await createUser();
       const gameData: InsertGame = {

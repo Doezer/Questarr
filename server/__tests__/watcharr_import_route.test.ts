@@ -71,7 +71,7 @@ describe("POST /api/watcharr/import", () => {
     expect(quickAddGameByTitle).toHaveBeenCalledWith(
       "u1",
       "Celeste",
-      expect.objectContaining({ status: "wanted", igdbId: 26226 })
+      expect.objectContaining({ status: "wanted", igdbId: 26226, strict: true })
     );
     // A played game is created with its curated status and rating in one step.
     expect(quickAddGameByTitle).toHaveBeenCalledWith(

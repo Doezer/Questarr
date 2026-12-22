@@ -36,6 +36,8 @@ export async function quickAddGameByTitle(
   title: string,
   options: {
     status?: "wanted" | "owned" | "playing" | "shelved" | "completed";
+    /** Let an IGDB outage throw instead of reading as "no match" (for imports that retry). */
+    strict?: boolean;
     /** Personal rating on the 0.5-10 scale, set when the game is created. */
     userRating?: number;
     source?: Game["source"];
@@ -52,7 +54,7 @@ export async function quickAddGameByTitle(
 ): Promise<QuickAddResult> {
   const igdbResult = options.igdbId
     ? await igdbClient.getGameById(options.igdbId)
-    : (await igdbClient.searchGames(title, 1))[0];
+    : (await igdbClient.searchGames(title, 1, options.strict ? { strict: true } : undefined))[0];
   if (!igdbResult) {
     return { outcome: "not_found" };
   }

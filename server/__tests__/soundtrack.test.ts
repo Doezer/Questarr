@@ -15,7 +15,7 @@ import {
   titleFromFileName,
 } from "../soundtrack.js";
 
-vi.mock("../storage.js", () => ({ storage: { getGame: vi.fn() } }));
+vi.mock("../storage.js", () => ({ storage: { getGame: vi.fn(), getImportConfig: vi.fn() } }));
 vi.mock("../logger.js", () => createLoggerMocks());
 vi.mock("../auth.js", () => ({
   authenticateToken: (req: { user?: unknown }, _res: unknown, next: () => void) => {
@@ -97,6 +97,7 @@ describe("soundtrack routes", () => {
       userId: "user-1",
       libraryPath: dir,
     } as never);
+    vi.mocked(storage.getImportConfig).mockResolvedValue({ libraryRoot: os.tmpdir() } as never);
   });
   afterEach(async () => {
     await fs.rm(dir, { recursive: true, force: true });
@@ -196,6 +197,22 @@ describe("soundtrack routes", () => {
     expect(res.body).toEqual({ tracks: [] });
     const stream = await request(app).get(
       `/api/games/${gameId}/soundtrack/tracks/${encodeTrackId("a.mp3")}/stream`
+    );
+    expect(stream.status).toBe(404);
+  });
+
+  it("hides a game folder that is outside the configured library root", async () => {
+    await touch("OST/01 Theme.mp3", "0123456789");
+    const list = await request(app).get(`/api/games/${gameId}/soundtrack`);
+    const trackId = list.body.tracks[0].id as string;
+    vi.mocked(storage.getImportConfig).mockResolvedValue({
+      libraryRoot: path.join(os.tmpdir(), "somewhere-else"),
+    } as never);
+    clearSoundtrackCache();
+    const moved = await request(app).get(`/api/games/${gameId}/soundtrack`);
+    expect(moved.body.tracks).toEqual([]);
+    const stream = await request(app).get(
+      `/api/games/${gameId}/soundtrack/tracks/${trackId}/stream`
     );
     expect(stream.status).toBe(404);
   });

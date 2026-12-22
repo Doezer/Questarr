@@ -145,20 +145,31 @@ export async function scanSoundtrack(gameFolder: string): Promise<SoundtrackTrac
 
 const cache = new Map<string, { at: number; tracks: SoundtrackTrack[] }>();
 
+// Scans already running, so simultaneous requests for one folder share a single walk.
+const inFlight = new Map<string, Promise<SoundtrackTrack[]>>();
+
 /** scanSoundtrack with a short in-memory cache, so a track list refresh does not re-walk the disk. */
 export async function getSoundtrack(gameFolder: string): Promise<SoundtrackTrack[]> {
   const key = path.resolve(gameFolder);
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.tracks;
-  const tracks = await scanSoundtrack(key);
-  cache.set(key, { at: Date.now(), tracks });
-  if (cache.size > 200) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) cache.delete(oldest);
-  }
-  return tracks;
+  const running = inFlight.get(key);
+  if (running) return running;
+  const scan = scanSoundtrack(key)
+    .then((tracks) => {
+      cache.set(key, { at: Date.now(), tracks });
+      if (cache.size > 200) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined) cache.delete(oldest);
+      }
+      return tracks;
+    })
+    .finally(() => inFlight.delete(key));
+  inFlight.set(key, scan);
+  return scan;
 }
 
 export function clearSoundtrackCache(): void {
   cache.clear();
+  inFlight.clear();
 }

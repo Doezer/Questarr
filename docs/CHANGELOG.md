@@ -30,6 +30,11 @@ All notable changes to this project will be documented in this file.
 **Hardware Reality Check (groundwork)**
 
 - **Steam system requirements**: Questarr now reads the minimum and recommended requirements (OS, CPU, GPU, RAM, VRAM when stated, disk) that Steam lists for games with a Steam app id, and keeps them with the game. A daily task refreshes them (30-day freshness, a few dozen games at a time, never overwriting good data when Steam fails), and `POST /api/games/:id/requirements/refresh` refreshes one game. Nothing is shown in the interface yet; hardware comparison comes in later releases (Questarr-mgmt#121, #1587).
+- **Hardware profiles**: **Settings → Hardware** lets you describe the PCs and handhelds you play on (CPU, GPU, RAM, VRAM, free disk, OS). A preset for Steam Deck (LCD and OLED), ROG Ally or Legion Go fills in the hardware values, and one profile can be the default library filter. Profiles stay on your server. Nothing is compared yet (Questarr-mgmt#121, #1594). See [API](API.md#hardware-profiles).
+
+**Soundtrack**
+
+- **Soundtrack jukebox (phase 1)**: a **Soundtrack** section on a game page lists the original soundtrack files found in the game's folder (from Soundtrack, OST, Music, BGM or Audio folders), and a mini-player above the mobile navigation plays them while you browse. It has play and pause, previous and next, seek, volume and close, and it keeps playing when you move between pages. External sources come in later phases (Questarr-mgmt#137, #1593).
 
 **Packaging**
 

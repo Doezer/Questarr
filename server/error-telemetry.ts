@@ -210,11 +210,22 @@ function describeTrigger(context: ErrorContext): string {
   return `${context.source}${location}${request}`;
 }
 
-function buildAutoSendBanner(errorMessage: string, context: ErrorContext): string {
+/**
+ * Query errors share their message once the values are redacted, so the database's own
+ * message is what tells two failures of one query apart, both here and for support.
+ */
+function describeFailure(err: unknown): { errorMessage: string; cause: string } {
+  const message = err instanceof Error ? err.message : String(err);
+  const cause = err instanceof Error && err.cause instanceof Error ? err.cause.message : "";
+  return { errorMessage: scrubPii(redactQueryParams(message)), cause: scrubPii(cause) };
+}
+
+function buildAutoSendBanner(errorMessage: string, cause: string, context: ErrorContext): string {
   return (
     "=== QUESTARR AUTOMATED TELEMETRY REPORT (auto-sent, no user confirmation) ===\n" +
     `Trigger: ${describeTrigger(context)}\n` +
-    `Error: ${errorMessage}`
+    `Error: ${errorMessage}` +
+    (cause ? `\nCause: ${cause}` : "")
   );
 }
 
@@ -319,9 +330,7 @@ export async function reportServerError(err: unknown, context: ErrorContext): Pr
   try {
     purgeExpiredReports();
 
-    const errorMessage = scrubPii(
-      redactQueryParams(err instanceof Error ? err.message : String(err))
-    );
+    const { errorMessage, cause } = describeFailure(err);
     const bundle = await buildScrubbedLogBundle();
     const diagnostics = await buildDiagnosticsSection();
     const envelope = buildReportEnvelope({
@@ -336,9 +345,6 @@ export async function reportServerError(err: unknown, context: ErrorContext): Pr
     // The same-problem key includes the triggering error itself: the log window
     // alone can be dominated by older warnings (or be empty when server.log is
     // unreadable), which would otherwise hide a genuinely different crash.
-    // Query errors share their banner text once the values are redacted, so the
-    // database's own message is what tells two failures of one query apart.
-    const cause = err instanceof Error && err.cause instanceof Error ? err.cause.message : "";
     const dedupKey = hashText(
       `${context.source}|${err instanceof Error ? err.name : ""}|${errorMessage}|${cause}\n${envelope.signature}`
     );
@@ -365,7 +371,7 @@ export async function reportServerError(err: unknown, context: ErrorContext): Pr
       ? await sendToSupportWorker(
           logs,
           "telemetry-auto",
-          buildAutoSendBanner(errorMessage, context),
+          buildAutoSendBanner(errorMessage, cause, context),
           envelope
         )
       : null;

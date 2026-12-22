@@ -4,8 +4,9 @@
  * The benchmark table is built with the same functions, so both sides always agree.
  */
 
-const NVIDIA_RE = /\b(rtx|gtx|gts|gt)[\s-]?(\d{3,4})(m\b)?(?:[\s-]?(ti)\b)?(?:[\s-]?(super)\b)?/g;
-const RADEON_RE = /\b(rx|r9|r7|r5|hd)[\s-]?(\d{3,4})(?:[\s-]?(xtx|xt|gre|m|x)\b)?/g;
+const NVIDIA_RE =
+  /\b(rtx|gtx|gts|gt)[\s-]?(\d{3,4})(m\b)?(?:[\s-]?(ti)\b)?(?:[\s-]?(super)\b)?(?![a-z0-9])/g;
+const RADEON_RE = /\b(rx|r9|r7|r5|hd)[\s-]?(\d{3,4})(?:[\s-]?(xtx|xt|gre|m|x)\b)?(?![a-z0-9])/g;
 const VEGA_RE = /\brx[\s-]?vega[\s-]?(56|64)\b/g;
 const ARC_RE = /\barc[\s-]?([ab]\d{3}m?)\b/g;
 

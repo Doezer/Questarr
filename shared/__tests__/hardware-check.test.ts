@@ -44,6 +44,10 @@ describe("model names", () => {
     expect(extractGpuModels("GTX 970 or mobile equivalent")).toEqual(["gtx 970"]);
     expect(extractGpuModels("GTX 1060 / RTX 3060 Laptop")).toEqual(["gtx 1060", "rtx 3060 laptop"]);
   });
+
+  it("rejects a model that only starts like a listed one", () => {
+    expect(extractGpuModels("GeForce RTX 4090D or Radeon RX 6800S")).toEqual([]);
+  });
 });
 
 describe("checkHardware", () => {
@@ -65,6 +69,19 @@ describe("checkHardware", () => {
     expect(check(pc)?.components.map((c) => c.component)).toEqual(["cpu", "gpu", "ram"]);
     expect(check({ ...pc, diskFreeMb: 1024 })?.verdict).toBe("insufficient_disk");
     expect(check({ ...pc, vramMb: 2048 })?.verdict).toBe("below_minimum");
+  });
+
+  it("can't tell when a failed alternative sits next to an unlisted one", () => {
+    const either = {
+      systemRequirements: parseSteamPcRequirements(
+        { minimum: line("Graphics", "GeForce GTX 970 or Radeon HD 7870") },
+        1
+      ),
+    };
+    const gpu = (gpuName: string) =>
+      checkHardware(either, { ...pc, gpuName }, database)?.components[0]?.level;
+    expect(gpu("GTX 660")).toBe("unknown");
+    expect(gpu("GTX 1060")).toBe("minimum");
   });
 
   it("uses Steam's own rating for a Steam Deck profile", () => {

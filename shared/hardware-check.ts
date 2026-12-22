@@ -61,6 +61,15 @@ function requiredScore(
   return found.length ? Math.min(...found) : null;
 }
 
+/** Whether a text names a model the table lacks, which therefore can't be ruled out. */
+function namesUnlisted(
+  text: string | null | undefined,
+  extract: (text: string) => string[],
+  table: Record<string, number>
+): boolean {
+  return extract(text ?? "").some((model) => !(model in table));
+}
+
 function deviceScore(
   name: string | null | undefined,
   extract: (text: string) => string[],
@@ -75,12 +84,14 @@ interface Comparison {
   asks: (set: RequirementSet) => boolean;
   /** The amount or score it asks for, null when the text names nothing comparable. */
   needs: (set: RequirementSet) => number | null;
+  /** Whether the set also names an alternative that can't be compared. */
+  unlisted?: (set: RequirementSet) => boolean;
   has: number | null;
   tolerance: number;
 }
 
 function compare(
-  { asks, needs, has, tolerance }: Comparison,
+  { asks, needs, unlisted, has, tolerance }: Comparison,
   requirements: SystemRequirements
 ): ComponentLevel | null {
   const { minimum, recommended } = requirements;
@@ -96,7 +107,8 @@ function compare(
   if (!asksMinimum) return "unknown";
   const minimumNeed = needs(minimum);
   if (minimumNeed === null) return "unknown";
-  return meets(minimumNeed) ? "minimum" : "below";
+  if (meets(minimumNeed)) return "minimum";
+  return unlisted?.(minimum) ? "unknown" : "below";
 }
 
 function checkComponents(
@@ -110,6 +122,7 @@ function checkComponents(
       {
         asks: (set) => set.cpu !== null,
         needs: (set) => requiredScore(set.cpu, extractCpuModels, database.cpu),
+        unlisted: (set) => namesUnlisted(set.cpu, extractCpuModels, database.cpu),
         has: deviceScore(hardware.cpuName, extractCpuModels, database.cpu),
         tolerance: TOLERANCE,
       },
@@ -119,6 +132,7 @@ function checkComponents(
       {
         asks: (set) => set.gpu !== null,
         needs: (set) => requiredScore(set.gpu, extractGpuModels, database.gpu),
+        unlisted: (set) => namesUnlisted(set.gpu, extractGpuModels, database.gpu),
         has: deviceScore(hardware.gpuName, extractGpuModels, database.gpu),
         tolerance: TOLERANCE,
       },

@@ -66,7 +66,8 @@ function useHardwareProfiles() {
 /** Verdict for the default profile (or the first one), shown on a game cover. */
 export const HardwareCardBadge = memo(function HardwareCardBadge({
   game,
-}: Readonly<{ game: Game }>) {
+  compact = false,
+}: Readonly<{ game: Game; compact?: boolean }>) {
   const { data } = useHardwareProfiles();
   const profiles = Array.isArray(data) ? data : [];
   const profile = profiles.find((p) => p.isDefaultFilter) ?? profiles[0];
@@ -83,8 +84,8 @@ export const HardwareCardBadge = memo(function HardwareCardBadge({
       data-testid={`badge-hardware-${game.id}`}
     >
       <Cpu className="h-3 w-3" aria-hidden="true" />
-      <span className="sm:hidden">{SHORT_LABELS[check.verdict]}</span>
-      <span className="sr-only sm:not-sr-only">{verdict.label}</span>
+      <span className={cn(!compact && "sm:hidden")}>{SHORT_LABELS[check.verdict]}</span>
+      <span className={cn("sr-only", !compact && "sm:not-sr-only")}>{verdict.label}</span>
     </Badge>
   );
 });
@@ -100,7 +101,9 @@ function requirementLines(set: RequirementSet): [string, string][] {
     ["CPU", set.cpu],
     ["GPU", set.gpu],
     ["RAM", gigabytes(set.ramMb)],
+    ["VRAM", gigabytes(set.vramMb)],
     ["Disk", gigabytes(set.diskMb)],
+    ["Notes", set.notes],
   ];
   return lines.flatMap(([label, value]) => (value ? [[label, value] as [string, string]] : []));
 }
@@ -109,7 +112,7 @@ function requirementLines(set: RequirementSet): [string, string][] {
 export default function HardwareCheckPanel({ game }: Readonly<{ game: Game }>) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { data } = useHardwareProfiles();
+  const { data, isPending, isError } = useHardwareProfiles();
   const profiles = Array.isArray(data) ? data : [];
   const requirements = currentRequirements(game);
 
@@ -120,7 +123,7 @@ export default function HardwareCheckPanel({ game }: Readonly<{ game: Game }>) {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["/api/games"] });
-      toast({ title: "System requirements updated" });
+      toast({ title: "Steam requirements checked" });
     },
     onError: () =>
       toast({
@@ -156,7 +159,10 @@ export default function HardwareCheckPanel({ game }: Readonly<{ game: Game }>) {
         )}
       </div>
 
-      {profiles.length === 0 && (
+      {isError && (
+        <p className="text-sm text-destructive">Could not load your hardware profiles.</p>
+      )}
+      {!isPending && !isError && profiles.length === 0 && (
         <p className="text-sm text-muted-foreground">
           Add a hardware profile in Settings to compare it with this game.
         </p>

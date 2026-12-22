@@ -533,9 +533,9 @@ const CompactGameCard = ({
         </div>
 
         {/* Status */}
-        <div className="flex items-center justify-center">
+        <div className="flex flex-col items-center justify-center gap-0.5">
           {!isDiscovery && game.status && <StatusBadge status={game.status} />}
-          {!isDiscovery && <HardwareCardBadge game={game} />}
+          {!isDiscovery && <HardwareCardBadge game={game} compact />}
         </div>
         {/* Type (release status, EA, hidden) */}
         <div className="flex items-center justify-center gap-0.5 flex-wrap">

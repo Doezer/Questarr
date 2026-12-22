@@ -155,16 +155,21 @@ export async function getSoundtrack(gameFolder: string): Promise<SoundtrackTrack
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.tracks;
   const running = inFlight.get(key);
   if (running) return running;
-  const scan = scanSoundtrack(key)
+  const scan: Promise<SoundtrackTrack[]> = scanSoundtrack(key)
     .then((tracks) => {
-      cache.set(key, { at: Date.now(), tracks });
-      if (cache.size > 200) {
-        const oldest = cache.keys().next().value;
-        if (oldest !== undefined) cache.delete(oldest);
+      // A clear while this scan ran invalidated its result: do not cache it.
+      if (inFlight.get(key) === scan) {
+        cache.set(key, { at: Date.now(), tracks });
+        if (cache.size > 200) {
+          const oldest = cache.keys().next().value;
+          if (oldest !== undefined) cache.delete(oldest);
+        }
       }
       return tracks;
     })
-    .finally(() => inFlight.delete(key));
+    .finally(() => {
+      if (inFlight.get(key) === scan) inFlight.delete(key);
+    });
   inFlight.set(key, scan);
   return scan;
 }

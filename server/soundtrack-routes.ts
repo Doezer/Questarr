@@ -60,14 +60,13 @@ async function requireGameFolder(
   // configured now, so a game kept at an old path cannot be read after the root moves.
   const importConfig = await storage.getImportConfig(user.id);
   const [libraryRoot, folder] = await Promise.all([
-    fs.realpath(importConfig.libraryRoot).catch(() => null),
+    importConfig?.libraryRoot
+      ? fs.realpath(importConfig.libraryRoot).catch(() => null)
+      : Promise.resolve(null),
     fs.realpath(game.libraryPath).catch(() => null),
   ]);
-  if (
-    !libraryRoot ||
-    !folder ||
-    (folder !== libraryRoot && !folder.startsWith(libraryRoot + path.sep))
-  ) {
+  const relative = libraryRoot && folder ? path.relative(libraryRoot, folder) : null;
+  if (relative === null || relative.startsWith("..") || path.isAbsolute(relative)) {
     if (forStream) res.status(404).json({ error: "Track not found" });
     else res.json({ tracks: [] });
     return null;

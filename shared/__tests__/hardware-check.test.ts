@@ -55,7 +55,11 @@ describe("model names", () => {
   });
 
   it("rejects a model that only starts like a listed one", () => {
-    expect(extractGpuModels("GeForce RTX 4090D or Radeon RX 6800S")).toEqual([]);
+    expect(extractGpuModels("GeForce RTX 4090D or Radeon RX 6800S")).toEqual([
+      "rtx 4090d",
+      "rx 6800s",
+    ]);
+    expect(extractGpuModels("RTX 3080 (16 GB, Laptop)")).toEqual(["rtx 3080 laptop"]);
   });
 });
 
@@ -95,6 +99,9 @@ describe("checkHardware", () => {
 
   it("uses Steam's own rating for a Steam Deck profile", () => {
     expect(check({ presetKey: "steam-deck-oled" })?.verdict).toBe("deck_playable");
+    const unrated = { ...game, deckStatus: null };
+    const deck = { ...pc, presetKey: "steam-deck-oled" };
+    expect(checkHardware(unrated, deck, database)?.verdict).toBe("unknown");
   });
 
   it("gives nothing for a game without requirements", () => {

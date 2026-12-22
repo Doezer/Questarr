@@ -216,11 +216,12 @@ export function checkHardware(
   const components = requirements ? checkComponents(requirements, hardware, database) : [];
 
   // Valve has tested the game on the device itself, which beats any estimate from specs.
-  const deck = hardware.presetKey?.startsWith("steam-deck")
-    ? DECK_VERDICTS[game.deckStatus ?? ""]
-    : undefined;
+  const isDeck = hardware.presetKey?.startsWith("steam-deck") ?? false;
+  const deck = isDeck ? DECK_VERDICTS[game.deckStatus ?? ""] : undefined;
   if (deck) return { verdict: deck, components };
 
   if (!components.length) return null;
+  // Without a rating, desktop figures say nothing reliable about the Deck.
+  if (isDeck) return { verdict: "unknown", components };
   return { verdict: overallVerdict(components), components };
 }

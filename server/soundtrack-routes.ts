@@ -114,7 +114,7 @@ router.get(
       try {
         handle = await fs.promises.open(
           filePath,
-          fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0)
+          fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0)
         );
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
@@ -154,6 +154,9 @@ router.get(
         }
         res.setHeader("Content-Length", String(stat.size === 0 ? 0 : end - start + 1));
         if (stat.size === 0) return res.end();
+
+        // The client may have left during the awaited checks; then there is nothing to stream to.
+        if (res.destroyed) return;
 
         const stream = handle.createReadStream({ start, end, autoClose: true });
         streaming = true;

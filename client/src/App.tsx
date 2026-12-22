@@ -8,13 +8,13 @@ import AppSidebar from "@/components/AppSidebar";
 import Header from "@/components/Header";
 import MobileBottomNav from "@/components/MobileBottomNav";
 import SoundtrackMiniPlayer from "@/components/SoundtrackMiniPlayer";
-import { SoundtrackPlayerProvider } from "@/lib/soundtrack-player";
+import { SoundtrackPlayerProvider, useSoundtrackPlayer } from "@/lib/soundtrack-player";
 import SetupWizardPrompt from "@/components/SetupWizardPrompt";
 import { getPageTitle } from "@/components/navigation-items";
 import { useBackgroundNotifications } from "@/hooks/use-background-notifications";
 import { useGameUpdatedSocket } from "@/hooks/use-game-updated-socket";
 import { usePlaySessionsSocket } from "@/hooks/use-play-sessions-socket";
-import { AuthProvider } from "@/lib/auth";
+import { AuthProvider, useAuth } from "@/lib/auth";
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef } from "react";
 import LoadingFallback from "@/components/LoadingFallback";
 import { ThemeProvider } from "next-themes";
@@ -177,6 +177,19 @@ function AppContent() {
   return <Router />;
 }
 
+/** Stops the soundtrack player when the signed-in account goes away or changes. */
+function SoundtrackSessionGuard() {
+  const { user } = useAuth();
+  const { close } = useSoundtrackPlayer();
+  const lastUserId = useRef<string | null>(null);
+  const userId = user?.id ?? null;
+  useEffect(() => {
+    if (lastUserId.current !== null && lastUserId.current !== userId) close();
+    lastUserId.current = userId;
+  }, [userId, close]);
+  return null;
+}
+
 function AppShell() {
   const [location, navigate] = useLocation();
 
@@ -209,6 +222,7 @@ function AppShell() {
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
           <AuthProvider>
             <SoundtrackPlayerProvider>
+              <SoundtrackSessionGuard />
               <Router />
               <Toaster />
             </SoundtrackPlayerProvider>
@@ -223,6 +237,7 @@ function AppShell() {
       <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
         <AuthProvider>
           <SoundtrackPlayerProvider>
+            <SoundtrackSessionGuard />
             <TooltipProvider>
               <SidebarProvider style={style as React.CSSProperties}>
                 <div className="flex h-screen w-full overflow-hidden">

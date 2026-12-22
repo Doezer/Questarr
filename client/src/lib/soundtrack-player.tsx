@@ -106,7 +106,13 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
     // file with the Authorization header and play it from memory.
     let objectUrl: string | null = null;
     let cancelled = false;
-    apiFetch(url)
+    const controller = new AbortController();
+    // Stop the previous track now, so it cannot end (and advance the queue) while this one loads.
+    audio.pause();
+    audio.removeAttribute("src");
+    setPosition(0);
+    setPlaying(false);
+    apiFetch(url, { signal: controller.signal })
       .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(String(res.status)))))
       .then((blob) => {
         if (cancelled) return;
@@ -119,6 +125,7 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
       });
     return () => {
       cancelled = true;
+      controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [current?.gameId, current?.track.id, playRequest]); // eslint-disable-line react-hooks/exhaustive-deps

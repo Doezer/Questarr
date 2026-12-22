@@ -1048,7 +1048,7 @@ export class MemStorage implements IStorage {
       searchResultsAvailableAt: null,
       updateSearchResultsAvailable: false,
       packsSearchResultsAvailable: false,
-      userRating: null,
+      userRating: insertGame.userRating ?? null,
       libraryPath: null,
       installedVersion: null,
       installedVersionSource: null,

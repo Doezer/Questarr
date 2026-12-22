@@ -69,7 +69,7 @@ export function parseWatcharrExport(raw: unknown): WatcharrParseResult {
     }
     const statusKey = String(entry.status ?? "").toUpperCase() as WatcharrStatus;
     games.push({
-      title: title.trim(),
+      title: title.trim().slice(0, 500),
       igdbId: positiveInt(game.igdbId ?? game.igdb_id ?? game.igdb),
       status: WATCHARR_STATUS_MAP[statusKey] ?? "owned",
       rating: normalizeRating(entry.rating),

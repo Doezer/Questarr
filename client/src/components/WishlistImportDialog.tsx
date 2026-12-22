@@ -81,14 +81,19 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
 
   const [watcharrGames, setWatcharrGames] = useState<WatcharrGameEntry[]>([]);
   const [watcharrError, setWatcharrError] = useState<string | null>(null);
+  const watcharrReadGeneration = useRef(0);
   const readWatcharrFile = async (file: File | undefined) => {
     if (!file) return;
     setResult(null);
+    watcharrReadGeneration.current += 1;
+    const generation = watcharrReadGeneration.current;
     try {
       const { games } = parseWatcharrExport(JSON.parse(await file.text()));
+      if (generation !== watcharrReadGeneration.current) return;
       setWatcharrGames(games);
       setWatcharrError(games.length === 0 ? "No games found in this export." : null);
     } catch {
+      if (generation !== watcharrReadGeneration.current) return;
       setWatcharrGames([]);
       setWatcharrError("This file is not a Watcharr export (watcharr-export.json).");
     }
@@ -98,14 +103,21 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
     mutationFn: async () => {
       const total: ImportSummary = { received: 0, added: 0, existing: 0, notFound: 0 };
       for (let i = 0; i < watcharrGames.length; i += 100) {
-        const res = await apiRequest("POST", "/api/watcharr/import", {
-          games: watcharrGames.slice(i, i + 100),
-        });
-        const part = (await res.json()) as ImportSummary;
-        total.received += part.received;
-        total.added += part.added;
-        total.existing += part.existing;
-        total.notFound += part.notFound;
+        try {
+          const res = await apiRequest("POST", "/api/watcharr/import", {
+            games: watcharrGames.slice(i, i + 100),
+          });
+          const part = (await res.json()) as ImportSummary;
+          total.received += part.received;
+          total.added += part.added;
+          total.existing += part.existing;
+          total.notFound += part.notFound;
+        } catch (error) {
+          // Earlier batches are already saved: report them instead of losing the totals. Running
+          // the import again skips what was added and continues with the rest.
+          if (total.received === 0) throw error;
+          return { ...total, truncated: true, remaining: watcharrGames.length - total.received };
+        }
       }
       return total;
     },

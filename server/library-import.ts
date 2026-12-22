@@ -170,7 +170,13 @@ export async function importWatcharr(
       const updates: Partial<Game> = {};
       if (entry.status !== "wanted" && entry.status !== "owned") updates.status = entry.status;
       if (entry.rating !== undefined) updates.userRating = entry.rating;
-      if (Object.keys(updates).length > 0) await storage.updateGame(added.game.id, updates);
+      if (Object.keys(updates).length > 0) {
+        try {
+          await storage.updateGame(added.game.id, updates);
+        } catch {
+          // The game is in the library; keep going so the rest of the batch and its counts survive.
+        }
+      }
       if (added.game.igdbId != null) byIgdb.add(added.game.igdbId);
       const key = normalizeTitle(added.game.title);
       if (key) known.byTitle.add(key);

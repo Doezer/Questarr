@@ -138,7 +138,12 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
   // Keep room under the page for the dock, and wire up lock-screen controls.
   useEffect(() => {
     document.documentElement.style.setProperty("--soundtrack-dock-h", current ? "4.5rem" : "0px");
-    if (!current || !("mediaSession" in navigator)) return;
+    if (!("mediaSession" in navigator)) return;
+    if (!current) {
+      // Nothing is playing any more (closed or signed out): drop titles and artwork too.
+      navigator.mediaSession.metadata = null;
+      return;
+    }
     navigator.mediaSession.metadata = new MediaMetadata({
       title: current.track.title,
       artist: current.gameTitle,

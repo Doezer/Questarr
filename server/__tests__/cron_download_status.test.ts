@@ -373,6 +373,28 @@ describe("Cron - checkDownloadStatus", () => {
     expect(mockNotifyUser).not.toHaveBeenCalledWith("notification", expect.anything());
   });
 
+  it("mirrors a client pause onto the row without touching the game status", async () => {
+    mockGetDownloadingGameDownloads.mockResolvedValue([baseDownload]);
+    mockGetDownloader.mockResolvedValue(baseDownloader);
+    mockGetAllDownloads.mockResolvedValue([
+      {
+        id: "SABnzbd_nzo_abc123",
+        name: "Test Game",
+        status: "paused",
+        progress: 40,
+        downloadType: "usenet",
+      },
+    ]);
+
+    await checkDownloadStatus();
+
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(baseDownload.id, "paused", null);
+    expect(mockNotifyUser).toHaveBeenCalledWith("downloadUpdate", baseDownload.gameId);
+    // The game already reads "downloading": a paused download is still on its way.
+    expect(statusWritesFor(baseDownload.gameId)).toEqual([]);
+    expect(mockAddNotification).not.toHaveBeenCalled();
+  });
+
   it("should not call getDownloadStatus when the bulk map already contains the download", async () => {
     mockGetDownloadingGameDownloads.mockResolvedValue([baseDownload]);
     mockGetDownloader.mockResolvedValue(baseDownloader);

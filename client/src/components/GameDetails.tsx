@@ -1086,7 +1086,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const { data: franchiseGroups } = useGameFranchise(game.igdbId);
   const franchiseCount = franchiseGroups?.reduce((n, g) => n + g.games.length, 0) ?? 0;
 
-  const { data: soundtrackData, isSuccess: localScanned } = useQuery<{
+  const { data: soundtrackData, isFetched: localScanned } = useQuery<{
     tracks: SoundtrackTrack[];
   }>({
     queryKey: [`/api/games/${game.id}/soundtrack`, game.libraryPath ?? null],

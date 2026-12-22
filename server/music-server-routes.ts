@@ -19,6 +19,7 @@ import {
   writeChosenAlbum,
   writeMusicServerSettings,
   type MusicServerSettings,
+  type MusicTrack,
 } from "./music-server.js";
 import type { Game, User } from "../shared/schema.js";
 
@@ -44,7 +45,8 @@ const settingsSchema = z
 async function resolveCandidate(body: unknown): Promise<MusicServerSettings | string> {
   const typed = settingsSchema.parse(body);
   const url = normalizeServerUrl(typed.url);
-  if (typed.secret !== "" && typed.secret !== REDACTED) return { ...typed, url };
+  // Only the placeholder means "keep it": an empty field clears the saved secret.
+  if (typed.secret !== REDACTED) return { ...typed, url };
   if (!url) return { ...typed, url, secret: "" };
   const saved = await readMusicServerSettings();
   if (saved.secret && (url !== saved.url || typed.provider !== saved.provider)) {
@@ -123,10 +125,21 @@ router.get("/api/games/:id/music", ...gameRoute, async (req: Request, res: Respo
       return res.json({ configured: false, album: null, tracks: [] });
     }
     const provider = createMusicProvider(settings);
-    const album =
-      (await readChosenAlbum(game.id, settings)) ??
-      matchAlbum(game.title, await provider.searchAlbums(game.title));
-    const tracks = album ? await provider.albumTracks(album.id) : [];
+    let album = await readChosenAlbum(game.id, settings);
+    let tracks: MusicTrack[] = [];
+    if (album) {
+      try {
+        tracks = await provider.albumTracks(album.id);
+      } catch (error) {
+        // The remembered album may be gone from the server: match again, keeping the picker usable.
+        if (!(error instanceof MusicServerError)) throw error;
+        album = null;
+      }
+    }
+    if (!album) {
+      album = matchAlbum(game.title, await provider.searchAlbums(game.title));
+      tracks = album ? await provider.albumTracks(album.id) : [];
+    }
     return res.json({
       configured: true,
       album,

@@ -72,6 +72,9 @@ function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       });
     }
     if (url.pathname === "/rest/getAlbum.view") {
+      if (url.searchParams.get("id") === "gone") {
+        return json({ "subsonic-response": { status: "failed", error: { message: "gone" } } });
+      }
       return sub({ album: { song: [{ id: "tr-1", title: "No Escape", suffix: "mp3" }] } });
     }
     if (url.searchParams.get("id") === "missing") return sub({});
@@ -208,6 +211,20 @@ describe("music server routes", () => {
     await save({ provider: "jellyfin", secret: "key" });
     const other = await request(app).get(`/api/games/${gameId}/music`);
     expect(other.body.album.id).toBe("a1");
+  });
+
+  it("matches again when the remembered album is gone", async () => {
+    await save({});
+    const album = { id: "gone", name: "Old", artist: "D", trackCount: null };
+    await request(app).put(`/api/games/${gameId}/music/album`).send({ album }).expect(200);
+    const res = await request(app).get(`/api/games/${gameId}/music`).expect(200);
+    expect(res.body.album.id).toBe("al-1");
+  });
+
+  it("clears the secret when the field is emptied", async () => {
+    await save({});
+    await save({ secret: "" }).expect(200);
+    expect(config.get("music.secret")).toBe("");
   });
 
   it("searches albums", async () => {

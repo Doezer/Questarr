@@ -57,7 +57,10 @@ export const MUSIC_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const SEARCH_LIMIT = 20;
 
 export function normalizeServerUrl(url: string): string {
-  return url.trim().replace(/\/+$/, "");
+  let result = url.trim();
+  // A loop, not /\/+$/: that pattern backtracks badly on a long run of slashes.
+  while (result.endsWith("/")) result = result.slice(0, -1);
+  return result;
 }
 
 export async function readMusicServerSettings(): Promise<MusicServerSettings> {

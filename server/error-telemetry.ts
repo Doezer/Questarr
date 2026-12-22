@@ -28,6 +28,7 @@ import { safeFetch } from "./ssrf.js";
 import { telemetryLogger } from "./logger.js";
 import { buildDiagnosticsSnapshot, formatDiagnosticsBlock } from "./diagnostics.js";
 import { scrubPii, scrubLogLines } from "../shared/log-scrub.js";
+import { redactQueryParams } from "./security.js";
 import { summarizeErrors } from "../shared/log-summary.js";
 import {
   buildReportEnvelope,
@@ -318,7 +319,9 @@ export async function reportServerError(err: unknown, context: ErrorContext): Pr
   try {
     purgeExpiredReports();
 
-    const errorMessage = scrubPii(err instanceof Error ? err.message : String(err));
+    const errorMessage = scrubPii(
+      redactQueryParams(err instanceof Error ? err.message : String(err))
+    );
     const bundle = await buildScrubbedLogBundle();
     const diagnostics = await buildDiagnosticsSection();
     const envelope = buildReportEnvelope({

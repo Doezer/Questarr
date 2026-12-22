@@ -76,6 +76,7 @@ import {
   BookOpen,
   ArrowUpCircle,
   Timer,
+  Music,
 } from "lucide-react";
 import { FaSteam, FaRedditAlien, FaDiscord, FaWikipediaW, FaTwitch } from "react-icons/fa";
 import {
@@ -89,6 +90,8 @@ import {
 import { NexusModsIcon } from "./NexusModsIcon";
 import GameAchievements from "./GameAchievements";
 import GameJournalTab from "./GameJournalTab";
+import GameSoundtrack from "./GameSoundtrack";
+import type { SoundtrackTrack } from "@/lib/soundtrack-player";
 import GamePlaytime from "./GamePlaytime";
 import { Library } from "lucide-react";
 import GameFranchise, { useGameFranchise } from "./GameFranchise";
@@ -1082,6 +1085,13 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const { data: franchiseGroups } = useGameFranchise(game.igdbId);
   const franchiseCount = franchiseGroups?.reduce((n, g) => n + g.games.length, 0) ?? 0;
 
+  const { data: soundtrackData } = useQuery<{ tracks: SoundtrackTrack[] }>({
+    queryKey: [`/api/games/${game.id}/soundtrack`],
+    enabled: isLibraryGame,
+    staleTime: 60_000,
+  });
+  const soundtrackTracks = soundtrackData?.tracks ?? [];
+
   const navItems: SectionNavItem[] = [
     { id: "overview", label: "Overview" },
     ...(isLibraryGame
@@ -1090,6 +1100,9 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     ...(isLibraryGame ? [{ id: "playtime", label: "Playtime" }] : []),
     ...(hasAchievements ? [{ id: "achievements", label: "Achievements" }] : []),
     ...(isLibraryGame ? [{ id: "journal", label: "Journal" }] : []),
+    ...(soundtrackTracks.length > 0
+      ? [{ id: "soundtrack", label: "Soundtrack", count: soundtrackTracks.length }]
+      : []),
     {
       id: "media",
       label: "Media",
@@ -1820,6 +1833,23 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
             {isLibraryGame && (
               <Section id="journal" title="Journal" icon={<BookOpen className="h-5 w-5" />}>
                 <GameJournalTab gameId={game.id} showScreenshots={false} />
+              </Section>
+            )}
+
+            {/* ── Soundtrack ── */}
+            {soundtrackTracks.length > 0 && (
+              <Section
+                id="soundtrack"
+                title="Soundtrack"
+                icon={<Music className="h-5 w-5" />}
+                count={soundtrackTracks.length}
+              >
+                <GameSoundtrack
+                  gameId={game.id}
+                  gameTitle={game.title}
+                  coverUrl={game.coverUrl}
+                  tracks={soundtrackTracks}
+                />
               </Section>
             )}
 

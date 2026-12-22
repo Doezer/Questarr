@@ -1,0 +1,220 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { withBasePath } from "@/lib/app-path";
+
+export interface SoundtrackTrack {
+  id: string;
+  title: string;
+  folder: string;
+  format: string;
+  size: number;
+}
+
+export interface QueueItem {
+  gameId: string;
+  gameTitle: string;
+  coverUrl?: string | null | undefined;
+  track: SoundtrackTrack;
+}
+
+export function soundtrackStreamUrl(gameId: string, trackId: string): string {
+  return withBasePath(`/api/games/${gameId}/soundtrack/tracks/${trackId}/stream`);
+}
+
+interface SoundtrackPlayerValue {
+  queue: QueueItem[];
+  index: number;
+  current: QueueItem | null;
+  playing: boolean;
+  position: number;
+  duration: number;
+  volume: number;
+  /** Replace the queue and start playing at `startIndex`. */
+  playQueue: (items: QueueItem[], startIndex?: number) => void;
+  toggle: () => void;
+  next: () => void;
+  previous: () => void;
+  seek: (seconds: number) => void;
+  setVolume: (value: number) => void;
+  close: () => void;
+}
+
+const SoundtrackPlayerContext = createContext<SoundtrackPlayerValue | null>(null);
+
+const VOLUME_KEY = "questarr:soundtrack-volume";
+
+function readStoredVolume(): number {
+  try {
+    const raw = Number(localStorage.getItem(VOLUME_KEY));
+    return Number.isFinite(raw) && raw >= 0 && raw <= 1 && raw !== 0 ? raw : 0.8;
+  } catch {
+    return 0.8;
+  }
+}
+
+/** Holds one <audio> element for the whole app, so playback survives page navigation. */
+export function SoundtrackPlayerProvider({ children }: Readonly<{ children: ReactNode }>) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [index, setIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [position, setPosition] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [volume, setVolumeState] = useState(readStoredVolume);
+
+  const current = queue[index] ?? null;
+
+  const next = useCallback(() => {
+    setIndex((i) => (i + 1 < queue.length ? i + 1 : i));
+  }, [queue.length]);
+
+  const previous = useCallback(() => {
+    const audio = audioRef.current;
+    if (audio && audio.currentTime > 3) {
+      audio.currentTime = 0;
+      return;
+    }
+    setIndex((i) => Math.max(0, i - 1));
+  }, []);
+
+  // Load and play whenever the current track changes.
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !current) return;
+    audio.src = soundtrackStreamUrl(current.gameId, current.track.id);
+    audio.play().catch(() => setPlaying(false));
+  }, [current?.gameId, current?.track.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.volume = volume;
+  }, [volume]);
+
+  // Keep room under the page for the dock, and wire up lock-screen controls.
+  useEffect(() => {
+    document.documentElement.style.setProperty("--soundtrack-dock-h", current ? "4.5rem" : "0px");
+    if (!current || !("mediaSession" in navigator)) return;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: current.track.title,
+      artist: current.gameTitle,
+      ...(current.coverUrl ? { artwork: [{ src: current.coverUrl }] } : {}),
+    });
+    navigator.mediaSession.setActionHandler("previoustrack", previous);
+    navigator.mediaSession.setActionHandler("nexttrack", next);
+    return () => {
+      navigator.mediaSession.setActionHandler("previoustrack", null);
+      navigator.mediaSession.setActionHandler("nexttrack", null);
+    };
+  }, [current, next, previous]);
+
+  const playQueue = useCallback((items: QueueItem[], startIndex = 0) => {
+    if (items.length === 0) return;
+    setQueue(items);
+    setIndex(Math.min(Math.max(startIndex, 0), items.length - 1));
+  }, []);
+
+  const toggle = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (audio.paused) audio.play().catch(() => setPlaying(false));
+    else audio.pause();
+  }, []);
+
+  const seek = useCallback((seconds: number) => {
+    if (audioRef.current) audioRef.current.currentTime = seconds;
+  }, []);
+
+  const setVolume = useCallback((value: number) => {
+    setVolumeState(value);
+    try {
+      localStorage.setItem(VOLUME_KEY, String(value));
+    } catch {
+      // Storage unavailable: the volume just won't persist.
+    }
+  }, []);
+
+  const close = useCallback(() => {
+    audioRef.current?.pause();
+    if (audioRef.current) audioRef.current.removeAttribute("src");
+    setQueue([]);
+    setIndex(0);
+    setPlaying(false);
+    setPosition(0);
+    setDuration(0);
+  }, []);
+
+  const handleEnded = useCallback(() => {
+    if (index + 1 < queue.length) setIndex(index + 1);
+    else setPlaying(false);
+  }, [index, queue.length]);
+
+  const value = useMemo<SoundtrackPlayerValue>(
+    () => ({
+      queue,
+      index,
+      current,
+      playing,
+      position,
+      duration,
+      volume,
+      playQueue,
+      toggle,
+      next,
+      previous,
+      seek,
+      setVolume,
+      close,
+    }),
+    [
+      queue,
+      index,
+      current,
+      playing,
+      position,
+      duration,
+      volume,
+      playQueue,
+      toggle,
+      next,
+      previous,
+      seek,
+      setVolume,
+      close,
+    ]
+  );
+
+  return (
+    <SoundtrackPlayerContext.Provider value={value}>
+      {children}
+      <audio
+        ref={audioRef}
+        preload="metadata"
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
+        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+        onEnded={handleEnded}
+        onError={() => {
+          // A broken file should not stall the queue.
+          if (index + 1 < queue.length) setIndex(index + 1);
+          else setPlaying(false);
+        }}
+      >
+        <track kind="captions" />
+      </audio>
+    </SoundtrackPlayerContext.Provider>
+  );
+}
+
+export function useSoundtrackPlayer(): SoundtrackPlayerValue {
+  const ctx = useContext(SoundtrackPlayerContext);
+  if (!ctx) throw new Error("useSoundtrackPlayer must be used inside SoundtrackPlayerProvider");
+  return ctx;
+}

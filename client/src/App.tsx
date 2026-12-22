@@ -7,6 +7,8 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 import AppSidebar from "@/components/AppSidebar";
 import Header from "@/components/Header";
 import MobileBottomNav from "@/components/MobileBottomNav";
+import SoundtrackMiniPlayer from "@/components/SoundtrackMiniPlayer";
+import { SoundtrackPlayerProvider } from "@/lib/soundtrack-player";
 import SetupWizardPrompt from "@/components/SetupWizardPrompt";
 import { getPageTitle } from "@/components/navigation-items";
 import { useBackgroundNotifications } from "@/hooks/use-background-notifications";
@@ -219,19 +221,22 @@ function AppShell() {
       <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
         <AuthProvider>
           <TooltipProvider>
-            <SidebarProvider style={style as React.CSSProperties}>
-              <div className="flex h-screen w-full overflow-hidden">
-                <AppSidebar activeItem={location} onNavigate={navigate} />
-                <div className="flex flex-col flex-1 min-w-0">
-                  <Header title={getPageTitle(location)} />
-                  <SetupWizardPrompt />
-                  <main className="flex-1 overflow-hidden pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
-                    <AppContent />
-                  </main>
+            <SoundtrackPlayerProvider>
+              <SidebarProvider style={style as React.CSSProperties}>
+                <div className="flex h-screen w-full overflow-hidden">
+                  <AppSidebar activeItem={location} onNavigate={navigate} />
+                  <div className="flex flex-col flex-1 min-w-0">
+                    <Header title={getPageTitle(location)} />
+                    <SetupWizardPrompt />
+                    <main className="flex-1 overflow-hidden pb-[calc(4.5rem+env(safe-area-inset-bottom)+var(--soundtrack-dock-h,0px))] md:pb-[var(--soundtrack-dock-h,0px)]">
+                      <AppContent />
+                    </main>
+                  </div>
+                  <MobileBottomNav activeItem={location} onNavigate={navigate} />
                 </div>
-                <MobileBottomNav activeItem={location} onNavigate={navigate} />
-              </div>
-            </SidebarProvider>
+              </SidebarProvider>
+              <SoundtrackMiniPlayer />
+            </SoundtrackPlayerProvider>
             <Toaster />
           </TooltipProvider>
         </AuthProvider>

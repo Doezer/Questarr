@@ -65,7 +65,7 @@ describe("soundtrack scanner", () => {
   });
 
   it("finds a nested soundtrack folder even when game data holds many audio files", async () => {
-    for (let i = 0; i < 600; i++) await touch(`data/voice/line${i}.ogg`, "v");
+    for (let i = 0; i < 2100; i++) await touch(`data/voice/line${i}.ogg`, "v");
     await touch("extras/OST/theme.mp3");
     const tracks = await scanSoundtrack(dir);
     expect(tracks.map((t) => t.title)).toEqual(["theme"]);

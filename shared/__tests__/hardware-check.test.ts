@@ -99,6 +99,9 @@ describe("checkHardware", () => {
 
   it("uses Steam's own rating for a Steam Deck profile", () => {
     expect(check({ presetKey: "steam-deck-oled" })?.verdict).toBe("deck_playable");
+    expect(check({ presetKey: "steam-deck-oled", diskFreeMb: 1024 })?.verdict).toBe(
+      "insufficient_disk"
+    );
     const unrated = { ...game, deckStatus: null };
     const deck = { ...pc, presetKey: "steam-deck-oled" };
     expect(checkHardware(unrated, deck, database)?.verdict).toBe("unknown");

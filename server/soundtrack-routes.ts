@@ -66,7 +66,12 @@ async function requireGameFolder(
     fs.realpath(game.libraryPath).catch(() => null),
   ]);
   const relative = libraryRoot && folder ? path.relative(libraryRoot, folder) : null;
-  if (relative === null || relative.startsWith("..") || path.isAbsolute(relative)) {
+  if (
+    relative === null ||
+    relative === ".." ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative)
+  ) {
     if (forStream) res.status(404).json({ error: "Track not found" });
     else res.json({ tracks: [] });
     return null;

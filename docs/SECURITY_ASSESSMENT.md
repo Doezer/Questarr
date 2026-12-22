@@ -94,6 +94,15 @@ was saved for. Subsonic's token scheme requires MD5 over password and salt, carr
 string, so use HTTPS outside a trusted network. Upstream errors are reported without the request
 URL, and only audio responses are relayed.
 
+### Spotify
+
+`server/spotify.ts` uses Authorization Code with PKCE and no client secret. The sign-in `state` is
+single-use, expires after ten minutes and only completes for the user who started it. Refresh tokens
+are stored encrypted per user; the browser receives only short-lived access tokens. Requests go to
+fixed Spotify hosts over HTTPS with redirects refused. The Content-Security-Policy allows
+`sdk.scdn.co` (script and frame), `api.spotify.com` and `i.scdn.co`; the SDK is third-party code
+running in the app's origin once a user presses play.
+
 ## Out of scope / already covered elsewhere
 
 - Full credential inventory, rotation procedures, and per-secret storage

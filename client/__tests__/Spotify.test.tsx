@@ -1,0 +1,159 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
+import * as queryClientLib from "@/lib/queryClient";
+import { SoundtrackPlayerProvider } from "@/lib/soundtrack-player";
+import { SpotifyPlayerProvider } from "@/lib/spotify-player";
+import { SpotifySettings } from "@/components/SpotifySettings";
+import SpotifySoundtrack, { type SpotifySoundtrackData } from "@/components/SpotifySoundtrack";
+import SpotifyMiniPlayer from "@/components/SpotifyMiniPlayer";
+
+const toast = vi.fn();
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
+
+const reply = (body: unknown) => ({ json: async () => body }) as Response;
+const api = vi.spyOn(queryClientLib, "apiRequest");
+
+function wrap(children: React.ReactNode, status = { connected: false, clientId: "" }) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, queryFn: async () => status } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <SoundtrackPlayerProvider>
+        <SpotifyPlayerProvider>
+          {children}
+          <SpotifyMiniPlayer />
+        </SpotifyPlayerProvider>
+      </SoundtrackPlayerProvider>
+    </QueryClientProvider>
+  );
+}
+
+const listeners = new Map<string, (data: unknown) => void>();
+const sdkPlayer = {
+  connect: vi.fn(async () => {
+    listeners.get("ready")?.({ device_id: "dev" });
+    return true;
+  }),
+  disconnect: vi.fn(),
+  pause: vi.fn(),
+  togglePlay: vi.fn(),
+  previousTrack: vi.fn(),
+  nextTrack: vi.fn(),
+  addListener: (event: string, callback: (data: never) => void) => {
+    listeners.set(event, callback as (data: unknown) => void);
+  },
+};
+
+beforeEach(() => {
+  toast.mockClear();
+  api.mockReset();
+  listeners.clear();
+  window.Spotify = {
+    Player: vi.fn(function () {
+      return sdkPlayer;
+    }) as never,
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({ ok: true }))
+  );
+});
+afterEach(() => {
+  delete window.Spotify;
+  vi.unstubAllGlobals();
+});
+
+describe("Spotify settings", () => {
+  it("states the requirements and refuses a plain http address", async () => {
+    wrap(<SpotifySettings />);
+    expect(screen.getByText("Spotify Premium")).toBeInTheDocument();
+    expect(screen.getByText("your own Spotify developer app")).toBeInTheDocument();
+    expect(screen.getByText("five users")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("HTTPS");
+    fireEvent.change(screen.getByLabelText("Client ID"), { target: { value: "abc" } });
+    expect(screen.getByRole("button", { name: "Connect Spotify" })).toBeDisabled();
+  });
+
+  it("disconnects", async () => {
+    api.mockResolvedValue(reply({ success: true }));
+    wrap(<SpotifySettings />, { connected: true, clientId: "abc" });
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith("DELETE", "/api/spotify"));
+  });
+});
+
+const data: SpotifySoundtrackData = {
+  connected: true,
+  album: { id: "al1", name: "Hades OST", artist: "D", trackCount: 1, image: null },
+  tracks: [{ id: "tr1", title: "No Escape", artist: "D", disc: 1, durationMs: 61_000 }],
+};
+
+describe("Spotify playback", () => {
+  it("plays through the in-browser device and shows what is playing", async () => {
+    api.mockResolvedValue(reply({ accessToken: "tok" }));
+    wrap(<SpotifySoundtrack gameId="g1" gameTitle="Hades" data={data} />);
+    expect(screen.getByRole("link", { name: "From Spotify" })).toHaveAttribute(
+      "href",
+      "https://open.spotify.com/album/al1"
+    );
+    expect(screen.getByText("1:01")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Play No Escape" }));
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith(
+        "https://api.spotify.com/v1/me/player/play?device_id=dev",
+        expect.objectContaining({
+          body: JSON.stringify({ uris: ["spotify:track:tr1"], offset: { position: 0 } }),
+        })
+      )
+    );
+    act(() =>
+      listeners.get("player_state_changed")?.({
+        paused: false,
+        track_window: {
+          current_track: {
+            id: "tr1",
+            name: "No Escape",
+            artists: [{ name: "D" }],
+            album: { name: "Hades OST", uri: "spotify:album:al1", images: [] },
+          },
+        },
+      })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Pause Spotify" }));
+    expect(sdkPlayer.togglePlay).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close Spotify player" }));
+    expect(sdkPlayer.disconnect).toHaveBeenCalled();
+  });
+
+  it("reports an account without Premium", async () => {
+    sdkPlayer.connect.mockImplementationOnce(async () => {
+      listeners.get("account_error")?.({ message: "x" });
+      return true;
+    });
+    wrap(<SpotifySoundtrack gameId="g1" gameTitle="Hades" data={data} />);
+    fireEvent.click(screen.getByRole("button", { name: "Play on Spotify" }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ description: "Playback needs Spotify Premium" })
+      )
+    );
+  });
+
+  it("lets the user pick another album", async () => {
+    const other = { id: "al2", name: "Other", artist: "D", trackCount: 3, image: null };
+    api.mockImplementation(async (method) =>
+      reply(method === "GET" ? { albums: [other] } : { success: true })
+    );
+    wrap(<SpotifySoundtrack gameId="g1" gameTitle="Hades" data={data} />);
+    fireEvent.click(screen.getByRole("button", { name: "Choose Spotify album" }));
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Other/ }));
+    await waitFor(() =>
+      expect(api).toHaveBeenCalledWith("PUT", "/api/games/g1/spotify/album", { album: other })
+    );
+  });
+});

@@ -282,6 +282,19 @@ See [SOUNDTRACK.md](SOUNDTRACK.md). Game routes answer 404 for a game that is no
 | PUT      | `/api/games/:id/music/album`                       | JWT                              | `{ album, server }` to remember a choice, `{ album: null, server }` to forget it; 409 if the server changed                                                                      |
 | GET      | `/api/games/:id/music/tracks/:trackId/stream`      | JWT                              | `?server=` from the track list; relays the server's audio (Range supported)                                                                                                      |
 
+### Spotify
+
+| Method | Path                               | Auth                             | Description                                                           |
+| ------ | ---------------------------------- | -------------------------------- | --------------------------------------------------------------------- |
+| GET    | `/api/spotify`                     | JWT                              | `{ connected, clientId }` for the signed-in user                      |
+| POST   | `/api/spotify/login`               | JWT + `sensitiveEndpointLimiter` | `{ clientId, redirectUri }`; returns the Spotify authorization `url`  |
+| POST   | `/api/spotify/callback`            | JWT + `sensitiveEndpointLimiter` | `{ code, state }`; finishes the PKCE sign-in started by the same user |
+| DELETE | `/api/spotify`                     | JWT                              | Forgets the account                                                   |
+| GET    | `/api/spotify/token`               | JWT                              | `{ accessToken }` for the Web Playback SDK                            |
+| GET    | `/api/games/:id/spotify`           | JWT                              | `{ connected, album, tracks }`                                        |
+| GET    | `/api/games/:id/spotify/albums?q=` | JWT                              | Album search                                                          |
+| PUT    | `/api/games/:id/spotify/album`     | JWT                              | `{ album }` to remember a choice                                      |
+
 ## Indexers
 
 | Method | Path                              | Auth Required                                                                                                                                                                | Request Body                                                                                                                                                                                                                                                                          | Response                                                                                                     |

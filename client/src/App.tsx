@@ -8,6 +8,8 @@ import AppSidebar from "@/components/AppSidebar";
 import Header from "@/components/Header";
 import MobileBottomNav from "@/components/MobileBottomNav";
 import SoundtrackMiniPlayer from "@/components/SoundtrackMiniPlayer";
+import SpotifyMiniPlayer from "@/components/SpotifyMiniPlayer";
+import { SpotifyPlayerProvider, useSpotifyPlayer } from "@/lib/spotify-player";
 import { SoundtrackPlayerProvider, useSoundtrackPlayer } from "@/lib/soundtrack-player";
 import SetupWizardPrompt from "@/components/SetupWizardPrompt";
 import { getPageTitle } from "@/components/navigation-items";
@@ -53,6 +55,7 @@ const ActivityBlocklistPage = lazy(() => import("@/pages/activity-blocklist"));
 const SystemTasksPage = lazy(() => import("@/pages/system-tasks"));
 const SystemBackupsPage = lazy(() => import("@/pages/system-backups"));
 const SystemDiagnosticsPage = lazy(() => import("@/pages/system-diagnostics"));
+const SpotifyCallbackPage = lazy(() => import("@/pages/spotify-callback"));
 const PlayPage = lazy(() => import("@/pages/play"));
 const GameDetailsPage = lazy(() => import("@/pages/game-details"));
 
@@ -138,6 +141,7 @@ function Router() {
         <Route path={routePaths.setup} component={SetupPage} />
         <Route path={routePaths.setupWizard} component={SetupWizardPage} />
         <Route path={routePaths.play} component={PlayPage} />
+        <Route path={routePaths.spotifyCallback} component={SpotifyCallbackPage} />
         <Route path={routePaths.library} component={Library} />
         <Route path={gameDetailsRoutePattern} component={GameDetailsPage} />
         <Route path={routePaths.discover} component={DiscoverPage} />
@@ -181,12 +185,16 @@ function AppContent() {
 function SoundtrackSessionGuard() {
   const { user } = useAuth();
   const { close } = useSoundtrackPlayer();
+  const { close: closeSpotify } = useSpotifyPlayer();
   const lastUserId = useRef<string | null>(null);
   const userId = user?.id ?? null;
   useEffect(() => {
-    if (lastUserId.current !== null && lastUserId.current !== userId) close();
+    if (lastUserId.current !== null && lastUserId.current !== userId) {
+      close();
+      closeSpotify();
+    }
     lastUserId.current = userId;
-  }, [userId, close]);
+  }, [userId, close, closeSpotify]);
   return null;
 }
 
@@ -222,9 +230,11 @@ function AppShell() {
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
           <AuthProvider>
             <SoundtrackPlayerProvider>
-              <SoundtrackSessionGuard />
-              <Router />
-              <Toaster />
+              <SpotifyPlayerProvider>
+                <SoundtrackSessionGuard />
+                <Router />
+                <Toaster />
+              </SpotifyPlayerProvider>
             </SoundtrackPlayerProvider>
           </AuthProvider>
         </ThemeProvider>
@@ -237,24 +247,27 @@ function AppShell() {
       <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
         <AuthProvider>
           <SoundtrackPlayerProvider>
-            <SoundtrackSessionGuard />
-            <TooltipProvider>
-              <SidebarProvider style={style as React.CSSProperties}>
-                <div className="flex h-screen w-full overflow-hidden">
-                  <AppSidebar activeItem={location} onNavigate={navigate} />
-                  <div className="flex flex-col flex-1 min-w-0">
-                    <Header title={getPageTitle(location)} />
-                    <SetupWizardPrompt />
-                    <main className="flex-1 overflow-hidden pb-[calc(4.5rem+env(safe-area-inset-bottom)+var(--soundtrack-dock-h,0px))] md:pb-[var(--soundtrack-dock-h,0px)]">
-                      <AppContent />
-                    </main>
+            <SpotifyPlayerProvider>
+              <SoundtrackSessionGuard />
+              <TooltipProvider>
+                <SidebarProvider style={style as React.CSSProperties}>
+                  <div className="flex h-screen w-full overflow-hidden">
+                    <AppSidebar activeItem={location} onNavigate={navigate} />
+                    <div className="flex flex-col flex-1 min-w-0">
+                      <Header title={getPageTitle(location)} />
+                      <SetupWizardPrompt />
+                      <main className="flex-1 overflow-hidden pb-[calc(4.5rem+env(safe-area-inset-bottom)+var(--soundtrack-dock-h,0px))] md:pb-[var(--soundtrack-dock-h,0px)]">
+                        <AppContent />
+                      </main>
+                    </div>
+                    <MobileBottomNav activeItem={location} onNavigate={navigate} />
                   </div>
-                  <MobileBottomNav activeItem={location} onNavigate={navigate} />
-                </div>
-              </SidebarProvider>
-              <SoundtrackMiniPlayer />
-              <Toaster />
-            </TooltipProvider>
+                </SidebarProvider>
+                <SoundtrackMiniPlayer />
+                <SpotifyMiniPlayer />
+                <Toaster />
+              </TooltipProvider>
+            </SpotifyPlayerProvider>
           </SoundtrackPlayerProvider>
         </AuthProvider>
       </ThemeProvider>

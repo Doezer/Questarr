@@ -92,6 +92,7 @@ import GameAchievements from "./GameAchievements";
 import GameJournalTab from "./GameJournalTab";
 import GameSoundtrack from "./GameSoundtrack";
 import ServerSoundtrack, { type ServerSoundtrackData } from "./ServerSoundtrack";
+import SpotifySoundtrack, { type SpotifySoundtrackData } from "./SpotifySoundtrack";
 import type { SoundtrackTrack } from "@/lib/soundtrack-player";
 import GamePlaytime from "./GamePlaytime";
 import { Library } from "lucide-react";
@@ -1106,6 +1107,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const {
     data: serverSoundtrack,
     isError: serverFailed,
+    isFetched: serverAsked,
     refetch: retryServer,
   } = useQuery<ServerSoundtrackData>({
     queryKey: ["music", game.id],
@@ -1118,9 +1120,34 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     retry: false,
   });
   const fromServer = needsServer && serverSoundtrack?.configured ? serverSoundtrack : null;
+  // Spotify comes last: only when neither the game folder nor the music server has the music.
+  const needsSpotify = needsServer && serverAsked && !serverSoundtrack?.tracks?.length;
+  const {
+    data: spotifyData,
+    isError: spotifyFailed,
+    refetch: retrySpotify,
+  } = useQuery<SpotifySoundtrackData>({
+    queryKey: ["music", game.id, "spotify"],
+    queryFn: async () => {
+      const res = await apiRequest("GET", `/api/games/${game.id}/spotify`);
+      return res.json();
+    },
+    enabled: needsSpotify,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const fromSpotify = needsSpotify && spotifyData?.connected ? spotifyData : null;
+  // Without a connected account the route answers normally, so an error means a real failure.
+  const spotifyUnavailable = needsSpotify && spotifyFailed && !spotifyData;
   const serverUnavailable = needsServer && serverFailed && !serverSoundtrack;
-  const hasSoundtrack = soundtrackTracks.length > 0 || fromServer !== null || serverUnavailable;
-  const soundtrackCount = soundtrackTracks.length || fromServer?.tracks.length || 0;
+  const hasSoundtrack =
+    soundtrackTracks.length > 0 ||
+    fromServer !== null ||
+    serverUnavailable ||
+    fromSpotify !== null ||
+    spotifyUnavailable;
+  const soundtrackCount =
+    soundtrackTracks.length || fromServer?.tracks.length || fromSpotify?.tracks.length || 0;
 
   const navItems: SectionNavItem[] = [
     { id: "overview", label: "Overview" },
@@ -1889,13 +1916,33 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                     coverUrl={game.coverUrl}
                     data={fromServer}
                   />
-                ) : (
+                ) : soundtrackTracks.length > 0 ? (
                   <GameSoundtrack
                     gameId={game.id}
                     gameTitle={game.title}
                     coverUrl={game.coverUrl}
                     tracks={soundtrackTracks}
                   />
+                ) : null}
+                {spotifyUnavailable && (
+                  <div role="alert" className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm text-muted-foreground">
+                      Could not load the soundtrack from Spotify.
+                    </p>
+                    <Button variant="outline" size="sm" onClick={() => retrySpotify()}>
+                      Retry
+                    </Button>
+                  </div>
+                )}
+                {fromSpotify && (
+                  <div className={fromServer ? "mt-4" : undefined}>
+                    <SpotifySoundtrack
+                      key={game.id}
+                      gameId={game.id}
+                      gameTitle={game.title}
+                      data={fromSpotify}
+                    />
+                  </div>
                 )}
               </Section>
             )}

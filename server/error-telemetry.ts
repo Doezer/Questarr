@@ -216,8 +216,16 @@ function describeTrigger(context: ErrorContext): string {
  */
 function describeFailure(err: unknown): { errorMessage: string; cause: string } {
   const message = err instanceof Error ? err.message : String(err);
-  const cause = err instanceof Error && err.cause instanceof Error ? err.cause.message : "";
-  return { errorMessage: scrubPii(redactQueryParams(message)), cause: scrubPii(cause) };
+  // Only a failed query's cause is added: other causes can carry anything, and this
+  // text leaves the instance.
+  const cause =
+    message.startsWith("Failed query: ") && err instanceof Error && err.cause instanceof Error
+      ? err.cause.message
+      : "";
+  return {
+    errorMessage: scrubPii(redactQueryParams(message)),
+    cause: scrubPii(redactQueryParams(cause)),
+  };
 }
 
 function buildAutoSendBanner(errorMessage: string, cause: string, context: ErrorContext): string {

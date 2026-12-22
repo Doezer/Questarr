@@ -234,6 +234,24 @@ describe("error-telemetry", () => {
     expect(body.logs).not.toContain("Secret Title");
   });
 
+  it("leaves the cause of any other error out of the report", async () => {
+    storageMock.getAllUsers.mockResolvedValue([userOne]);
+    storageMock.getUserSettings.mockResolvedValue(makeSettings({ telemetryEnabled: true }));
+    safeFetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ code: "1234", issueNumber: 42 }),
+    });
+
+    await reportServerError(new Error("boom", { cause: new Error("Secret Title") }), {
+      source: "expressErrorHandler",
+    });
+
+    const [, requestInit] = safeFetchMock.mock.calls[0];
+    const body = JSON.parse(requestInit.body as string);
+    expect(body.logs).not.toContain("Secret Title");
+  });
+
   it("puts a summary header and triage metadata on the auto-sent report", async () => {
     storageMock.getAllUsers.mockResolvedValue([userOne]);
     storageMock.getUserSettings.mockResolvedValue(makeSettings({ telemetryEnabled: true }));

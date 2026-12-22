@@ -119,6 +119,7 @@ import { canFetchHosterLinks } from "@shared/downloader-types";
 import { type XrelGameStatus } from "@shared/xrel-types";
 import StatusBadge from "./StatusBadge";
 import LinuxCompatBadges from "./LinuxCompatBadges";
+import HardwareCheckPanel from "./HardwareCheck";
 import { SyncedStatusNote } from "./SyncedStatusNote";
 import GameVideoCarousel from "./GameVideoCarousel";
 import { apiRequest } from "@/lib/queryClient";
@@ -1371,6 +1372,8 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                     />
                   </div>
                 )}
+
+                {isLibraryGame && <HardwareCheckPanel game={game} />}
               </div>
             </Section>
 

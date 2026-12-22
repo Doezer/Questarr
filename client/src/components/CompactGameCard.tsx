@@ -11,6 +11,7 @@ import DownloadIndicator from "./DownloadIndicator";
 import SearchResultsBadge from "./SearchResultsBadge";
 import UpdateAvailableBadge from "./UpdateAvailableBadge";
 import PlayTimerButton from "./PlayTimerButton";
+import { HardwareCardBadge } from "./HardwareCheck";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { mapGameToInsertGame, isDiscoveryId, cn, parseReleaseDate } from "@/lib/utils";
 import { apiRequest, ApiError } from "@/lib/queryClient";
@@ -167,6 +168,7 @@ const CompactGameCard = ({
                   </h3>
                 </button>
                 {!isDiscovery && game.status && <StatusBadge status={game.status} />}
+                {!isDiscovery && <HardwareCardBadge game={game} />}
               </div>
 
               <div className="mt-2 flex flex-wrap items-center gap-1">
@@ -533,6 +535,7 @@ const CompactGameCard = ({
         {/* Status */}
         <div className="flex items-center justify-center">
           {!isDiscovery && game.status && <StatusBadge status={game.status} />}
+          {!isDiscovery && <HardwareCardBadge game={game} />}
         </div>
         {/* Type (release status, EA, hidden) */}
         <div className="flex items-center justify-center gap-0.5 flex-wrap">

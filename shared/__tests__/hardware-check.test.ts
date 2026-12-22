@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import database from "../data/hardware-db.json";
+import { checkHardware, type CheckedHardware } from "../hardware-check";
+import { extractCpuModels, extractGpuModels } from "../hardware-models";
+import { parseSteamPcRequirements } from "../system-requirements";
+
+const line = (label: string, value: string) => `<li>${label}: ${value}</li>`;
+const requirements = parseSteamPcRequirements(
+  {
+    minimum:
+      line("Processor", "Intel Core i5-4460 / AMD Ryzen 3 1200") +
+      line("Memory", "8 GB RAM") +
+      line("Graphics", "NVIDIA GeForce GTX 970 or AMD Radeon RX 580, 4 GB VRAM") +
+      line("Storage", "50 GB"),
+    recommended:
+      line("Processor", "Intel Core i7-8700K") +
+      line("Memory", "16 GB RAM") +
+      line("Graphics", "NVIDIA GeForce RTX 2060"),
+  },
+  1
+);
+const game = { systemRequirements: requirements, deckStatus: "playable" };
+const pc: CheckedHardware = {
+  cpuName: "Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz",
+  gpuName: "NVIDIA GeForce RTX 3060",
+  ramMb: 16384,
+};
+const check = (hardware: CheckedHardware) => checkHardware(game, hardware, database);
+
+describe("model names", () => {
+  it("reads card and processor models out of requirement text", () => {
+    expect(extractGpuModels("GeForce® GTX 1660Ti / Radeon RX 5700 XT / Intel Arc A750")).toEqual([
+      "gtx 1660 ti",
+      "rx 5700 xt",
+      "arc a750",
+    ]);
+    expect(extractGpuModels("GeForce RTX 3060 Laptop GPU")).toEqual(["rtx 3060 laptop"]);
+    expect(extractCpuModels("AMD FX(tm)-6300 or Core i5 2500K @ 3.3 GHz")).toEqual([
+      "i5-2500k",
+      "fx-6300",
+    ]);
+    expect(extractCpuModels("Intel Core i5 3.0 GHz")).toEqual([]);
+  });
+});
+
+describe("checkHardware", () => {
+  it("grades a PC against the recommended and minimum sets", () => {
+    expect(check(pc)?.verdict).toBe("meets_recommended");
+    expect(check({ ...pc, gpuName: "GTX 1060" })?.verdict).toBe("meets_minimum");
+    expect(check({ ...pc, gpuName: "GTX 660" })?.verdict).toBe("below_minimum");
+    expect(check({ ...pc, ramMb: 4096 })?.verdict).toBe("below_minimum");
+  });
+
+  it("never claims a game runs when a part cannot be matched", () => {
+    const result = check({ ...pc, gpuName: "Some integrated graphics" });
+    expect(result?.verdict).toBe("unknown");
+    expect(result?.components).toContainEqual({ component: "gpu", level: "unknown" });
+    expect(check({ ...pc, ramMb: null })?.verdict).toBe("unknown");
+  });
+
+  it("checks free space and video memory only when the profile gives them", () => {
+    expect(check(pc)?.components.map((c) => c.component)).toEqual(["cpu", "gpu", "ram"]);
+    expect(check({ ...pc, diskFreeMb: 1024 })?.verdict).toBe("insufficient_disk");
+    expect(check({ ...pc, vramMb: 2048 })?.verdict).toBe("below_minimum");
+  });
+
+  it("uses Steam's own rating for a Steam Deck profile", () => {
+    expect(check({ presetKey: "steam-deck-oled" })?.verdict).toBe("deck_playable");
+  });
+
+  it("gives nothing for a game without requirements", () => {
+    expect(checkHardware({ systemRequirements: null }, pc, database)).toBeNull();
+    expect(
+      checkHardware({ systemRequirements: parseSteamPcRequirements([], 1) }, pc, database)
+    ).toBeNull();
+  });
+});

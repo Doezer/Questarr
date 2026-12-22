@@ -53,8 +53,10 @@ const VOLUME_KEY = "questarr:soundtrack-volume";
 
 function readStoredVolume(): number {
   try {
-    const raw = Number(localStorage.getItem(VOLUME_KEY));
-    return Number.isFinite(raw) && raw >= 0 && raw <= 1 && raw !== 0 ? raw : 0.8;
+    const stored = localStorage.getItem(VOLUME_KEY);
+    if (stored === null || stored === "") return 0.8;
+    const raw = Number(stored);
+    return Number.isFinite(raw) && raw >= 0 && raw <= 1 ? raw : 0.8;
   } catch {
     return 0.8;
   }
@@ -69,6 +71,8 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState(readStoredVolume);
+  // Bumped by every playQueue call so choosing the track that is already current restarts it.
+  const [playRequest, setPlayRequest] = useState(0);
 
   const current = queue[index] ?? null;
 
@@ -91,7 +95,7 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
     if (!audio || !current) return;
     audio.src = soundtrackStreamUrl(current.gameId, current.track.id);
     audio.play().catch(() => setPlaying(false));
-  }, [current?.gameId, current?.track.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [current?.gameId, current?.track.id, playRequest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (audioRef.current) audioRef.current.volume = volume;
@@ -118,6 +122,7 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
     if (items.length === 0) return;
     setQueue(items);
     setIndex(Math.min(Math.max(startIndex, 0), items.length - 1));
+    setPlayRequest((n) => n + 1);
   }, []);
 
   const toggle = useCallback(() => {

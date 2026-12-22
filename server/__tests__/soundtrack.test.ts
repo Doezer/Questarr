@@ -139,5 +139,9 @@ describe("soundtrack routes", () => {
     vi.mocked(storage.getGame).mockResolvedValue({ id: gameId, userId: "user-1" } as never);
     const res = await request(app).get(`/api/games/${gameId}/soundtrack`);
     expect(res.body).toEqual({ tracks: [] });
+    const stream = await request(app).get(
+      `/api/games/${gameId}/soundtrack/tracks/${encodeTrackId("a.mp3")}/stream`
+    );
+    expect(stream.status).toBe(404);
   });
 });

@@ -12,7 +12,11 @@ import type { User } from "../shared/schema.js";
 const router = Router();
 
 /** Returns the game's folder when the game belongs to the user and has one on disk. */
-async function requireGameFolder(req: Request, res: Response): Promise<string | null> {
+async function requireGameFolder(
+  req: Request,
+  res: Response,
+  forStream = false
+): Promise<string | null> {
   const { id } = req.params as { id: string };
   const user = req.user as User;
   const game = await storage.getGame(id);
@@ -21,7 +25,8 @@ async function requireGameFolder(req: Request, res: Response): Promise<string | 
     return null;
   }
   if (!game.libraryPath || !(await fs.pathExists(game.libraryPath))) {
-    res.json({ tracks: [] });
+    if (forStream) res.status(404).json({ error: "Track not found" });
+    else res.json({ tracks: [] });
     return null;
   }
   if (await isSensitivePath(game.libraryPath)) {
@@ -60,7 +65,7 @@ router.get(
       const mime = relative ? AUDIO_MIME_TYPES[path.extname(relative).toLowerCase()] : undefined;
       if (!relative || !mime) return res.status(404).json({ error: "Track not found" });
 
-      const folder = await requireGameFolder(req, res);
+      const folder = await requireGameFolder(req, res, true);
       if (!folder) return;
 
       const root = path.resolve(folder);

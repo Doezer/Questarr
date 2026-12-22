@@ -72,7 +72,12 @@ async function walk(
   } catch {
     return;
   }
-  entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  // Soundtrack-named folders first, so the file cap cannot run out in a large voice or SFX folder
+  // before the real soundtrack folder is reached.
+  const rank = (e: fs.Dirent) => (e.isDirectory() && SOUNDTRACK_FOLDER_RE.test(e.name) ? 0 : 1);
+  entries.sort(
+    (a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { numeric: true })
+  );
   for (const entry of entries) {
     if (entry.isSymbolicLink()) continue;
     const full = path.join(dir, entry.name);

@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { withBasePath } from "@/lib/app-path";
+import { apiFetch, getBearerToken } from "@/lib/queryClient";
 
 export interface SoundtrackTrack {
   id: string;
@@ -94,8 +95,32 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
     const audio = audioRef.current;
     if (!audio || !current) return;
     setDuration(0);
-    audio.src = soundtrackStreamUrl(current.gameId, current.track.id);
-    audio.play().catch(() => setPlaying(false));
+    const url = soundtrackStreamUrl(current.gameId, current.track.id);
+    const start = () => audio.play().catch(() => setPlaying(false));
+    if (!getBearerToken()) {
+      audio.src = url;
+      start();
+      return;
+    }
+    // A migrated bearer-only session has no cookie for the media request to carry, so fetch the
+    // file with the Authorization header and play it from memory.
+    let objectUrl: string | null = null;
+    let cancelled = false;
+    apiFetch(url)
+      .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(String(res.status)))))
+      .then((blob) => {
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(blob);
+        audio.src = objectUrl;
+        start();
+      })
+      .catch(() => {
+        if (!cancelled) audio.dispatchEvent(new Event("error"));
+      });
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
   }, [current?.gameId, current?.track.id, playRequest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

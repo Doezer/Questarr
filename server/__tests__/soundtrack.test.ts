@@ -166,6 +166,15 @@ describe("soundtrack routes", () => {
     }
   });
 
+  it("refuses a track reached through a linked folder, even inside the game folder", async () => {
+    await touch("real/01 Theme.mp3", "x");
+    await fs.symlink(path.join(dir, "real"), path.join(dir, "OST"));
+    const res = await request(app).get(
+      `/api/games/${gameId}/soundtrack/tracks/${encodeTrackId("OST/01 Theme.mp3")}/stream`
+    );
+    expect(res.status).toBe(404);
+  });
+
   it("hides another user's game", async () => {
     vi.mocked(storage.getGame).mockResolvedValue({
       id: gameId,

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import React from "react";
 import "@testing-library/jest-dom";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
+import * as queryClientLib from "@/lib/queryClient";
 import { SoundtrackPlayerProvider, useSoundtrackPlayer } from "@/lib/soundtrack-player";
 import SoundtrackMiniPlayer from "@/components/SoundtrackMiniPlayer";
 import GameSoundtrack from "@/components/GameSoundtrack";
@@ -116,6 +117,25 @@ describe("soundtrack player", () => {
     fireEvent.click(screen.getByLabelText("Unmute"));
     expect(localStorage.getItem("questarr:soundtrack-volume")).toBe("0.8");
     expect(screen.getByLabelText("Mute")).toBeInTheDocument();
+  });
+
+  it("plays through an authenticated fetch for a bearer-only session", async () => {
+    queryClientLib.setBearerToken("tok");
+    const createObjectURL = vi.fn(() => "blob:track");
+    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue({ ok: true, blob: async () => new Blob(["x"]) } as Response);
+    try {
+      render(<Harness />);
+      fireEvent.click(screen.getByLabelText("Play Main Theme"));
+      await waitFor(() => expect(createObjectURL).toHaveBeenCalled());
+      expect(document.querySelector("audio")?.getAttribute("src")).toBe("blob:track");
+      const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+      expect(new Headers(init.headers).get("Authorization")).toBe("Bearer tok");
+    } finally {
+      queryClientLib.setBearerToken(null);
+    }
   });
 
   it("restores a muted volume from storage", () => {

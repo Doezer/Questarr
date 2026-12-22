@@ -182,7 +182,6 @@ import {
   type ExpectedPlaySession,
   type PlaySessionReplacement,
 } from "./db/transactional-ops.js";
-import { HardwareProfileGoneError } from "./db/transactional-ops.shared.js";
 import { categorizeDownload } from "../shared/download-categorizer.js";
 import { canAutoWriteVersion } from "../shared/version-utils.js";
 import { DEFAULT_NAMING_PATTERN } from "../shared/naming.js";
@@ -4189,33 +4188,24 @@ export class DatabaseStorage implements IStorage {
     return result[0];
   }
 
-  // Only one profile per user can drive the library filter by default.
-  private async makeDefaultProfile(
-    userId: string,
-    id: string
-  ): Promise<HardwareProfile | undefined> {
-    return transactionalOps.promoteDefaultHardwareProfile(userId, id);
-  }
-
+  // Only one profile per user can drive the library filter by default, so saving a default goes
+  // through a transaction that also clears the previous one.
   async createHardwareProfile(
     profile: InsertHardwareProfile & { userId: string }
   ): Promise<HardwareProfile> {
+    const id = randomUUID();
+    if (profile.isDefaultFilter) {
+      const saved = await transactionalOps.saveDefaultHardwareProfile(profile.userId, id, {
+        insert: profile,
+      });
+      return firstOrThrow(saved ? [saved] : []);
+    }
     const now = new Date();
     const rows = await db
       .insert(hardwareProfiles)
-      .values({
-        ...profile,
-        isDefaultFilter: false,
-        id: randomUUID(),
-        createdAt: now,
-        updatedAt: now,
-      })
+      .values({ ...profile, id, createdAt: now, updatedAt: now })
       .returning();
-    const created = firstOrThrow(rows);
-    if (!profile.isDefaultFilter) return created;
-    const promoted = await this.makeDefaultProfile(created.userId, created.id);
-    if (!promoted) throw new HardwareProfileGoneError();
-    return promoted;
+    return firstOrThrow(rows);
   }
 
   async updateHardwareProfile(
@@ -4223,20 +4213,15 @@ export class DatabaseStorage implements IStorage {
     userId: string,
     patch: UpdateHardwareProfile
   ): Promise<HardwareProfile | undefined> {
-    const wantsDefault = patch.isDefaultFilter === true;
+    if (patch.isDefaultFilter === true) {
+      return transactionalOps.saveDefaultHardwareProfile(userId, id, { update: patch });
+    }
     const result = await db
       .update(hardwareProfiles)
-      .set({
-        ...patch,
-        ...(wantsDefault ? { isDefaultFilter: undefined } : {}),
-        updatedAt: new Date(),
-      })
+      .set({ ...patch, updatedAt: new Date() })
       .where(and(eq(hardwareProfiles.id, id), eq(hardwareProfiles.userId, userId)))
       .returning();
-    const updated = result[0];
-    if (!updated || !wantsDefault) return updated;
-    // `undefined` if the profile was deleted before the promotion: report it as not found.
-    return this.makeDefaultProfile(userId, id);
+    return result[0];
   }
 
   async deleteHardwareProfile(id: string, userId: string): Promise<boolean> {

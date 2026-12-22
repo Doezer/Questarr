@@ -106,11 +106,3 @@ export class PlaySessionsChangedError extends Error {
     this.name = "PlaySessionsChangedError";
   }
 }
-
-/** The profile was deleted between being written and being made the default. */
-export class HardwareProfileGoneError extends Error {
-  constructor() {
-    super("Hardware profile was deleted while being saved");
-    this.name = "HardwareProfileGoneError";
-  }
-}

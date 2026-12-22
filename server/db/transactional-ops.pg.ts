@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { and, count, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { db as appDb } from "../db.js";
 import * as pgSchema from "../../shared/schema.pg.js";
@@ -27,6 +27,7 @@ import type {
   ExpectedPlaySession,
   PlaySessionReplacement,
   SyncIndexersResult,
+  DefaultProfileChange,
 } from "./transactional-ops.js";
 
 /**
@@ -268,32 +269,41 @@ export async function replaceGamePlaySessions(
   }
 }
 
-export async function promoteDefaultHardwareProfile(
+export async function saveDefaultHardwareProfile(
   userId: string,
-  id: string
+  id: string,
+  change: DefaultProfileChange
 ): Promise<HardwareProfile | undefined> {
   return db.transaction(async (tx) => {
-    // Lock every profile of the user, in one fixed order so two promotions cannot deadlock. A
-    // concurrent delete or promotion now waits, so the target cannot vanish before the UPDATE.
-    const locked = await tx
-      .select({ id: hardwareProfiles.id })
-      .from(hardwareProfiles)
-      .where(eq(hardwareProfiles.userId, userId))
-      .orderBy(hardwareProfiles.id)
-      .for("update");
-    if (!locked.some((row) => row.id === id)) return undefined;
-    const rows = await tx
+    // One default save at a time per user. Locking the user row also covers profiles that another
+    // save has not committed yet, which row locks on the profiles themselves cannot.
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("no key update");
+
+    const own = and(eq(hardwareProfiles.id, id), eq(hardwareProfiles.userId, userId));
+    const now = new Date();
+    const [saved] =
+      "insert" in change
+        ? await tx
+            .insert(hardwareProfiles)
+            .values({
+              ...change.insert,
+              id,
+              userId,
+              isDefaultFilter: true,
+              createdAt: now,
+              updatedAt: now,
+            })
+            .returning()
+        : await tx
+            .update(hardwareProfiles)
+            .set({ ...change.update, isDefaultFilter: true, updatedAt: now })
+            .where(own)
+            .returning();
+    if (!saved) return undefined;
+    await tx
       .update(hardwareProfiles)
-      .set({ isDefaultFilter: sql`(${hardwareProfiles.id} = ${id})` })
-      // Only the locked rows: a profile created meanwhile is never a default yet, and touching
-      // it could deadlock with its own promotion.
-      .where(
-        inArray(
-          hardwareProfiles.id,
-          locked.map((row) => row.id)
-        )
-      )
-      .returning();
-    return rows.find((row) => row.id === id) as HardwareProfile | undefined;
+      .set({ isDefaultFilter: false })
+      .where(and(eq(hardwareProfiles.userId, userId), ne(hardwareProfiles.id, id)));
+    return saved as HardwareProfile;
   });
 }

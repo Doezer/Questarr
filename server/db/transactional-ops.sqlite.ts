@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { and, count, eq, exists, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
 import { db } from "../db.js";
 import {
   EDITABLE_PLAY_SESSION_SOURCES,
@@ -35,6 +35,7 @@ import type {
   ExpectedPlaySession,
   PlaySessionReplacement,
   SyncIndexersResult,
+  DefaultProfileChange,
 } from "./transactional-ops.js";
 
 /**
@@ -244,20 +245,40 @@ export async function replaceGamePlaySessions(
   }
 }
 
-export async function promoteDefaultHardwareProfile(
+export async function saveDefaultHardwareProfile(
   userId: string,
-  id: string
+  id: string,
+  change: DefaultProfileChange
 ): Promise<HardwareProfile | undefined> {
-  // SQLite serializes writers, so one UPDATE is atomic and needs no transaction or row lock.
-  const target = db
-    .select({ id: hardwareProfiles.id })
-    .from(hardwareProfiles)
-    .where(and(eq(hardwareProfiles.id, id), eq(hardwareProfiles.userId, userId)));
-  const rows = db
-    .update(hardwareProfiles)
-    .set({ isDefaultFilter: sql`(${hardwareProfiles.id} = ${id})` })
-    .where(and(eq(hardwareProfiles.userId, userId), exists(target)))
-    .returning()
-    .all();
-  return rows.find((row) => row.id === id);
+  // SQLite serializes writers, so the transaction needs no explicit lock.
+  return db.transaction((tx) => {
+    const own = and(eq(hardwareProfiles.id, id), eq(hardwareProfiles.userId, userId));
+    const now = new Date();
+    const saved =
+      "insert" in change
+        ? tx
+            .insert(hardwareProfiles)
+            .values({
+              ...change.insert,
+              id,
+              userId,
+              isDefaultFilter: true,
+              createdAt: now,
+              updatedAt: now,
+            })
+            .returning()
+            .get()
+        : tx
+            .update(hardwareProfiles)
+            .set({ ...change.update, isDefaultFilter: true, updatedAt: now })
+            .where(own)
+            .returning()
+            .get();
+    if (!saved) return undefined;
+    tx.update(hardwareProfiles)
+      .set({ isDefaultFilter: false })
+      .where(and(eq(hardwareProfiles.userId, userId), ne(hardwareProfiles.id, id)))
+      .run();
+    return saved;
+  });
 }

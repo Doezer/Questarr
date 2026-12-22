@@ -66,28 +66,9 @@ describe("DatabaseStorage hardware profiles", () => {
     });
     const b = await storage.createHardwareProfile({ ...base, userId, name: "B" });
     await storage.deleteHardwareProfile(b.id, userId);
-    const promote = (
-      storage as unknown as {
-        makeDefaultProfile(userId: string, id: string): Promise<unknown>;
-      }
-    ).makeDefaultProfile(userId, b.id);
-    expect(await promote).toBeUndefined();
-    expect((await storage.getHardwareProfile(a.id, userId))?.isDefaultFilter).toBe(true);
-  });
-
-  it("reports a profile deleted before its promotion instead of a stale row", async () => {
-    vi.spyOn(
-      storage as unknown as { makeDefaultProfile(): Promise<undefined> },
-      "makeDefaultProfile"
-    ).mockResolvedValue(undefined);
-    await expect(
-      storage.createHardwareProfile({ ...base, userId, name: "A", isDefaultFilter: true })
-    ).rejects.toThrow("deleted while being saved");
-
-    const b = await storage.createHardwareProfile({ ...base, userId, name: "B" });
     expect(
       await storage.updateHardwareProfile(b.id, userId, { isDefaultFilter: true })
     ).toBeUndefined();
-    vi.restoreAllMocks();
+    expect((await storage.getHardwareProfile(a.id, userId))?.isDefaultFilter).toBe(true);
   });
 });

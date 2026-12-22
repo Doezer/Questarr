@@ -153,8 +153,9 @@ describe("Postgres transactional ops", () => {
     expect(await defaults()).toEqual(["A"]);
 
     await storage().deleteHardwareProfile(b.id, user.id);
-    const { transactionalOps } = await import("../db/transactional-ops.js");
-    expect(await transactionalOps.promoteDefaultHardwareProfile(user.id, b.id)).toBeUndefined();
+    expect(
+      await storage().updateHardwareProfile(b.id, user.id, { isDefaultFilter: true })
+    ).toBeUndefined();
     expect(await defaults()).toEqual(["A"]);
   });
 });

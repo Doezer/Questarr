@@ -6,7 +6,6 @@ import { storage } from "./storage.js";
 import { authenticateToken } from "./auth.js";
 import { routesLogger } from "./logger.js";
 import { validateRequest } from "./middleware.js";
-import { HardwareProfileGoneError } from "./db/transactional-ops.shared.js";
 import {
   insertHardwareProfileSchema,
   updateHardwareProfileSchema,
@@ -127,9 +126,6 @@ router.post(
     } catch (error) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.issues[0]?.message ?? "Validation failed" });
-      }
-      if (error instanceof HardwareProfileGoneError) {
-        return res.status(409).json({ error: error.message });
       }
       logger.error({ error }, "Failed to create hardware profile");
       return res.status(500).json({ error: "Failed to create hardware profile" });

@@ -1,30 +1,37 @@
 import { Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useSoundtrackPlayer, type SoundtrackTrack } from "@/lib/soundtrack-player";
+import {
+  useSoundtrackPlayer,
+  type SoundtrackSource,
+  type SoundtrackTrack,
+} from "@/lib/soundtrack-player";
 
 interface GameSoundtrackProps {
   readonly gameId: string;
   readonly gameTitle: string;
-  readonly coverUrl?: string | null;
+  readonly coverUrl?: string | null | undefined;
   readonly tracks: readonly SoundtrackTrack[];
+  readonly source?: SoundtrackSource;
 }
 
-/** Track list for a game's soundtrack files. */
+/** Track list for a game's soundtrack, from its folder or from the music server. */
 export default function GameSoundtrack({
   gameId,
   gameTitle,
   coverUrl,
   tracks,
+  source = "local",
 }: GameSoundtrackProps) {
   const player = useSoundtrackPlayer();
 
-  const items = tracks.map((track) => ({ gameId, gameTitle, coverUrl, track }));
+  const items = tracks.map((track) => ({ source, gameId, gameTitle, coverUrl, track }));
 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
-          {tracks.length} track{tracks.length === 1 ? "" : "s"} found in the game folder
+          {tracks.length} track{tracks.length === 1 ? "" : "s"}
+          {source === "local" ? " found in the game folder" : ""}
         </p>
         <Button size="sm" onClick={() => player.playQueue(items, 0)}>
           <Play className="mr-1 h-4 w-4" />

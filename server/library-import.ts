@@ -113,3 +113,71 @@ async function runWishlistImport(
   }
   return { counts, results };
 }
+
+export type WatcharrImportEntry = {
+  title: string;
+  igdbId?: number | undefined;
+  status: "wanted" | "playing" | "completed" | "shelved" | "owned";
+  rating?: number | undefined;
+};
+
+/**
+ * Adds games from a Watcharr export. A planned game becomes "wanted"; the others are games the
+ * user has played, so they are added as "owned" and given the matching status and rating. A game
+ * Questarr already holds is left exactly as it is. An IGDB id from the export is used directly;
+ * without one the title is matched and must agree with the IGDB match.
+ */
+export async function importWatcharr(
+  userId: string,
+  entries: WatcharrImportEntry[]
+): Promise<{ counts: WishlistImportCounts; results: LibraryImportResult[] }> {
+  return withUserImportLock(userId, async () => {
+    const library = await storage.getUserGames(userId, true);
+    const known = buildKnownLibrary(library);
+    const byIgdb = new Set(library.filter((g) => g.igdbId != null).map((g) => g.igdbId!));
+    const counts: WishlistImportCounts = { added: 0, existing: 0, notFound: 0 };
+    const results: LibraryImportResult[] = [];
+    for (const entry of entries) {
+      const base = {
+        externalId: entry.igdbId ? String(entry.igdbId) : undefined,
+        title: entry.title,
+      };
+      if (
+        (entry.igdbId && byIgdb.has(entry.igdbId)) ||
+        known.byTitle.has(normalizeTitle(entry.title))
+      ) {
+        counts.existing += 1;
+        results.push({ ...base, result: "existing" });
+        continue;
+      }
+      const added = await quickAddGameByTitle(userId, entry.title, {
+        status: entry.status === "wanted" ? "wanted" : "owned",
+        source: "api",
+        ...(entry.igdbId ? { igdbId: entry.igdbId } : {}),
+        acceptMatch: (matched) =>
+          entry.igdbId !== undefined || libraryTitlesAgree(entry.title, matched),
+      });
+      if (added.outcome === "not_found") {
+        counts.notFound += 1;
+        results.push({ ...base, result: "not_found" });
+        continue;
+      }
+      if (added.outcome === "duplicate") {
+        counts.existing += 1;
+        results.push({ ...base, result: "existing", gameId: added.game.id });
+        continue;
+      }
+      const updates: Partial<Game> = {};
+      if (entry.status !== "wanted" && entry.status !== "owned") updates.status = entry.status;
+      if (entry.rating !== undefined) updates.userRating = entry.rating;
+      if (Object.keys(updates).length > 0) await storage.updateGame(added.game.id, updates);
+      if (added.game.igdbId != null) byIgdb.add(added.game.igdbId);
+      const key = normalizeTitle(added.game.title);
+      if (key) known.byTitle.add(key);
+      notifyUser("gameUpdated", added.game.id, userId);
+      counts.added += 1;
+      results.push({ ...base, result: "added", gameId: added.game.id });
+    }
+    return { counts, results };
+  });
+}

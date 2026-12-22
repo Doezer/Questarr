@@ -4,7 +4,12 @@ import { authenticateToken } from "./auth.js";
 import { igdbRateLimiter } from "./middleware.js";
 import { routesLogger } from "./logger.js";
 import { fetchGogWishlist, GogWishlistError } from "./gog-wishlist.js";
-import { buildKnownLibrary, importWishlist, WISHLIST_STORES } from "./library-import.js";
+import {
+  buildKnownLibrary,
+  importWatcharr,
+  importWishlist,
+  WISHLIST_STORES,
+} from "./library-import.js";
 import { storage } from "./storage.js";
 import { normalizeTitle } from "../shared/title-utils.js";
 
@@ -16,6 +21,20 @@ const MAX_PASTED_TITLES = 200;
 const pasteSchema = z.object({
   store: z.enum(WISHLIST_STORES),
   titles: z.array(z.string().trim().min(1).max(500)).min(1).max(MAX_PASTED_TITLES),
+});
+
+const watcharrSchema = z.object({
+  games: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(500),
+        igdbId: z.number().int().positive().optional(),
+        status: z.enum(["wanted", "playing", "completed", "shelved", "owned"]),
+        rating: z.number().min(0.5).max(10).optional(),
+      })
+    )
+    .min(1)
+    .max(MAX_PASTED_TITLES),
 });
 
 const gogSchema = z.object({ username: z.string().trim().min(1).max(64) });
@@ -45,6 +64,21 @@ router.post("/api/wishlist/import", authenticateToken, igdbRateLimiter, async (r
   } catch (error) {
     routesLogger.error({ error }, "Wishlist import failed");
     return res.status(500).json({ error: "Failed to import the wishlist" });
+  }
+});
+
+// Games from a Watcharr export; the browser reads the file and sends the game entries in batches.
+router.post("/api/watcharr/import", authenticateToken, igdbRateLimiter, async (req, res) => {
+  const parsed = watcharrSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: "Invalid Watcharr games", issues: parsed.error.issues });
+  }
+  try {
+    const { counts, results } = await importWatcharr(req.user!.id, parsed.data.games);
+    return res.json({ received: parsed.data.games.length, ...counts, results });
+  } catch (error) {
+    routesLogger.error({ error }, "Watcharr import failed");
+    return res.status(500).json({ error: "Failed to import the Watcharr games" });
   }
 });
 

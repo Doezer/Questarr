@@ -4,9 +4,21 @@
  * The benchmark table is built with the same functions, so both sides always agree.
  */
 
-const NVIDIA_RE =
-  /\b(rtx|gtx|gts|gt)[\s-]?(\d{3,4})(m\b)?(?:[\s-]?(ti)(?=super|\b))?(?:[\s-]?(super)\b)?([a-z0-9]*)/g;
-const RADEON_RE = /\b(rx|r9|r7|r5|hd)[\s-]?(\d{3,4})(?:[\s-]?(xtx|xt|gre|m|x)\b)?([a-z0-9]*)/g;
+// A laptop marker may be glued to the model ("RTX3060Laptop"), so it ends a model like a space does.
+const MARKER = "laptop|mobile|max-q";
+const END = `(?=${MARKER}|\\b)`;
+// Any other glued letters stay in the key, so that an unlisted variant is not read as its base card.
+const TAIL = `((?:(?!${MARKER})[a-z0-9])*)`;
+
+const NVIDIA_RE = new RegExp(
+  `\\b(rtx|gtx|gts|gt)[\\s-]?(\\d{3,4})(m\\b)?(?:[\\s-]?(ti)(?=super|${MARKER}|\\b))?` +
+    `(?:[\\s-]?(super)${END})?${TAIL}`,
+  "g"
+);
+const RADEON_RE = new RegExp(
+  `\\b(rx|r9|r7|r5|hd)[\\s-]?(\\d{3,4})(?:[\\s-]?(xtx|xt|gre|m|x)${END})?${TAIL}`,
+  "g"
+);
 const VEGA_RE = /\brx[\s-]?vega[\s-]?(56|64)\b/g;
 const ARC_RE = /\barc[\s-]?([ab]\d{3}m?)\b/g;
 

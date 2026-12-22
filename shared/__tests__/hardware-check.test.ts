@@ -50,6 +50,11 @@ describe("model names", () => {
       "rtx 4070 ti super",
       "rx 6800 xt",
     ]);
+    // A marker glued to the model is still a marker.
+    expect(extractGpuModels("RTX3060TiLaptop / GTX1650Max-Q")).toEqual([
+      "rtx 3060 ti laptop",
+      "gtx 1650 laptop",
+    ]);
     expect(extractGpuModels("GTX 1650 (4 GB) with Max-Q Design")).toEqual(["gtx 1650 laptop"]);
     expect(extractGpuModels("RTX 2000 Ada Generation Laptop GPU")).toEqual(["rtx 2000 laptop"]);
   });
@@ -105,6 +110,9 @@ describe("checkHardware", () => {
     const unrated = { ...game, deckStatus: null };
     const deck = { ...pc, presetKey: "steam-deck-oled" };
     expect(checkHardware(unrated, deck, database)?.verdict).toBe("unknown");
+    expect(checkHardware(unrated, { ...deck, diskFreeMb: 1024 }, database)?.verdict).toBe(
+      "insufficient_disk"
+    );
   });
 
   it("gives nothing for a game without requirements", () => {

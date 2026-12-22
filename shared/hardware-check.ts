@@ -218,14 +218,12 @@ export function checkHardware(
   // Valve has tested the game on the device itself, which beats any estimate from specs.
   const isDeck = hardware.presetKey?.startsWith("steam-deck") ?? false;
   const deck = isDeck ? DECK_VERDICTS[game.deckStatus ?? ""] : undefined;
-  if (deck) {
-    // The rating says nothing about free space, which the profile may give.
+  if (!deck && !components.length) return null;
+  if (isDeck) {
+    // Free space is exact, while a rating says nothing about it and desktop figures say nothing
+    // reliable about the Deck.
     const full = components.some((c) => c.component === "disk" && c.level === "below");
-    return { verdict: full ? "insufficient_disk" : deck, components };
+    return { verdict: full ? "insufficient_disk" : (deck ?? "unknown"), components };
   }
-
-  if (!components.length) return null;
-  // Without a rating, desktop figures say nothing reliable about the Deck.
-  if (isDeck) return { verdict: "unknown", components };
   return { verdict: overallVerdict(components), components };
 }

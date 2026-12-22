@@ -68,6 +68,7 @@ const importConfigPatchSchema = z
     upgradeReplaceMode: upgradeReplaceModeSchema.optional(),
     folderForSingleFiles: z.boolean().optional(),
     addonSubfolders: z.boolean().optional(),
+    hardlinkOnly: z.boolean().optional(),
   })
   .strict();
 
@@ -384,6 +385,7 @@ importRouter.patch("/config", async (req, res) => {
       upgradeReplaceMode: newConfig.upgradeReplaceMode,
       folderForSingleFiles: newConfig.folderForSingleFiles,
       addonSubfolders: newConfig.addonSubfolders,
+      hardlinkOnly: newConfig.hardlinkOnly,
     };
 
     const existing = await storage.getUserSettings(userId);

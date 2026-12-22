@@ -17,7 +17,10 @@ import {
   LayoutGrid,
   Share2,
   UserRound,
+  Sparkles,
 } from "lucide-react";
+import { Link } from "wouter";
+import { routePaths } from "@/lib/routes";
 import { calculateLibraryStats } from "@/lib/stats";
 import { apiRequest } from "@/lib/queryClient";
 import {
@@ -96,6 +99,12 @@ export default function StatsPage() {
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <Button asChild variant="outline" size="sm">
+            <Link href={routePaths.wrapped}>
+              <Sparkles className="w-4 h-4 mr-2" />
+              Your year
+            </Link>
+          </Button>
           <Button variant="outline" size="sm" onClick={() => setShareOpen(true)}>
             <Share2 className="w-4 h-4 mr-2" />
             {discordConfig?.configured ? "Share to Discord" : "Share"}

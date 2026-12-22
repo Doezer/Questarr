@@ -88,6 +88,39 @@ Days, weeks (starting Monday) and months follow your browser's time zone (its IA
 `Europe/Paris`, so daylight saving time is applied to each session on its own date). A session counts
 on the day it started. A timer that is still running is not counted until you stop it.
 
+## Your year in gaming
+
+**Statistics → Your year** opens a swipeable recap of one calendar year, built only from data
+Questarr already stores. It opens full-screen like a story: tap the left third to go back and the
+rest to go forward, swipe, use the arrow keys, or hold to pause. Each card moves on by itself after
+7 seconds (taps only if your system asks for reduced motion). In January it opens on the previous
+year, and you can pick another year.
+
+The cards cover:
+
+- the time you played, with a bar per month, and your busiest month
+- your top games, genres and platforms, and your longest streak
+- the games you added to the library and the ones you completed (including games you replayed since)
+- the achievements you unlocked
+- a **player type**: Daily Grinder, Marathoner, Finisher, Backlog Collector, Explorer or Steady Player
+
+Every card has **Save this card as image**. A speaker button in the header turns on an optional
+background track (off by default); the music is AI-generated and labelled as such.
+
+Some rules to know:
+
+- Hidden, adult and age-restricted games count in the totals but are never named on a card or used
+  as a cover.
+- Estimated sessions (Steam and imports) count in the totals, but not in the longest-session or
+  favourite-hour facts, as on the Statistics page.
+- Achievements only keep each game's latest unlock date, so that card counts the games whose latest
+  unlock landed in the year.
+- Download counts are left out: download events are pruned after 90 days, so a yearly figure would
+  be wrong.
+- The year follows your browser's time zone, as the rest of the Statistics does.
+
+The same data is available at `GET /api/stats/wrapped` (see [API](API.md)).
+
 ## Backlog burn-down
 
 Below the play time figures, **Backlog burn-down** shows how the pile of games you own but have not

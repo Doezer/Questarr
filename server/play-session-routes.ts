@@ -27,6 +27,7 @@ import {
   sessionsInRange,
   type PlayStatsRange,
 } from "../shared/play-stats.js";
+import { computeWrapped, defaultWrappedYear } from "../shared/wrapped.js";
 
 const router = Router();
 
@@ -506,6 +507,56 @@ router.get(
     } catch (error) {
       routesLogger.error({ error }, "Error computing play-time stats");
       return res.status(500).json({ error: "Failed to compute play-time stats" });
+    }
+  }
+);
+
+/**
+ * "Your year in gaming" recap for one calendar year (defaults to the current year, or the last
+ * one during January, in the viewer's time zone). Same time zone parameters as the play-time statistics.
+ */
+router.get(
+  "/api/stats/wrapped",
+  authenticateToken,
+  query("year").optional().isInt({ min: 2000, max: 2100 }).withMessage("Invalid year"),
+  query("tz").optional().isInt({ min: -840, max: 840 }).withMessage("Invalid time zone offset"),
+  query("timeZone")
+    .optional()
+    .isString()
+    .isLength({ max: 64 })
+    // Same rule as the other stats routes: an unknown zone needs a valid `tz` offset beside it.
+    .custom((value: string, { req }) => isValidTimeZone(value) || hasValidOffset(req.query?.tz))
+    .withMessage("Invalid time zone"),
+  validateRequest,
+  async (req: Request, res: Response) => {
+    try {
+      const user = req.user as User;
+      const now = new Date();
+      const zone = viewerZone(req);
+      const year =
+        typeof req.query.year === "string"
+          ? Number.parseInt(req.query.year, 10)
+          : defaultWrappedYear(now, zone);
+      const [sessions, games, achievements, statusEvents] = await Promise.all([
+        storage.getUserPlaySessions(user.id),
+        storage.getUserGames(user.id, true),
+        storage.getUserAchievementProgress(user.id),
+        storage.getUserGameStatusEvents(user.id),
+      ]);
+      return res.json(
+        computeWrapped({
+          year,
+          now,
+          zone,
+          sessions,
+          games,
+          achievements,
+          statusEvents,
+        })
+      );
+    } catch (error) {
+      routesLogger.error({ error }, "Error computing wrapped recap");
+      return res.status(500).json({ error: "Failed to compute the yearly recap" });
     }
   }
 );

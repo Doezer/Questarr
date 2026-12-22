@@ -21,6 +21,11 @@ All notable changes to this project will be documented in this file.
 - **Store wishlist import**: **Wishlist → Import** adds the games on a public GOG wishlist (by username) or a pasted or loaded list of titles (Epic Games or any store, `.txt` or `.csv`, up to 200 at a time) as **Wanted**. Games already in your library are left untouched and nothing is ever removed. The same import is available to scripts at `POST /api/integration/wishlist/import` (Questarr-mgmt#123, #1559). See [Import a store wishlist](WISHLIST_IMPORT.md).
 - **Same franchise**: a game's page lists the other games of its IGDB franchises and collections, with a per-game **Add** menu and **Add all missing** (Questarr-mgmt#140, #1555). See [Discover](DISCOVER.md#same-franchise).
 
+**Statistics and import**
+
+- **Your year in gaming (Questarr Wrapped)**: a swipeable yearly recap at `/wrapped` (play time, top games, genres, streaks, library and achievements) with a player type and per-card "Save as image". Linked from the Statistics page. It opens full-screen like a story with game covers as backgrounds, and has an optional background music button (off by default). The music is AI-generated and labelled as such. (Questarr-mgmt#145, #1583). See [Play time](PLAY_TIME.md).
+- **Hardlink only**: a new option under Settings → Import (Hardlink mode) that makes a file that cannot be hardlinked fail the import, instead of being copied. The links the attempt made are removed and the source stays in place, so you can fix your mounts and retry. (#1564, #1582). See [Library import](LIBRARY_IMPORT.md).
+
 **Packaging**
 
 - **TrueNAS**: Questarr is in the TrueNAS community app catalog (needs v1.7.1 or later). See [Installation](INSTALLATION.md) and [Home server apps](HOME_SERVER_APPS.md) (#1551).
@@ -37,7 +42,7 @@ All notable changes to this project will be documented in this file.
 
 ### Dependencies
 
-- Dependency updates: #1546, #1547, #1548, #1549, #1558.
+- Dependency updates: #1546, #1547, #1548, #1549, #1558, #1579, #1580, #1581.
 
 ### Vulnerabilities Addressed
 

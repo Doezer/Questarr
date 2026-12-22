@@ -145,6 +145,7 @@ export const userSettings = pgTable("user_settings", {
   // releases do, instead of directly in the platform folder.
   folderForSingleFiles: boolean("folder_for_single_files").notNull().default(true),
   addonSubfolders: boolean("addon_subfolders").notNull().default(false),
+  hardlinkOnly: boolean("hardlink_only").notNull().default(false),
   // Telemetry: opt-in, off by default. When enabled, automatically-detected server
   // errors are sent as a diagnostic report without prompting (see server/error-telemetry.ts).
   telemetryEnabled: boolean("telemetry_enabled").notNull().default(false),

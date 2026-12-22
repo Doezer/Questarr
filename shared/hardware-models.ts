@@ -5,7 +5,7 @@
  */
 
 const NVIDIA_RE =
-  /\b(rtx|gtx|gts|gt)[\s-]?(\d{3,4})(m\b)?(?:[\s-]?(ti)\b)?(?:[\s-]?(super)\b)?(?![a-z0-9])/g;
+  /\b(rtx|gtx|gts|gt)[\s-]?(\d{3,4})(m\b)?(?:[\s-]?(ti)(?=super|\b))?(?:[\s-]?(super)\b)?(?![a-z0-9])/g;
 const RADEON_RE = /\b(rx|r9|r7|r5|hd)[\s-]?(\d{3,4})(?:[\s-]?(xtx|xt|gre|m|x)\b)?(?![a-z0-9])/g;
 const VEGA_RE = /\brx[\s-]?vega[\s-]?(56|64)\b/g;
 const ARC_RE = /\barc[\s-]?([ab]\d{3}m?)\b/g;
@@ -17,11 +17,16 @@ const FX_RE = /\bfx[\s-]?(\d{4})\b/g;
 
 // A laptop marker counts only when it directly follows the model, so that "GTX 970 or mobile
 // equivalent" and the other cards of a mixed line stay desktop models.
-const LAPTOP_RE =
-  /^[\s(-]*(?:ada(?:\s+generation)?\s+)?(?:\d+\s?gb[\s)(-]*)?(?:with\s+)?(?:laptop|mobile|max-q)\b/;
+const LAPTOP_RE = /^(?:with\s+)?(?:laptop|mobile|max-q)\b/;
+// What may sit between a model and its laptop marker: "Ada Generation", a memory size, brackets.
+const BEFORE_LAPTOP_RE = [/^ada(?:\s+generation)?\s+/, /^\d+\s?gb/];
+const SEPARATORS_RE = /^[\s()-]+/;
 
 function laptopSuffix(value: string, match: RegExpMatchArray): string {
-  const rest = value.slice((match.index ?? 0) + match[0].length);
+  let rest = value.slice((match.index ?? 0) + match[0].length).replace(SEPARATORS_RE, "");
+  for (const filler of BEFORE_LAPTOP_RE) {
+    rest = rest.replace(filler, "").replace(SEPARATORS_RE, "");
+  }
   return LAPTOP_RE.test(rest) ? " laptop" : "";
 }
 

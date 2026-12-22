@@ -45,6 +45,15 @@ describe("model names", () => {
     expect(extractGpuModels("GTX 1060 / RTX 3060 Laptop")).toEqual(["gtx 1060", "rtx 3060 laptop"]);
   });
 
+  it("reads spellings written without spaces and laptop markers after a memory size", () => {
+    expect(extractGpuModels("RX6800XT / RTX4070TiSuper")).toEqual([
+      "rtx 4070 ti super",
+      "rx 6800 xt",
+    ]);
+    expect(extractGpuModels("GTX 1650 (4 GB) with Max-Q Design")).toEqual(["gtx 1650 laptop"]);
+    expect(extractGpuModels("RTX 2000 Ada Generation Laptop GPU")).toEqual(["rtx 2000 laptop"]);
+  });
+
   it("rejects a model that only starts like a listed one", () => {
     expect(extractGpuModels("GeForce RTX 4090D or Radeon RX 6800S")).toEqual([]);
   });

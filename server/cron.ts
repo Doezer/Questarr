@@ -1677,7 +1677,7 @@ async function runDownloadStatusCheck() {
               const message = `Download aborted for "${gameTitle}": ${newErrorMessage}`;
               emitDownloadFailed(download, game, newErrorMessage ?? "Download aborted");
 
-              if (prefs.downloadFailed.inApp) {
+              if (prefs.downloadFailed.inApp || prefs.downloadFailed.apprise) {
                 // A failing notification must not skip the game-status settlement below.
                 try {
                   const notification = await storage.addNotification({
@@ -1687,7 +1687,9 @@ async function runDownloadStatusCheck() {
                     link: `modal:game:${download.gameId}`,
                     userId: game?.userId ?? undefined,
                   });
-                  notifyUser("notification", notification, notification.userId);
+                  if (prefs.downloadFailed.inApp) {
+                    notifyUser("notification", notification, notification.userId);
+                  }
                   if (prefs.downloadFailed.apprise) void appriseClient.send(notification);
                 } catch (notifyError) {
                   igdbLogger.warn(

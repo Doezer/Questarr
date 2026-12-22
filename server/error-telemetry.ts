@@ -28,6 +28,7 @@ import { safeFetch } from "./ssrf.js";
 import { telemetryLogger } from "./logger.js";
 import { buildDiagnosticsSnapshot, formatDiagnosticsBlock } from "./diagnostics.js";
 import { scrubPii, scrubLogLines } from "../shared/log-scrub.js";
+import { redactQueryParams } from "./security.js";
 import { summarizeErrors } from "../shared/log-summary.js";
 import {
   buildReportEnvelope,
@@ -209,11 +210,30 @@ function describeTrigger(context: ErrorContext): string {
   return `${context.source}${location}${request}`;
 }
 
-function buildAutoSendBanner(errorMessage: string, context: ErrorContext): string {
+/**
+ * Query errors share their message once the values are redacted, so the database's own
+ * message is what tells two failures of one query apart, both here and for support.
+ */
+function describeFailure(err: unknown): { errorMessage: string; cause: string } {
+  const message = err instanceof Error ? err.message : String(err);
+  // Only a failed query's cause is added: other causes can carry anything, and this
+  // text leaves the instance.
+  const cause =
+    message.startsWith("Failed query: ") && err instanceof Error && err.cause instanceof Error
+      ? err.cause.message
+      : "";
+  return {
+    errorMessage: scrubPii(redactQueryParams(message)),
+    cause: scrubPii(redactQueryParams(cause)),
+  };
+}
+
+function buildAutoSendBanner(errorMessage: string, cause: string, context: ErrorContext): string {
   return (
     "=== QUESTARR AUTOMATED TELEMETRY REPORT (auto-sent, no user confirmation) ===\n" +
     `Trigger: ${describeTrigger(context)}\n` +
-    `Error: ${errorMessage}`
+    `Error: ${errorMessage}` +
+    (cause ? `\nCause: ${cause}` : "")
   );
 }
 
@@ -318,7 +338,7 @@ export async function reportServerError(err: unknown, context: ErrorContext): Pr
   try {
     purgeExpiredReports();
 
-    const errorMessage = scrubPii(err instanceof Error ? err.message : String(err));
+    const { errorMessage, cause } = describeFailure(err);
     const bundle = await buildScrubbedLogBundle();
     const diagnostics = await buildDiagnosticsSection();
     const envelope = buildReportEnvelope({
@@ -334,7 +354,7 @@ export async function reportServerError(err: unknown, context: ErrorContext): Pr
     // alone can be dominated by older warnings (or be empty when server.log is
     // unreadable), which would otherwise hide a genuinely different crash.
     const dedupKey = hashText(
-      `${context.source}|${err instanceof Error ? err.name : ""}|${errorMessage}\n${envelope.signature}`
+      `${context.source}|${err instanceof Error ? err.name : ""}|${errorMessage}|${cause}\n${envelope.signature}`
     );
     if (
       diagnostics.lines.length > 0 &&
@@ -359,7 +379,7 @@ export async function reportServerError(err: unknown, context: ErrorContext): Pr
       ? await sendToSupportWorker(
           logs,
           "telemetry-auto",
-          buildAutoSendBanner(errorMessage, context),
+          buildAutoSendBanner(errorMessage, cause, context),
           envelope
         )
       : null;

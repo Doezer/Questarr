@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { redactSecrets } from "../security.js";
+import { DrizzleQueryError } from "drizzle-orm";
+import { redactQueryParams, redactSecrets } from "../security.js";
 
 // `redactSecretText` (the plain-string secret redaction `redactSecrets` is built
 // on) now lives in shared/log-scrub.ts, re-exported here for pino-formatter use
@@ -148,5 +149,35 @@ describe("redactSecrets", () => {
       (error as { cause?: unknown }).cause = error;
       expect(() => redactSecrets(error)).not.toThrow();
     });
+  });
+});
+
+describe("database query values in logged errors", () => {
+  const failed = () =>
+    new DrizzleQueryError(
+      'insert into "hardware_profiles" ("name", "gpu") values ($1, $2)',
+      ["Living room PC", "RTX 4070\nsecond line"],
+      new Error("connection terminated")
+    );
+
+  it("keeps the SQL and cause of a Drizzle error but drops the values", () => {
+    const logged = redactSecrets({ error: failed() });
+    const text = JSON.stringify(logged);
+
+    expect(text).toContain('insert into \\"hardware_profiles\\"');
+    expect(text).toContain("params: [redacted]");
+    expect(text).toContain("connection terminated");
+    expect(text).not.toMatch(/Living room|RTX 4070|second line/);
+  });
+
+  it("drops the values when the message was copied into a string field", () => {
+    const logged = redactSecrets({ detail: `${failed()}` });
+
+    expect(JSON.stringify(logged)).not.toMatch(/Living room|RTX 4070|second line/);
+  });
+
+  it("leaves other messages alone", () => {
+    expect(redactQueryParams("Failed query: timed out")).toBe("Failed query: timed out");
+    expect(redactQueryParams("bad\nparams: x")).toBe("bad\nparams: x");
   });
 });

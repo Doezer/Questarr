@@ -136,6 +136,22 @@ const SECRET_KEY_PATTERN =
 const ERROR_SCALAR_FIELDS = ["code", "errno", "syscall", "status", "statusCode"] as const;
 
 /**
+ * Drizzle's query errors read `Failed query: <sql>\nparams: <values>`, so the
+ * message carries whatever was being written (names, hardware details, password
+ * hashes). Keep the SQL, which only has placeholders, and drop the values.
+ */
+export function redactQueryParams(value: string): string {
+  const marker = value.indexOf("Failed query: ");
+  if (marker === -1) return value;
+  const params = value.indexOf("\nparams: ", marker);
+  return params === -1 ? value : `${value.slice(0, params)}\nparams: [redacted]`;
+}
+
+function redactLogString(value: string): string {
+  return redactSecretText(redactQueryParams(value));
+}
+
+/**
  * True for real errors (including ones from another realm or a library whose
  * class doesn't extend `Error`) and for plain objects shaped like one. Both
  * keep their fields on non-enumerable properties, so the generic object branch
@@ -159,7 +175,7 @@ function isErrorLike(value: object): value is Error {
 function serializeError(error: Error, depth: number): Record<string, unknown> {
   const serialized: Record<string, unknown> = {
     name: typeof error.name === "string" ? redactSecretText(error.name) : error.name,
-    message: redactSecretText(error.message),
+    message: redactLogString(error.message),
   };
   const fields = error as unknown as Record<string, unknown>;
   for (const field of ERROR_SCALAR_FIELDS) {
@@ -185,7 +201,7 @@ function serializeError(error: Error, depth: number): Record<string, unknown> {
 export function redactSecrets(value: unknown, depth = 0): unknown {
   if (depth > 8) return "[Redacted: depth limit]";
   if (value == null) return value;
-  if (typeof value === "string") return redactSecretText(value);
+  if (typeof value === "string") return redactLogString(value);
   if (typeof value !== "object") return value;
   if (isErrorLike(value)) return serializeError(value, depth);
   // These have no useful own-enumerable-property representation --

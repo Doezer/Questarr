@@ -32,7 +32,9 @@ export function parseByteRange(
     start = Number(match[1]);
     end = match[2] === "" ? size - 1 : Math.min(Number(match[2]), size - 1);
   }
-  if (start >= size || start > end) return "unsatisfiable";
+  if (start >= size) return "unsatisfiable";
+  // An inverted range (last < first) is invalid and ignored, so the whole file is sent.
+  if (start > end) return null;
   return { start, end };
 }
 
@@ -149,8 +151,8 @@ router.get(
         res.setHeader("Content-Length", String(stat.size === 0 ? 0 : end - start + 1));
         if (stat.size === 0) return res.end();
 
-        streaming = true;
         const stream = handle.createReadStream({ start, end, autoClose: true });
+        streaming = true;
         stream.on("error", () => res.destroy());
         res.on("close", () => stream.destroy());
         stream.pipe(res);

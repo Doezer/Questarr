@@ -1088,6 +1088,10 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const { data: soundtrackData } = useQuery<{ tracks: SoundtrackTrack[] }>({
     queryKey: [`/api/games/${game.id}/soundtrack`, game.libraryPath ?? null],
     // Only once the game has a folder; the key includes it so a later scan triggers a refetch.
+    queryFn: async () => {
+      const res = await apiRequest("GET", `/api/games/${game.id}/soundtrack`);
+      return res.json();
+    },
     enabled: isLibraryGame && !!game.libraryPath,
     staleTime: 60_000,
   });

@@ -130,6 +130,11 @@ describe("soundtrack routes", () => {
       .set("Range", "bytes=10-");
     expect(past.status).toBe(416);
     expect(past.headers["content-range"]).toBe("bytes */10");
+
+    const inverted = await request(app)
+      .get(`/api/games/${gameId}/soundtrack/tracks/${trackId}/stream`)
+      .set("Range", "bytes=5-3");
+    expect(inverted.status).toBe(200);
   });
 
   it("refuses a track that is a symlink", async () => {

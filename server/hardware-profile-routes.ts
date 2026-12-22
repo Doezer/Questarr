@@ -39,10 +39,9 @@ const validateUpdateBody = [
     .withMessage("Profile name must be between 1 and 100 characters"),
 ];
 
-/** Fields a client may send; ids, owner and timestamps are always server-side. */
+/** Fields a client may send; ids, owner, kind and timestamps are always server-side. */
 const FIELDS = [
   "name",
-  "kind",
   "presetKey",
   "cpuName",
   "gpuName",
@@ -149,6 +148,11 @@ router.patch(
       if (Object.keys(values).length === 0) {
         return res.status(400).json({ error: "At least one field must be provided" });
       }
+      if (typeof values.presetKey === "string" && !findHardwarePreset(values.presetKey)) {
+        return res.status(400).json({ error: "Unknown preset" });
+      }
+      // The kind always follows the preset key; clients never set it themselves.
+      if ("presetKey" in values) values.kind = values.presetKey ? "preset" : "custom";
       const validated = updateHardwareProfileSchema.parse(values);
       const profile = await storage.updateHardwareProfile(profileId, user.id, validated);
       if (!profile) return res.status(404).json({ error: "Hardware profile not found" });

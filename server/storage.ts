@@ -4188,18 +4188,15 @@ export class DatabaseStorage implements IStorage {
     return result[0];
   }
 
-  // Only one profile per user can drive the library filter by default.
-  private async clearOtherDefaultProfiles(userId: string, keepId: string): Promise<void> {
-    await db
+  // Only one profile per user can drive the library filter by default. A single UPDATE flips
+  // every profile of the user at once, so two concurrent requests can never leave two defaults.
+  private async makeDefaultProfile(userId: string, id: string): Promise<HardwareProfile> {
+    const rows = await db
       .update(hardwareProfiles)
-      .set({ isDefaultFilter: false })
-      .where(
-        and(
-          eq(hardwareProfiles.userId, userId),
-          eq(hardwareProfiles.isDefaultFilter, true),
-          ne(hardwareProfiles.id, keepId)
-        )
-      );
+      .set({ isDefaultFilter: sql`(${hardwareProfiles.id} = ${id})` })
+      .where(eq(hardwareProfiles.userId, userId))
+      .returning();
+    return firstOrThrow(rows.filter((row) => row.id === id));
   }
 
   async createHardwareProfile(
@@ -4208,11 +4205,16 @@ export class DatabaseStorage implements IStorage {
     const now = new Date();
     const rows = await db
       .insert(hardwareProfiles)
-      .values({ ...profile, id: randomUUID(), createdAt: now, updatedAt: now })
+      .values({
+        ...profile,
+        isDefaultFilter: false,
+        id: randomUUID(),
+        createdAt: now,
+        updatedAt: now,
+      })
       .returning();
     const created = firstOrThrow(rows);
-    if (created.isDefaultFilter) await this.clearOtherDefaultProfiles(created.userId, created.id);
-    return created;
+    return profile.isDefaultFilter ? this.makeDefaultProfile(created.userId, created.id) : created;
   }
 
   async updateHardwareProfile(
@@ -4220,14 +4222,18 @@ export class DatabaseStorage implements IStorage {
     userId: string,
     patch: UpdateHardwareProfile
   ): Promise<HardwareProfile | undefined> {
+    const wantsDefault = patch.isDefaultFilter === true;
     const result = await db
       .update(hardwareProfiles)
-      .set({ ...patch, updatedAt: new Date() })
+      .set({
+        ...patch,
+        ...(wantsDefault ? { isDefaultFilter: undefined } : {}),
+        updatedAt: new Date(),
+      })
       .where(and(eq(hardwareProfiles.id, id), eq(hardwareProfiles.userId, userId)))
       .returning();
     const updated = result[0];
-    if (updated?.isDefaultFilter) await this.clearOtherDefaultProfiles(userId, id);
-    return updated;
+    return updated && wantsDefault ? this.makeDefaultProfile(userId, id) : updated;
   }
 
   async deleteHardwareProfile(id: string, userId: string): Promise<boolean> {

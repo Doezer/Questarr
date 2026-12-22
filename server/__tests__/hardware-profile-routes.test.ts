@@ -84,6 +84,24 @@ describe("hardware profile routes", () => {
     expect((byId.get(first.body.id) as { isDefaultFilter: boolean }).isDefaultFilter).toBe(false);
   });
 
+  it("validates the preset on update and derives the kind from it", async () => {
+    const { body } = await create({ name: "Rig" });
+    const bad = await request(app)
+      .patch(`/api/hardware-profiles/${body.id}`)
+      .send({ presetKey: "nope" });
+    expect(bad.status).toBe(400);
+    const ok = await request(app)
+      .patch(`/api/hardware-profiles/${body.id}`)
+      .send({ presetKey: "rog-ally", kind: "custom" });
+    expect(ok.body).toMatchObject({ presetKey: "rog-ally", kind: "preset" });
+    const cleared = await request(app)
+      .patch(`/api/hardware-profiles/${body.id}`)
+      .send({ presetKey: null });
+    expect(cleared.body).toMatchObject({ presetKey: null, kind: "custom" });
+    const ignored = await create({ name: "Forged", kind: "preset" });
+    expect(ignored.body.kind).toBe("custom");
+  });
+
   it("updates, deletes and enforces ownership", async () => {
     const { body } = await create({ name: "Laptop" });
     const patched = await request(app)

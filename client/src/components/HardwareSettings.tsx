@@ -61,9 +61,21 @@ function mbToGb(mb: number | null): string {
   return mb === null ? "" : String(Math.round((mb / 1024) * 100) / 100);
 }
 
-function gbToMb(gb: string): number | null {
-  const parsed = Number.parseFloat(gb.replace(",", "."));
-  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 1024) : null;
+/** An empty field means "unknown" (null); anything else must be a number of GB or it is invalid. */
+function gbToMb(gb: string): number | null | undefined {
+  if (!gb.trim()) return null;
+  const parsed = Number(gb.trim().replace(",", "."));
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 1024) : undefined;
+}
+
+const SIZE_FIELDS = [
+  ["ramGb", "Memory"],
+  ["vramGb", "Video memory"],
+  ["diskGb", "Free disk space"],
+] as const;
+
+function invalidSizeLabels(draft: Draft): string[] {
+  return SIZE_FIELDS.filter(([key]) => gbToMb(draft[key]) === undefined).map(([, label]) => label);
 }
 
 function draftFromProfile(profile: HardwareProfile): Draft {
@@ -101,9 +113,9 @@ function bodyFromDraft(draft: Draft) {
     presetKey: draft.presetKey === NO_PRESET ? null : draft.presetKey,
     cpuName: text(draft.cpuName),
     gpuName: text(draft.gpuName),
-    ramMb: gbToMb(draft.ramGb),
-    vramMb: gbToMb(draft.vramGb),
-    diskFreeMb: gbToMb(draft.diskGb),
+    ramMb: gbToMb(draft.ramGb) ?? null,
+    vramMb: gbToMb(draft.vramGb) ?? null,
+    diskFreeMb: gbToMb(draft.diskGb) ?? null,
     os: text(draft.os),
     isDefaultFilter: draft.isDefaultFilter,
   };
@@ -155,12 +167,15 @@ export function HardwareSettings() {
     mutationFn: async (id) => {
       await apiRequest("DELETE", `/api/hardware-profiles/${id}`);
     },
-    onSuccess: () => {
+    onSuccess: (_result, id) => {
       setToDelete(null);
+      setEditingId((current) => (current === id ? null : current));
       refresh();
     },
     onError: fail("Could not delete the profile"),
   });
+
+  const badSizes = invalidSizeLabels(draft);
 
   const open = (id: string | "new", next: Draft) => {
     setEditingId(id);
@@ -254,7 +269,7 @@ export function HardwareSettings() {
             aria-label={editingId === "new" ? "New hardware profile" : "Edit hardware profile"}
             onSubmit={(event) => {
               event.preventDefault();
-              if (draft.name.trim()) save.mutate({ id: editingId, draft });
+              if (draft.name.trim() && badSizes.length === 0) save.mutate({ id: editingId, draft });
             }}
           >
             <div className="space-y-1">
@@ -290,8 +305,16 @@ export function HardwareSettings() {
                 onCheckedChange={(checked) => setDraft({ ...draft, isDefaultFilter: checked })}
               />
             </div>
+            {badSizes.length > 0 && (
+              <p role="alert" className="text-sm text-destructive">
+                {badSizes.join(", ")}: enter a number of GB, or leave it empty if you do not know.
+              </p>
+            )}
             <div className="flex gap-2">
-              <Button type="submit" disabled={!draft.name.trim() || save.isPending}>
+              <Button
+                type="submit"
+                disabled={!draft.name.trim() || badSizes.length > 0 || save.isPending}
+              >
                 Save profile
               </Button>
               <Button type="button" variant="ghost" onClick={() => setEditingId(null)}>

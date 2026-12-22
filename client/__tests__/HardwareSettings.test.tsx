@@ -79,6 +79,24 @@ describe("HardwareSettings", () => {
     );
   });
 
+  it("refuses a size that is not a number instead of wiping the stored value", async () => {
+    renderCard([PROFILE]);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit profile Desktop" }));
+    fireEvent.change(screen.getByLabelText("Memory (GB)"), { target: { value: "lots" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Memory");
+    expect(screen.getByRole("button", { name: "Save profile" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Memory (GB)"), { target: { value: "" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("closes the form when the profile being edited is deleted", async () => {
+    renderCard([PROFILE]);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit profile Desktop" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete profile Desktop" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete profile" }));
+    await waitFor(() => expect(screen.queryByLabelText("Profile name")).not.toBeInTheDocument());
+  });
+
   it("deletes a profile after confirmation", async () => {
     renderCard([PROFILE]);
     fireEvent.click(await screen.findByRole("button", { name: "Delete profile Desktop" }));

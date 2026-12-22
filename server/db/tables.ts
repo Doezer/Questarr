@@ -57,6 +57,7 @@ export const {
   systemConfig,
   tags,
   gameTags,
+  hardwareProfiles,
   userSettings,
   users,
   webhookDeliveries,

@@ -61,6 +61,7 @@ import WebhookSubscriptionsCard from "@/components/WebhookSubscriptionsCard";
 import { useToast } from "@/hooks/use-toast";
 import { ApiKeysCard } from "@/components/ApiKeysCard";
 import { TagsSettings } from "@/components/TagsSettings";
+import { HardwareSettings } from "@/components/HardwareSettings";
 import AutoDownloadRulesSettings from "@/components/AutoDownloadRulesSettings";
 import ReleaseScoringSettings from "@/components/ReleaseScoringSettings";
 import ReleaseNameBlacklistSettings from "@/components/ReleaseNameBlacklistSettings";
@@ -1672,6 +1673,8 @@ export default function SettingsPage() {
           <PlatformsSettings />
 
           <TagsSettings />
+
+          <HardwareSettings />
 
           <Card id="setup-wizard">
             <CardHeader>

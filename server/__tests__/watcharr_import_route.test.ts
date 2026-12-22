@@ -96,21 +96,21 @@ describe("POST /api/watcharr/import", () => {
     expect(res.body).toMatchObject({ added: 1, existing: 0 });
   });
 
-  it("returns the finished entries when a later lookup fails", async () => {
+  it("skips one failing entry, keeps the rest, and stops after repeated failures", async () => {
     (quickAddGameByTitle as Mock)
       .mockResolvedValueOnce({ outcome: "added", game: { id: "a", title: "A", igdbId: 11 } })
-      .mockRejectedValueOnce(new Error("IGDB 503"));
-    const res = await request(app)
-      .post("/api/watcharr/import")
-      .send({
-        games: [
-          { title: "A", igdbId: 11, status: "wanted" },
-          { title: "B", igdbId: 12, status: "wanted" },
-          { title: "C", igdbId: 13, status: "wanted" },
-        ],
-      });
+      .mockRejectedValueOnce(new Error("bad row"))
+      .mockResolvedValueOnce({ outcome: "added", game: { id: "c", title: "C", igdbId: 13 } })
+      .mockRejectedValue(new Error("IGDB 503"));
+    const games = ["A", "B", "C", "D", "E", "F", "G"].map((title, i) => ({
+      title,
+      igdbId: 11 + i,
+      status: "wanted",
+    }));
+    const res = await request(app).post("/api/watcharr/import").send({ games });
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ received: 1, unfinished: 2, added: 1, notFound: 0 });
+    // A and C saved, B failed alone; D, E, F failed in a row, so G was not reached.
+    expect(res.body).toMatchObject({ added: 2, notFound: 0, failed: 4, unfinished: 1 });
   });
 
   it("rejects a rating that is not a half step", async () => {

@@ -79,10 +79,11 @@ router.post("/api/watcharr/import", authenticateToken, igdbRateLimiter, async (r
     return res.status(400).json({ error: "Invalid Watcharr games", issues: parsed.error.issues });
   }
   try {
-    const { counts, results } = await importWatcharr(req.user!.id, parsed.data.games);
+    const { counts, results, failed } = await importWatcharr(req.user!.id, parsed.data.games);
     return res.json({
       received: results.length,
-      unfinished: parsed.data.games.length - results.length,
+      failed,
+      unfinished: parsed.data.games.length - results.length - failed,
       ...counts,
       results,
     });

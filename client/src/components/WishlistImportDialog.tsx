@@ -105,26 +105,35 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
   const watcharrMutation = useMutation({
     mutationFn: async () => {
       const total: ImportSummary = { received: 0, added: 0, existing: 0, notFound: 0 };
+      let incomplete = false;
       for (let i = 0; i < watcharrGames.length; i += 100) {
         try {
           const res = await apiRequest("POST", "/api/watcharr/import", {
             games: watcharrGames.slice(i, i + 100),
           });
-          const part = (await res.json()) as ImportSummary & { unfinished?: number };
+          const part = (await res.json()) as ImportSummary & {
+            failed?: number;
+            unfinished?: number;
+          };
           total.received += part.received;
           total.added += part.added;
           total.existing += part.existing;
           total.notFound += part.notFound;
-          // The server stopped early (a lookup failed): what is left is not lost, run it again.
-          if (part.unfinished) {
-            return { ...total, truncated: true, remaining: watcharrGames.length - total.received };
-          }
+          // Entries whose lookup failed (or that the server did not reach after repeated failures)
+          // are not lost: running the import again skips what is saved and retries them.
+          if (part.failed || part.unfinished) incomplete = true;
+          if (part.unfinished) break;
         } catch (error) {
           // Earlier batches are already saved: report them instead of losing the totals. Running
           // the import again skips what was added and continues with the rest.
           if (total.received === 0) throw error;
-          return { ...total, truncated: true, remaining: watcharrGames.length - total.received };
+          incomplete = true;
+          break;
         }
+      }
+      if (incomplete) {
+        const done = total.added + total.existing + total.notFound;
+        return { ...total, truncated: true, remaining: watcharrGames.length - done };
       }
       return total;
     },

@@ -84,8 +84,10 @@ function handle(req: http.IncomingMessage, res: http.ServerResponse) {
   if (url.pathname === "/System/Info") return json({ Version: "12" });
   if (url.pathname === "/Items") {
     return url.searchParams.get("ParentId")
-      ? json({ Items: [{ Id: "t1", Name: "Song", Container: "flac", ParentIndexNumber: 2 }] })
-      : json({ Items: [{ Id: "a1", Name: "Hades OST", AlbumArtist: "D", ChildCount: 1 }] });
+      ? json({
+          Items: [{ Id: "t1", Name: "Song", Container: "mov,mp4,m4a,3gp", ParentIndexNumber: 2 }],
+        })
+      : json({ Items: [{ Id: "a1", Name: "Hades OST", AlbumArtist: "D" }] });
   }
   return audio();
 }
@@ -191,7 +193,7 @@ describe("music server routes", () => {
   it("works with Jellyfin, authenticating by header only", async () => {
     await save({ provider: "jellyfin", username: "", secret: "key" });
     const res = await request(app).get(`/api/games/${gameId}/music`).expect(200);
-    expect(res.body.tracks[0]).toMatchObject({ id: "t1", folder: "Disc 2", format: "flac" });
+    expect(res.body.tracks[0]).toMatchObject({ id: "t1", folder: "Disc 2", format: "m4a" });
     const stream = await request(app).get(`/api/games/${gameId}/music/tracks/t1/stream`);
     expect(stream.status).toBe(200);
     expect(seen.at(-1)?.url).toBe("/Audio/t1/stream?static=true");

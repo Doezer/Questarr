@@ -213,9 +213,14 @@ interface JellyfinItem {
   Id: string;
   Name?: string;
   AlbumArtist?: string;
-  ChildCount?: number;
   Container?: string;
   ParentIndexNumber?: number;
+}
+
+/** Jellyfin names an MP4 file by every format ffmpeg knows it as: "mov,mp4,m4a,3gp,...". */
+function containerName(container = ""): string {
+  const names = container.split(",");
+  return names.includes("m4a") ? "m4a" : (names[0] ?? "");
 }
 
 function jellyfinProvider(settings: MusicServerSettings): MusicProvider {
@@ -245,14 +250,14 @@ function jellyfinProvider(settings: MusicServerSettings): MusicProvider {
         searchTerm: query,
         IncludeItemTypes: "MusicAlbum",
         Recursive: "true",
-        Fields: "ChildCount",
         Limit: String(SEARCH_LIMIT),
       });
       return found.map((a) => ({
         id: a.Id,
         name: a.Name ?? "",
         artist: a.AlbumArtist ?? "",
-        trackCount: a.ChildCount ?? null,
+        // Jellyfin does not count an album's tracks in search results.
+        trackCount: null,
       }));
     },
     async albumTracks(albumId) {
@@ -266,7 +271,7 @@ function jellyfinProvider(settings: MusicServerSettings): MusicProvider {
         id: t.Id,
         title: t.Name ?? "Untitled",
         folder: (t.ParentIndexNumber ?? 1) > 1 ? `Disc ${t.ParentIndexNumber}` : "",
-        format: t.Container ?? "",
+        format: containerName(t.Container),
         size: 0,
       }));
     },

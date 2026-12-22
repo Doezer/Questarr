@@ -182,6 +182,7 @@ import {
   type ExpectedPlaySession,
   type PlaySessionReplacement,
 } from "./db/transactional-ops.js";
+import { HardwareProfileGoneError } from "./db/transactional-ops.shared.js";
 import { categorizeDownload } from "../shared/download-categorizer.js";
 import { canAutoWriteVersion } from "../shared/version-utils.js";
 import { DEFAULT_NAMING_PATTERN } from "../shared/naming.js";
@@ -4212,7 +4213,9 @@ export class DatabaseStorage implements IStorage {
       .returning();
     const created = firstOrThrow(rows);
     if (!profile.isDefaultFilter) return created;
-    return (await this.makeDefaultProfile(created.userId, created.id)) ?? created;
+    const promoted = await this.makeDefaultProfile(created.userId, created.id);
+    if (!promoted) throw new HardwareProfileGoneError();
+    return promoted;
   }
 
   async updateHardwareProfile(
@@ -4232,8 +4235,8 @@ export class DatabaseStorage implements IStorage {
       .returning();
     const updated = result[0];
     if (!updated || !wantsDefault) return updated;
-    // The row was updated; if it vanished before promotion, report the update itself.
-    return (await this.makeDefaultProfile(userId, id)) ?? updated;
+    // `undefined` if the profile was deleted before the promotion: report it as not found.
+    return this.makeDefaultProfile(userId, id);
   }
 
   async deleteHardwareProfile(id: string, userId: string): Promise<boolean> {

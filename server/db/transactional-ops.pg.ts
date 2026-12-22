@@ -285,7 +285,14 @@ export async function promoteDefaultHardwareProfile(
     const rows = await tx
       .update(hardwareProfiles)
       .set({ isDefaultFilter: sql`(${hardwareProfiles.id} = ${id})` })
-      .where(eq(hardwareProfiles.userId, userId))
+      // Only the locked rows: a profile created meanwhile is never a default yet, and touching
+      // it could deadlock with its own promotion.
+      .where(
+        inArray(
+          hardwareProfiles.id,
+          locked.map((row) => row.id)
+        )
+      )
       .returning();
     return rows.find((row) => row.id === id) as HardwareProfile | undefined;
   });

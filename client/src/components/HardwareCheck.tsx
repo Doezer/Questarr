@@ -159,6 +159,7 @@ export default function HardwareCheckPanel({ game }: Readonly<{ game: Game }>) {
         )}
       </div>
 
+      {isPending && <p className="text-sm text-muted-foreground">Loading hardware profiles...</p>}
       {isError && (
         <p className="text-sm text-destructive">Could not load your hardware profiles.</p>
       )}

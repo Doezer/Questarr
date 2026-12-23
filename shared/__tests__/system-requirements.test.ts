@@ -112,6 +112,16 @@ describe("parseSteamPcRequirements", () => {
       minimum: null,
       recommended: null,
       source: "steam",
+      version: 2,
     });
+  });
+  // Wording taken from real Steam store pages.
+  it("reads a size with SSD before the unit and video memory named in the notes", () => {
+    const set = parseRequirementSet(
+      "<ul><li>Storage: 60 SSD GB available space</li><li>Additional Notes: VRAM 6 GB</li></ul>"
+    );
+    expect(set?.diskMb).toBe(61440);
+    expect(set?.vramMb).toBe(6144);
+    expect(parseVramMb("GTX 970 / RX 480 (4GB+ of VRAM)")).toBe(4096);
   });
 });

@@ -41,6 +41,8 @@ describe("fetchSteamRequirements", () => {
     expect(result?.minimum?.ramMb).toBe(4096);
     expect(result?.recommended).toBeNull();
     expect(String(safeFetch.mock.calls[0]?.[0])).toContain("appids=7");
+    // Steam answers an empty list to filters=pc_requirements; the field comes with "basic".
+    expect(String(safeFetch.mock.calls[0]?.[0])).toContain("filters=basic&");
   });
   it("returns null when Steam has no data for the app", async () => {
     safeFetch.mockResolvedValue(json({ "7": { success: false } }));
@@ -99,6 +101,26 @@ describe("refreshStaleRequirements", () => {
     await run;
     vi.useRealTimers();
     expect(updateGame.mock.calls[0]?.[1].systemRequirements.steamAppId).toBe(8);
+  });
+
+  it("re-reads requirements stored by an older version", async () => {
+    vi.useFakeTimers();
+    getAllGames.mockResolvedValue([
+      {
+        id: "old",
+        userId: "u",
+        steamAppId: 9,
+        requirementsCheckedAt: new Date(),
+        systemRequirements: { steamAppId: 9, minimum: null, recommended: null, source: "steam" },
+      },
+    ]);
+    safeFetch.mockResolvedValue(appDetails(9, { minimum: "Memory: 4 GB" }));
+    updateGame.mockResolvedValue({ id: "old", userId: "u" });
+    const run = refreshStaleRequirements();
+    await vi.runAllTimersAsync();
+    await run;
+    vi.useRealTimers();
+    expect(updateGame.mock.calls[0]?.[1].systemRequirements.version).toBe(2);
   });
 
   it("does nothing when every game is fresh or has no Steam id", async () => {

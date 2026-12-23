@@ -8,6 +8,7 @@ import { createLoggerMocks } from "./fixtures/common-route-mocks.js";
 import { storage } from "../storage.js";
 import { radioRoutes } from "../radio-routes.js";
 import { clearSoundtrackCache, musicOnly } from "../soundtrack.js";
+import { serverId } from "../music-server.js";
 
 const provider = vi.hoisted(() => ({ searchAlbums: vi.fn(), albumTracks: vi.fn() }));
 const serverSettings = vi.hoisted(() => ({ url: "", secret: "", username: "" }));
@@ -206,5 +207,23 @@ describe("library radio", () => {
     const res = await request(app).get("/api/radio");
 
     expect(res.body).toEqual({ items: [], incomplete: true });
+  });
+
+  it("does not search a server replaced while it opened a chosen album", async () => {
+    useServer("Hades");
+    const server = serverId({ provider: "subsonic", ...serverSettings });
+    vi.mocked(storage.getSystemConfig).mockResolvedValue(
+      JSON.stringify({ server, album: { id: "picked", name: "Hades" } })
+    );
+    provider.albumTracks.mockImplementation(async () => {
+      serverSettings.url = "http://other.test";
+      throw new Error("gone");
+    });
+
+    const res = await request(app).get("/api/radio");
+
+    expect(res.body).toEqual({ items: [], incomplete: true });
+    expect(provider.albumTracks).toHaveBeenCalledWith("picked");
+    expect(provider.searchAlbums).not.toHaveBeenCalled();
   });
 });

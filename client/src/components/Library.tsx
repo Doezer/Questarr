@@ -29,13 +29,12 @@ import {
 } from "@shared/linux-support";
 import LinuxFilterSelect from "./LinuxFilterSelect";
 import HardwareFilterSelects from "./HardwareFilterSelects";
-import { SelectedHardwareProfile, useHardwareProfiles } from "./HardwareCheck";
+import { SelectedHardwareProfile } from "./HardwareCheck";
+import { useLibraryHardwareFit } from "@/hooks/use-library-hardware-fit";
 import {
   HARDWARE_FILTER_LABELS,
-  hardwareRanks,
   isHardwareFilterMode,
   matchesHardwareFilter,
-  pickProfile,
   type HardwareFilterMode,
 } from "@/lib/hardware-fit";
 import { type GameStatus } from "./StatusBadge";
@@ -65,12 +64,7 @@ import { useDownloadSummary } from "@/hooks/use-download-summary";
 import GameFilterPills from "./GameFilterPills";
 import PendingImportsCard from "./PendingImportsCard";
 import BacklogRoulette from "./BacklogRoulette";
-import {
-  HARDWARE_SORT_OPTION,
-  LIBRARY_SORT_OPTIONS,
-  sortLibraryGames,
-  type LibrarySortOption,
-} from "@/lib/game-sort";
+import { sortLibraryGames, type LibrarySortOption } from "@/lib/game-sort";
 
 function LabeledSwitch({
   id,
@@ -360,19 +354,14 @@ export default function Library() {
     if (tagFilter !== "all" && Array.isArray(userTagsData) && !activeTag) setTagFilter("all");
   }, [tagFilter, userTagsData, activeTag]);
 
-  const { data: hardwareData } = useHardwareProfiles();
-  const hardwareProfiles = useMemo(
-    () => (Array.isArray(hardwareData) ? hardwareData : []),
-    [hardwareData]
-  );
-  const hardwareProfile = pickProfile(hardwareProfiles, hardwareProfileId);
-  const ranks = useMemo(
-    () => (hardwareProfile ? hardwareRanks(games, hardwareProfile) : null),
-    [games, hardwareProfile]
-  );
-  // Without a profile there is nothing to compare with, so a remembered filter or sort is inert.
-  const activeHardwareFilter: HardwareFilterMode = ranks ? hardwareFilter : "all";
-  const effectiveSort = sortBy === "hardware-fit" && !ranks ? "added-desc" : sortBy;
+  const {
+    profiles: hardwareProfiles,
+    profile: hardwareProfile,
+    ranks,
+    activeFilter: activeHardwareFilter,
+    effectiveSort,
+    sortOptions,
+  } = useLibraryHardwareFit(games, hardwareProfileId, hardwareFilter, sortBy);
 
   const filteredGames = useMemo(() => {
     const filtered = games.filter((game) => {
@@ -633,9 +622,7 @@ export default function Library() {
           }
           sortValue={effectiveSort}
           onSortChange={handleSortChange}
-          sortOptions={
-            hardwareProfile ? [...LIBRARY_SORT_OPTIONS, HARDWARE_SORT_OPTION] : LIBRARY_SORT_OPTIONS
-          }
+          sortOptions={sortOptions}
           sortAriaLabel="Sort library games"
           viewControls={{
             viewMode,

@@ -16,7 +16,7 @@ export const HARDWARE_FILTER_LABELS: Record<HardwareFilterMode, string> = {
 };
 
 export function isHardwareFilterMode(value: unknown): value is HardwareFilterMode {
-  return HARDWARE_FILTER_MODES.some((mode) => mode === value);
+  return (HARDWARE_FILTER_MODES as readonly unknown[]).includes(value);
 }
 
 /** Lower is a better fit. "Can't tell" sits above the games known not to run. */

@@ -200,6 +200,32 @@ describe("spotify routes", () => {
     await request(app).get("/api/spotify/token").expect(409);
   });
 
+  it("does not refresh an account whose removal is still being saved", async () => {
+    await connect();
+    vi.mocked(safeFetch).mockClear();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(storage.setSystemConfig).mockImplementationOnce(async (key, value) => {
+      await gate;
+      config.set(key, value);
+    });
+    const removal = request(app)
+      .delete("/api/spotify")
+      .then((res) => res);
+    await vi.waitFor(() =>
+      expect(storage.setSystemConfig).toHaveBeenLastCalledWith("music.spotify.user-1", "")
+    );
+    const refresh = request(app)
+      .get("/api/spotify/token")
+      .then((res) => res);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    release();
+    expect((await removal).status).toBe(200);
+    expect((await refresh).status).toBe(409);
+    expect(safeFetch).not.toHaveBeenCalled();
+    expect(config.get("music.spotify.user-1")).toBe("");
+  });
+
   it("retries once with a fresh token when Spotify answers 401", async () => {
     await connect();
     await request(app).get("/api/spotify/token").expect(200);

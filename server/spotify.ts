@@ -225,7 +225,9 @@ export async function accessToken(userId: string): Promise<string> {
       if (generation(userId) !== mine) throw new SpotifyError("Spotify is not connected", 409);
     };
     running = (async () => {
-      const account = await readAccount(userId);
+      // In turn, so a disconnect or sign-in still being saved is read, not what it replaces.
+      const account = await inTurn(userId, () => readAccount(userId));
+      assertCurrent();
       if (!account) throw new SpotifyError("Spotify is not connected", 409);
       const token = await requestToken({
         grant_type: "refresh_token",

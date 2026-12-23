@@ -1156,7 +1156,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   });
   const fromSpotify = needsSpotify && spotifyData?.connected ? spotifyData : null;
   // Without a connected account the route answers normally, so an error means a real failure.
-  const spotifyUnavailable = needsSpotify && spotifyFailed && !spotifyData;
+  const spotifyUnavailable = needsSpotify && spotifyFailed && !fromSpotify;
   const hasSoundtrack =
     soundtrackTracks.length > 0 ||
     localFailed ||

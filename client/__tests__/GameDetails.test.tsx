@@ -1232,6 +1232,31 @@ describe("GameDetails", () => {
       expect(await screen.findByText(/soundtrack from your music server/i)).toBeInTheDocument();
       expect(asked("/spotify")).toBe(false);
     });
+
+    it("says so when Spotify fails after it last answered that nothing is connected", async () => {
+      const routes = makeFetchMock({ "/music": { configured: false, album: null, tracks: [] } });
+      let answers = 0;
+      (global.fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) => {
+        if (!String(url).endsWith("/spotify")) return routes(url);
+        answers += 1;
+        return Promise.resolve(
+          answers === 1
+            ? new Response('{"connected":false,"album":null,"tracks":[]}')
+            : new Response('{"error":"down"}', { status: 502 })
+        );
+      });
+      const client = createQueryClient();
+      render(
+        <QueryClientProvider client={client}>
+          <GameDetails game={owned} onClose={() => {}} />
+        </QueryClientProvider>
+      );
+      await waitFor(() =>
+        expect(client.getQueryData(["music", owned.id, "spotify"])).toBeDefined()
+      );
+      await client.refetchQueries({ queryKey: ["music", owned.id, "spotify"] });
+      expect(await screen.findByRole("button", { name: /retry/i })).toBeInTheDocument();
+    });
   });
 
   describe("page layout", () => {

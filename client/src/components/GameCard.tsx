@@ -14,6 +14,7 @@ import SearchResultsBadge from "./SearchResultsBadge";
 import UpdateAvailableBadge from "./UpdateAvailableBadge";
 import PlayTimerButton from "./PlayTimerButton";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { HardwareCardBadge } from "./HardwareCheck";
 import { useAchievementProgress } from "@/hooks/use-achievement-progress";
 import { mapGameToInsertGame, isDiscoveryId, parseReleaseDate } from "@/lib/utils";
 import { apiRequest, ApiError } from "@/lib/queryClient";
@@ -154,6 +155,7 @@ const GameCard = ({
         <DownloadIndicator summary={downloadSummary} />
         <div className="absolute right-1.5 top-1.5 flex max-w-[calc(100%-0.75rem)] flex-col items-end gap-1 sm:right-2 sm:top-2">
           {!isDiscovery && game.status && <StatusBadge status={game.status} />}
+          {!isDiscovery && <HardwareCardBadge game={game} />}
           {game.earlyAccess && (
             <Badge className="text-xs bg-amber-500 border-amber-600 text-white">Early Access</Badge>
           )}

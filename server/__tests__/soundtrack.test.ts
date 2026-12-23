@@ -54,6 +54,13 @@ describe("soundtrack scanner", () => {
     expect(decodeTrackId("not valid!")).toBeNull();
   });
 
+  it("fails on a game folder that cannot be listed, but not on a single-file game", async () => {
+    const file = path.join(dir, "game.iso");
+    await fs.writeFile(file, "x");
+    expect(await scanSoundtrack(file)).toEqual([]);
+    await expect(scanSoundtrack(path.join(dir, "missing"))).rejects.toThrow("ENOENT");
+  });
+
   it("prefers soundtrack folders over other audio in the game data", async () => {
     await touch("Soundtrack/02 B.mp3");
     await touch("Soundtrack/01 A.mp3");

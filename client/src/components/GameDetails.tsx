@@ -92,6 +92,7 @@ import GameAchievements from "./GameAchievements";
 import GameJournalTab from "./GameJournalTab";
 import GameSoundtrack from "./GameSoundtrack";
 import ServerSoundtrack, { type ServerSoundtrackData } from "./ServerSoundtrack";
+import SpotifySoundtrack, { type SpotifySoundtrackData } from "./SpotifySoundtrack";
 import type { SoundtrackTrack } from "@/lib/soundtrack-player";
 import GamePlaytime from "./GamePlaytime";
 import { Library } from "lucide-react";
@@ -1087,7 +1088,13 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const { data: franchiseGroups } = useGameFranchise(game.igdbId);
   const franchiseCount = franchiseGroups?.reduce((n, g) => n + g.games.length, 0) ?? 0;
 
-  const { data: soundtrackData, isFetched: localScanned } = useQuery<{
+  const {
+    data: soundtrackData,
+    isFetched: localScanned,
+    isError: localFailed,
+    isFetching: localFetching,
+    refetch: retryLocal,
+  } = useQuery<{
     tracks: SoundtrackTrack[];
   }>({
     queryKey: [`/api/games/${game.id}/soundtrack`, game.libraryPath ?? null],
@@ -1107,6 +1114,8 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const {
     data: serverSoundtrack,
     isError: serverFailed,
+    isFetched: serverAsked,
+    isFetching: serverFetching,
     refetch: retryServer,
   } = useQuery<ServerSoundtrackData>({
     queryKey: ["music", game.id],
@@ -1119,9 +1128,46 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     retry: false,
   });
   const fromServer = needsServer && serverSoundtrack?.configured ? serverSoundtrack : null;
-  const serverUnavailable = needsServer && serverFailed && !serverSoundtrack;
-  const hasSoundtrack = soundtrackTracks.length > 0 || fromServer !== null || serverUnavailable;
-  const soundtrackCount = soundtrackTracks.length || fromServer?.tracks.length || 0;
+  // Spotify comes last: only when neither the game folder nor the music server has the music.
+  // A server that failed to answer may well have it, so that does not count as "no music".
+  const serverUnavailable = needsServer && serverFailed;
+  // Likewise for a game folder that could not be read.
+  const folderUnread = !!game.libraryPath && (!soundtrackData || localFailed);
+  const needsSpotify =
+    needsServer &&
+    serverAsked &&
+    !serverUnavailable &&
+    !folderUnread &&
+    !serverSoundtrack?.lookupFailed &&
+    !serverSoundtrack?.tracks?.length;
+  const {
+    data: spotifyData,
+    isError: spotifyFailed,
+    refetch: retrySpotify,
+  } = useQuery<SpotifySoundtrackData>({
+    queryKey: ["music", game.id, "spotify"],
+    queryFn: async () => {
+      const res = await apiRequest("GET", `/api/games/${game.id}/spotify`);
+      return res.json();
+    },
+    // Nothing is sent on a cached "nothing there" while either source is being asked again. Only
+    // the request waits: what Spotify already answered stays on screen.
+    enabled: needsSpotify && !localFetching && !serverFetching,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const fromSpotify = needsSpotify && spotifyData?.connected ? spotifyData : null;
+  // Without a connected account the route answers normally, so an error means a real failure.
+  const spotifyUnavailable = needsSpotify && spotifyFailed && !fromSpotify;
+  const hasSoundtrack =
+    soundtrackTracks.length > 0 ||
+    localFailed ||
+    fromServer !== null ||
+    serverUnavailable ||
+    fromSpotify !== null ||
+    spotifyUnavailable;
+  const soundtrackCount =
+    soundtrackTracks.length || fromServer?.tracks.length || fromSpotify?.tracks.length || 0;
 
   const navItems: SectionNavItem[] = [
     { id: "overview", label: "Overview" },
@@ -1875,6 +1921,16 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                 icon={<Music className="h-5 w-5" />}
                 count={soundtrackCount}
               >
+                {localFailed && soundtrackTracks.length === 0 && (
+                  <div role="alert" className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm text-muted-foreground">
+                      Could not read the soundtrack in the game folder.
+                    </p>
+                    <Button variant="outline" size="sm" onClick={() => retryLocal()}>
+                      Retry
+                    </Button>
+                  </div>
+                )}
                 {serverUnavailable ? (
                   <div role="alert" className="flex flex-wrap items-center gap-2">
                     <p className="text-sm text-muted-foreground">
@@ -1892,13 +1948,38 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                     coverUrl={game.coverUrl}
                     data={fromServer}
                   />
-                ) : (
+                ) : soundtrackTracks.length > 0 ? (
                   <GameSoundtrack
                     gameId={game.id}
                     gameTitle={game.title}
                     coverUrl={game.coverUrl}
                     tracks={soundtrackTracks}
                   />
+                ) : null}
+                {spotifyUnavailable && (
+                  <div role="alert" className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm text-muted-foreground">
+                      Could not load the soundtrack from Spotify.
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={localFetching || serverFetching}
+                      onClick={() => retrySpotify()}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                )}
+                {fromSpotify && (
+                  <div className={fromServer ? "mt-4" : undefined}>
+                    <SpotifySoundtrack
+                      key={game.id}
+                      gameId={game.id}
+                      gameTitle={game.title}
+                      data={fromSpotify}
+                    />
+                  </div>
                 )}
               </Section>
             )}

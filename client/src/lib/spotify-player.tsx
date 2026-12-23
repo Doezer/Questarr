@@ -60,6 +60,8 @@ function loadSdk(): Promise<void> {
   sdk ??= new Promise<void>((resolve, reject) => {
     const script = document.createElement("script");
     const giveUp = () => {
+      // Already given up on: a late error must not drop a newer load.
+      if (!script.isConnected) return;
       clearTimeout(timer);
       sdk = null;
       script.remove();

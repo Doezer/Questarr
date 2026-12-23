@@ -1134,9 +1134,6 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const needsSpotify =
     needsServer &&
     serverAsked &&
-    // A cached "nothing there" does not count while either source is being asked again.
-    !localFetching &&
-    !serverFetching &&
     !serverUnavailable &&
     !folderUnread &&
     !serverSoundtrack?.tracks?.length;
@@ -1150,7 +1147,9 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
       const res = await apiRequest("GET", `/api/games/${game.id}/spotify`);
       return res.json();
     },
-    enabled: needsSpotify,
+    // Nothing is sent on a cached "nothing there" while either source is being asked again. Only
+    // the request waits: what Spotify already answered stays on screen.
+    enabled: needsSpotify && !localFetching && !serverFetching,
     staleTime: 60_000,
     retry: false,
   });

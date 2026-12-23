@@ -34,6 +34,7 @@ const config = new Map<string, string>();
 const seen: { url: string; headers: http.IncomingHttpHeaders }[] = [];
 let upstream: http.Server;
 let base: string;
+let emptyMatch = false;
 
 /** A small stand-in for both server types. */
 function handle(req: http.IncomingMessage, res: http.ServerResponse) {
@@ -77,6 +78,7 @@ function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       });
     }
     if (url.pathname === "/rest/getAlbum.view") {
+      if (url.searchParams.get("id") === "al-1" && emptyMatch) return sub({ album: {} });
       if (url.searchParams.get("id") === "gone") {
         return json({
           "subsonic-response": { status: "failed", error: { code: 70, message: "gone" } },
@@ -136,6 +138,7 @@ afterAll(() => {
   upstream.close();
 });
 beforeEach(() => {
+  emptyMatch = false;
   config.clear();
   seen.length = 0;
   vi.mocked(storage.getSystemConfig).mockImplementation(async (k) => config.get(k));
@@ -256,6 +259,15 @@ describe("music server routes", () => {
     } as never);
     const res = await request(app).get(`/api/games/${gameId}/music`).expect(200);
     expect(res.body).toMatchObject({ configured: true, album: null, lookupFailed: true });
+  });
+
+  it("still says the lookup failed when the replacement album has no tracks", async () => {
+    await save({});
+    const album = { id: "gone", name: "Old", artist: "D", trackCount: null };
+    expect((await choose(album)).status).toBe(200);
+    emptyMatch = true;
+    const res = await request(app).get(`/api/games/${gameId}/music`).expect(200);
+    expect(res.body).toMatchObject({ tracks: [], lookupFailed: true });
   });
 
   it("clears the secret when the field is emptied", async () => {

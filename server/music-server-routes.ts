@@ -157,13 +157,14 @@ router.get("/api/games/:id/music", ...gameRoute, async (req: Request, res: Respo
       album = matchAlbum(game.title, await provider.searchAlbums(game.title));
       tracks = album ? await provider.albumTracks(album.id) : [];
     }
+    const playable = tracks.filter((t) => MUSIC_ID_PATTERN.test(t.id));
     return res.json({
       configured: true,
       album,
       server: serverId(settings),
-      tracks: tracks.filter((t) => MUSIC_ID_PATTERN.test(t.id)),
-      // Without another match, a failed lookup is not proof that there is no music.
-      ...(lookupFailed && !album ? { lookupFailed: true } : {}),
+      tracks: playable,
+      // Until another album has tracks, a failed lookup is not proof that there is no music.
+      ...(lookupFailed && playable.length === 0 ? { lookupFailed: true } : {}),
     });
   } catch (error) {
     return sendError(res, error, "Failed to load the soundtrack from the music server");

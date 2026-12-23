@@ -93,7 +93,11 @@ async function serverLookup() {
   };
 
   const lookup = async (game: Game): Promise<RadioItem[]> => {
-    if (left <= 0 || failures >= MAX_SERVER_FAILURES || !(await stillCurrent())) return [];
+    if (left <= 0 || failures >= MAX_SERVER_FAILURES) return [];
+    if (!(await stillCurrent())) {
+      state.incomplete = true;
+      return [];
+    }
     left -= 1;
     try {
       const tracks = await albumTracks(game);

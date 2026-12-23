@@ -81,7 +81,7 @@ export default function SoundtrackRadio() {
       player.playRadio(items, async () => (await fetchBatch(status, chosen)).items);
       setOpen(false);
     } catch {
-      toast({ title: "Could not start the radio", variant: "destructive" });
+      if (current()) toast({ title: "Could not start the radio", variant: "destructive" });
     } finally {
       setStarting(false);
     }

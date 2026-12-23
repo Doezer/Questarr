@@ -120,6 +120,8 @@ describe("Soundtrack radio", () => {
     fireEvent.error(audio);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByText("Track 10")).toBeInTheDocument();
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Radio stopped" }));
+    expect(screen.queryByText("Radio · Hades")).not.toBeInTheDocument();
   });
 
   it("plays the same track again when the next batch repeats it", async () => {

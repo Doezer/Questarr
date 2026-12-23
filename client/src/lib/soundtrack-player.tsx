@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useToast } from "@/hooks/use-toast";
 import { withBasePath } from "@/lib/app-path";
 import { apiFetch, getBearerToken } from "@/lib/queryClient";
 
@@ -113,6 +114,7 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
   const [topUpRequest, setTopUpRequest] = useState(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const brokenRef = useRef(0);
+  const { toast } = useToast();
   /** Counts the choices of what to play, closing included. */
   const choiceRef = useRef(0);
   useEffect(() => () => clearTimeout(retryTimerRef.current), []);
@@ -243,6 +245,7 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
     const retry = () => {
       if (!station.waiting || station.failures >= RADIO_RETRIES) return;
       station.failures += 1;
+      clearTimeout(retryTimerRef.current);
       retryTimerRef.current = setTimeout(() => {
         if (radioRef.current === station && station.waiting) setTopUpRequest((n) => n + 1);
       }, RADIO_RETRY_MS);
@@ -323,11 +326,19 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
     brokenRef.current += 1;
     // With nothing playable the radio would otherwise fetch and skip for ever.
     if (radioRef.current && brokenRef.current >= RADIO_MAX_BROKEN) {
+      // What is queued stays, as an ordinary queue the listener can still step through.
+      radioRef.current = null;
+      setRadio(false);
       setPlaying(false);
+      toast({
+        title: "Radio stopped",
+        description: "Several tracks in a row could not be played.",
+        variant: "destructive",
+      });
       return;
     }
     handleEnded();
-  }, [handleEnded]);
+  }, [handleEnded, toast]);
 
   const value = useMemo<SoundtrackPlayerValue>(
     () => ({

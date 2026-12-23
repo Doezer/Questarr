@@ -42,8 +42,8 @@ Those measure rendering rather than games, so treat close results with caution.
 Once you have a profile:
 
 - **Filters > Hardware fit** keeps games that **Should run** (meets minimum or better, including Deck
-  Verified and Playable) or that meet the recommended spec. Games Questarr can't tell about are hidden by
-  both.
+  Verified and Playable), and **Meets recommended** keeps those that meet the recommended spec or are
+  Deck Verified. Games Questarr can't tell about are hidden by both.
 - **Filters > Hardware profile** picks which profile to compare with. Cover badges follow it.
 - **Sort > Hardware Fit** lists the best fits first, then games Questarr can't tell about, then games
   that fall short.

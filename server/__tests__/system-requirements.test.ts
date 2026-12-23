@@ -3,12 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const safeFetch = vi.fn();
 const updateGame = vi.fn();
 const getAllGames = vi.fn();
+const getGame = vi.fn();
 
 vi.mock("../ssrf.js", () => ({ safeFetch: (...args: unknown[]) => safeFetch(...args) }));
 vi.mock("../storage.js", () => ({
   storage: {
     updateGame: (...args: unknown[]) => updateGame(...args),
     getAllGames: () => getAllGames(),
+    getGame: (...args: unknown[]) => getGame(...args),
   },
 }));
 vi.mock("../socket.js", () => ({ notifyUser: vi.fn() }));
@@ -92,12 +94,14 @@ describe("refreshGameRequirements without Steam data", () => {
   });
 
   it("marks kept requirements as current so they wait out the TTL", async () => {
-    const game = { id: "g", steamAppId: 7, systemRequirements: stored(7) } as unknown as Game;
+    const game = { id: "g", steamAppId: 7 } as Game;
+    getGame.mockResolvedValue({ ...game, systemRequirements: stored(7) });
     await refreshGameRequirements(game);
     expect(updateGame.mock.calls[0]?.[1].systemRequirements).toEqual({ ...stored(7), version: 2 });
   });
   it("drops requirements that belong to a previously linked app", async () => {
-    const game = { id: "g", steamAppId: 7, systemRequirements: stored(6) } as unknown as Game;
+    const game = { id: "g", steamAppId: 7 } as Game;
+    getGame.mockResolvedValue({ ...game, systemRequirements: stored(6) });
     await refreshGameRequirements(game);
     expect(updateGame.mock.calls[0]?.[1].systemRequirements).toMatchObject({
       steamAppId: 7,

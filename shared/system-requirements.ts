@@ -84,7 +84,7 @@ export function parseSizeMb(text: string): number | null {
 
 /** Dedicated memory mentioned next to a graphics card ("8 GB VRAM", "with 4GB of video memory"). */
 export function parseVramMb(text: string): number | null {
-  for (const match of text.matchAll(/(?<![\d.,])(\d+(?:[.,]\d+)*)\s*([gm]b)\b\+?/gi)) {
+  for (const match of text.matchAll(/(?<![\d.,])(\d+(?:[.,]\d+)*)\s*([gm]b)\+?/gi)) {
     const rest = text.slice(match.index + match[0].length);
     if (/^\s*(?:of\s+)?(?:dedicated\s+)?(?:vram|video\s+memory)/i.test(rest)) {
       return parseSizeMb(`${match[1]} ${match[2]}`);
@@ -95,8 +95,12 @@ export function parseVramMb(text: string): number | null {
 
 /** The amount after its label, as notes often write it: "VRAM 6 GB". */
 function parseNotedVramMb(notes: string): number | null {
-  const match = /\bvram\b[\s:]*(\d+(?:[.,]\d+)?)\s*([gm]b)\b/i.exec(notes);
-  return match ? parseSizeMb(`${match[1]} ${match[2]}`) : null;
+  for (const match of notes.matchAll(/\bvram\b[\s:]*(\d+(?:[.,]\d+)?)\s*([gm]b)\b/gi)) {
+    // Shared memory is not the card's own, which is what vramMb holds.
+    if (/shared\s*$/i.test(notes.slice(0, match.index))) continue;
+    return parseSizeMb(`${match[1]} ${match[2]}`);
+  }
+  return null;
 }
 
 function emptySet(): RequirementSet {

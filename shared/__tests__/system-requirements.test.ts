@@ -54,6 +54,14 @@ describe("parseSizeMb", () => {
 });
 
 describe("parseVramMb", () => {
+  it("reads a label glued to the unit", () => {
+    expect(parseVramMb("GTX 960 4GBVRAM")).toBe(4096);
+    expect(parseVramMb("4GB+ of VRAM")).toBe(4096);
+  });
+  it("skips shared memory in notes", () => {
+    const notes = "Additional Notes: Shared VRAM 8 GB; dedicated VRAM 2 GB";
+    expect(parseRequirementSet(notes)?.vramMb).toBe(2048);
+  });
   it("reads an explicit VRAM amount only", () => {
     expect(parseVramMb("GTX 960 with 4 GB VRAM")).toBe(4096);
     expect(parseVramMb("RX 580 (8GB of video memory)")).toBe(8192);

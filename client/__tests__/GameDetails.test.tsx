@@ -1255,6 +1255,7 @@ describe("GameDetails", () => {
         expect(client.getQueryData(["music", owned.id, "spotify"])).toBeDefined()
       );
       await client.refetchQueries({ queryKey: ["music", owned.id, "spotify"] });
+      expect(answers).toBe(2);
       expect(await screen.findByRole("button", { name: /retry/i })).toBeInTheDocument();
     });
   });

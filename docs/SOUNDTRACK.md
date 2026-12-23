@@ -42,6 +42,6 @@ You need:
   browsers only play protected audio on a secure page. `localhost` is refused.
 
 The refresh token is stored encrypted on the server. The browser receives short-lived access tokens,
-which Spotify's player needs, and loads that player from `sdk.scdn.co` only once you press play.
+which Spotify's player needs, and loads that player from `sdk.scdn.co` only when a game page shows Spotify tracks.
 Album art and links come from Spotify. **Disconnect** deletes the stored account. Spotify's developer
 terms apply to your app; among other things they forbid commercial use.

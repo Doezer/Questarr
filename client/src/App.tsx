@@ -256,7 +256,7 @@ function AppShell() {
                     <div className="flex flex-col flex-1 min-w-0">
                       <Header title={getPageTitle(location)} />
                       <SetupWizardPrompt />
-                      <main className="flex-1 overflow-hidden pb-[calc(4.5rem+env(safe-area-inset-bottom)+var(--soundtrack-dock-h,0px))] md:pb-[var(--soundtrack-dock-h,0px)]">
+                      <main className="flex-1 overflow-hidden pb-[calc(4.5rem+env(safe-area-inset-bottom)+var(--soundtrack-dock-h,0px)+var(--spotify-dock-h,0px))] md:pb-[calc(var(--soundtrack-dock-h,0px)+var(--spotify-dock-h,0px))]">
                         <AppContent />
                       </main>
                     </div>

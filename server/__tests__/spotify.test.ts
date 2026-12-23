@@ -181,6 +181,39 @@ describe("spotify routes", () => {
     await request(app).get("/api/spotify/token").expect(409);
   });
 
+  it("stays disconnected when the account is removed during a refresh", async () => {
+    await connect();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(safeFetch).mockImplementation(async (url, init) => {
+      await gate;
+      return fakeSpotify(String(url), init as { body?: unknown });
+    });
+    const refresh = request(app)
+      .get("/api/spotify/token")
+      .then((res) => res);
+    await vi.waitFor(() => expect(safeFetch).toHaveBeenCalledTimes(2));
+    await request(app).delete("/api/spotify").expect(200);
+    release();
+    expect((await refresh).status).toBe(409);
+    expect(config.get("music.spotify.user-1")).toBe("");
+    await request(app).get("/api/spotify/token").expect(409);
+  });
+
+  it("retries once with a fresh token when Spotify answers 401", async () => {
+    await connect();
+    await request(app).get("/api/spotify/token").expect(200);
+    let calls = 0;
+    vi.mocked(safeFetch).mockImplementation(async (url, init) => {
+      if (String(url).includes("/search?") && ++calls === 1) return reply({}, 401);
+      return fakeSpotify(String(url), init as { body?: unknown });
+    });
+    await request(app).get(`/api/games/${gameId}/spotify/albums`).expect(200);
+    expect(calls).toBe(2);
+    apiStatus = 401;
+    await request(app).get(`/api/games/${gameId}/spotify/albums`).expect(409);
+  });
+
   it("hides other users' games", async () => {
     vi.mocked(storage.getGame).mockResolvedValue({ id: gameId, userId: "someone" } as never);
     await request(app).get(`/api/games/${gameId}/spotify`).expect(404);

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Pause, Play } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
@@ -70,6 +70,12 @@ export default function SpotifySoundtrack({ gameId, gameTitle, data }: SpotifySo
         variant: "destructive",
       }),
   });
+
+  const { prepare } = player;
+  const playable = data.tracks.length > 0;
+  useEffect(() => {
+    if (playable) prepare();
+  }, [playable, prepare]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();

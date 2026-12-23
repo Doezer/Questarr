@@ -101,6 +101,38 @@ const pending = new Map<string, Pending>();
 const tokens = new Map<string, { value: string; expires: number }>();
 /** Spotify rotates PKCE refresh tokens, so two refreshes must never use the same one. */
 const refreshing = new Map<string, Promise<string>>();
+/** Bumped by a sign-in or a disconnect, so work started for the previous account is dropped. */
+const generations = new Map<string, number>();
+/** The latest sign-in or disconnect per user: an older sign-in that finishes late is dropped. */
+const attempts = new Map<string, number>();
+const writes = new Map<string, Promise<unknown>>();
+
+const generation = (userId: string) => generations.get(userId) ?? 0;
+
+function newAttempt(userId: string): number {
+  const next = (attempts.get(userId) ?? 0) + 1;
+  attempts.set(userId, next);
+  return next;
+}
+
+/** Forgets what belongs to the user's current account, ahead of replacing it. */
+function newGeneration(userId: string): number {
+  const next = generation(userId) + 1;
+  generations.set(userId, next);
+  refreshing.delete(userId);
+  tokens.delete(userId);
+  return next;
+}
+
+/** Account writes for one user run one at a time, in the order they were asked for. */
+function inTurn<T>(userId: string, task: () => Promise<T>): Promise<T> {
+  const result = (writes.get(userId) ?? Promise.resolve()).then(task);
+  writes.set(
+    userId,
+    result.catch(() => {})
+  );
+  return result;
+}
 
 /** Returns the Spotify page the user has to visit to allow their app. */
 export function beginLogin(userId: string, clientId: string, redirectUri: string): string {
@@ -165,6 +197,7 @@ export async function completeLogin(userId: string, state: string, code: string)
     throw new SpotifyError("This sign-in has expired. Start again from Settings.", 400);
   }
   pending.delete(state);
+  const attempt = newAttempt(userId);
   const token = await requestToken({
     grant_type: "authorization_code",
     client_id: login.clientId,
@@ -173,8 +206,12 @@ export async function completeLogin(userId: string, state: string, code: string)
     code_verifier: login.verifier,
   });
   if (!token.refresh_token) throw new SpotifyError("Spotify sent no refresh token");
-  await writeAccount(userId, { clientId: login.clientId, refreshToken: token.refresh_token });
-  remember(userId, token);
+  const refreshToken = token.refresh_token;
+  // Disconnected, or signed in again, meanwhile: this answer is out of date.
+  if (attempts.get(userId) !== attempt) throw new SpotifyError("Spotify is not connected", 409);
+  const mine = newGeneration(userId);
+  await inTurn(userId, () => writeAccount(userId, { clientId: login.clientId, refreshToken }));
+  if (generation(userId) === mine) remember(userId, token);
 }
 
 export async function accessToken(userId: string): Promise<string> {
@@ -182,6 +219,11 @@ export async function accessToken(userId: string): Promise<string> {
   if (cached && cached.expires > Date.now()) return cached.value;
   let running = refreshing.get(userId);
   if (!running) {
+    const mine = generation(userId);
+    const assertCurrent = () => {
+      // Disconnected or replaced while refreshing: do not bring the old account back.
+      if (generation(userId) !== mine) throw new SpotifyError("Spotify is not connected", 409);
+    };
     running = (async () => {
       const account = await readAccount(userId);
       if (!account) throw new SpotifyError("Spotify is not connected", 409);
@@ -190,16 +232,15 @@ export async function accessToken(userId: string): Promise<string> {
         client_id: account.clientId,
         refresh_token: account.refreshToken,
       });
-      // Disconnected while refreshing: do not bring the account back.
-      if (refreshing.get(userId) !== running) {
-        throw new SpotifyError("Spotify is not connected", 409);
-      }
-      if (token.refresh_token) {
+      await inTurn(userId, async () => {
+        assertCurrent();
+        if (!token.refresh_token) return;
         await writeAccount(userId, {
           clientId: account.clientId,
           refreshToken: token.refresh_token,
         });
-      }
+      });
+      assertCurrent();
       return remember(userId, token);
     })();
     refreshing.set(userId, running);
@@ -213,15 +254,15 @@ export async function accessToken(userId: string): Promise<string> {
 
 /** Forgets the account: tokens, client ID and any sign-in in progress. */
 export async function disconnect(userId: string): Promise<void> {
-  refreshing.delete(userId);
-  tokens.delete(userId);
+  newAttempt(userId);
+  newGeneration(userId);
   for (const [state, login] of pending) {
     if (login.userId === userId) pending.delete(state);
   }
-  await storage.setSystemConfig(accountKey(userId), "");
+  await inTurn(userId, () => storage.setSystemConfig(accountKey(userId), ""));
 }
 
-async function apiGet(userId: string, path: string): Promise<unknown> {
+async function apiGet(userId: string, path: string, retried = false): Promise<unknown> {
   const token = await accessToken(userId);
   let response: Response;
   try {
@@ -233,7 +274,12 @@ async function apiGet(userId: string, path: string): Promise<unknown> {
   } catch {
     throw new SpotifyError("Could not reach Spotify");
   }
-  if (response.status === 401) tokens.delete(userId);
+  if (response.status === 401) {
+    // Revoked or expired early: one more try with a fresh token.
+    tokens.delete(userId);
+    if (!retried) return apiGet(userId, path, true);
+    throw new SpotifyError("Spotify refused the sign-in. Connect your account again.", 409);
+  }
   if (response.status === 403) {
     throw new SpotifyError(
       "Spotify refused the request. The app owner needs Premium, and your account must be listed in the app's users."

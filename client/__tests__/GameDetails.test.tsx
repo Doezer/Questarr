@@ -1193,6 +1193,34 @@ describe("GameDetails", () => {
     });
   });
 
+  describe("soundtrack sources", () => {
+    const owned = { ...mockGame, status: "owned", libraryPath: null } as typeof mockGame;
+    const asked = (path: string) =>
+      (global.fetch as ReturnType<typeof vi.fn>).mock.calls.some(([url]) =>
+        String(url).endsWith(path)
+      );
+
+    it("asks Spotify once the music server has nothing", async () => {
+      (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(
+        makeFetchMock({ "/music": { configured: false, album: null, tracks: [] } })
+      );
+      renderComponent(owned);
+      await waitFor(() => expect(asked("/spotify")).toBe(true));
+    });
+
+    it("keeps the title from Spotify when the music server fails", async () => {
+      const routes = makeFetchMock();
+      (global.fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) =>
+        String(url).endsWith("/music")
+          ? Promise.resolve(new Response('{"error":"down"}', { status: 502 }))
+          : routes(url)
+      );
+      renderComponent(owned);
+      expect(await screen.findByText(/soundtrack from your music server/i)).toBeInTheDocument();
+      expect(asked("/spotify")).toBe(false);
+    });
+  });
+
   describe("page layout", () => {
     it("calls onClose from the Back button", () => {
       const onClose = vi.fn();

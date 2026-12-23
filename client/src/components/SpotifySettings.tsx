@@ -24,7 +24,7 @@ export function SpotifySettings() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const player = useSpotifyPlayer();
-  const { data } = useQuery<{ connected: boolean; clientId: string }>({
+  const { data, isPending, refetch } = useQuery<{ connected: boolean; clientId: string }>({
     queryKey: ["/api/spotify"],
   });
   const [clientId, setClientId] = useState("");
@@ -50,6 +50,8 @@ export function SpotifySettings() {
       player.close();
       queryClient.removeQueries({ queryKey: ["music"] });
       toast({ title: "Spotify disconnected" });
+      // Kept if the refetch fails, so the card does not go on saying "connected".
+      queryClient.setQueryData(["/api/spotify"], { connected: false, clientId: "" });
       await queryClient.invalidateQueries({ queryKey: ["/api/spotify"] });
     },
     onError: fail("Could not disconnect Spotify"),
@@ -79,7 +81,18 @@ export function SpotifySettings() {
           </li>
           <li>Questarr must be opened over HTTPS, or on 127.0.0.1.</li>
         </ul>
-        {data?.connected ? (
+        {!data ? (
+          isPending ? (
+            <p className="text-sm text-muted-foreground">Checking the connection…</p>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-destructive">Could not check the Spotify connection.</p>
+              <Button variant="outline" onClick={() => refetch()}>
+                Retry
+              </Button>
+            </div>
+          )
+        ) : data.connected ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm">Connected with client ID {data.clientId}.</p>
             <Button

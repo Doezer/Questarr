@@ -1121,7 +1121,10 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   });
   const fromServer = needsServer && serverSoundtrack?.configured ? serverSoundtrack : null;
   // Spotify comes last: only when neither the game folder nor the music server has the music.
-  const needsSpotify = needsServer && serverAsked && !serverSoundtrack?.tracks?.length;
+  // A server that failed to answer may well have it, so that does not count as "no music".
+  const serverUnavailable = needsServer && serverFailed && !serverSoundtrack;
+  const needsSpotify =
+    needsServer && serverAsked && !serverUnavailable && !serverSoundtrack?.tracks?.length;
   const {
     data: spotifyData,
     isError: spotifyFailed,
@@ -1139,7 +1142,6 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const fromSpotify = needsSpotify && spotifyData?.connected ? spotifyData : null;
   // Without a connected account the route answers normally, so an error means a real failure.
   const spotifyUnavailable = needsSpotify && spotifyFailed && !spotifyData;
-  const serverUnavailable = needsServer && serverFailed && !serverSoundtrack;
   const hasSoundtrack =
     soundtrackTracks.length > 0 ||
     fromServer !== null ||

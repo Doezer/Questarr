@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as queryClientLib from "@/lib/queryClient";
 import { SoundtrackPlayerProvider } from "@/lib/soundtrack-player";
-import { SpotifyPlayerProvider } from "@/lib/spotify-player";
+import { SpotifyPlayerProvider, useSpotifyPlayer } from "@/lib/spotify-player";
 import { SpotifySettings } from "@/components/SpotifySettings";
 import SpotifySoundtrack, { type SpotifySoundtrackData } from "@/components/SpotifySoundtrack";
 import SpotifyMiniPlayer from "@/components/SpotifyMiniPlayer";
@@ -70,12 +70,33 @@ afterEach(() => {
 describe("Spotify settings", () => {
   it("states the requirements and refuses a plain http address", async () => {
     wrap(<SpotifySettings />);
+    await screen.findByLabelText("Client ID");
     expect(screen.getByText("Spotify Premium")).toBeInTheDocument();
     expect(screen.getByText("your own Spotify developer app")).toBeInTheDocument();
     expect(screen.getByText("five users")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("HTTPS");
     fireEvent.change(screen.getByLabelText("Client ID"), { target: { value: "abc" } });
     expect(screen.getByRole("button", { name: "Connect Spotify" })).toBeDisabled();
+  });
+
+  it("offers a retry rather than the sign-in form when the status fails", async () => {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+          queryFn: async () => {
+            throw new Error("down");
+          },
+        },
+      },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <SpotifySettings />
+      </QueryClientProvider>
+    );
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Client ID")).not.toBeInTheDocument();
   });
 
   it("disconnects", async () => {
@@ -141,6 +162,43 @@ describe("Spotify playback", () => {
         expect.objectContaining({ description: "Playback needs Spotify Premium" })
       )
     );
+  });
+
+  it("gives up when no token can be had, and can be tried again", async () => {
+    api.mockRejectedValueOnce(new Error("no token")).mockResolvedValue(reply({ accessToken: "t" }));
+    sdkPlayer.connect.mockImplementationOnce(async () => {
+      (
+        window.Spotify!.Player as unknown as ReturnType<typeof vi.fn>
+      ).mock.calls[0]![0].getOAuthToken(() => {});
+      return true;
+    });
+    wrap(<SpotifySoundtrack gameId="g1" gameTitle="Hades" data={data} />);
+    fireEvent.click(screen.getByRole("button", { name: "Play on Spotify" }));
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(fetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Play on Spotify" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  });
+
+  it("does not start playback once the player was closed", async () => {
+    let answer: (value: Response) => void = () => {};
+    api.mockImplementation(() => new Promise<Response>((resolve) => (answer = resolve)));
+    const Closer = () => {
+      const { close } = useSpotifyPlayer();
+      return <button onClick={close}>stop</button>;
+    };
+    wrap(
+      <>
+        <Closer />
+        <SpotifySoundtrack gameId="g1" gameTitle="Hades" data={data} />
+      </>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Play on Spotify" }));
+    await waitFor(() => expect(api).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "stop" }));
+    await act(async () => answer(reply({ accessToken: "late" })));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
   });
 
   it("lets the user pick another album", async () => {

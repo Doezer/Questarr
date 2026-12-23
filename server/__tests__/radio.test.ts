@@ -166,8 +166,21 @@ describe("library radio", () => {
     const res = await request(app).get("/api/radio");
 
     expect(res.status).toBe(200);
-    expect(res.body.items).toHaveLength(1);
+    expect(res.body.items).toHaveLength(0);
     expect(res.body.incomplete).toBe(true);
     expect(provider.searchAlbums).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not follow up with a server that was replaced during a search", async () => {
+    useServer("Hades");
+    provider.searchAlbums.mockImplementation(async () => {
+      serverSettings.url = "http://other.test";
+      return [{ id: "al1", name: "Hades" }];
+    });
+
+    const res = await request(app).get("/api/radio");
+
+    expect(res.body).toEqual({ items: [], incomplete: true });
+    expect(provider.albumTracks).not.toHaveBeenCalled();
   });
 });

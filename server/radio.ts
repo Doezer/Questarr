@@ -75,12 +75,18 @@ async function serverLookup() {
     );
   };
 
+  /** Sends a request only while the server it is for is still the configured one. */
+  const ask = async <T>(request: () => Promise<T>): Promise<T> => {
+    if (!(await stillCurrent())) throw new Error("The music server changed");
+    return request();
+  };
+
   /** The remembered album's tracks, or else those of the album matching the title. */
   const albumTracks = async (game: Game) => {
     const chosen = await readChosenAlbum(game.id, settings);
     if (chosen) {
       try {
-        const tracks = await provider.albumTracks(chosen.id);
+        const tracks = await ask(() => provider.albumTracks(chosen.id));
         if (tracks.length > 0) return tracks;
       } catch (error) {
         // The album may be gone from the server, so look for it by title.
@@ -88,8 +94,8 @@ async function serverLookup() {
         routesLogger.warn({ error, gameId: game.id }, "Radio could not open a chosen album");
       }
     }
-    const match = matchAlbum(game.title, await provider.searchAlbums(game.title));
-    return match && match.id !== chosen?.id ? provider.albumTracks(match.id) : [];
+    const match = matchAlbum(game.title, await ask(() => provider.searchAlbums(game.title)));
+    return match && match.id !== chosen?.id ? ask(() => provider.albumTracks(match.id)) : [];
   };
 
   const lookup = async (game: Game): Promise<RadioItem[]> => {

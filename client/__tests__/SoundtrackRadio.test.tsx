@@ -61,4 +61,37 @@ describe("Soundtrack radio", () => {
       expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Nothing to play" }))
     );
   });
+
+  const endTrack = () => fireEvent.ended(document.querySelector("audio") as HTMLAudioElement);
+
+  it("plays a batch that arrives after the last track ended", async () => {
+    let deliver: (res: Response) => void = () => {};
+    api
+      .mockResolvedValueOnce(reply([item(1)]))
+      .mockReturnValueOnce(new Promise<Response>((resolve) => (deliver = resolve)));
+    start();
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+    endTrack();
+    deliver(reply([item(2)]));
+    expect(await screen.findByText("Track 2")).toBeInTheDocument();
+  });
+
+  it("retries a failed top-up once the queue has run out", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      api
+        .mockResolvedValueOnce(reply([item(1)]))
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValueOnce(reply([item(2)]));
+      start();
+      await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+      endTrack();
+      await waitFor(() => expect(api).toHaveBeenCalledTimes(3));
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await screen.findByText("Track 2")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

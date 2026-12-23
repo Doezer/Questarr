@@ -43,6 +43,17 @@ export function soundtrackStreamUrl(
   return withBasePath(`/api/games/${gameId}/${base}/tracks/${trackId}/stream${query}`);
 }
 
+interface RadioStation {
+  more: () => Promise<QueueItem[]>;
+  loading: boolean;
+  /** The queue ran out, so the next batch should start playing on arrival. */
+  waiting: boolean;
+  failures: number;
+}
+
+const RADIO_RETRIES = 3;
+const RADIO_RETRY_MS = 5000;
+
 interface SoundtrackPlayerValue {
   queue: QueueItem[];
   index: number;
@@ -93,7 +104,9 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
   const [playRequest, setPlayRequest] = useState(0);
   const [radio, setRadio] = useState(false);
   /** The radio in progress; replaced or cleared, it makes a pending batch stale. */
-  const radioRef = useRef<{ more: () => Promise<QueueItem[]>; loading: boolean } | null>(null);
+  const radioRef = useRef<RadioStation | null>(null);
+  // Bumped to ask for the next batch again after the queue has run out.
+  const [topUpRequest, setTopUpRequest] = useState(0);
 
   const current = queue[index] ?? null;
 
@@ -201,7 +214,7 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
   const playRadio = useCallback(
     (items: QueueItem[], more: () => Promise<QueueItem[]>) => {
       if (items.length === 0) return;
-      radioRef.current = { more, loading: false };
+      radioRef.current = { more, loading: false, waiting: false, failures: 0 };
       setRadio(true);
       start(items, 0);
     },
@@ -217,14 +230,25 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
       (items) => {
         if (radioRef.current !== station) return;
         station.loading = false;
-        if (items.length > 0) setQueue((q) => [...q, ...items]);
+        station.failures = 0;
+        if (items.length === 0) return;
+        setQueue((q) => [...q, ...items]);
+        // The last track ended while this batch was on its way, so start on it now.
+        if (station.waiting) setIndex((i) => i + 1);
+        station.waiting = false;
       },
       () => {
-        // Tried again at the next track; what is queued keeps playing.
-        if (radioRef.current === station) station.loading = false;
+        if (radioRef.current !== station) return;
+        station.loading = false;
+        // While tracks are queued, the next one asks again. With none left, retry from here.
+        if (!station.waiting || station.failures >= RADIO_RETRIES) return;
+        station.failures += 1;
+        setTimeout(() => {
+          if (radioRef.current === station && station.waiting) setTopUpRequest((n) => n + 1);
+        }, RADIO_RETRY_MS);
       }
     );
-  }, [index, queue.length]);
+  }, [index, queue.length, topUpRequest]);
 
   const toggle = useCallback(() => {
     const audio = audioRef.current;
@@ -258,9 +282,18 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
     setDuration(0);
   }, []);
 
+  /** Also used for a broken file, which should not stall the queue. */
   const handleEnded = useCallback(() => {
-    if (index + 1 < queue.length) setIndex(index + 1);
-    else setPlaying(false);
+    if (index + 1 < queue.length) {
+      setIndex(index + 1);
+      return;
+    }
+    setPlaying(false);
+    const station = radioRef.current;
+    if (!station) return;
+    station.waiting = true;
+    station.failures = 0;
+    setTopUpRequest((n) => n + 1);
   }, [index, queue.length]);
 
   const value = useMemo<SoundtrackPlayerValue>(
@@ -308,16 +341,16 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
       <audio
         ref={audioRef}
         preload="metadata"
-        onPlay={() => setPlaying(true)}
+        onPlay={() => {
+          // Something is playing again, so a late batch only joins the queue.
+          if (radioRef.current) radioRef.current.waiting = false;
+          setPlaying(true);
+        }}
         onPause={() => setPlaying(false)}
         onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
         onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
         onEnded={handleEnded}
-        onError={() => {
-          // A broken file should not stall the queue.
-          if (index + 1 < queue.length) setIndex(index + 1);
-          else setPlaying(false);
-        }}
+        onError={handleEnded}
       >
         <track kind="captions" />
       </audio>

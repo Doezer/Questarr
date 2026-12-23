@@ -52,7 +52,7 @@ async function localTracks(game: Game, userId: string): Promise<SoundtrackTrack[
 /** Looks games up on the music server, giving up for the batch at the first failure. */
 async function serverLookup(): Promise<(game: Game) => Promise<RadioItem[]>> {
   const settings = await readMusicServerSettings();
-  if (!isConfigured(settings)) return async () => [];
+  if (!isConfigured(settings)) return () => Promise.resolve([]);
   const provider = createMusicProvider(settings);
   let left = MAX_SERVER_LOOKUPS;
   return async (game) => {

@@ -233,6 +233,7 @@ export function SpotifyPlayerProvider({ children }: Readonly<{ children: ReactNo
         const pendingDevice = device();
         void playerRef.current?.activateElement?.();
         const id = await pendingDevice;
+        if (stale()) return;
         const token = await fetchToken();
         if (stale()) return;
         const res = await fetch(

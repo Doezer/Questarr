@@ -1123,8 +1123,14 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   // Spotify comes last: only when neither the game folder nor the music server has the music.
   // A server that failed to answer may well have it, so that does not count as "no music".
   const serverUnavailable = needsServer && serverFailed && !serverSoundtrack;
+  // Likewise for a game folder that could not be read.
+  const folderUnread = !!game.libraryPath && !soundtrackData;
   const needsSpotify =
-    needsServer && serverAsked && !serverUnavailable && !serverSoundtrack?.tracks?.length;
+    needsServer &&
+    serverAsked &&
+    !serverUnavailable &&
+    !folderUnread &&
+    !serverSoundtrack?.tracks?.length;
   const {
     data: spotifyData,
     isError: spotifyFailed,

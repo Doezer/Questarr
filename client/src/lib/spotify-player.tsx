@@ -58,14 +58,21 @@ let sdk: Promise<void> | null = null;
 function loadSdk(): Promise<void> {
   if (window.Spotify) return Promise.resolve();
   sdk ??= new Promise<void>((resolve, reject) => {
-    window.onSpotifyWebPlaybackSDKReady = () => resolve();
     const script = document.createElement("script");
-    script.src = SDK_URL;
-    script.onerror = () => {
+    const giveUp = () => {
+      clearTimeout(timer);
       sdk = null;
       script.remove();
       reject(new Error("Could not load Spotify's player"));
     };
+    // A script that loads but never calls back would otherwise be waited for for good.
+    const timer = setTimeout(giveUp, READY_TIMEOUT_MS);
+    window.onSpotifyWebPlaybackSDKReady = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    script.src = SDK_URL;
+    script.onerror = giveUp;
     document.body.appendChild(script);
   });
   return sdk;
@@ -195,10 +202,16 @@ export function SpotifyPlayerProvider({ children }: Readonly<{ children: ReactNo
             image: track.album.images[0]?.url ?? null,
           });
         });
-        const onError = ({ message }: { message: string }) => refuse(message);
+        const onError = ({ message }: { message: string }) => {
+          refuse(message);
+          // Once the device exists nothing is waiting on the promise, so say it here.
+          if (ready && playerRef.current === player) fail(message);
+        };
         player.addListener("initialization_error", onError);
         player.addListener("authentication_error", onError);
-        player.addListener("account_error", () => refuse("Playback needs Spotify Premium"));
+        player.addListener("account_error", () =>
+          onError({ message: "Playback needs Spotify Premium" })
+        );
         player.connect().then(
           (ok) => {
             if (!ok) refuse("Could not connect to Spotify");

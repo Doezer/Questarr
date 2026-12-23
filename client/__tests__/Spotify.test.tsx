@@ -215,6 +215,15 @@ describe("Spotify playback", () => {
     await waitFor(() => expect(all).toBeEnabled());
   });
 
+  it("reports an error Spotify sends after the device is ready", async () => {
+    api.mockResolvedValue(reply({ accessToken: "tok" }));
+    wrap(<SpotifySoundtrack gameId="g1" gameTitle="Hades" data={data} />);
+    fireEvent.click(screen.getByRole("button", { name: "Play on Spotify" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    act(() => listeners.get("authentication_error")?.({ message: "Signed out" }));
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: "Signed out" }));
+  });
+
   it("lets the user pick another album", async () => {
     const other = { id: "al2", name: "Other", artist: "D", trackCount: 3, image: null };
     api.mockImplementation(async (method) =>

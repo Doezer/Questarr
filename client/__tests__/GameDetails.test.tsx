@@ -1208,6 +1208,18 @@ describe("GameDetails", () => {
       await waitFor(() => expect(asked("/spotify")).toBe(true));
     });
 
+    it("keeps the title from Spotify when the game folder cannot be read", async () => {
+      const routes = makeFetchMock({ "/music": { configured: false, album: null, tracks: [] } });
+      (global.fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) =>
+        String(url).endsWith("/soundtrack")
+          ? Promise.resolve(new Response('{"error":"unreadable"}', { status: 500 }))
+          : routes(url)
+      );
+      renderComponent({ ...owned, libraryPath: "/games/x" });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(asked("/spotify")).toBe(false);
+    });
+
     it("keeps the title from Spotify when the music server fails", async () => {
       const routes = makeFetchMock();
       (global.fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) =>

@@ -79,6 +79,8 @@ const UNIT_TO_MB: Record<string, number> = { kb: 1 / 1024, mb: 1, gb: 1024, tb: 
 
 /** A number followed by a size unit; the number may not start inside a longer numeric token. */
 const AMOUNT_RE = /(?<![\d.,])(\d[\d.,]*)\s*(tb|gb|mb|kb)\b/gi;
+/** Same amount without the unit boundary, so "4GBVRAM" still reads as 4 GB of VRAM. */
+const VRAM_AMOUNT_RE = /(?<![\d.,])(\d[\d.,]*)\s*(gb|mb)/gi;
 const THOUSANDS_RE = /^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/;
 const PLAIN_NUMBER_RE = /^\d+(?:[.,]\d+)?$/;
 const VRAM_SUFFIX_RE = /^\s*(?:of\s+)?(?:dedicated\s+)?(?:vram|video\s+memory)/i;
@@ -109,7 +111,7 @@ export function parseSizeMb(text: string): number | null {
 
 /** Dedicated memory mentioned next to a graphics card ("8 GB VRAM", "with 4GB of video memory"). */
 export function parseVramMb(text: string): number | null {
-  for (const match of text.matchAll(AMOUNT_RE)) {
+  for (const match of text.matchAll(VRAM_AMOUNT_RE)) {
     const unit = match[2]?.toLowerCase();
     if (!match[1] || (unit !== "gb" && unit !== "mb")) continue;
     if (VRAM_SUFFIX_RE.test(text.slice(match.index + match[0].length))) {

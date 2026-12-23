@@ -46,8 +46,8 @@ export function decodeTrackId(id: string): string | null {
 export function titleFromFileName(fileName: string): string {
   const base = fileName.slice(0, fileName.length - path.extname(fileName).length);
   const cleaned = base
-    .replace(/^\s*disc\s*\d+[-_. ]+(?=\d{1,3}[\s\-_.)])/i, "")
-    .replace(/^\s*\d{1,3}[\s\-_.)]+/, "")
+    .replace(/^\s*disc\s*\d+[\s\-_.]+(?=\d{1,3}[\s\-_.)])/i, "")
+    .replace(/^\s*\d{1,3}(?:[-_.)]+\s*|\s+(?:[-_.)]+\s*)?)/, "")
     .replace(/_/g, " ")
     .trim();
   return cleaned || base;

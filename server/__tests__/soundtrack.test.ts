@@ -217,3 +217,12 @@ describe("soundtrack routes", () => {
     expect(stream.status).toBe(404);
   });
 });
+
+describe("titleFromFileName separators", () => {
+  it("keeps punctuation that belongs to the title and handles odd whitespace", async () => {
+    const { titleFromFileName } = await import("../soundtrack");
+    expect(titleFromFileName("01 - .hack.mp3")).toBe(".hack");
+    expect(titleFromFileName("01 - ...And Justice for All.mp3")).toBe("...And Justice for All");
+    expect(titleFromFileName("Disc 1\u00a0- 02 Song.mp3")).toBe("Song");
+  });
+});

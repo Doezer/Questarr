@@ -56,6 +56,10 @@ describe("parseSizeMb", () => {
 });
 
 describe("parseVramMb", () => {
+  it("reads a VRAM label without a separating space", () => {
+    expect(parseVramMb("GTX 960 with 4GBVRAM")).toBe(4096);
+  });
+
   it("reads an explicit VRAM amount only", () => {
     expect(parseVramMb("GTX 960 with 4 GB VRAM")).toBe(4096);
     expect(parseVramMb("RX 580 (8GB of video memory)")).toBe(8192);

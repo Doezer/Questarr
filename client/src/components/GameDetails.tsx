@@ -1092,6 +1092,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     isFetched: localScanned,
     isError: localFailed,
     isFetching: localFetching,
+    refetch: retryLocal,
   } = useQuery<{
     tracks: SoundtrackTrack[];
   }>({
@@ -1158,6 +1159,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const spotifyUnavailable = needsSpotify && spotifyFailed && !spotifyData;
   const hasSoundtrack =
     soundtrackTracks.length > 0 ||
+    localFailed ||
     fromServer !== null ||
     serverUnavailable ||
     fromSpotify !== null ||
@@ -1915,6 +1917,16 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                 icon={<Music className="h-5 w-5" />}
                 count={soundtrackCount}
               >
+                {localFailed && !soundtrackData && (
+                  <div role="alert" className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm text-muted-foreground">
+                      Could not read the soundtrack in the game folder.
+                    </p>
+                    <Button variant="outline" size="sm" onClick={() => retryLocal()}>
+                      Retry
+                    </Button>
+                  </div>
+                )}
                 {serverUnavailable ? (
                   <div role="alert" className="flex flex-wrap items-center gap-2">
                     <p className="text-sm text-muted-foreground">

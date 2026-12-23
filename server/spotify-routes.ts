@@ -101,6 +101,8 @@ router.get("/api/games/:id/spotify", ...gameRoute, async (req: Request, res: Res
     const game = await requireGame(req, res);
     if (!game) return;
     const user = userId(req);
+    // One sign-in for the whole lookup: a later one is not sent this game's title by it.
+    const owner = spotify.currentConnection(user);
     if ((await spotify.connectedClientId(user)) === null) {
       return res.json({ connected: false, album: null, tracks: [] });
     }
@@ -108,7 +110,7 @@ router.get("/api/games/:id/spotify", ...gameRoute, async (req: Request, res: Res
     let tracks: spotify.SpotifyTrack[] = [];
     if (album) {
       try {
-        tracks = await spotify.albumTracks(user, album.id);
+        tracks = await spotify.albumTracks(user, album.id, owner);
       } catch (error) {
         // Withdrawn from Spotify: match again.
         if (!(error instanceof spotify.SpotifyError && error.status === 404)) throw error;
@@ -116,10 +118,10 @@ router.get("/api/games/:id/spotify", ...gameRoute, async (req: Request, res: Res
       }
     }
     if (!album) {
-      const found = await spotify.searchAlbums(user, `${game.title} soundtrack`);
+      const found = await spotify.searchAlbums(user, `${game.title} soundtrack`, owner);
       const match = matchAlbum(game.title, found);
       album = found.find((a) => a.id === match?.id) ?? null;
-      tracks = album ? await spotify.albumTracks(user, album.id) : [];
+      tracks = album ? await spotify.albumTracks(user, album.id, owner) : [];
     }
     return res.json({ connected: true, album, tracks });
   } catch (error) {

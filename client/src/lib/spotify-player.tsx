@@ -133,6 +133,8 @@ export function SpotifyPlayerProvider({ children }: Readonly<{ children: ReactNo
   /** Bumped by `close`, so work started before it is dropped. */
   const sessionRef = useRef(0);
   const playRef = useRef(0);
+  /** Playback requests go out one at a time, so the last click is the one Spotify applies. */
+  const sendRef = useRef<Promise<unknown>>(Promise.resolve());
   const [current, setCurrent] = useState<SpotifyNowPlaying | null>(null);
   const [playing, setPlaying] = useState(false);
   const [ready, setReady] = useState(() => !!window.Spotify);
@@ -271,17 +273,23 @@ export function SpotifyPlayerProvider({ children }: Readonly<{ children: ReactNo
         if (stale()) return;
         const token = await fetchToken();
         if (stale()) return;
-        const res = await fetch(
-          `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(id)}`,
-          {
-            method: "PUT",
-            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-            body: JSON.stringify({
-              uris: trackIds.map((trackId) => `spotify:track:${trackId}`),
-              offset: { position: startIndex },
-            }),
-          }
-        );
+        const send = sendRef.current.then(() => {
+          if (stale()) return null;
+          return fetch(
+            `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(id)}`,
+            {
+              method: "PUT",
+              headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+              body: JSON.stringify({
+                uris: trackIds.map((trackId) => `spotify:track:${trackId}`),
+                offset: { position: startIndex },
+              }),
+            }
+          );
+        });
+        sendRef.current = send.catch(() => undefined);
+        const res = await send;
+        if (!res || stale()) return;
         if (!res.ok) throw new Error(`Spotify answered ${res.status}`);
       } catch (error) {
         if (stale()) return;

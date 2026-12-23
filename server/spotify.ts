@@ -264,6 +264,11 @@ export async function disconnect(userId: string): Promise<void> {
   await inTurn(userId, () => storage.setSystemConfig(accountKey(userId), ""));
 }
 
+/** Identifies the current sign-in, for work that spans several calls. */
+export function currentConnection(userId: string): number {
+  return generation(userId);
+}
+
 /** `owner` pins the call to the account it started under: a later sign-in is not borrowed. */
 async function apiGet(
   userId: string,
@@ -320,9 +325,13 @@ const artistNames = (artists: { name?: string }[] | undefined) =>
     .filter(Boolean)
     .join(", ");
 
-export async function searchAlbums(userId: string, query: string): Promise<SpotifyAlbum[]> {
+export async function searchAlbums(
+  userId: string,
+  query: string,
+  owner = generation(userId)
+): Promise<SpotifyAlbum[]> {
   const params = new URLSearchParams({ q: query, type: "album", limit: String(SEARCH_LIMIT) });
-  const body = (await apiGet(userId, `/search?${params.toString()}`)) as {
+  const body = (await apiGet(userId, `/search?${params.toString()}`, owner)) as {
     albums?: { items?: (ApiAlbum | null)[] };
   };
   return (body.albums?.items ?? [])
@@ -344,9 +353,12 @@ interface ApiTrack {
   duration_ms?: number;
 }
 
-export async function albumTracks(userId: string, albumId: string): Promise<SpotifyTrack[]> {
+export async function albumTracks(
+  userId: string,
+  albumId: string,
+  owner = generation(userId)
+): Promise<SpotifyTrack[]> {
   const tracks: SpotifyTrack[] = [];
-  const owner = generation(userId);
   // Four pages of 50 cover any soundtrack worth listing.
   for (let offset = 0; offset < 200; offset += 50) {
     const body = (await apiGet(

@@ -1218,6 +1218,7 @@ describe("GameDetails", () => {
       renderComponent({ ...owned, libraryPath: "/games/x" });
       await new Promise((resolve) => setTimeout(resolve, 200));
       expect(asked("/spotify")).toBe(false);
+      expect(screen.getByText("Could not read the soundtrack in the game folder.")).toBeVisible();
     });
 
     it("keeps the title from Spotify when the music server fails", async () => {

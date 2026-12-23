@@ -1206,6 +1206,7 @@ describe("GameDetails", () => {
       );
       renderComponent(owned);
       await waitFor(() => expect(asked("/spotify")).toBe(true));
+      expect(await screen.findByText(/paste a youtube/i)).toBeInTheDocument();
     });
 
     it("keeps the title from Spotify when the game folder cannot be read", async () => {
@@ -1218,6 +1219,7 @@ describe("GameDetails", () => {
       renderComponent({ ...owned, libraryPath: "/games/x" });
       await new Promise((resolve) => setTimeout(resolve, 200));
       expect(asked("/spotify")).toBe(false);
+      expect(screen.queryByText(/paste a youtube/i)).not.toBeInTheDocument();
       expect(screen.getByText("Could not read the soundtrack in the game folder.")).toBeVisible();
     });
 
@@ -1231,6 +1233,7 @@ describe("GameDetails", () => {
       renderComponent(owned);
       expect(await screen.findByText(/soundtrack from your music server/i)).toBeInTheDocument();
       expect(asked("/spotify")).toBe(false);
+      expect(screen.queryByText(/paste a youtube/i)).not.toBeInTheDocument();
     });
 
     it("keeps the album picker, and Spotify out, when the chosen album cannot be loaded", async () => {
@@ -1245,6 +1248,7 @@ describe("GameDetails", () => {
       ).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Choose album" })).toBeInTheDocument();
       expect(asked("/spotify")).toBe(false);
+      expect(screen.queryByText(/paste a youtube/i)).not.toBeInTheDocument();
     });
 
     it("says so when Spotify fails after it last answered that nothing is connected", async () => {

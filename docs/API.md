@@ -303,6 +303,14 @@ See [SOUNDTRACK.md](SOUNDTRACK.md). Game routes answer 404 for a game that is no
 | GET    | `/api/games/:id/spotify/albums?q=` | JWT                              | Album search                                                          |
 | PUT    | `/api/games/:id/spotify/album`     | JWT                              | `{ album }` to remember a choice                                      |
 
+### YouTube link
+
+| Method | Path                     | Auth                             | Description                                                       |
+| ------ | ------------------------ | -------------------------------- | ----------------------------------------------------------------- |
+| GET    | `/api/games/:id/youtube` | JWT                              | `{ link }`: `{ videoId?, playlistId? }` or `null`                 |
+| PUT    | `/api/games/:id/youtube` | JWT + `sensitiveEndpointLimiter` | Body `{ url }`; 400 unless it is a YouTube video or playlist link |
+| DELETE | `/api/games/:id/youtube` | JWT + `sensitiveEndpointLimiter` | Forgets the link                                                  |
+
 ## Indexers
 
 | Method | Path                              | Auth Required                                                                                                                                                                | Request Body                                                                                                                                                                                                                                                                          | Response                                                                                                     |

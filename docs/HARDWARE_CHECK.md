@@ -22,7 +22,12 @@ fetches them in the background; **Check requirements** on a game's page fetches 
 | Meets minimum     | Meets the minimum spec                                       |
 | Below minimum     | A part is under the minimum spec                             |
 | Not enough space  | Only the free disk space is too small                        |
-| Can't tell        | A processor or graphics card could not be matched            |
+| Can't tell        | Something needed for the comparison is missing               |
+
+**Can't tell** appears when a processor or graphics card can't be matched (in your profile or in the
+requirements), when the profile has no memory amount for a game that asks for one, when the
+requirements name no processor, graphics card or memory, or when a Steam Deck profile meets a game
+that has no Deck rating.
 
 A Steam Deck profile uses Valve's own Deck rating (Verified, Playable, Unsupported) when there is one.
 

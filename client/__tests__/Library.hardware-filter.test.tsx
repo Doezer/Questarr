@@ -3,9 +3,10 @@ import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import Library from "@/components/Library";
+import type { Game } from "@shared/schema";
 import { createTestQueryClient, getRequestUrl } from "./test-utils";
 
 vi.mock("@/hooks/use-toast", () => ({
@@ -37,15 +38,21 @@ vi.mock("@/hooks/use-local-storage-state", () => ({
 }));
 
 vi.mock("@/components/GameFilterPills", () => ({ default: () => <div /> }));
-vi.mock("@/components/GameGrid", () => ({
-  default: ({ games }: { games: { title: string }[] }) => (
-    <ul>
-      {games.map((game) => (
-        <li key={game.title}>{game.title}</li>
-      ))}
-    </ul>
-  ),
-}));
+vi.mock("@/components/GameGrid", async () => {
+  const { HardwareCardBadge } = await import("@/components/HardwareCheck");
+  return {
+    default: ({ games }: { games: Game[] }) => (
+      <ul>
+        {games.map((game) => (
+          <li key={game.title}>
+            {game.title}
+            <HardwareCardBadge game={game} />
+          </li>
+        ))}
+      </ul>
+    ),
+  };
+});
 vi.mock("@/components/AddGameModal", () => ({ default: () => null }));
 vi.mock("@/components/PendingImportsCard", () => ({ default: () => null }));
 
@@ -103,12 +110,13 @@ const PROFILES = [
 ];
 
 async function renderLibrary(profiles: unknown[]) {
-  globalThis.fetch = vi.fn(async (url: RequestInfo | URL) => {
+  const fetchStub = vi.fn(async (url: RequestInfo | URL) => {
     const u = getRequestUrl(url);
     const body = u.includes("/api/games") ? GAMES : u.includes("/api/settings") ? {} : [];
     const json = u.includes("/api/hardware-profiles") ? profiles : body;
     return { ok: true, json: async () => json } as Response;
-  }) as typeof fetch;
+  });
+  vi.stubGlobal("fetch", fetchStub);
   render(
     <QueryClientProvider client={createTestQueryClient()}>
       <Library />
@@ -119,6 +127,8 @@ async function renderLibrary(profiles: unknown[]) {
 }
 
 describe("Library hardware filter", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it("hides games the selected profile cannot run, and follows the profile picked", async () => {
     await renderLibrary(PROFILES);
 
@@ -126,9 +136,11 @@ describe("Library hardware filter", () => {
     await waitFor(() => expect(screen.queryByText("Too heavy")).not.toBeInTheDocument());
     expect(screen.getByText("Runs fine")).toBeInTheDocument();
     expect(screen.getByText("Should run on Laptop")).toBeInTheDocument();
+    expect(screen.getByTitle("Laptop: Meets minimum (estimate)")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Workstation" }));
     expect(await screen.findByText("Too heavy")).toBeInTheDocument();
+    expect(screen.getAllByTitle("Workstation: Meets minimum (estimate)")).toHaveLength(2);
   });
 
   it("offers no hardware filter or sort without a profile", async () => {

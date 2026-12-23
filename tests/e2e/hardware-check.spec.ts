@@ -21,6 +21,12 @@ const game = (title: string, ramMb: number) => ({
 
 test("filters the library by what a hardware profile can run", async ({ page }) => {
   await page.goto("/");
+  // Creating a default profile clears the flag elsewhere, so remember who had it.
+  const existing = (await (await page.request.get("/api/hardware-profiles")).json()) as {
+    id: string;
+    isDefaultFilter: boolean;
+  }[];
+  const previousDefault = existing.find((p) => p.isDefaultFilter);
   const created = await apiSend(page, "POST", "/api/hardware-profiles", {
     name: `${PROFILE_NAME} ${uniqueId()}`,
     ramMb: 16384,
@@ -45,5 +51,10 @@ test("filters the library by what a hardware profile can run", async ({ page }) 
     await expect(page.getByText("E2E Light Game").first()).toBeVisible();
   } finally {
     await apiSend(page, "DELETE", `/api/hardware-profiles/${profile.id}`);
+    if (previousDefault) {
+      await apiSend(page, "PATCH", `/api/hardware-profiles/${previousDefault.id}`, {
+        isDefaultFilter: true,
+      });
+    }
   }
 });

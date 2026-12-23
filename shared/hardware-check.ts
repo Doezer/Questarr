@@ -57,17 +57,25 @@ function requiredScore(
   extract: (text: string) => string[],
   table: Record<string, number>
 ): number | null {
-  const found = extract(text ?? "").flatMap((model) => table[model] ?? []);
+  const found = extract(offered(text)).flatMap((model) => table[model] ?? []);
   return found.length ? Math.min(...found) : null;
 }
 
 // Device families the extractors can't read, so an alternative from one of them is never ruled out.
 const UNREAD_FAMILY_RE =
-  /\b(?:iris|uhd|hd\s+graphics|phenom|athlon|pentium|celeron|xeon|threadripper|quadro|firepro|core\s*2|arc\s+pro|a(?:4|6|8|9|10|12)[\s-]\d{4}[a-z]?)\b|\bvega\b(?![\s-]?(?:56|64)\b)/i;
+  /\b(?:iris|uhd|hd\s+graphics|phenom|athlon|pentium|celeron|xeon|threadripper|quadro|firepro|core\s*2|arc\s+pro|a(?:4|6|8|9|10|12)[\s-]\d{4}[a-z]?)\b|(?<!\brx[\s-]?)\bvega\b|\bvega\b(?![\s-]?(?:56|64)\b)/i;
 
 // "Intel HD Graphics not supported" rules a family out, so it is no alternative.
-const EXCLUSION_RE =
-  /(?:(?!\bor\b)[^,;.()/|])*\b(?:not\s+(?:\w+\s+)?(?:supported|compatible)|unsupported)\b/gi;
+const EXCLUSION_RE = /\b(?:not\s+(?:\w+\s+)?(?:supported|compatible)|unsupported)\b/i;
+
+/** The text without trademark signs and without the clauses that rule a device out. */
+function offered(text: string | null | undefined): string {
+  return (text ?? "")
+    .replace(/\((?:r|tm)\)|[®™]/gi, "")
+    .split(/(\bor\b|[,;.()/|])/i)
+    .filter((clause) => !EXCLUSION_RE.test(clause))
+    .join("");
+}
 
 /** Whether a text names a model the table lacks, which therefore can't be ruled out. */
 function namesUnlisted(
@@ -75,11 +83,8 @@ function namesUnlisted(
   extract: (text: string) => string[],
   table: Record<string, number>
 ): boolean {
-  return (
-    UNREAD_FAMILY_RE.test(
-      (text ?? "").replace(/\((?:r|tm)\)|[®™]/gi, "").replace(EXCLUSION_RE, "")
-    ) || extract(text ?? "").some((model) => !(model in table))
-  );
+  const named = offered(text);
+  return UNREAD_FAMILY_RE.test(named) || extract(named).some((model) => !(model in table));
 }
 
 function deviceScore(

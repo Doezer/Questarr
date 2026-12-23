@@ -122,6 +122,8 @@ describe("checkHardware", () => {
     expect(level("Processor", "Intel Core i7-8700K or AMD A10-7850K with Radeon R7")).toBe(
       "unknown"
     );
+    expect(level("Graphics", "GTX 970 or Radeon Vega 56")).toBe("unknown");
+    expect(level("Graphics", "GTX 970 (Radeon HD 7870 not supported)")).toBe("below");
     expect(level("Graphics", "GTX 970 or AMD equivalent")).toBe("below");
     expect(level("Graphics", "NVIDIA GTX 970 or AMD card, driver 450, 1024x768")).toBe("below");
     expect(level("Graphics", "GTX 970 or AMD card with 4096 MB, DirectX 11")).toBe("below");

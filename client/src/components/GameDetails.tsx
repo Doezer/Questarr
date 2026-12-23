@@ -91,6 +91,7 @@ import { NexusModsIcon } from "./NexusModsIcon";
 import GameAchievements from "./GameAchievements";
 import GameJournalTab from "./GameJournalTab";
 import GameSoundtrack from "./GameSoundtrack";
+import ServerSoundtrack, { type ServerSoundtrackData } from "./ServerSoundtrack";
 import type { SoundtrackTrack } from "@/lib/soundtrack-player";
 import GamePlaytime from "./GamePlaytime";
 import { Library } from "lucide-react";
@@ -1085,7 +1086,9 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const { data: franchiseGroups } = useGameFranchise(game.igdbId);
   const franchiseCount = franchiseGroups?.reduce((n, g) => n + g.games.length, 0) ?? 0;
 
-  const { data: soundtrackData } = useQuery<{ tracks: SoundtrackTrack[] }>({
+  const { data: soundtrackData, isFetched: localScanned } = useQuery<{
+    tracks: SoundtrackTrack[];
+  }>({
     queryKey: [`/api/games/${game.id}/soundtrack`, game.libraryPath ?? null],
     // Only once the game has a folder; the key includes it so a later scan triggers a refetch.
     queryFn: async () => {
@@ -1097,6 +1100,28 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   });
   const soundtrackTracks = soundtrackData?.tracks ?? [];
 
+  // The music server is only asked when the game folder has no soundtrack of its own.
+  const needsServer =
+    isLibraryGame && (!game.libraryPath || (localScanned && soundtrackTracks.length === 0));
+  const {
+    data: serverSoundtrack,
+    isError: serverFailed,
+    refetch: retryServer,
+  } = useQuery<ServerSoundtrackData>({
+    queryKey: ["music", game.id],
+    queryFn: async () => {
+      const res = await apiRequest("GET", `/api/games/${game.id}/music`);
+      return res.json();
+    },
+    enabled: needsServer,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const fromServer = needsServer && serverSoundtrack?.configured ? serverSoundtrack : null;
+  const serverUnavailable = needsServer && serverFailed && !serverSoundtrack;
+  const hasSoundtrack = soundtrackTracks.length > 0 || fromServer !== null || serverUnavailable;
+  const soundtrackCount = soundtrackTracks.length || fromServer?.tracks.length || 0;
+
   const navItems: SectionNavItem[] = [
     { id: "overview", label: "Overview" },
     ...(isLibraryGame
@@ -1105,9 +1130,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     ...(isLibraryGame ? [{ id: "playtime", label: "Playtime" }] : []),
     ...(hasAchievements ? [{ id: "achievements", label: "Achievements" }] : []),
     ...(isLibraryGame ? [{ id: "journal", label: "Journal" }] : []),
-    ...(soundtrackTracks.length > 0
-      ? [{ id: "soundtrack", label: "Soundtrack", count: soundtrackTracks.length }]
-      : []),
+    ...(hasSoundtrack ? [{ id: "soundtrack", label: "Soundtrack", count: soundtrackCount }] : []),
     {
       id: "media",
       label: "Media",
@@ -1842,19 +1865,38 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
             )}
 
             {/* ── Soundtrack ── */}
-            {soundtrackTracks.length > 0 && (
+            {hasSoundtrack && (
               <Section
                 id="soundtrack"
                 title="Soundtrack"
                 icon={<Music className="h-5 w-5" />}
-                count={soundtrackTracks.length}
+                count={soundtrackCount}
               >
-                <GameSoundtrack
-                  gameId={game.id}
-                  gameTitle={game.title}
-                  coverUrl={game.coverUrl}
-                  tracks={soundtrackTracks}
-                />
+                {serverUnavailable ? (
+                  <div role="alert" className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm text-muted-foreground">
+                      Could not load the soundtrack from your music server.
+                    </p>
+                    <Button variant="outline" size="sm" onClick={() => retryServer()}>
+                      Retry
+                    </Button>
+                  </div>
+                ) : fromServer ? (
+                  <ServerSoundtrack
+                    key={game.id}
+                    gameId={game.id}
+                    gameTitle={game.title}
+                    coverUrl={game.coverUrl}
+                    data={fromServer}
+                  />
+                ) : (
+                  <GameSoundtrack
+                    gameId={game.id}
+                    gameTitle={game.title}
+                    coverUrl={game.coverUrl}
+                    tracks={soundtrackTracks}
+                  />
+                )}
               </Section>
             )}
 

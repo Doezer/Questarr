@@ -94,6 +94,7 @@ vi.mock("lucide-react", () => ({
   Trophy: (props: Record<string, unknown>) => <div data-testid="icon-trophy" {...props} />,
   Target: (props: Record<string, unknown>) => <div data-testid="icon-target" {...props} />,
   Square: (props: Record<string, unknown>) => <div data-testid="icon-square" {...props} />,
+  Music: (props: Record<string, unknown>) => <div {...props} />,
   ImagePlus: (props: Record<string, unknown>) => <div {...props} />,
   Upload: (props: Record<string, unknown>) => <div {...props} />,
   Plus: (props: Record<string, unknown>) => <div data-testid="icon-plus" {...props} />,

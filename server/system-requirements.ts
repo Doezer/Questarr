@@ -45,13 +45,30 @@ export async function fetchSteamRequirements(
   return parseSteamPcRequirements(answer.data?.pc_requirements, steamAppId);
 }
 
-/** Look up and store the requirements of one game. Returns the updated game. */
-export async function refreshGameRequirements(game: Game): Promise<Game | undefined> {
+/** The refresh in progress for each game, so that two never write over each other. */
+const refreshQueue = new Map<string, Promise<unknown>>();
+
+/**
+ * Look up and store the requirements of one game. Returns the updated game. A manual check and a
+ * scheduled one for the same game run one after the other.
+ */
+export function refreshGameRequirements(game: Game): Promise<Game | undefined> {
+  const previous = refreshQueue.get(game.id) ?? Promise.resolve();
+  const run = previous.then(() => storeRequirements(game));
+  const settled: Promise<void> = run.then(release, release);
+  refreshQueue.set(game.id, settled);
+  function release(): void {
+    if (refreshQueue.get(game.id) === settled) refreshQueue.delete(game.id);
+  }
+  return run;
+}
+
+async function storeRequirements(game: Game): Promise<Game | undefined> {
   if (game.steamAppId == null) return game;
   const requirements = await fetchSteamRequirements(game.steamAppId);
   // Steam no longer answering keeps what was stored, marked as read by this version so that it
   // waits out the TTL again. Requirements of a previously linked app are dropped.
-  // Read again after the request: another refresh may have saved requirements in the meantime.
+  // Read the row rather than trust the caller's copy, which may predate an earlier refresh.
   const stored = requirements ? null : (await storage.getGame(game.id))?.systemRequirements;
   const kept =
     stored &&

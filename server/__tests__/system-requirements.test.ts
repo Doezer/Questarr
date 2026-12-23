@@ -110,6 +110,34 @@ describe("refreshGameRequirements without Steam data", () => {
   });
 });
 
+describe("overlapping refreshes of one game", () => {
+  it("does not let a check without data undo the one before it", async () => {
+    const game = { id: "g", steamAppId: 7 } as Game;
+    let row: Game = game;
+    getGame.mockImplementation(async () => row);
+    updateGame.mockImplementation(async (_id: string, patch: Partial<Game>) => {
+      row = { ...row, ...patch };
+      return row;
+    });
+    safeFetch
+      .mockResolvedValueOnce(appDetails(7, { minimum: "Memory: 4 GB" }))
+      .mockResolvedValueOnce(json({ "7": { success: false } }));
+    await Promise.all([refreshGameRequirements(game), refreshGameRequirements(game)]);
+    expect(row.systemRequirements?.minimum?.ramMb).toBe(4096);
+  });
+  it("runs the next check even when the one before it fails", async () => {
+    const game = { id: "g", steamAppId: 7 } as Game;
+    updateGame.mockResolvedValue({ id: "g" });
+    safeFetch
+      .mockResolvedValueOnce(new Response("", { status: 429 }))
+      .mockResolvedValueOnce(appDetails(7, { minimum: "Memory: 4 GB" }));
+    const first = refreshGameRequirements(game);
+    const second = refreshGameRequirements(game);
+    await expect(first).rejects.toThrow("429");
+    await expect(second).resolves.toEqual({ id: "g" });
+  });
+});
+
 describe("refreshStaleRequirements", () => {
   it("re-checks a game whose stored requirements belong to another Steam app", async () => {
     vi.useFakeTimers();

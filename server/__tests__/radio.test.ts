@@ -13,7 +13,10 @@ const provider = vi.hoisted(() => ({ searchAlbums: vi.fn(), albumTracks: vi.fn()
 const serverSettings = vi.hoisted(() => ({ url: "", secret: "", username: "" }));
 vi.mock("../music-server.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../music-server.js")>()),
-  readMusicServerSettings: async () => ({ provider: "subsonic", ...serverSettings }),
+  readMusicServerSettings: async () => {
+    if (serverSettings.url === "unreadable") throw new Error("settings unavailable");
+    return { provider: "subsonic", ...serverSettings };
+  },
   createMusicProvider: () => provider,
 }));
 vi.mock("../storage.js", () => ({
@@ -144,5 +147,27 @@ describe("library radio", () => {
 
     expect(res.body).toEqual({ items: [], incomplete: true });
     expect(provider.searchAlbums).toHaveBeenCalledTimes(10);
+  });
+
+  it.each([
+    ["replaced", { username: "someone else" }],
+    ["unreadable", { url: "unreadable" }],
+  ])("stops searching once the server settings are %s", async (_case, change) => {
+    useServer("Hades", "Celeste");
+    provider.searchAlbums.mockImplementation(async () => {
+      Object.assign(serverSettings, change);
+      return [
+        { id: "al1", name: "Hades" },
+        { id: "al2", name: "Celeste" },
+      ];
+    });
+    provider.albumTracks.mockResolvedValue([{ ...track("OST"), id: "s1" }]);
+
+    const res = await request(app).get("/api/radio");
+
+    expect(res.status).toBe(200);
+    expect(res.body.items).toHaveLength(1);
+    expect(res.body.incomplete).toBe(true);
+    expect(provider.searchAlbums).toHaveBeenCalledTimes(1);
   });
 });

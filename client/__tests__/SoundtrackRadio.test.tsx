@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as queryClientLib from "@/lib/queryClient";
@@ -49,7 +49,11 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
 });
-afterEach(() => vi.mocked(HTMLMediaElement.prototype.play).mockRestore());
+// Unmount first: an effect still pending would otherwise call jsdom's own play(), which returns nothing.
+afterEach(() => {
+  cleanup();
+  vi.mocked(HTMLMediaElement.prototype.play).mockRestore();
+});
 
 describe("Soundtrack radio", () => {
   it("plays a batch and fetches the next one before it runs out", async () => {

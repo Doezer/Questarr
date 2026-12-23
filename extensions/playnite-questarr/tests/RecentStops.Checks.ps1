@@ -2,7 +2,8 @@
     Scenario checks for the per-game markers the totals hold-back relies on
     (recent-stops.json and the lock-free fallback files in
     recent-stops.pending). Plain PowerShell, no Pester needed; runs outside
-    Playnite against a temporary data directory.
+    Playnite against a temporary data directory and with a queue mutex of
+    their own, so they never block a Playnite that is running meanwhile.
 
         powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\RecentStops.Checks.ps1
 
@@ -14,7 +15,20 @@ param([string] $ModulePath = (Join-Path $PSScriptRoot "..\Questarr.psm1"))
 
 $ErrorActionPreference = "Stop"
 $ModulePath = (Resolve-Path $ModulePath).Path
-Import-Module $ModulePath -Force
+
+# The queue mutex is machine-wide. The checks, and every process they start,
+# use one of their own instead of the one a running Playnite takes.
+$mutexName = "Global\PlayniteQuestarrChecks-" + [Guid]::NewGuid().ToString("N")
+$importIsolated = {
+    param($Path, $Name)
+    $module = Import-Module $Path -Force -PassThru
+    & $module {
+        param($Name)
+        $script:ChecksMutexName = $Name
+        function script:Get-QuestarrQueueMutex { New-Object System.Threading.Mutex($false, $script:ChecksMutexName) }
+    } $Name
+}
+. $importIsolated $ModulePath $mutexName
 
 $data = Join-Path ([System.IO.Path]::GetTempPath()) ("questarr-checks-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $data | Out-Null
@@ -43,8 +57,9 @@ $g2 = [Guid]::NewGuid().ToString()
 $g3 = [Guid]::NewGuid().ToString()
 
 function Start-LockHolder {
-    $job = Start-Job {
-        $m = New-Object System.Threading.Mutex($false, "Global\PlayniteQuestarrPlayQueue")
+    $job = Start-Job -ArgumentList $mutexName {
+        param($name)
+        $m = New-Object System.Threading.Mutex($false, $name)
         [void]$m.WaitOne()
         "held"
         Start-Sleep -Seconds 60
@@ -137,6 +152,28 @@ try {
     [void](Save-QuestarrRecentStop -DataDir $data -Key $g1 -Time ([DateTime]::UtcNow.AddHours(24)))
     Write-QuestarrRecentStopFallback -DataDir $data -Key $g1 -Time $stop -RecordedAt $stop
     Check "so does a fallback stop" (Test-Near (Get-Merged)[$g1] $stop)
+
+    Write-Host "Three markers, clock set back in an earlier run: the listing order does not matter"
+    Reset-Data
+    $now = [DateTime]::UtcNow
+    function New-Marker($Time, $RecordedAt, $Run, $Seq) {
+        $e = New-QuestarrRecentStopEntry -Time $Time -RecordedAt $RecordedAt -Run $Run -Seq $Seq
+        [PSCustomObject]@{ Key = $g1; Time = $e.Time; RecordedAt = $e.RecordedAt; Run = $e.Run; Seq = $e.Seq }
+    }
+    $p = New-Marker $now.AddMinutes(-5) $now.AddMinutes(-5) "earlier-run" 1       # stop before the correction
+    $o = New-Marker $now.AddMinutes(-35) $now.AddMinutes(-35) "earlier-run" 2     # later stop, earlier clock time
+    $l = New-Marker $now.AddMinutes(-20).AddHours(24) $now.AddMinutes(-20) (Get-QuestarrRunId) 1    # launch in this run
+    $a = (Merge-QuestarrRecentStops -Map @{ $g1 = $p } -Files @($l, $o))[$g1]
+    $b = (Merge-QuestarrRecentStops -Map @{ $g1 = $p } -Files @($o, $l))[$g1]
+    Check "the launch of this run wins in both orders" ((Test-InFlight $a.Time) -and (Test-InFlight $b.Time))
+    $s = New-Marker $now.AddMinutes(-20) $now.AddMinutes(-20) "another-run" 1
+    $a = (Merge-QuestarrRecentStops -Map @{ $g1 = $p } -Files @($s, $o))[$g1]
+    $b = (Merge-QuestarrRecentStops -Map @{ $g1 = $p } -Files @($o, $s))[$g1]
+    Check "so does the same stop when all runs are earlier ones" ((Test-Near $a.Time $s.Time) -and (Test-Near $b.Time $s.Time))
+    [void](Set-QuestarrRecentStop -DataDir $data -Key $g1 -Time $p.Time -RecordedAt $p.RecordedAt -Run $p.Run -Seq $p.Seq)
+    [void](Set-QuestarrRecentStop -DataDir $data -Key $g1 -Time $l.Time -RecordedAt $l.RecordedAt)
+    Write-QuestarrRecentStopFallback -DataDir $data -Key $g1 -Time $o.Time -RecordedAt $o.RecordedAt -Run $o.Run -Seq $o.Seq
+    Check "and a launch stored before the third marker is read is kept" (Test-InFlight (Get-Merged)[$g1])
 
     Write-Host "An expired stop keeps beating a launch marker that cannot be deleted"
     Reset-Data
@@ -238,9 +275,9 @@ try {
     Write-Host "Two processes publish markers for the same game concurrently"
     Reset-Data
     $jobs = 1..2 | ForEach-Object {
-        Start-Job -ArgumentList $ModulePath, $data, $g1 {
-            param($mp, $d, $k)
-            Import-Module $mp -Force
+        Start-Job -ArgumentList $ModulePath, $data, $g1, $mutexName, $importIsolated.ToString() {
+            param($mp, $d, $k, $name, $import)
+            . ([scriptblock]::Create($import)) $mp $name
             $bad = 0
             for ($i = 0; $i -lt 100; $i++) {
                 try { Write-QuestarrRecentStopFallback -DataDir $d -Key $k -Time ([DateTime]::UtcNow) } catch { $bad++ }

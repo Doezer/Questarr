@@ -15,6 +15,10 @@ interface YouTubeSoundtrackProps {
   readonly gameTitle: string;
 }
 
+const youTubeSearchUrl = (gameTitle: string) =>
+  "https://www.youtube.com/results?search_query=" +
+  encodeURIComponent(gameTitle + " original soundtrack");
+
 /** A YouTube video or playlist the user picked, for a game with no soundtrack on file. */
 export default function YouTubeSoundtrack({ gameId, gameTitle }: YouTubeSoundtrackProps) {
   const { toast } = useToast();
@@ -131,7 +135,7 @@ export default function YouTubeSoundtrack({ gameId, gameTitle }: YouTubeSoundtra
         </Button>
       </div>
       <a
-        href={`https://www.youtube.com/results?search_query=${encodeURIComponent(`${gameTitle} original soundtrack`)}`}
+        href={youTubeSearchUrl(gameTitle)}
         target="_blank"
         rel="noopener"
         className="inline-block text-xs text-primary underline"

@@ -1160,9 +1160,8 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const fromSpotify = needsSpotify && spotifyData?.connected ? spotifyData : null;
   // Without a connected account the route answers normally, so an error means a real failure.
   const spotifyUnavailable = needsSpotify && spotifyFailed && !fromSpotify;
-  // A YouTube link is offered once neither the game folder nor the music server has tracks.
-  const offerYouTube =
-    needsServer && (serverAsked || serverFailed) && !localFetching && !fromServer?.tracks.length;
+  // A YouTube link is offered under the same rule, beside Spotify: its pick can be the wrong album.
+  const offerYouTube = needsSpotify && !localFetching;
   const hasSoundtrack =
     offerYouTube ||
     soundtrackTracks.length > 0 ||

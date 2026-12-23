@@ -69,6 +69,8 @@ function loadSdk(): Promise<void> {
     const timer = setTimeout(giveUp, READY_TIMEOUT_MS);
     window.onSpotifyWebPlaybackSDKReady = () => {
       clearTimeout(timer);
+      // `window.Spotify` answers from here on, so only a load in progress is kept.
+      sdk = null;
       resolve();
     };
     script.src = SDK_URL;
@@ -247,17 +249,19 @@ export function SpotifyPlayerProvider({ children }: Readonly<{ children: ReactNo
       const request = ++playRef.current;
       // The load ahead of the click failed. A player made after loading it now would be outside
       // this click and could stay silent, so load, then ask for another one.
+      // Closed, or overtaken by a newer click: leave the player alone.
+      const stale = () => session !== sessionRef.current || request !== playRef.current;
       if (!window.Spotify) {
         try {
           await loadSdk();
+          if (stale()) return;
           toast({ title: "Spotify's player is ready", description: "Press play again." });
         } catch (error) {
+          if (stale()) return;
           fail(apiErrorMessage(error));
         }
         return;
       }
-      // Closed, or overtaken by a newer click: leave the player alone.
-      const stale = () => session !== sessionRef.current || request !== playRef.current;
       try {
         const pendingDevice = device();
         void playerRef.current?.activateElement?.();

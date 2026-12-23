@@ -219,26 +219,29 @@ describe("Spotify playback", () => {
     const Player = window.Spotify!.Player;
     delete window.Spotify;
     const append = vi.spyOn(document.body, "appendChild");
-    wrap(<SpotifySoundtrack gameId="g1" gameTitle="Hades" data={data} />);
-    const script = () =>
-      append.mock.calls.map(([n]) => n).filter((n) => n instanceof HTMLScriptElement);
-    const all = screen.getByRole("button", { name: "Play on Spotify" });
-    // The load made ahead of the click fails, unless an earlier test already loaded the script.
-    if (script().length)
-      act(() => void (script().at(-1) as HTMLScriptElement).onerror?.(new Event("error")));
-    await waitFor(() => expect(all).toBeEnabled());
-    fireEvent.click(all);
-    act(() => {
-      window.Spotify = { Player };
-      window.onSpotifyWebPlaybackSDKReady?.();
-    });
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(
-        expect.objectContaining({ description: "Press play again." })
-      )
-    );
-    expect(Player).not.toHaveBeenCalled();
-    append.mockRestore();
+    try {
+      wrap(<SpotifySoundtrack gameId="g1" gameTitle="Hades" data={data} />);
+      const all = screen.getByRole("button", { name: "Play on Spotify" });
+      // The load made ahead of the click fails.
+      const script = append.mock.calls
+        .map(([node]) => node)
+        .find((node) => node instanceof HTMLScriptElement) as HTMLScriptElement;
+      act(() => void script.onerror?.(new Event("error")));
+      await waitFor(() => expect(all).toBeEnabled());
+      fireEvent.click(all);
+      act(() => {
+        window.Spotify = { Player };
+        window.onSpotifyWebPlaybackSDKReady?.();
+      });
+      await waitFor(() =>
+        expect(toast).toHaveBeenCalledWith(
+          expect.objectContaining({ description: "Press play again." })
+        )
+      );
+      expect(Player).not.toHaveBeenCalled();
+    } finally {
+      append.mockRestore();
+    }
   });
 
   it("reports an error Spotify sends after the device is ready", async () => {

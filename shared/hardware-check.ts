@@ -66,7 +66,8 @@ const UNREAD_FAMILY_RE =
   /\b(?:iris|uhd|hd\s+graphics|phenom|athlon|pentium|celeron|xeon|threadripper|quadro|firepro|core\s*2)\b|\bvega\b(?![\s-]?(?:56|64)\b)/i;
 
 // "Intel HD Graphics not supported" rules a family out, so it is no alternative.
-const EXCLUSION_RE = /[^,;.()]*\b(?:not\s+(?:\w+\s+)?(?:supported|compatible)|unsupported)\b/gi;
+const EXCLUSION_RE =
+  /(?:(?!\bor\b)[^,;.()/|])*\b(?:not\s+(?:\w+\s+)?(?:supported|compatible)|unsupported)\b/gi;
 
 /** Whether a text names a model the table lacks, which therefore can't be ruled out. */
 function namesUnlisted(

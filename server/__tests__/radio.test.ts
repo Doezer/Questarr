@@ -9,6 +9,13 @@ import { storage } from "../storage.js";
 import { radioRoutes } from "../radio-routes.js";
 import { clearSoundtrackCache, musicOnly } from "../soundtrack.js";
 
+const provider = vi.hoisted(() => ({ searchAlbums: vi.fn(), albumTracks: vi.fn() }));
+const serverSettings = vi.hoisted(() => ({ url: "", secret: "", username: "" }));
+vi.mock("../music-server.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../music-server.js")>()),
+  readMusicServerSettings: async () => ({ provider: "subsonic", ...serverSettings }),
+  createMusicProvider: () => provider,
+}));
 vi.mock("../storage.js", () => ({
   storage: { getUserGames: vi.fn(), getImportConfig: vi.fn(), getSystemConfig: vi.fn() },
 }));
@@ -39,6 +46,9 @@ describe("library radio", () => {
     clearSoundtrackCache();
     vi.mocked(storage.getImportConfig).mockResolvedValue({ libraryRoot: dir } as never);
     vi.mocked(storage.getSystemConfig).mockResolvedValue(undefined);
+    Object.assign(serverSettings, { url: "", secret: "", username: "" });
+    provider.searchAlbums.mockReset();
+    provider.albumTracks.mockReset();
   });
   afterEach(async () => {
     await fs.rm(dir, { recursive: true, force: true });
@@ -91,5 +101,32 @@ describe("library radio", () => {
 
   it("refuses a status the radio does not offer", async () => {
     expect((await request(app).get("/api/radio?status=wanted")).status).toBe(400);
+  });
+
+  const useServer = (...names: string[]) => {
+    Object.assign(serverSettings, { url: "http://music.test", secret: "s", username: "u" });
+    vi.mocked(storage.getUserGames).mockResolvedValue(names.map((n) => game(n, [])) as never);
+  };
+
+  it("asks the music server for games without local music", async () => {
+    useServer("Hades");
+    provider.searchAlbums.mockResolvedValue([{ id: "al1", name: "Hades" }]);
+    provider.albumTracks.mockResolvedValue([{ ...track("Hades"), id: "s1" }]);
+
+    const res = await request(app).get("/api/radio");
+
+    expect(res.body.items).toEqual([
+      expect.objectContaining({ source: "server", gameTitle: "Hades" }),
+    ]);
+  });
+
+  it("stops asking the music server after a failure", async () => {
+    useServer("Hades", "Celeste");
+    provider.searchAlbums.mockRejectedValue(new Error("down"));
+
+    const res = await request(app).get("/api/radio");
+
+    expect(res.body.items).toEqual([]);
+    expect(provider.searchAlbums).toHaveBeenCalledTimes(1);
   });
 });

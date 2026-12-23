@@ -50,11 +50,20 @@ test("filters the library by what a hardware profile can run", async ({ page }) 
     await expect(page.getByText("E2E Heavy Game")).toHaveCount(0);
     await expect(page.getByText("E2E Light Game").first()).toBeVisible();
   } finally {
-    await apiSend(page, "DELETE", `/api/hardware-profiles/${profile.id}`);
-    if (previousDefault) {
-      await apiSend(page, "PATCH", `/api/hardware-profiles/${previousDefault.id}`, {
-        isDefaultFilter: true,
-      });
+    // apiSend does not throw on an error status, and a failed delete must not skip the restore.
+    try {
+      const removed = await apiSend(page, "DELETE", `/api/hardware-profiles/${profile.id}`);
+      expect(removed.ok()).toBe(true);
+    } finally {
+      if (previousDefault) {
+        const restored = await apiSend(
+          page,
+          "PATCH",
+          `/api/hardware-profiles/${previousDefault.id}`,
+          { isDefaultFilter: true }
+        );
+        expect(restored.ok()).toBe(true);
+      }
     }
   }
 });

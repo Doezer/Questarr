@@ -111,6 +111,7 @@ import {
 import PlatformsSettings from "@/components/PlatformsSettings";
 import ImportSettings from "@/components/ImportSettings";
 import { MusicServerSettings } from "@/components/MusicServerSettings";
+import { SpotifySettings } from "@/components/SpotifySettings";
 import { IgdbHelpPopover, IgdbTestConnectionButton } from "@/components/IgdbCredentialsHelper";
 
 interface CertInfo {
@@ -2369,6 +2370,7 @@ export default function SettingsPage() {
           <ApiKeysCard />
 
           <MusicServerSettings />
+          <SpotifySettings />
 
           {/* Steam Integration Card */}
           <Card id="steam-config">

@@ -58,6 +58,17 @@ export const sensitiveEndpointLimiter = rateLimit({
   skip: rateLimitsDisabled,
 });
 
+// The library radio refills itself during playback, so it has its own budget and cannot use up
+// the one sensitive actions share.
+export const radioRateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  message: "Too many requests, please try again later",
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: rateLimitsDisabled,
+});
+
 // Rate limiter for authentication/login endpoints
 export const authRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes

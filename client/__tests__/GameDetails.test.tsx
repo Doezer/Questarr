@@ -1193,6 +1193,87 @@ describe("GameDetails", () => {
     });
   });
 
+  describe("soundtrack sources", () => {
+    const owned = { ...mockGame, status: "owned", libraryPath: null } as typeof mockGame;
+    const asked = (path: string) =>
+      (global.fetch as ReturnType<typeof vi.fn>).mock.calls.some(([url]) =>
+        String(url).endsWith(path)
+      );
+
+    it("asks Spotify once the music server has nothing", async () => {
+      (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(
+        makeFetchMock({ "/music": { configured: false, album: null, tracks: [] } })
+      );
+      renderComponent(owned);
+      await waitFor(() => expect(asked("/spotify")).toBe(true));
+    });
+
+    it("keeps the title from Spotify when the game folder cannot be read", async () => {
+      const routes = makeFetchMock({ "/music": { configured: false, album: null, tracks: [] } });
+      (global.fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) =>
+        String(url).endsWith("/soundtrack")
+          ? Promise.resolve(new Response('{"error":"unreadable"}', { status: 500 }))
+          : routes(url)
+      );
+      renderComponent({ ...owned, libraryPath: "/games/x" });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(asked("/spotify")).toBe(false);
+      expect(screen.getByText("Could not read the soundtrack in the game folder.")).toBeVisible();
+    });
+
+    it("keeps the title from Spotify when the music server fails", async () => {
+      const routes = makeFetchMock();
+      (global.fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) =>
+        String(url).endsWith("/music")
+          ? Promise.resolve(new Response('{"error":"down"}', { status: 502 }))
+          : routes(url)
+      );
+      renderComponent(owned);
+      expect(await screen.findByText(/soundtrack from your music server/i)).toBeInTheDocument();
+      expect(asked("/spotify")).toBe(false);
+    });
+
+    it("keeps the album picker, and Spotify out, when the chosen album cannot be loaded", async () => {
+      (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(
+        makeFetchMock({
+          "/music": { configured: true, album: null, tracks: [], lookupFailed: true },
+        })
+      );
+      renderComponent(owned);
+      expect(
+        await screen.findByText("Could not load the album chosen from your music server.")
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Choose album" })).toBeInTheDocument();
+      expect(asked("/spotify")).toBe(false);
+    });
+
+    it("says so when Spotify fails after it last answered that nothing is connected", async () => {
+      const routes = makeFetchMock({ "/music": { configured: false, album: null, tracks: [] } });
+      let answers = 0;
+      (global.fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) => {
+        if (!String(url).endsWith("/spotify")) return routes(url);
+        answers += 1;
+        return Promise.resolve(
+          answers === 1
+            ? new Response('{"connected":false,"album":null,"tracks":[]}')
+            : new Response('{"error":"down"}', { status: 502 })
+        );
+      });
+      const client = createQueryClient();
+      render(
+        <QueryClientProvider client={client}>
+          <GameDetails game={owned} onClose={() => {}} />
+        </QueryClientProvider>
+      );
+      await waitFor(() =>
+        expect(client.getQueryData(["music", owned.id, "spotify"])).toBeDefined()
+      );
+      await client.refetchQueries({ queryKey: ["music", owned.id, "spotify"] });
+      expect(answers).toBe(2);
+      expect(await screen.findByRole("button", { name: /retry/i })).toBeInTheDocument();
+    });
+  });
+
   describe("page layout", () => {
     it("calls onClose from the Back button", () => {
       const onClose = vi.fn();

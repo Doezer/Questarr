@@ -83,6 +83,7 @@ vi.mock("../middleware.js", () => ({
     res: import("express").Response,
     next: import("express").NextFunction
   ) => next(),
+  radioRateLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   authRateLimiter: (
     req: import("express").Request,
     res: import("express").Response,

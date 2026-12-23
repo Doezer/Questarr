@@ -89,6 +89,8 @@ interface SpotifyPlayerValue {
   playing: boolean;
   /** Load Spotify's script ahead of a click, so the click can unlock audio. */
   prepare: () => void;
+  /** The script has loaded, or failed to: a click can now be acted on within the click itself. */
+  ready: boolean;
   /** Play an album's tracks from `startIndex`. */
   play: (trackIds: string[], startIndex?: number) => Promise<void>;
   toggle: () => void;
@@ -102,6 +104,7 @@ const IDLE: SpotifyPlayerValue = {
   current: null,
   playing: false,
   prepare: () => {},
+  ready: true,
   play: async () => {},
   toggle: () => {},
   next: () => {},
@@ -121,6 +124,7 @@ export function SpotifyPlayerProvider({ children }: Readonly<{ children: ReactNo
   const playRef = useRef(0);
   const [current, setCurrent] = useState<SpotifyNowPlaying | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [ready, setReady] = useState(() => !!window.Spotify);
 
   const fail = useCallback(
     (description: string) =>
@@ -216,8 +220,9 @@ export function SpotifyPlayerProvider({ children }: Readonly<{ children: ReactNo
   }, [fail]);
 
   const prepare = useCallback(() => {
-    // A failure is reported by the play that needs the script.
-    loadSdk().catch(() => {});
+    // Ready on failure too: the play that needs the script then reports it.
+    const done = () => setReady(true);
+    loadSdk().then(done, done);
   }, []);
 
   const closeLocal = local.close;
@@ -268,8 +273,8 @@ export function SpotifyPlayerProvider({ children }: Readonly<{ children: ReactNo
   const previous = useCallback(() => void playerRef.current?.previousTrack(), []);
 
   const value = useMemo(
-    () => ({ current, playing, prepare, play, toggle, next, previous, close }),
-    [current, playing, prepare, play, toggle, next, previous, close]
+    () => ({ current, playing, prepare, ready, play, toggle, next, previous, close }),
+    [current, playing, prepare, ready, play, toggle, next, previous, close]
   );
 
   return <SpotifyPlayerContext.Provider value={value}>{children}</SpotifyPlayerContext.Provider>;

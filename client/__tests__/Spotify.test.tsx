@@ -201,6 +201,20 @@ describe("Spotify playback", () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
+  it("waits for Spotify's script before the play buttons work", async () => {
+    const Player = window.Spotify!.Player;
+    delete window.Spotify;
+    wrap(<SpotifySoundtrack gameId="g1" gameTitle="Hades" data={data} />);
+    const all = screen.getByRole("button", { name: "Play on Spotify" });
+    expect(all).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Play No Escape" })).toBeDisabled();
+    act(() => {
+      window.Spotify = { Player };
+      window.onSpotifyWebPlaybackSDKReady?.();
+    });
+    await waitFor(() => expect(all).toBeEnabled());
+  });
+
   it("lets the user pick another album", async () => {
     const other = { id: "al2", name: "Other", artist: "D", trackCount: 3, image: null };
     api.mockImplementation(async (method) =>

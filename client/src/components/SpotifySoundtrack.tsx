@@ -112,7 +112,7 @@ export default function SpotifySoundtrack({ gameId, gameTitle, data }: SpotifySo
             {picking ? "Cancel" : "Choose Spotify album"}
           </Button>
           {tracks.length > 0 && (
-            <Button size="sm" onClick={() => player.play(ids)}>
+            <Button size="sm" disabled={!player.ready} onClick={() => player.play(ids)}>
               <Play className="mr-1 h-4 w-4" />
               Play on Spotify
             </Button>
@@ -184,6 +184,7 @@ export default function SpotifySoundtrack({ gameId, gameTitle, data }: SpotifySo
                   size="icon"
                   className="h-10 w-10 shrink-0"
                   aria-label={`${isCurrent && player.playing ? "Pause" : "Play"} ${track.title}`}
+                  disabled={!isCurrent && !player.ready}
                   onClick={() => (isCurrent ? player.toggle() : player.play(ids, i))}
                 >
                   {isCurrent && player.playing ? (

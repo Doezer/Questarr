@@ -201,6 +201,25 @@ describe("Spotify playback", () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
+  it("says Spotify did not answer when a playback request times out", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.mockResolvedValue(reply({ accessToken: "tok" }));
+    vi.mocked(fetch).mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) =>
+          init!.signal!.addEventListener("abort", () => reject(new DOMException("aborted")))
+        )
+    );
+    wrap(<SpotifySoundtrack gameId="g1" gameTitle="Hades" data={data} />);
+    fireEvent.click(screen.getByRole("button", { name: "Play on Spotify" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ description: "Spotify did not answer" })
+    );
+    vi.useRealTimers();
+  });
+
   it("waits for Spotify's script before the play buttons work", async () => {
     const Player = window.Spotify!.Player;
     delete window.Spotify;

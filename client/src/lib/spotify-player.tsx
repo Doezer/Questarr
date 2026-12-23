@@ -297,6 +297,10 @@ export function SpotifyPlayerProvider({ children }: Readonly<{ children: ReactNo
                 signal: controller.signal,
               }
             );
+          } catch (error) {
+            if (controller.signal.aborted)
+              throw new Error("Spotify did not answer", { cause: error });
+            throw error;
           } finally {
             clearTimeout(timer);
           }

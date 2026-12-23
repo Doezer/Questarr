@@ -34,7 +34,9 @@ export default function SoundtrackMiniPlayer() {
         ) : null}
         <div className="min-w-0 flex-1" aria-live="polite">
           <p className="truncate text-sm font-medium">{current.track.title}</p>
-          <p className="truncate text-xs text-muted-foreground">{current.gameTitle}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            {player.radio ? `Radio · ${current.gameTitle}` : current.gameTitle}
+          </p>
         </div>
         <div className="flex items-center">
           <Button

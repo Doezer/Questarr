@@ -146,6 +146,21 @@ export async function scanSoundtrack(gameFolder: string): Promise<SoundtrackTrac
   }));
 }
 
+/** A folder with more audio than this, and no soundtrack folder, is game data rather than an album. */
+const LOOSE_ALBUM_MAX = 60;
+
+/**
+ * The tracks worth playing unasked: those in a soundtrack folder, or a small loose album. The
+ * radio uses it so that voice lines and sound effects do not end up on air.
+ */
+export function musicOnly(tracks: SoundtrackTrack[]): SoundtrackTrack[] {
+  const inSoundtrackFolder = tracks.filter((t) =>
+    t.folder.split(/[\\/]/).some((part) => SOUNDTRACK_FOLDER_RE.test(part))
+  );
+  if (inSoundtrackFolder.length > 0) return inSoundtrackFolder;
+  return tracks.length <= LOOSE_ALBUM_MAX ? tracks : [];
+}
+
 const cache = new Map<string, { at: number; tracks: SoundtrackTrack[] }>();
 
 // Scans already running, so simultaneous requests for one folder share a single walk.

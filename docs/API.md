@@ -282,6 +282,12 @@ See [SOUNDTRACK.md](SOUNDTRACK.md). Game routes answer 404 for a game that is no
 | PUT      | `/api/games/:id/music/album`                       | JWT                              | `{ album, server }` to remember a choice, `{ album: null, server }` to forget it; 409 if the server changed                                                                      |
 | GET      | `/api/games/:id/music/tracks/:trackId/stream`      | JWT                              | `?server=` from the track list; relays the server's audio (Range supported)                                                                                                      |
 
+### Radio
+
+| Method | Path         | Auth                     | Description                                                                                                                              |
+| ------ | ------------ | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/radio` | JWT + `radioRateLimiter` | `?status=all\|owned\|playing\|shelved\|completed&genre=`; `{ items, incomplete }`, a shuffled batch of soundtrack tracks from your games |
+
 ### Spotify
 
 | Method | Path                               | Auth                             | Description                                                           |

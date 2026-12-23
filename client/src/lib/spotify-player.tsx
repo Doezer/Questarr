@@ -203,8 +203,16 @@ export function SpotifyPlayerProvider({ children }: Readonly<{ children: ReactNo
         );
       });
     // With the script already there the player exists before this returns, inside the click.
-    deviceRef.current = window.Spotify ? create() : loadSdk().then(create);
-    return deviceRef.current;
+    const pending = window.Spotify ? create() : loadSdk().then(create);
+    deviceRef.current = pending;
+    // A device that failed is not kept, whether or not a play is still waiting for it.
+    pending.catch(() => {
+      if (deviceRef.current !== pending) return;
+      deviceRef.current = null;
+      playerRef.current?.disconnect();
+      playerRef.current = null;
+    });
+    return pending;
   }, [fail]);
 
   const prepare = useCallback(() => {

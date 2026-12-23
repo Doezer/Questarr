@@ -92,6 +92,7 @@ import GameAchievements from "./GameAchievements";
 import GameJournalTab from "./GameJournalTab";
 import GameSoundtrack from "./GameSoundtrack";
 import ServerSoundtrack, { type ServerSoundtrackData } from "./ServerSoundtrack";
+import YouTubeSoundtrack from "./YouTubeSoundtrack";
 import SpotifySoundtrack, { type SpotifySoundtrackData } from "./SpotifySoundtrack";
 import type { SoundtrackTrack } from "@/lib/soundtrack-player";
 import GamePlaytime from "./GamePlaytime";
@@ -1159,7 +1160,11 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const fromSpotify = needsSpotify && spotifyData?.connected ? spotifyData : null;
   // Without a connected account the route answers normally, so an error means a real failure.
   const spotifyUnavailable = needsSpotify && spotifyFailed && !fromSpotify;
+  // A YouTube link is offered once neither the game folder nor the music server has tracks.
+  const offerYouTube =
+    needsServer && (serverAsked || serverFailed) && !localFetching && !fromServer?.tracks.length;
   const hasSoundtrack =
+    offerYouTube ||
     soundtrackTracks.length > 0 ||
     localFailed ||
     fromServer !== null ||
@@ -1979,6 +1984,11 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                       gameTitle={game.title}
                       data={fromSpotify}
                     />
+                  </div>
+                )}
+                {offerYouTube && (
+                  <div className="mt-4 first:mt-0">
+                    <YouTubeSoundtrack key={game.id} gameId={game.id} gameTitle={game.title} />
                   </div>
                 )}
               </Section>

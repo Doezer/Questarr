@@ -61,13 +61,20 @@ function requiredScore(
   return found.length ? Math.min(...found) : null;
 }
 
+// Device families the extractors can't read, so an alternative from one of them is never ruled out.
+const UNREAD_FAMILY_RE =
+  /\b(?:iris|uhd|hd\s+graphics|phenom|athlon|pentium|celeron|xeon|threadripper|quadro|firepro|core\s*2)\b|(?<!\brx[\s-]?)\bvega\b/i;
+
 /** Whether a text names a model the table lacks, which therefore can't be ruled out. */
 function namesUnlisted(
   text: string | null | undefined,
   extract: (text: string) => string[],
   table: Record<string, number>
 ): boolean {
-  return extract(text ?? "").some((model) => !(model in table));
+  return (
+    UNREAD_FAMILY_RE.test((text ?? "").replace(/\((?:r|tm)\)|[®™]/gi, "")) ||
+    extract(text ?? "").some((model) => !(model in table))
+  );
 }
 
 function deviceScore(

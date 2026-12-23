@@ -104,6 +104,20 @@ describe("checkHardware", () => {
     expect(gpu("GTX 1060")).toBe("minimum");
   });
 
+  it("can't tell when the alternative is from a family it doesn't read", () => {
+    const level = (label: string, value: string) =>
+      checkHardware(
+        {
+          systemRequirements: parseSteamPcRequirements({ minimum: line(label, value) }, 1),
+        },
+        { ...pc, gpuName: "GTX 660", cpuName: "Intel Core i3-2100" },
+        database
+      )?.components[0]?.level;
+    expect(level("Graphics", "GTX 970 or Intel(R) Iris Xe")).toBe("unknown");
+    expect(level("Processor", "Intel Core i7-8700K or AMD Phenom II X4")).toBe("unknown");
+    expect(level("Graphics", "GTX 970 or AMD equivalent")).toBe("below");
+  });
+
   it("uses Steam's own rating for a Steam Deck profile", () => {
     expect(check({ presetKey: "steam-deck-oled" })?.verdict).toBe("deck_playable");
     expect(check({ presetKey: "steam-deck-oled", diskFreeMb: 1024 })?.verdict).toBe(

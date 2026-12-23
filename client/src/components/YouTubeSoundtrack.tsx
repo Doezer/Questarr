@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -54,6 +54,15 @@ export default function YouTubeSoundtrack({ gameId, gameTitle }: YouTubeSoundtra
         variant: "destructive",
       }),
   });
+
+  // Resuming another player unloads the video. Only a new start counts: play() below pauses them,
+  // and they still read as playing for a moment.
+  const otherPlaying = !!local?.playing || spotify.playing;
+  const otherWasPlaying = useRef(otherPlaying);
+  useEffect(() => {
+    if (otherPlaying && !otherWasPlaying.current) setPlaying(false);
+    otherWasPlaying.current = otherPlaying;
+  }, [otherPlaying]);
 
   const play = () => {
     // Two soundtracks at once would be noise.

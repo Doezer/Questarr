@@ -8,17 +8,23 @@ import YouTubeSoundtrack from "@/components/YouTubeSoundtrack";
 
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
+const local = vi.hoisted(() => ({ playing: false, toggle: vi.fn() }));
+vi.mock("@/lib/soundtrack-player", () => ({ useOptionalSoundtrackPlayer: () => local }));
+
 const reply = (link: unknown) => ({ json: async () => ({ link }) }) as unknown as Response;
 const api = vi.spyOn(queryClientLib, "apiRequest");
 
-const show = () =>
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <YouTubeSoundtrack gameId="g1" gameTitle="Hades" />
-    </QueryClientProvider>
-  );
+const tree = (client: QueryClient) => (
+  <QueryClientProvider client={client}>
+    <YouTubeSoundtrack gameId="g1" gameTitle="Hades" />
+  </QueryClientProvider>
+);
+const show = () => render(tree(new QueryClient()));
 
-beforeEach(() => api.mockReset());
+beforeEach(() => {
+  api.mockReset();
+  local.playing = false;
+});
 afterEach(cleanup);
 
 describe("YouTube soundtrack", () => {
@@ -50,5 +56,23 @@ describe("YouTube soundtrack", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Remove YouTube link" }));
 
     expect(await screen.findByLabelText(/Paste a YouTube/)).toBeInTheDocument();
+  });
+
+  it("unloads the video when the game's own soundtrack starts again", async () => {
+    api.mockImplementation(async () => reply({ videoId: "dQw4w9WgXcQ" }));
+    local.playing = true;
+    const client = new QueryClient();
+    const view = render(tree(client));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Play from YouTube" }));
+    expect(local.toggle).toHaveBeenCalled();
+    // Still reading as playing right after the click must not unload it.
+    expect(document.querySelector("iframe")).not.toBeNull();
+
+    local.playing = false;
+    view.rerender(tree(client));
+    local.playing = true;
+    view.rerender(tree(client));
+    expect(document.querySelector("iframe")).toBeNull();
   });
 });

@@ -215,6 +215,32 @@ describe("Spotify playback", () => {
     await waitFor(() => expect(all).toBeEnabled());
   });
 
+  it("asks for another click when the script only loads on the first one", async () => {
+    const Player = window.Spotify!.Player;
+    delete window.Spotify;
+    const append = vi.spyOn(document.body, "appendChild");
+    wrap(<SpotifySoundtrack gameId="g1" gameTitle="Hades" data={data} />);
+    const script = () =>
+      append.mock.calls.map(([n]) => n).filter((n) => n instanceof HTMLScriptElement);
+    const all = screen.getByRole("button", { name: "Play on Spotify" });
+    // The load made ahead of the click fails, unless an earlier test already loaded the script.
+    if (script().length)
+      act(() => void (script().at(-1) as HTMLScriptElement).onerror?.(new Event("error")));
+    await waitFor(() => expect(all).toBeEnabled());
+    fireEvent.click(all);
+    act(() => {
+      window.Spotify = { Player };
+      window.onSpotifyWebPlaybackSDKReady?.();
+    });
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ description: "Press play again." })
+      )
+    );
+    expect(Player).not.toHaveBeenCalled();
+    append.mockRestore();
+  });
+
   it("reports an error Spotify sends after the device is ready", async () => {
     api.mockResolvedValue(reply({ accessToken: "tok" }));
     wrap(<SpotifySoundtrack gameId="g1" gameTitle="Hades" data={data} />);

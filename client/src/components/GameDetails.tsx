@@ -1087,7 +1087,11 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const { data: franchiseGroups } = useGameFranchise(game.igdbId);
   const franchiseCount = franchiseGroups?.reduce((n, g) => n + g.games.length, 0) ?? 0;
 
-  const { data: soundtrackData, isFetched: localScanned } = useQuery<{
+  const {
+    data: soundtrackData,
+    isFetched: localScanned,
+    isError: localFailed,
+  } = useQuery<{
     tracks: SoundtrackTrack[];
   }>({
     queryKey: [`/api/games/${game.id}/soundtrack`, game.libraryPath ?? null],
@@ -1122,9 +1126,9 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const fromServer = needsServer && serverSoundtrack?.configured ? serverSoundtrack : null;
   // Spotify comes last: only when neither the game folder nor the music server has the music.
   // A server that failed to answer may well have it, so that does not count as "no music".
-  const serverUnavailable = needsServer && serverFailed && !serverSoundtrack;
+  const serverUnavailable = needsServer && serverFailed;
   // Likewise for a game folder that could not be read.
-  const folderUnread = !!game.libraryPath && !soundtrackData;
+  const folderUnread = !!game.libraryPath && (!soundtrackData || localFailed);
   const needsSpotify =
     needsServer &&
     serverAsked &&

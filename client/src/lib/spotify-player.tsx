@@ -219,8 +219,8 @@ export function SpotifyPlayerProvider({ children }: Readonly<{ children: ReactNo
           () => refuse("Could not connect to Spotify")
         );
       });
-    // With the script already there the player exists before this returns, inside the click.
-    const pending = window.Spotify ? create() : loadSdk().then(create);
+    // `play` only gets here with the script loaded, so the player exists inside the click.
+    const pending = create();
     deviceRef.current = pending;
     // A device that failed is not kept, whether or not a play is still waiting for it.
     pending.catch(() => {
@@ -245,6 +245,17 @@ export function SpotifyPlayerProvider({ children }: Readonly<{ children: ReactNo
       closeLocal();
       const session = sessionRef.current;
       const request = ++playRef.current;
+      // The load ahead of the click failed. A player made after loading it now would be outside
+      // this click and could stay silent, so load, then ask for another one.
+      if (!window.Spotify) {
+        try {
+          await loadSdk();
+          toast({ title: "Spotify's player is ready", description: "Press play again." });
+        } catch (error) {
+          fail(apiErrorMessage(error));
+        }
+        return;
+      }
       // Closed, or overtaken by a newer click: leave the player alone.
       const stale = () => session !== sessionRef.current || request !== playRef.current;
       try {
@@ -272,7 +283,7 @@ export function SpotifyPlayerProvider({ children }: Readonly<{ children: ReactNo
         fail(apiErrorMessage(error));
       }
     },
-    [closeLocal, device, close, fail]
+    [closeLocal, device, close, fail, toast]
   );
 
   // The other way round: local or music-server audio starting stops Spotify.

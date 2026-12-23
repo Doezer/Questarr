@@ -264,8 +264,15 @@ export async function disconnect(userId: string): Promise<void> {
   await inTurn(userId, () => storage.setSystemConfig(accountKey(userId), ""));
 }
 
-async function apiGet(userId: string, path: string, retried = false): Promise<unknown> {
+/** `owner` pins the call to the account it started under: a later sign-in is not borrowed. */
+async function apiGet(
+  userId: string,
+  path: string,
+  owner = generation(userId),
+  retried = false
+): Promise<unknown> {
   const token = await accessToken(userId);
+  if (generation(userId) !== owner) throw new SpotifyError("Spotify is not connected", 409);
   let response: Response;
   try {
     response = await safeFetch(`${API}${path}`, {
@@ -279,7 +286,7 @@ async function apiGet(userId: string, path: string, retried = false): Promise<un
   if (response.status === 401) {
     // Revoked or expired early: one more try with a fresh token.
     tokens.delete(userId);
-    if (!retried) return apiGet(userId, path, true);
+    if (!retried) return apiGet(userId, path, owner, true);
     throw new SpotifyError("Spotify refused the sign-in. Connect your account again.", 409);
   }
   if (response.status === 403) {
@@ -337,9 +344,14 @@ interface ApiTrack {
 
 export async function albumTracks(userId: string, albumId: string): Promise<SpotifyTrack[]> {
   const tracks: SpotifyTrack[] = [];
+  const owner = generation(userId);
   // Four pages of 50 cover any soundtrack worth listing.
   for (let offset = 0; offset < 200; offset += 50) {
-    const body = (await apiGet(userId, `/albums/${albumId}/tracks?limit=50&offset=${offset}`)) as {
+    const body = (await apiGet(
+      userId,
+      `/albums/${albumId}/tracks?limit=50&offset=${offset}`,
+      owner
+    )) as {
       items?: ApiTrack[];
       next?: string | null;
     };

@@ -183,4 +183,28 @@ describe("library radio", () => {
     expect(res.body).toEqual({ items: [], incomplete: true });
     expect(provider.albumTracks).not.toHaveBeenCalled();
   });
+
+  it("still plays local music when the server settings cannot be read", async () => {
+    await touch("Hades/OST/01.mp3");
+    vi.mocked(storage.getUserGames).mockResolvedValue([game("Hades", [])] as never);
+    serverSettings.url = "unreadable";
+
+    const res = await request(app).get("/api/radio");
+
+    expect(res.body.items).toHaveLength(1);
+    expect(res.body.incomplete).toBe(true);
+  });
+
+  it("drops tracks from a server replaced while they were being listed", async () => {
+    useServer("Hades");
+    provider.searchAlbums.mockResolvedValue([{ id: "al1", name: "Hades" }]);
+    provider.albumTracks.mockImplementation(async () => {
+      serverSettings.url = "http://other.test";
+      return [{ ...track("Hades"), id: "s1" }];
+    });
+
+    const res = await request(app).get("/api/radio");
+
+    expect(res.body).toEqual({ items: [], incomplete: true });
+  });
 });

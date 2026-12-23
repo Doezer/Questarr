@@ -57,9 +57,15 @@ const MAX_SERVER_FAILURES = 2;
  * is not the same as having no music.
  */
 async function serverLookup() {
-  const settings = await readMusicServerSettings();
   const state = { incomplete: false };
-  if (!isConfigured(settings)) return { state, lookup: () => Promise.resolve([] as RadioItem[]) };
+  const nothing = { state, lookup: () => Promise.resolve([] as RadioItem[]) };
+  // Settings that cannot be read must not keep the local tracks off the air.
+  const settings = await readMusicServerSettings().catch((error: unknown) => {
+    routesLogger.warn({ error }, "Radio could not read the music server settings");
+    state.incomplete = true;
+    return null;
+  });
+  if (!settings || !isConfigured(settings)) return nothing;
   const provider = createMusicProvider(settings);
   let left = MAX_SERVER_LOOKUPS;
   let failures = 0;
@@ -111,6 +117,11 @@ async function serverLookup() {
     left -= 1;
     try {
       const tracks = await albumTracks(game);
+      // Tracks from a server replaced during the request could no longer be streamed.
+      if (!(await stillCurrent().catch(() => false))) {
+        state.incomplete = true;
+        return [];
+      }
       failures = 0;
       return shuffle(tracks.filter((t) => MUSIC_ID_PATTERN.test(t.id)))
         .slice(0, TRACKS_PER_GAME)

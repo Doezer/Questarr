@@ -36,11 +36,26 @@ const HTML_ENTITIES: Record<string, string> = {
   "&trade;": "",
 };
 
+/** Remove one pass of "<...>" tags in a single linear scan (an unclosed "<" stays as text). */
+function stripTagsOnce(html: string): string {
+  let out = "";
+  let pos = 0;
+  while (pos < html.length) {
+    const open = html.indexOf("<", pos);
+    if (open === -1) break;
+    const close = html.indexOf(">", open + 1);
+    if (close === -1) break;
+    out += html.slice(pos, open);
+    pos = close + 1;
+  }
+  return out + html.slice(pos);
+}
+
 /** Remove tags repeatedly, so nested fragments such as "<<b>script>" cannot survive one pass. */
 function stripTags(html: string): string {
   let current = html;
   for (;;) {
-    const next = current.replace(/<[^>]*>/g, "");
+    const next = stripTagsOnce(current);
     if (next === current) return current;
     current = next;
   }
@@ -62,30 +77,43 @@ export function requirementsHtmlToLines(html: string): string[] {
 
 const UNIT_TO_MB: Record<string, number> = { kb: 1 / 1024, mb: 1, gb: 1024, tb: 1024 * 1024 };
 
-/** First "<number> <unit>" amount found in a text, in megabytes. */
-export function parseSizeMb(text: string): number | null {
-  // The number may not start inside a longer numeric token, so "1,000,000" is read whole.
-  const match = /(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\s*(tb|gb|mb|kb)\b/i.exec(
-    text
-  );
-  if (!match?.[1] || !match[2]) return null;
+/** A number followed by a size unit; the number may not start inside a longer numeric token. */
+const AMOUNT_RE = /(?<![\d.,])(\d[\d.,]*)\s*(tb|gb|mb|kb)\b/gi;
+const THOUSANDS_RE = /^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/;
+const PLAIN_NUMBER_RE = /^\d+(?:[.,]\d+)?$/;
+const VRAM_SUFFIX_RE = /^\s*(?:of\s+)?(?:dedicated\s+)?(?:vram|video\s+memory)/i;
+
+/** Megabytes for an amount such as "1,000,000", "1,5" or "8.5" and its unit, or null. */
+function amountToMb(rawNumber: string, unit: string): number | null {
   // "1,500" and "1,000,000" use thousands separators; "1,5" is a decimal comma.
-  const digits = /^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(match[1])
-    ? match[1].replaceAll(",", "")
-    : match[1].replace(",", ".");
+  let digits: string;
+  if (THOUSANDS_RE.test(rawNumber)) digits = rawNumber.replaceAll(",", "");
+  else if (PLAIN_NUMBER_RE.test(rawNumber)) digits = rawNumber.replace(",", ".");
+  else return null;
   const amount = Number.parseFloat(digits);
-  const factor = UNIT_TO_MB[match[2].toLowerCase()];
+  const factor = UNIT_TO_MB[unit.toLowerCase()];
   if (!Number.isFinite(amount) || factor === undefined) return null;
   return Math.round(amount * factor);
 }
 
+/** First "<number> <unit>" amount found in a text, in megabytes. */
+export function parseSizeMb(text: string): number | null {
+  for (const match of text.matchAll(AMOUNT_RE)) {
+    if (match[1] && match[2]) return amountToMb(match[1], match[2]);
+  }
+  return null;
+}
+
 /** Dedicated memory mentioned next to a graphics card ("8 GB VRAM", "with 4GB of video memory"). */
 export function parseVramMb(text: string): number | null {
-  const match =
-    /(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\s*(gb|mb)\s*(?:of\s+)?(?:dedicated\s+)?(?:vram|video\s+memory)/i.exec(
-      text
-    );
-  return match ? parseSizeMb(`${match[1]} ${match[2]}`) : null;
+  for (const match of text.matchAll(AMOUNT_RE)) {
+    const unit = match[2]?.toLowerCase();
+    if (!match[1] || (unit !== "gb" && unit !== "mb")) continue;
+    if (VRAM_SUFFIX_RE.test(text.slice(match.index + match[0].length))) {
+      return amountToMb(match[1], unit);
+    }
+  }
+  return null;
 }
 
 function emptySet(): RequirementSet {

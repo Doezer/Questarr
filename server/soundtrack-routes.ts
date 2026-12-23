@@ -100,6 +100,20 @@ router.get(
   }
 );
 
+/**
+ * True when the track sits inside the game folder and no part of its path is a link, matching the
+ * discovery policy that skips symlinks even when they stay inside the game folder.
+ */
+async function isUnlinkedTrackPath(filePath: string, root: string): Promise<boolean> {
+  try {
+    await assertWithinRoots(filePath, [root], "Track is outside the game folder");
+    const [realFile, realRoot] = await Promise.all([fs.realpath(filePath), fs.realpath(root)]);
+    return realFile === path.join(realRoot, path.relative(root, filePath));
+  } catch {
+    return false;
+  }
+}
+
 router.get(
   "/api/games/:id/soundtrack/tracks/:trackId/stream",
   authenticateToken,
@@ -117,15 +131,7 @@ router.get(
 
       const root = path.resolve(folder);
       const filePath = path.resolve(root, relative);
-      try {
-        await assertWithinRoots(filePath, [root], "Track is outside the game folder");
-        // Same link policy as discovery, which skips symlinks: no part of the path may be a link,
-        // even one that stays inside the game folder.
-        const [realFile, realRoot] = await Promise.all([fs.realpath(filePath), fs.realpath(root)]);
-        if (realFile !== path.join(realRoot, path.relative(root, filePath))) {
-          return res.status(404).json({ error: "Track not found" });
-        }
-      } catch {
+      if (!(await isUnlinkedTrackPath(filePath, root))) {
         return res.status(404).json({ error: "Track not found" });
       }
       // Open once without following a link in the last path segment, then check and stream that

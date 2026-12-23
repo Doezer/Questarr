@@ -53,6 +53,8 @@ interface RadioStation {
 
 const RADIO_RETRIES = 3;
 const RADIO_RETRY_MS = 5000;
+/** Unplayable tracks in a row after which the radio gives up. */
+const RADIO_MAX_BROKEN = 10;
 
 interface SoundtrackPlayerValue {
   queue: QueueItem[];
@@ -107,6 +109,9 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
   const radioRef = useRef<RadioStation | null>(null);
   // Bumped to ask for the next batch again after the queue has run out.
   const [topUpRequest, setTopUpRequest] = useState(0);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const brokenRef = useRef(0);
+  useEffect(() => () => clearTimeout(retryTimerRef.current), []);
 
   const current = queue[index] ?? null;
 
@@ -214,6 +219,7 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
   const playRadio = useCallback(
     (items: QueueItem[], more: () => Promise<QueueItem[]>) => {
       if (items.length === 0) return;
+      brokenRef.current = 0;
       radioRef.current = { more, loading: false, waiting: false, failures: 0 };
       setRadio(true);
       start(items, 0);
@@ -243,7 +249,7 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
         // While tracks are queued, the next one asks again. With none left, retry from here.
         if (!station.waiting || station.failures >= RADIO_RETRIES) return;
         station.failures += 1;
-        setTimeout(() => {
+        retryTimerRef.current = setTimeout(() => {
           if (radioRef.current === station && station.waiting) setTopUpRequest((n) => n + 1);
         }, RADIO_RETRY_MS);
       }
@@ -271,6 +277,7 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
   }, []);
 
   const close = useCallback(() => {
+    clearTimeout(retryTimerRef.current);
     radioRef.current = null;
     setRadio(false);
     audioRef.current?.pause();
@@ -282,7 +289,6 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
     setDuration(0);
   }, []);
 
-  /** Also used for a broken file, which should not stall the queue. */
   const handleEnded = useCallback(() => {
     if (index + 1 < queue.length) {
       setIndex(index + 1);
@@ -295,6 +301,16 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
     station.failures = 0;
     setTopUpRequest((n) => n + 1);
   }, [index, queue.length]);
+
+  const handleError = useCallback(() => {
+    brokenRef.current += 1;
+    // With nothing playable the radio would otherwise fetch and skip for ever.
+    if (radioRef.current && brokenRef.current >= RADIO_MAX_BROKEN) {
+      setPlaying(false);
+      return;
+    }
+    handleEnded();
+  }, [handleEnded]);
 
   const value = useMemo<SoundtrackPlayerValue>(
     () => ({
@@ -350,7 +366,11 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
         onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
         onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
         onEnded={handleEnded}
-        onError={handleEnded}
+        onPlaying={() => {
+          brokenRef.current = 0;
+        }}
+        // A broken file should not stall the queue.
+        onError={handleError}
       >
         <track kind="captions" />
       </audio>

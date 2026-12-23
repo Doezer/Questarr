@@ -94,4 +94,19 @@ describe("Soundtrack radio", () => {
       vi.useRealTimers();
     }
   });
+
+  it("gives up when nothing it fetches can be played", async () => {
+    let next = 0;
+    api.mockImplementation(async () => reply([item(++next)]));
+    start();
+    await screen.findByText("Track 1");
+    const audio = document.querySelector("audio") as HTMLAudioElement;
+    for (let i = 1; i < 10; i += 1) {
+      fireEvent.error(audio);
+      await screen.findByText(`Track ${i + 1}`);
+    }
+    fireEvent.error(audio);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText("Track 10")).toBeInTheDocument();
+  });
 });

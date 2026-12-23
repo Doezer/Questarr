@@ -135,6 +135,7 @@ export function SpotifyPlayerProvider({ children }: Readonly<{ children: ReactNo
   const playRef = useRef(0);
   /** Playback requests go out one at a time, so the last click is the one Spotify applies. */
   const sendRef = useRef<Promise<unknown>>(Promise.resolve());
+  const abortRef = useRef<AbortController | null>(null);
   const [current, setCurrent] = useState<SpotifyNowPlaying | null>(null);
   const [playing, setPlaying] = useState(false);
   const [ready, setReady] = useState(() => !!window.Spotify);
@@ -147,6 +148,9 @@ export function SpotifyPlayerProvider({ children }: Readonly<{ children: ReactNo
 
   const close = useCallback(() => {
     sessionRef.current += 1;
+    // A request still on its way belongs to the closed player: drop it and the queue behind it.
+    abortRef.current?.abort();
+    sendRef.current = Promise.resolve();
     playerRef.current?.disconnect();
     playerRef.current = null;
     deviceRef.current = null;
@@ -271,21 +275,31 @@ export function SpotifyPlayerProvider({ children }: Readonly<{ children: ReactNo
         void playerRef.current?.activateElement?.();
         const id = await pendingDevice;
         if (stale()) return;
-        const token = await fetchToken();
-        if (stale()) return;
-        const send = sendRef.current.then(() => {
+        const send = sendRef.current.then(async () => {
           if (stale()) return null;
-          return fetch(
-            `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(id)}`,
-            {
-              method: "PUT",
-              headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-              body: JSON.stringify({
-                uris: trackIds.map((trackId) => `spotify:track:${trackId}`),
-                offset: { position: startIndex },
-              }),
-            }
-          );
+          // Fetched in turn, so a wait behind another request cannot leave it out of date.
+          const token = await fetchToken();
+          if (stale()) return null;
+          const controller = new AbortController();
+          abortRef.current = controller;
+          // A request that never answers must not hold up every later click.
+          const timer = setTimeout(() => controller.abort(), READY_TIMEOUT_MS);
+          try {
+            return await fetch(
+              `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(id)}`,
+              {
+                method: "PUT",
+                headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  uris: trackIds.map((trackId) => `spotify:track:${trackId}`),
+                  offset: { position: startIndex },
+                }),
+                signal: controller.signal,
+              }
+            );
+          } finally {
+            clearTimeout(timer);
+          }
         });
         sendRef.current = send.catch(() => undefined);
         const res = await send;

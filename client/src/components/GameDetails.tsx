@@ -1917,7 +1917,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                 icon={<Music className="h-5 w-5" />}
                 count={soundtrackCount}
               >
-                {localFailed && !soundtrackData && (
+                {localFailed && soundtrackTracks.length === 0 && (
                   <div role="alert" className="flex flex-wrap items-center gap-2">
                     <p className="text-sm text-muted-foreground">
                       Could not read the soundtrack in the game folder.
@@ -1957,7 +1957,12 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                     <p className="text-sm text-muted-foreground">
                       Could not load the soundtrack from Spotify.
                     </p>
-                    <Button variant="outline" size="sm" onClick={() => retrySpotify()}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={localFetching || serverFetching}
+                      onClick={() => retrySpotify()}
+                    >
                       Retry
                     </Button>
                   </div>

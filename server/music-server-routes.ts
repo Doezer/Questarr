@@ -142,17 +142,21 @@ router.get("/api/games/:id/music", ...gameRoute, async (req: Request, res: Respo
     const provider = createMusicProvider(settings);
     let album = await readChosenAlbum(game.id, settings);
     let tracks: MusicTrack[] = [];
+    let lookupError: MusicServerError | null = null;
     if (album) {
       try {
         tracks = await provider.albumTracks(album.id);
       } catch (error) {
         // The remembered album may be gone from the server: match again, keeping the picker usable.
         if (!(error instanceof MusicServerError)) throw error;
+        lookupError = error;
         album = null;
       }
     }
     if (!album) {
       album = matchAlbum(game.title, await provider.searchAlbums(game.title));
+      // Without another match, a failed lookup is a failure, not proof that there is no music.
+      if (!album && lookupError) throw lookupError;
       tracks = album ? await provider.albumTracks(album.id) : [];
     }
     return res.json({

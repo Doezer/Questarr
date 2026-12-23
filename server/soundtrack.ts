@@ -84,7 +84,10 @@ async function walk(
   let entries: fs.Dirent[];
   try {
     entries = await fs.readdir(dir, { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    // A game folder that cannot be listed is not an empty one: say so. ENOTDIR is a game
+    // stored as a single file. Unreadable subfolders are skipped.
+    if (depth === 0 && (error as NodeJS.ErrnoException).code !== "ENOTDIR") throw error;
     return;
   }
   entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));

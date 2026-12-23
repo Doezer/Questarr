@@ -285,8 +285,9 @@ async function apiGet(
   }
   if (response.status === 401) {
     // Revoked or expired early: one more try with a fresh token.
-    // Not the token of an account signed in since.
-    if (generation(userId) === owner) tokens.delete(userId);
+    // An account signed in since keeps its cached token, and gets no retry from this call.
+    if (generation(userId) !== owner) throw new SpotifyError("Spotify is not connected", 409);
+    tokens.delete(userId);
     if (!retried) return apiGet(userId, path, owner, true);
     throw new SpotifyError("Spotify refused the sign-in. Connect your account again.", 409);
   }

@@ -228,7 +228,9 @@ describe("Spotify playback", () => {
         .find((node) => node instanceof HTMLScriptElement) as HTMLScriptElement;
       act(() => void script.onerror?.(new Event("error")));
       await waitFor(() => expect(all).toBeEnabled());
+      const loads = append.mock.calls.length;
       fireEvent.click(all);
+      expect(append.mock.calls.length).toBeGreaterThan(loads);
       act(() => {
         window.Spotify = { Player };
         window.onSpotifyWebPlaybackSDKReady?.();

@@ -1091,6 +1091,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     data: soundtrackData,
     isFetched: localScanned,
     isError: localFailed,
+    isFetching: localFetching,
   } = useQuery<{
     tracks: SoundtrackTrack[];
   }>({
@@ -1112,6 +1113,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     data: serverSoundtrack,
     isError: serverFailed,
     isFetched: serverAsked,
+    isFetching: serverFetching,
     refetch: retryServer,
   } = useQuery<ServerSoundtrackData>({
     queryKey: ["music", game.id],
@@ -1132,6 +1134,9 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const needsSpotify =
     needsServer &&
     serverAsked &&
+    // A cached "nothing there" does not count while either source is being asked again.
+    !localFetching &&
+    !serverFetching &&
     !serverUnavailable &&
     !folderUnread &&
     !serverSoundtrack?.tracks?.length;

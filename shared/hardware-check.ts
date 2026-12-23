@@ -63,7 +63,7 @@ function requiredScore(
 
 // Device families the extractors can't read, so an alternative from one of them is never ruled out.
 const UNREAD_FAMILY_RE =
-  /\b(?:iris|uhd|hd\s+graphics|phenom|athlon|pentium|celeron|xeon|threadripper|quadro|firepro|core\s*2)\b|(?<!\brx[\s-]?)\bvega\b/i;
+  /\b(?:iris|uhd|hd\s+graphics|phenom|athlon|pentium|celeron|xeon|threadripper|quadro|firepro|core\s*2)\b|\bvega\b(?![\s-]?(?:56|64)\b)/i;
 
 /** Whether a text names a model the table lacks, which therefore can't be ruled out. */
 function namesUnlisted(

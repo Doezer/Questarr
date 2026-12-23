@@ -117,7 +117,11 @@ describe("checkHardware", () => {
     expect(level("Graphics", "GTX 970 or Intel(R) Iris Xe")).toBe("unknown");
     expect(level("Processor", "Intel Core i7-8700K or AMD Phenom II X4")).toBe("unknown");
     expect(level("Graphics", "GTX 970 or Radeon RX Vega 10")).toBe("unknown");
+    expect(level("Processor", "Intel Core i7-8700K or AMD A10-7850K")).toBe("unknown");
+    expect(level("Graphics", "GTX 970 / Intel Arc Pro B60")).toBe("unknown");
     expect(level("Graphics", "GTX 970 or AMD equivalent")).toBe("below");
+    expect(level("Graphics", "GTX 970 or AMD card with 4096 MB, DirectX 11")).toBe("below");
+    expect(level("Graphics", "NVIDIA GeForce GTX 970 or better (4GB, 64-bit)")).toBe("below");
     expect(level("Graphics", "GTX 970 (Intel(R) HD Graphics not supported)")).toBe("below");
     // The exclusion stops at "or", so the alternative before it still counts.
     expect(level("Graphics", "Radeon Vega 8 or GTX 970 not supported on Linux")).toBe("unknown");

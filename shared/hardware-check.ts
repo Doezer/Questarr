@@ -69,16 +69,27 @@ const UNREAD_FAMILY_RE =
 const EXCLUSION_RE =
   /(?:(?!\bor\b)[^,;.()/|])*\b(?:not\s+(?:\w+\s+)?(?:supported|compatible)|unsupported)\b/gi;
 
+// A vendor's name with a model number, not a memory size, clock speed or API version.
+const VENDOR_RE = /\b(?:amd|ati|intel|nvidia|radeon|geforce|arc)\b/i;
+const MODEL_NUMBER_RE =
+  /\b(?!(?:x64|x86|dx\d)\b)(?!\d+\s*(?:[gmt]b|[gm]hz|-?bit)\b)(?:[a-z]{1,3}-?\d{2,}|\d{3,})[a-z]*\b(?!\s*(?:[gmt]b|[gm]hz)\b)/i;
+
 /** Whether a text names a model the table lacks, which therefore can't be ruled out. */
 function namesUnlisted(
   text: string | null | undefined,
   extract: (text: string) => string[],
   table: Record<string, number>
 ): boolean {
+  const offered = (text ?? "").replace(/\((?:r|tm)\)|[®™]/gi, "").replace(EXCLUSION_RE, "");
   return (
-    UNREAD_FAMILY_RE.test(
-      (text ?? "").replace(/\((?:r|tm)\)|[®™]/gi, "").replace(EXCLUSION_RE, "")
-    ) || extract(text ?? "").some((model) => !(model in table))
+    UNREAD_FAMILY_RE.test(offered) ||
+    // An alternative such as "AMD A10-7850K" that no extractor reads.
+    offered
+      .split(/\bor\b|[/|]/i)
+      .some(
+        (part) => VENDOR_RE.test(part) && MODEL_NUMBER_RE.test(part) && !extract(part).length
+      ) ||
+    extract(text ?? "").some((model) => !(model in table))
   );
 }
 

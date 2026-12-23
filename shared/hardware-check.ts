@@ -72,7 +72,7 @@ const EXCLUSION_RE = /\b(?:not\s+(?:\w+\s+)?(?:supported|compatible)|unsupported
 function offered(text: string | null | undefined): string {
   return (text ?? "")
     .replace(/\((?:r|tm)\)|[®™]/gi, "")
-    .split(/(\bor\b|[,;.()/|])/i)
+    .split(/(\bor\b|[,;.()/|]|\s[-–—]\s)/i)
     .filter((clause) => !EXCLUSION_RE.test(clause))
     .join("");
 }

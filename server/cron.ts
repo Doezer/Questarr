@@ -1596,144 +1596,7 @@ async function runDownloadStatusCheck() {
           if (isComplete) {
             await handleCompletedDownload(download, downloader, remoteDownload);
           } else {
-            // Sync download status with actual status from downloader
-            let newDownloadStatus: "downloading" | "paused" | "failed" | "completed" =
-              "downloading";
-            let newGameStatus: "wanted" | "downloading" | "owned" = "downloading";
-            let newErrorMessage: string | null = null;
-            let isDefinitiveError = false;
-
-            if (remoteDownload.status === "error") {
-              const remoteError =
-                remoteDownload.error?.trim() || "Aborted by downloader (no details provided)";
-              const now = Date.now();
-              const errorSince = downloadErrorSince.get(download.id) ?? now;
-              downloadErrorSince.set(download.id, errorSince);
-              const isTorrent = (remoteDownload.downloadType ?? download.downloadType) !== "usenet";
-
-              if (isTorrent && now - errorSince < TORRENT_ERROR_GRACE_MS) {
-                // Keep tracking it: the client may recover (tracker back, disk
-                // remounted) and finish the download, which would never be
-                // imported once the row is "failed". Show the error meanwhile.
-                newDownloadStatus = download.status === "paused" ? "paused" : "downloading";
-                newErrorMessage = remoteError;
-                if (errorSince === now) {
-                  igdbLogger.warn(
-                    { title: download.downloadTitle, error: remoteError },
-                    "Download client reports an error — waiting to see if it clears"
-                  );
-                }
-              } else {
-                downloadErrorSince.delete(download.id);
-                newDownloadStatus = "failed";
-                newGameStatus = "wanted"; // Reset to wanted on error
-                newErrorMessage = remoteError;
-                isDefinitiveError = true;
-                igdbLogger.warn(
-                  { title: download.downloadTitle, error: newErrorMessage },
-                  "Download error detected"
-                );
-              }
-            } else if (remoteDownload.status === "paused") {
-              newDownloadStatus = "paused";
-              newGameStatus = "downloading"; // Still consider it downloading (user can resume)
-            } else if (remoteDownload.status === "downloading") {
-              newDownloadStatus = "downloading";
-              newGameStatus = "downloading";
-            }
-
-            const previousErrorMessage = download.errorMessage ?? null;
-            const shouldUpdateStatus = download.status !== newDownloadStatus;
-            const shouldUpdateErrorMessage = previousErrorMessage !== newErrorMessage;
-            const shouldPersistDownloadUpdate = shouldUpdateStatus || shouldUpdateErrorMessage;
-
-            // Only update if tracked status or error details changed.
-            if (shouldPersistDownloadUpdate) {
-              await storage.updateGameDownloadStatus(
-                download.id,
-                newDownloadStatus,
-                newErrorMessage
-              );
-              igdbLogger.debug(
-                {
-                  title: download.downloadTitle,
-                  oldStatus: download.status,
-                  newStatus: newDownloadStatus,
-                  oldErrorMessage: previousErrorMessage,
-                  newErrorMessage,
-                },
-                "Updated download status"
-              );
-              // Notify frontend to refresh downloads for this game.
-              // TODO: scope this to a per-user socket room once multi-user socket auth is wired up.
-              notifyUser("downloadUpdate", download.gameId);
-            }
-
-            if (isDefinitiveError && shouldPersistDownloadUpdate) {
-              const game = await storage.getGame(download.gameId);
-              const gameTitle = game?.title ?? download.downloadTitle;
-              const settings = await storage.getUserSettings(game?.userId ?? "");
-              const prefs = resolvePrefs(settings);
-              const message = `Download aborted for "${gameTitle}": ${newErrorMessage}`;
-              emitDownloadFailed(download, game, newErrorMessage ?? "Download aborted");
-
-              if (prefs.downloadFailed.inApp) {
-                // A failing notification must not skip the game-status settlement below.
-                try {
-                  const notification = await storage.addNotification({
-                    type: "error",
-                    title: "Download Aborted",
-                    message,
-                    link: `modal:game:${download.gameId}`,
-                    userId: game?.userId ?? undefined,
-                  });
-                  notifyUser("notification", notification, notification.userId);
-                  if (prefs.downloadFailed.apprise) void appriseClient.send(notification);
-                } catch (notifyError) {
-                  igdbLogger.warn(
-                    { err: notifyError, downloadId: download.id },
-                    "Failed to send download aborted notification"
-                  );
-                }
-              }
-            }
-
-            // Update game status
-            // If we're about to reset to "wanted" (error case), check whether any
-            // sibling download for the same game is still actively downloading.
-            // If so, leave the game status as-is to avoid a false regression.
-            let skipGameStatusUpdate = false;
-            if (newGameStatus === "wanted") {
-              // Only another main release still on its way keeps the status: a paused patch
-              // has no bearing on whether the base game arrived.
-              if (await hasMainReleaseInFlight(storage, download)) {
-                skipGameStatusUpdate = true;
-              }
-            }
-
-            if (newGameStatus === "wanted") await replayAfterMainFailure(storage, download);
-            const game = await storage.getGame(download.gameId);
-            if (
-              !skipGameStatusUpdate &&
-              game &&
-              game.status !== newGameStatus &&
-              !keepsStatusDuringDownloads(game.status)
-            ) {
-              if (newGameStatus === "wanted") {
-                // A main release delivered meanwhile keeps the game owned instead.
-                await applyFailureStatus(storage, download, game);
-              } else {
-                await storage.updateGameStatus(
-                  download.gameId,
-                  { status: newGameStatus },
-                  { preserveCurated: true }
-                );
-              }
-              igdbLogger.debug(
-                { gameId: download.gameId, oldStatus: game.status, newStatus: newGameStatus },
-                "Updated game status"
-              );
-            }
+            await syncRunningDownloadStatus(download, remoteDownload);
           }
         } else {
           // Download missing from downloader
@@ -1989,6 +1852,152 @@ async function handleCompletedDownload(
     });
     notifyUser("notification", notification, notification.userId);
     if (dlPrefs.downloadCompleted.apprise) void appriseClient.send(notification);
+  }
+}
+
+/**
+ * Mirrors a still-running download's client state (downloading, paused, error) onto its
+ * row and game. A client error is tolerated for a grace period on torrents, then fails the
+ * download, notifies the user and resets the game unless another main release is in flight.
+ */
+async function syncRunningDownloadStatus(
+  download: GameDownload,
+  remoteDownload: DownloadStatus
+): Promise<void> {
+  // Sync download status with actual status from downloader
+  let newDownloadStatus: "downloading" | "paused" | "failed" | "completed" = "downloading";
+  let newGameStatus: "wanted" | "downloading" | "owned" = "downloading";
+  let newErrorMessage: string | null = null;
+  let isDefinitiveError = false;
+
+  if (remoteDownload.status === "error") {
+    const remoteError =
+      remoteDownload.error?.trim() || "Aborted by downloader (no details provided)";
+    const now = Date.now();
+    const errorSince = downloadErrorSince.get(download.id) ?? now;
+    downloadErrorSince.set(download.id, errorSince);
+    const isTorrent = (remoteDownload.downloadType ?? download.downloadType) !== "usenet";
+
+    if (isTorrent && now - errorSince < TORRENT_ERROR_GRACE_MS) {
+      // Keep tracking it: the client may recover (tracker back, disk
+      // remounted) and finish the download, which would never be
+      // imported once the row is "failed". Show the error meanwhile.
+      newDownloadStatus = download.status === "paused" ? "paused" : "downloading";
+      newErrorMessage = remoteError;
+      if (errorSince === now) {
+        igdbLogger.warn(
+          { title: download.downloadTitle, error: remoteError },
+          "Download client reports an error — waiting to see if it clears"
+        );
+      }
+    } else {
+      downloadErrorSince.delete(download.id);
+      newDownloadStatus = "failed";
+      newGameStatus = "wanted"; // Reset to wanted on error
+      newErrorMessage = remoteError;
+      isDefinitiveError = true;
+      igdbLogger.warn(
+        { title: download.downloadTitle, error: newErrorMessage },
+        "Download error detected"
+      );
+    }
+  } else if (remoteDownload.status === "paused") {
+    newDownloadStatus = "paused";
+    newGameStatus = "downloading"; // Still consider it downloading (user can resume)
+  } else if (remoteDownload.status === "downloading") {
+    newDownloadStatus = "downloading";
+    newGameStatus = "downloading";
+  }
+
+  const previousErrorMessage = download.errorMessage ?? null;
+  const shouldUpdateStatus = download.status !== newDownloadStatus;
+  const shouldUpdateErrorMessage = previousErrorMessage !== newErrorMessage;
+  const shouldPersistDownloadUpdate = shouldUpdateStatus || shouldUpdateErrorMessage;
+
+  // Only update if tracked status or error details changed.
+  if (shouldPersistDownloadUpdate) {
+    await storage.updateGameDownloadStatus(download.id, newDownloadStatus, newErrorMessage);
+    igdbLogger.debug(
+      {
+        title: download.downloadTitle,
+        oldStatus: download.status,
+        newStatus: newDownloadStatus,
+        oldErrorMessage: previousErrorMessage,
+        newErrorMessage,
+      },
+      "Updated download status"
+    );
+    // Notify frontend to refresh downloads for this game.
+    // TODO: scope this to a per-user socket room once multi-user socket auth is wired up.
+    notifyUser("downloadUpdate", download.gameId);
+  }
+
+  if (isDefinitiveError && shouldPersistDownloadUpdate) {
+    const game = await storage.getGame(download.gameId);
+    const gameTitle = game?.title ?? download.downloadTitle;
+    const settings = await storage.getUserSettings(game?.userId ?? "");
+    const prefs = resolvePrefs(settings);
+    const message = `Download aborted for "${gameTitle}": ${newErrorMessage}`;
+    emitDownloadFailed(download, game, newErrorMessage ?? "Download aborted");
+
+    if (prefs.downloadFailed.inApp || prefs.downloadFailed.apprise) {
+      // A failing notification must not skip the game-status settlement below.
+      try {
+        const notification = await storage.addNotification({
+          type: "error",
+          title: "Download Aborted",
+          message,
+          link: `modal:game:${download.gameId}`,
+          userId: game?.userId ?? undefined,
+        });
+        if (prefs.downloadFailed.inApp) {
+          notifyUser("notification", notification, notification.userId);
+        }
+        if (prefs.downloadFailed.apprise) void appriseClient.send(notification);
+      } catch (notifyError) {
+        igdbLogger.warn(
+          { err: notifyError, downloadId: download.id },
+          "Failed to send download aborted notification"
+        );
+      }
+    }
+  }
+
+  // Update game status
+  // If we're about to reset to "wanted" (error case), check whether any
+  // sibling download for the same game is still actively downloading.
+  // If so, leave the game status as-is to avoid a false regression.
+  let skipGameStatusUpdate = false;
+  if (newGameStatus === "wanted") {
+    // Only another main release still on its way keeps the status: a paused patch
+    // has no bearing on whether the base game arrived.
+    if (await hasMainReleaseInFlight(storage, download)) {
+      skipGameStatusUpdate = true;
+    }
+  }
+
+  if (newGameStatus === "wanted") await replayAfterMainFailure(storage, download);
+  const game = await storage.getGame(download.gameId);
+  if (
+    !skipGameStatusUpdate &&
+    game &&
+    game.status !== newGameStatus &&
+    !keepsStatusDuringDownloads(game.status)
+  ) {
+    if (newGameStatus === "wanted") {
+      // A main release delivered meanwhile keeps the game owned instead.
+      await applyFailureStatus(storage, download, game);
+    } else {
+      await storage.updateGameStatus(
+        download.gameId,
+        { status: newGameStatus },
+        { preserveCurated: true }
+      );
+    }
+    igdbLogger.debug(
+      { gameId: download.gameId, oldStatus: game.status, newStatus: newGameStatus },
+      "Updated game status"
+    );
   }
 }
 

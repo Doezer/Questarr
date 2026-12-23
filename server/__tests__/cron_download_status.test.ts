@@ -373,6 +373,28 @@ describe("Cron - checkDownloadStatus", () => {
     expect(mockNotifyUser).not.toHaveBeenCalledWith("notification", expect.anything());
   });
 
+  it("mirrors a client pause onto the row without touching the game status", async () => {
+    mockGetDownloadingGameDownloads.mockResolvedValue([baseDownload]);
+    mockGetDownloader.mockResolvedValue(baseDownloader);
+    mockGetAllDownloads.mockResolvedValue([
+      {
+        id: "SABnzbd_nzo_abc123",
+        name: "Test Game",
+        status: "paused",
+        progress: 40,
+        downloadType: "usenet",
+      },
+    ]);
+
+    await checkDownloadStatus();
+
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(baseDownload.id, "paused", null);
+    expect(mockNotifyUser).toHaveBeenCalledWith("downloadUpdate", baseDownload.gameId);
+    // The game already reads "downloading": a paused download is still on its way.
+    expect(statusWritesFor(baseDownload.gameId)).toEqual([]);
+    expect(mockAddNotification).not.toHaveBeenCalled();
+  });
+
   it("should not call getDownloadStatus when the bulk map already contains the download", async () => {
     mockGetDownloadingGameDownloads.mockResolvedValue([baseDownload]);
     mockGetDownloader.mockResolvedValue(baseDownloader);
@@ -804,6 +826,62 @@ describe("Cron - checkDownloadStatus", () => {
       "failed",
       "Repair failed, not enough repair blocks"
     );
+  });
+
+  describe("notifying about a download the client aborted", () => {
+    const notificationPushes = () =>
+      mockNotifyUser.mock.calls.filter((call) => call[0] === "notification");
+
+    const abortedByClient = async (downloadFailed: { inApp: boolean; apprise: boolean }) => {
+      mockGetDownloadingGameDownloads.mockResolvedValue([baseDownload]);
+      mockGetDownloader.mockResolvedValue(baseDownloader);
+      mockGetUserSettings.mockResolvedValue({
+        notificationPreferences: JSON.stringify({ downloadFailed }),
+      });
+      mockGetAllDownloads.mockResolvedValue([
+        {
+          id: "SABnzbd_nzo_abc123",
+          name: "Test Game",
+          status: "error",
+          progress: 0,
+          downloadType: "usenet",
+          error: "Repair failed, not enough repair blocks",
+        },
+      ]);
+
+      await checkDownloadStatus();
+    };
+
+    it("sends Apprise even when in-app notifications are off", async () => {
+      await abortedByClient({ inApp: false, apprise: true });
+
+      expect(mockAddNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Download Aborted" })
+      );
+      expect(mockAppriseSend).toHaveBeenCalledTimes(1);
+      expect(notificationPushes()).toEqual([]);
+    });
+
+    it("pushes only the in-app notification when Apprise is off", async () => {
+      await abortedByClient({ inApp: true, apprise: false });
+
+      expect(notificationPushes()).toHaveLength(1);
+      expect(mockAppriseSend).not.toHaveBeenCalled();
+    });
+
+    it("sends both when both channels are on", async () => {
+      await abortedByClient({ inApp: true, apprise: true });
+
+      expect(notificationPushes()).toHaveLength(1);
+      expect(mockAppriseSend).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends nothing when both channels are off", async () => {
+      await abortedByClient({ inApp: false, apprise: false });
+
+      expect(mockAddNotification).not.toHaveBeenCalled();
+      expect(mockAppriseSend).not.toHaveBeenCalled();
+    });
   });
 
   it("restores a failed usenet download once the client reports it healthy again", async () => {

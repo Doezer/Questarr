@@ -118,6 +118,7 @@ describe("checkHardware", () => {
     expect(level("Processor", "Intel Core i7-8700K or AMD Phenom II X4")).toBe("unknown");
     expect(level("Graphics", "GTX 970 or Radeon RX Vega 10")).toBe("unknown");
     expect(level("Graphics", "GTX 970 or AMD equivalent")).toBe("below");
+    expect(level("Graphics", "GTX 970 (Intel(R) HD Graphics not supported)")).toBe("below");
   });
 
   it("uses Steam's own rating for a Steam Deck profile", () => {

@@ -34,6 +34,8 @@ beforeEach(() => {
   safeFetch.mockReset();
   updateGame.mockReset();
   getAllGames.mockReset();
+  // The row is there unless a test says otherwise.
+  getGame.mockReset().mockResolvedValue({ id: "g" });
 });
 
 describe("fetchSteamRequirements", () => {
@@ -107,6 +109,15 @@ describe("refreshGameRequirements without Steam data", () => {
       steamAppId: 7,
       minimum: null,
     });
+  });
+});
+
+describe("refresh of a game deleted meanwhile", () => {
+  it("writes nothing", async () => {
+    safeFetch.mockResolvedValue(json({ "7": { success: false } }));
+    getGame.mockResolvedValue(undefined);
+    expect(await refreshGameRequirements({ id: "gone", steamAppId: 7 } as Game)).toBeUndefined();
+    expect(updateGame).not.toHaveBeenCalled();
   });
 });
 

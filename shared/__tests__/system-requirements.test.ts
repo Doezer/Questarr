@@ -58,6 +58,10 @@ describe("parseVramMb", () => {
     expect(parseVramMb("GTX 960 4GBVRAM")).toBe(4096);
     expect(parseVramMb("4GB+ of VRAM")).toBe(4096);
   });
+  it("does not take a longer unit for GB or MB", () => {
+    expect(parseVramMb("4 GBytes of VRAM")).toBeNull();
+    expect(parseVramMb("512 MBit VRAM")).toBeNull();
+  });
   it("skips shared memory in notes", () => {
     const notes = "Additional Notes: Shared VRAM 8 GB; dedicated VRAM 2 GB";
     expect(parseRequirementSet(notes)?.vramMb).toBe(2048);

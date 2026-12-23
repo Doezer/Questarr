@@ -69,7 +69,10 @@ async function storeRequirements(game: Game): Promise<Game | undefined> {
   // Steam no longer answering keeps what was stored, marked as read by this version so that it
   // waits out the TTL again. Requirements of a previously linked app are dropped.
   // Read the row rather than trust the caller's copy, which may predate an earlier refresh.
-  const stored = requirements ? null : (await storage.getGame(game.id))?.systemRequirements;
+  const row = requirements ? null : await storage.getGame(game.id);
+  // Deleted while Steam was answering: there is nothing left to write.
+  if (row === undefined) return undefined;
+  const stored = row?.systemRequirements;
   const kept =
     stored &&
     (stored.steamAppId === game.steamAppId

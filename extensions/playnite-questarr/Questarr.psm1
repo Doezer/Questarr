@@ -887,27 +887,29 @@ function New-QuestarrRecentStopEntry {
 }
 
 <#
-    True when marker $A was recorded at or after marker $B. Within one
-    Playnite run the order comes from -Seq, the monotonic performance
-    counter (Stopwatch.GetTimestamp) read when the hook ran: it never moves
-    backward, whatever happens to the clock. A marker of the current run
-    beats one of any other run, which can only be an earlier one. Markers of
-    two other runs fall back to RecordedAt.
+    True when marker $A ranks at or above marker $B:
 
-    Seq and RecordedAt can disagree after a clock correction, so to pick the
-    latest of several markers, reduce each run to its latest marker first
-    (Merge-QuestarrRecentStops): comparing them one after another would
-    depend on their order.
+    - A marker of the current run beats one of any other run, which can only
+      be an earlier one.
+    - Two markers of the current run compare by -Seq, the monotonic
+      performance counter (Stopwatch.GetTimestamp) read when the hook ran: it
+      never moves backward, whatever happens to the clock.
+    - All others compare by RecordedAt, even within one earlier run. Only
+      stop times are left there (readers drop their in-flight markers), so
+      the latest one simply holds the game for the full window.
+
+    Each group uses one key only, so this is a total order: the winner of any
+    number of markers does not depend on the order they are compared in, nor
+    on some of them being merged earlier and others only later.
 #>
 function Test-QuestarrMarkerNewer {
     param($A, $B, [string] $RunId = (Get-QuestarrRunId))
 
-    if ($A.Run -ne "" -and $A.Run -eq $B.Run) {
-        if ($null -ne $A.Seq -and $null -ne $B.Seq) { return ($A.Seq -ge $B.Seq) }
-    }
-    elseif ($RunId -ne "" -and ($A.Run -eq $RunId) -ne ($B.Run -eq $RunId)) {
-        return ($A.Run -eq $RunId)
-    }
+    # Every marker of this run has a Seq; one without is ranked like the others.
+    $aCurrent = $RunId -ne "" -and $A.Run -eq $RunId -and $null -ne $A.Seq
+    $bCurrent = $RunId -ne "" -and $B.Run -eq $RunId -and $null -ne $B.Seq
+    if ($aCurrent -ne $bCurrent) { return $aCurrent }
+    if ($aCurrent) { return ($A.Seq -ge $B.Seq) }
     return ($A.RecordedAt -ge $B.RecordedAt)
 }
 
@@ -962,39 +964,21 @@ function Test-QuestarrStaleInFlight {
     which. Fallback files are written without the lock, so neither side can
     be assumed newer. -Map holds entries from Read-QuestarrRecentStopsMainFile,
     -Files entries from Read-QuestarrRecentStopFallbackFiles. In-flight
-    markers of another Playnite run are dropped. Each run is reduced to its
-    latest marker before the runs are compared, so the result does not depend
-    on the order the files are listed in.
+    markers of another Playnite run are dropped.
 #>
 function Merge-QuestarrRecentStops {
     param($Map, $Files)
 
     $runId = Get-QuestarrRunId
-    # Per game id: the latest marker of each run, keyed by run id.
-    $latest = @{}
+    $merged = @{}
     foreach ($k in $Map.Keys) {
-        if (-not (Test-QuestarrStaleInFlight $Map[$k] $runId)) {
-            $latest[$k] = @{ ([string]$Map[$k].Run) = $Map[$k] }
-        }
+        if (-not (Test-QuestarrStaleInFlight $Map[$k] $runId)) { $merged[$k] = $Map[$k] }
     }
     foreach ($f in @($Files)) {
         if (Test-QuestarrStaleInFlight $f $runId) { continue }
-        if (-not $latest.ContainsKey($f.Key)) { $latest[$f.Key] = @{} }
-        $runs = $latest[$f.Key]
-        $run = [string]$f.Run
-        if (-not $runs.ContainsKey($run) -or (Test-QuestarrMarkerNewer $f $runs[$run] $runId)) {
-            $runs[$run] = [PSCustomObject]@{ Time = $f.Time; RecordedAt = $f.RecordedAt; Run = $f.Run; Seq = $f.Seq }
+        if (-not $merged.ContainsKey($f.Key) -or (Test-QuestarrMarkerNewer $f $merged[$f.Key] $runId)) {
+            $merged[$f.Key] = [PSCustomObject]@{ Time = $f.Time; RecordedAt = $f.RecordedAt; Run = $f.Run; Seq = $f.Seq }
         }
-    }
-
-    $merged = @{}
-    foreach ($k in $latest.Keys) {
-        $winner = $null
-        foreach ($run in @($latest[$k].Keys | Sort-Object)) {
-            $entry = $latest[$k][$run]
-            if ($null -eq $winner -or (Test-QuestarrMarkerNewer $entry $winner $runId)) { $winner = $entry }
-        }
-        $merged[$k] = $winner
     }
     return $merged
 }

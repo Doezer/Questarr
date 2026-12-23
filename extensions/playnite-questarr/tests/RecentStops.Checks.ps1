@@ -169,11 +169,47 @@ try {
     $s = New-Marker $now.AddMinutes(-20) $now.AddMinutes(-20) "another-run" 1
     $a = (Merge-QuestarrRecentStops -Map @{ $g1 = $p } -Files @($s, $o))[$g1]
     $b = (Merge-QuestarrRecentStops -Map @{ $g1 = $p } -Files @($o, $s))[$g1]
-    Check "so does the same stop when all runs are earlier ones" ((Test-Near $a.Time $s.Time) -and (Test-Near $b.Time $s.Time))
+    Check "of three earlier stops, the latest one wins in both orders" ((Test-Near $a.Time $p.Time) -and (Test-Near $b.Time $p.Time))
     [void](Set-QuestarrRecentStop -DataDir $data -Key $g1 -Time $p.Time -RecordedAt $p.RecordedAt -Run $p.Run -Seq $p.Seq)
     [void](Set-QuestarrRecentStop -DataDir $data -Key $g1 -Time $l.Time -RecordedAt $l.RecordedAt)
     Write-QuestarrRecentStopFallback -DataDir $data -Key $g1 -Time $o.Time -RecordedAt $o.RecordedAt -Run $o.Run -Seq $o.Seq
     Check "and a launch stored before the third marker is read is kept" (Test-InFlight (Get-Merged)[$g1])
+
+    Write-Host "A marker that only becomes readable after a fold does not end the hold early"
+    foreach ($fold in "locked save", "startup cleanup") {
+        Reset-Data
+        [void](Set-QuestarrRecentStop -DataDir $data -Key $g1 -Time $p.Time -RecordedAt $p.RecordedAt -Run $p.Run -Seq $p.Seq)
+        Write-QuestarrRecentStopFallback -DataDir $data -Key $g1 -Time $o.Time -RecordedAt $o.RecordedAt -Run $o.Run -Seq $o.Seq
+        $handle = [System.IO.File]::Open((Get-PendingFiles)[0].FullName, 'Open', 'ReadWrite', 'None')    # unreadable for now
+        try {
+            Write-QuestarrRecentStopFallback -DataDir $data -Key $g1 -Time $s.Time -RecordedAt $s.RecordedAt -Run $s.Run -Seq $s.Seq
+            if ($fold -eq "locked save") { [void](Save-QuestarrRecentStop -DataDir $data -Key $g2 -Time ([DateTime]::UtcNow)) }
+            else { Clear-QuestarrInFlightStops -DataDir $data }
+        }
+        finally { $handle.Dispose() }
+        $time = (Get-Merged)[$g1]
+        Check "still held after a $fold" ($null -ne $time -and $time -gt [DateTime]::UtcNow.AddMinutes(-15))
+    }
+
+    Write-Host "Every order and every split of a merge gives the same winner"
+    $run = Get-QuestarrRunId
+    $set = @($p, $o, $s,
+        (New-Marker $now.AddMinutes(-8) $now.AddMinutes(-8) $run 5),
+        (New-Marker $now.AddMinutes(-50) $now.AddMinutes(-50) $run 6))    # recorded last, after a clock correction
+    $random = New-Object System.Random 1
+    $wrong = 0
+    foreach ($size in 3, 5) {
+        $markers = $set[0..($size - 1)]
+        $expected = if ($size -eq 3) { $p } else { $set[4] }
+        foreach ($i in 1..100) {
+            $order = @($markers | Sort-Object { $random.Next() })
+            $cut = $random.Next(1, $size)
+            $map = Merge-QuestarrRecentStops -Map @{} -Files $order[0..($cut - 1)]
+            $map = Merge-QuestarrRecentStops -Map $map -Files $order[$cut..($size - 1)]
+            if ($map[$g1].Time -ne $expected.Time) { $wrong++ }
+        }
+    }
+    Check "200 random orders and splits" ($wrong -eq 0)
 
     Write-Host "An expired stop keeps beating a launch marker that cannot be deleted"
     Reset-Data

@@ -46,6 +46,15 @@ which Spotify's player needs, and loads that player from `sdk.scdn.co` only when
 Album art and links come from Spotify. **Disconnect** deletes the stored account. Spotify's developer
 terms apply to your app; among other things they forbid commercial use.
 
+## YouTube
+
+When neither the game folder nor the music server has a game's soundtrack, the game page lets you paste
+a YouTube video or playlist link. Questarr keeps only the video and playlist ids, never requests the
+link itself, and plays it in the visible `youtube-nocookie.com` player once you click. "Mixes" (links
+whose list starts with `RD`) cannot be embedded, so only their video is kept, and a Mix link without a video
+is refused. YouTube links are not part
+of the radio or the mini-player.
+
 ## Radio
 
 The **Radio** button on the Library page shuffles soundtracks across your games. You can narrow it to

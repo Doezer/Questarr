@@ -220,6 +220,25 @@ describe("Spotify playback", () => {
     vi.useRealTimers();
   });
 
+  it("gives the token request the same deadline", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.mockImplementation(
+      (_method, _url, _data, signal) =>
+        new Promise((_resolve, reject) =>
+          signal!.addEventListener("abort", () => reject(new DOMException("aborted")))
+        )
+    );
+    wrap(<SpotifySoundtrack gameId="g1" gameTitle="Hades" data={data} />);
+    fireEvent.click(screen.getByRole("button", { name: "Play on Spotify" }));
+    await waitFor(() => expect(api).toHaveBeenCalled());
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ description: "Spotify did not answer" })
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
   it("waits for Spotify's script before the play buttons work", async () => {
     const Player = window.Spotify!.Player;
     delete window.Spotify;

@@ -82,8 +82,8 @@ function loadSdk(): Promise<void> {
   return sdk;
 }
 
-async function fetchToken(): Promise<string> {
-  const res = await apiRequest("GET", "/api/spotify/token");
+async function fetchToken(signal?: AbortSignal): Promise<string> {
+  const res = await apiRequest("GET", "/api/spotify/token", undefined, signal);
   return ((await res.json()) as { accessToken: string }).accessToken;
 }
 
@@ -277,14 +277,14 @@ export function SpotifyPlayerProvider({ children }: Readonly<{ children: ReactNo
         if (stale()) return;
         const send = sendRef.current.then(async () => {
           if (stale()) return null;
-          // Fetched in turn, so a wait behind another request cannot leave it out of date.
-          const token = await fetchToken();
-          if (stale()) return null;
           const controller = new AbortController();
           abortRef.current = controller;
-          // A request that never answers must not hold up every later click.
+          // A token or playback request that never answers must not hold up every later click.
           const timer = setTimeout(() => controller.abort(), READY_TIMEOUT_MS);
           try {
+            // Fetched in turn, so a wait behind another request cannot leave it out of date.
+            const token = await fetchToken(controller.signal);
+            if (stale()) return null;
             return await fetch(
               `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(id)}`,
               {

@@ -245,6 +245,19 @@ describe("music server routes", () => {
     expect(res.body.album.id).toBe("al-1");
   });
 
+  it("says the lookup failed when the remembered album is gone and nothing else matches", async () => {
+    await save({});
+    const album = { id: "gone", name: "Old", artist: "D", trackCount: null };
+    expect((await choose(album)).status).toBe(200);
+    vi.mocked(storage.getGame).mockResolvedValue({
+      id: gameId,
+      userId: "user-1",
+      title: "Celeste",
+    } as never);
+    const res = await request(app).get(`/api/games/${gameId}/music`).expect(200);
+    expect(res.body).toMatchObject({ configured: true, album: null, lookupFailed: true });
+  });
+
   it("clears the secret when the field is emptied", async () => {
     await save({});
     await save({ secret: "" }).expect(200);

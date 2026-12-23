@@ -1233,6 +1233,20 @@ describe("GameDetails", () => {
       expect(asked("/spotify")).toBe(false);
     });
 
+    it("keeps the album picker, and Spotify out, when the chosen album cannot be loaded", async () => {
+      (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(
+        makeFetchMock({
+          "/music": { configured: true, album: null, tracks: [], lookupFailed: true },
+        })
+      );
+      renderComponent(owned);
+      expect(
+        await screen.findByText("Could not load the album chosen from your music server.")
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Choose album" })).toBeInTheDocument();
+      expect(asked("/spotify")).toBe(false);
+    });
+
     it("says so when Spotify fails after it last answered that nothing is connected", async () => {
       const routes = makeFetchMock({ "/music": { configured: false, album: null, tracks: [] } });
       let answers = 0;

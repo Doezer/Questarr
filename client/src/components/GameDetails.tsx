@@ -1137,6 +1137,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     serverAsked &&
     !serverUnavailable &&
     !folderUnread &&
+    !serverSoundtrack?.lookupFailed &&
     !serverSoundtrack?.tracks?.length;
   const {
     data: spotifyData,

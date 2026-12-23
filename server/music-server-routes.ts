@@ -142,21 +142,19 @@ router.get("/api/games/:id/music", ...gameRoute, async (req: Request, res: Respo
     const provider = createMusicProvider(settings);
     let album = await readChosenAlbum(game.id, settings);
     let tracks: MusicTrack[] = [];
-    let lookupError: MusicServerError | null = null;
+    let lookupFailed = false;
     if (album) {
       try {
         tracks = await provider.albumTracks(album.id);
       } catch (error) {
         // The remembered album may be gone from the server: match again, keeping the picker usable.
         if (!(error instanceof MusicServerError)) throw error;
-        lookupError = error;
+        lookupFailed = true;
         album = null;
       }
     }
     if (!album) {
       album = matchAlbum(game.title, await provider.searchAlbums(game.title));
-      // Without another match, a failed lookup is a failure, not proof that there is no music.
-      if (!album && lookupError) throw lookupError;
       tracks = album ? await provider.albumTracks(album.id) : [];
     }
     return res.json({
@@ -164,6 +162,8 @@ router.get("/api/games/:id/music", ...gameRoute, async (req: Request, res: Respo
       album,
       server: serverId(settings),
       tracks: tracks.filter((t) => MUSIC_ID_PATTERN.test(t.id)),
+      // Without another match, a failed lookup is not proof that there is no music.
+      ...(lookupFailed && !album ? { lookupFailed: true } : {}),
     });
   } catch (error) {
     return sendError(res, error, "Failed to load the soundtrack from the music server");

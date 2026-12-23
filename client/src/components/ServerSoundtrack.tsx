@@ -21,6 +21,8 @@ export interface ServerSoundtrackData {
   server?: string | undefined;
   album: MusicAlbum | null;
   tracks: SoundtrackTrack[];
+  /** The remembered album could not be loaded and no other one matched. */
+  lookupFailed?: boolean | undefined;
 }
 
 interface ServerSoundtrackProps {
@@ -85,11 +87,28 @@ export default function ServerSoundtrack({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">
-          {data.album
-            ? `From your music server: ${data.album.name}`
-            : "No album on your music server matches this title."}
-        </p>
+        {data.lookupFailed ? (
+          <div role="alert" className="flex flex-wrap items-center gap-2">
+            <p className="text-sm text-muted-foreground">
+              Could not load the album chosen from your music server.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                queryClient.invalidateQueries({ queryKey: ["music", gameId], exact: true })
+              }
+            >
+              Retry
+            </Button>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {data.album
+              ? `From your music server: ${data.album.name}`
+              : "No album on your music server matches this title."}
+          </p>
+        )}
         <Button variant="outline" size="sm" onClick={() => setPicking((open) => !open)}>
           {picking ? "Cancel" : data.album ? "Change album" : "Choose album"}
         </Button>

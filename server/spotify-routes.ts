@@ -101,11 +101,11 @@ router.get("/api/games/:id/spotify", ...gameRoute, async (req: Request, res: Res
     const game = await requireGame(req, res);
     if (!game) return;
     const user = userId(req);
+    // One sign-in for the whole lookup: a later one is not sent this game's title by it.
+    const owner = spotify.currentConnection(user);
     if ((await spotify.connectedClientId(user)) === null) {
       return res.json({ connected: false, album: null, tracks: [] });
     }
-    // One sign-in for the whole lookup: a later one is not sent this game's title by it.
-    const owner = spotify.currentConnection(user);
     let album = await spotify.readChosenAlbum(game.id);
     let tracks: spotify.SpotifyTrack[] = [];
     if (album) {

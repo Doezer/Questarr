@@ -47,9 +47,9 @@ export default function YouTubeSoundtrack({ gameId, gameTitle }: YouTubeSoundtra
       setPlaying(false);
       queryClient.setQueryData(queryKey, saved);
     },
-    onError: (error) =>
+    onError: (error, next) =>
       toast({
-        title: "Could not save the link",
+        title: next ? "Could not save the link" : "Could not remove the link",
         description: apiErrorMessage(error),
         variant: "destructive",
       }),

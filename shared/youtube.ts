@@ -19,7 +19,9 @@ const HOSTS = new Set([
 /** Keeps the well-formed ids, or returns null when there is nothing to play. */
 export function youTubeLink(videoId: unknown, playlistId: unknown): YouTubeLink | null {
   const link: YouTubeLink = {};
-  if (typeof videoId === "string" && VIDEO_ID.test(videoId)) link.videoId = videoId;
+  // "videoseries" is the path of a playlist embed, though it has the shape of a video id.
+  if (typeof videoId === "string" && videoId !== "videoseries" && VIDEO_ID.test(videoId))
+    link.videoId = videoId;
   // "Mixes" (RD…) are generated for each listener and cannot be embedded.
   if (typeof playlistId === "string" && PLAYLIST_ID.test(playlistId)) {
     if (!playlistId.startsWith("RD")) link.playlistId = playlistId;

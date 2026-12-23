@@ -1161,7 +1161,13 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   // Without a connected account the route answers normally, so an error means a real failure.
   const spotifyUnavailable = needsSpotify && spotifyFailed && !fromSpotify;
   // A YouTube link is offered under the same rule, beside Spotify: its pick can be the wrong album.
-  const offerYouTube = needsSpotify && !localFetching;
+  // It reads answers, not fetch or error state, so a refetch never unmounts a playing video.
+  const offerYouTube =
+    needsServer &&
+    (!game.libraryPath || !!soundtrackData) &&
+    !!serverSoundtrack &&
+    !serverSoundtrack.lookupFailed &&
+    !serverSoundtrack.tracks?.length;
   const hasSoundtrack =
     offerYouTube ||
     soundtrackTracks.length > 0 ||

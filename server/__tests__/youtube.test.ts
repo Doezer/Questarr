@@ -41,6 +41,7 @@ describe("YouTube links", () => {
     "https://www.youtube.com/watch?v=short",
     "https://www.youtube.com/@channel",
     "javascript:alert(1)",
+    "https://youtu.be/videoseries",
   ])("refuses %j", (url) => {
     expect(parseYouTubeLink(url)).toBeNull();
   });

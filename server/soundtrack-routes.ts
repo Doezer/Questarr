@@ -38,27 +38,18 @@ export function parseByteRange(
   return { start, end };
 }
 
-/** Returns the game's folder when the game belongs to the user and has one on disk. */
-async function requireGameFolder(
-  req: Request,
-  res: Response,
-  forStream = false
-): Promise<string | null> {
-  const { id } = req.params as { id: string };
-  const user = req.user as User;
-  const game = await storage.getGame(id);
-  if (!game || game.userId !== user.id) {
-    res.status(404).json({ error: "Game not found" });
-    return null;
-  }
-  if (!game.libraryPath || !(await fs.pathExists(game.libraryPath))) {
-    if (forStream) res.status(404).json({ error: "Track not found" });
-    else res.json({ tracks: [] });
-    return null;
-  }
+/**
+ * The game's folder, if it may be read: "none" when there is nothing on disk (or it lies outside
+ * the library root), "forbidden" when it points somewhere sensitive.
+ */
+export async function readableGameFolder(
+  game: { libraryPath?: string | null },
+  userId: string
+): Promise<{ folder: string } | "none" | "forbidden"> {
+  if (!game.libraryPath || !(await fs.pathExists(game.libraryPath))) return "none";
   // Same authority as the game-files scan: the folder must sit inside the library root that is
   // configured now, so a game kept at an old path cannot be read after the root moves.
-  const importConfig = await storage.getImportConfig(user.id);
+  const importConfig = await storage.getImportConfig(userId);
   const [libraryRoot, folder] = await Promise.all([
     importConfig?.libraryRoot
       ? fs.realpath(importConfig.libraryRoot).catch(() => null)
@@ -72,15 +63,36 @@ async function requireGameFolder(
     relative.startsWith(`..${path.sep}`) ||
     path.isAbsolute(relative)
   ) {
+    return "none";
+  }
+  if (await isSensitivePath(game.libraryPath)) return "forbidden";
+  return { folder: game.libraryPath };
+}
+
+/** Returns the game's folder when the game belongs to the user and has one on disk. */
+async function requireGameFolder(
+  req: Request,
+  res: Response,
+  forStream = false
+): Promise<string | null> {
+  const { id } = req.params as { id: string };
+  const user = req.user as User;
+  const game = await storage.getGame(id);
+  if (!game || game.userId !== user.id) {
+    res.status(404).json({ error: "Game not found" });
+    return null;
+  }
+  const access = await readableGameFolder(game, user.id);
+  if (access === "forbidden") {
+    res.status(403).json({ error: "Game folder is not accessible" });
+    return null;
+  }
+  if (access === "none") {
     if (forStream) res.status(404).json({ error: "Track not found" });
     else res.json({ tracks: [] });
     return null;
   }
-  if (await isSensitivePath(game.libraryPath)) {
-    res.status(403).json({ error: "Game folder is not accessible" });
-    return null;
-  }
-  return game.libraryPath;
+  return access.folder;
 }
 
 router.get(

@@ -64,6 +64,7 @@ import { useDownloadSummary } from "@/hooks/use-download-summary";
 import GameFilterPills from "./GameFilterPills";
 import PendingImportsCard from "./PendingImportsCard";
 import BacklogRoulette from "./BacklogRoulette";
+import SoundtrackRadio from "./SoundtrackRadio";
 import { sortLibraryGames, type LibrarySortOption } from "@/lib/game-sort";
 
 function LabeledSwitch({
@@ -641,6 +642,7 @@ export default function Library() {
                 onTagChange={setRouletteTag}
                 tagGameIds={rouletteTagIds}
               />
+              <SoundtrackRadio games={games} />
               <div className="flex sm:hidden items-center gap-2">
                 <GameFilterPills
                   showSearchResultsOnly={showSearchResultsOnly}

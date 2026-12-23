@@ -53,6 +53,10 @@ interface SoundtrackPlayerValue {
   volume: number;
   /** Replace the queue and start playing at `startIndex`. */
   playQueue: (items: QueueItem[], startIndex?: number) => void;
+  /** Whether the queue is a radio, which tops itself up. */
+  radio: boolean;
+  /** Play `items`, asking `more` for the next batch when the queue runs low. */
+  playRadio: (items: QueueItem[], more: () => Promise<QueueItem[]>) => void;
   toggle: () => void;
   next: () => void;
   previous: () => void;
@@ -87,6 +91,9 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
   const [volume, setVolumeState] = useState(readStoredVolume);
   // Bumped by every playQueue call so choosing the track that is already current restarts it.
   const [playRequest, setPlayRequest] = useState(0);
+  const [radio, setRadio] = useState(false);
+  /** The radio in progress; replaced or cleared, it makes a pending batch stale. */
+  const radioRef = useRef<{ more: () => Promise<QueueItem[]>; loading: boolean } | null>(null);
 
   const current = queue[index] ?? null;
 
@@ -175,12 +182,49 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
     };
   }, [current, next, previous]);
 
-  const playQueue = useCallback((items: QueueItem[], startIndex = 0) => {
-    if (items.length === 0) return;
+  const start = useCallback((items: QueueItem[], startIndex: number) => {
     setQueue(items);
     setIndex(Math.min(Math.max(startIndex, 0), items.length - 1));
     setPlayRequest((n) => n + 1);
   }, []);
+
+  const playQueue = useCallback(
+    (items: QueueItem[], startIndex = 0) => {
+      if (items.length === 0) return;
+      radioRef.current = null;
+      setRadio(false);
+      start(items, startIndex);
+    },
+    [start]
+  );
+
+  const playRadio = useCallback(
+    (items: QueueItem[], more: () => Promise<QueueItem[]>) => {
+      if (items.length === 0) return;
+      radioRef.current = { more, loading: false };
+      setRadio(true);
+      start(items, 0);
+    },
+    [start]
+  );
+
+  // Top the radio up before it runs out.
+  useEffect(() => {
+    const station = radioRef.current;
+    if (!station || station.loading || queue.length - index > 3) return;
+    station.loading = true;
+    station.more().then(
+      (items) => {
+        if (radioRef.current !== station) return;
+        station.loading = false;
+        if (items.length > 0) setQueue((q) => [...q, ...items]);
+      },
+      () => {
+        // Tried again at the next track; what is queued keeps playing.
+        if (radioRef.current === station) station.loading = false;
+      }
+    );
+  }, [index, queue.length]);
 
   const toggle = useCallback(() => {
     const audio = audioRef.current;
@@ -203,6 +247,8 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
   }, []);
 
   const close = useCallback(() => {
+    radioRef.current = null;
+    setRadio(false);
     audioRef.current?.pause();
     if (audioRef.current) audioRef.current.removeAttribute("src");
     setQueue([]);
@@ -227,6 +273,8 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
       duration,
       volume,
       playQueue,
+      radio,
+      playRadio,
       toggle,
       next,
       previous,
@@ -243,6 +291,8 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
       duration,
       volume,
       playQueue,
+      radio,
+      playRadio,
       toggle,
       next,
       previous,
@@ -273,6 +323,11 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
       </audio>
     </SoundtrackPlayerContext.Provider>
   );
+}
+
+/** Null outside the provider, for controls that can simply be absent there. */
+export function useOptionalSoundtrackPlayer(): SoundtrackPlayerValue | null {
+  return useContext(SoundtrackPlayerContext);
 }
 
 export function useSoundtrackPlayer(): SoundtrackPlayerValue {

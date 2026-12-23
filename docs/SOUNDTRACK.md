@@ -45,3 +45,13 @@ The refresh token is stored encrypted on the server. The browser receives short-
 which Spotify's player needs, and loads that player from `sdk.scdn.co` only when a game page shows Spotify tracks.
 Album art and links come from Spotify. **Disconnect** deletes the stored account. Spotify's developer
 terms apply to your app; among other things they forbid commercial use.
+
+## Radio
+
+The **Radio** button on the Library page shuffles soundtracks across your games. You can narrow it to
+one status (Playing, Completed, Shelved, Owned) and one genre. It plays up to three tracks per game
+in each batch and fetches the next batch before the queue runs out.
+
+It uses the game folder first and the music server, when one is set up, for games without local
+music. It only takes files from soundtrack folders, or from a folder holding 60 audio files or fewer,
+so that voice lines and sound effects stay off the air. The radio does not use Spotify.

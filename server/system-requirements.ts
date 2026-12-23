@@ -49,9 +49,17 @@ export async function fetchSteamRequirements(
 export async function refreshGameRequirements(game: Game): Promise<Game | undefined> {
   if (game.steamAppId == null) return game;
   const requirements = await fetchSteamRequirements(game.steamAppId);
+  // Steam no longer answering keeps what was stored, marked as read by this version so that it
+  // waits out the TTL again. Requirements of a previously linked app are dropped.
+  const stored = game.systemRequirements;
+  const kept =
+    stored &&
+    (stored.steamAppId === game.steamAppId
+      ? { ...stored, version: REQUIREMENTS_VERSION }
+      : parseSteamPcRequirements(null, game.steamAppId));
+  const systemRequirements = requirements ?? kept;
   const updated = await storage.updateGame(game.id, {
-    // Keep what was stored when Steam no longer answers for the app.
-    ...(requirements ? { systemRequirements: requirements } : {}),
+    ...(systemRequirements ? { systemRequirements } : {}),
     requirementsCheckedAt: new Date(),
   });
   if (updated?.userId) notifyUser("gameUpdated", updated.id, updated.userId);

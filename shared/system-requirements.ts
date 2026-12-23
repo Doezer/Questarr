@@ -69,10 +69,7 @@ const UNIT_TO_MB: Record<string, number> = { kb: 1 / 1024, mb: 1, gb: 1024, tb: 
 /** First "<number> <unit>" amount found in a text, in megabytes. */
 export function parseSizeMb(text: string): number | null {
   // The number may not start inside a longer numeric token, so "1,000,000" is read whole.
-  const match =
-    /(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\s*(?:ssd\s+)?(tb|gb|mb|kb)\b/i.exec(
-      text
-    );
+  const match = /(?<![\d.,])(\d+(?:[.,]\d+)*)\s*(?:ssd\s+)?([tgmk]b)\b/i.exec(text);
   if (!match?.[1] || !match[2]) return null;
   // "1,500" and "1,000,000" use thousands separators; "1,5" is a decimal comma.
   const digits = /^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(match[1])
@@ -86,16 +83,18 @@ export function parseSizeMb(text: string): number | null {
 
 /** Dedicated memory mentioned next to a graphics card ("8 GB VRAM", "with 4GB of video memory"). */
 export function parseVramMb(text: string): number | null {
-  const match =
-    /(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\s*(gb|mb)\+?\s*(?:of\s+)?(?:dedicated\s+)?(?:vram|video\s+memory)/i.exec(
-      text
-    );
-  return match ? parseSizeMb(`${match[1]} ${match[2]}`) : null;
+  for (const match of text.matchAll(/(?<![\d.,])(\d+(?:[.,]\d+)*)\s*([gm]b)\b\+?/gi)) {
+    const rest = text.slice(match.index + match[0].length);
+    if (/^\s*(?:of\s+)?(?:dedicated\s+)?(?:vram|video\s+memory)/i.test(rest)) {
+      return parseSizeMb(`${match[1]} ${match[2]}`);
+    }
+  }
+  return null;
 }
 
 /** The amount after its label, as notes often write it: "VRAM 6 GB". */
 function parseNotedVramMb(notes: string): number | null {
-  const match = /\bvram\b\s*:?\s*(\d+(?:[.,]\d+)?)\s*(gb|mb)\b/i.exec(notes);
+  const match = /\bvram\b[\s:]*(\d+(?:[.,]\d+)?)\s*([gm]b)\b/i.exec(notes);
   return match ? parseSizeMb(`${match[1]} ${match[2]}`) : null;
 }
 

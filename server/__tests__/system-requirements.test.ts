@@ -82,6 +82,30 @@ describe("refreshGameRequirements", () => {
   });
 });
 
+describe("refreshGameRequirements without Steam data", () => {
+  beforeEach(() => safeFetch.mockResolvedValue(json({ "7": { success: false } })));
+  const stored = (steamAppId: number) => ({
+    steamAppId,
+    minimum: { ramMb: 4096 },
+    recommended: null,
+    source: "steam",
+  });
+
+  it("marks kept requirements as current so they wait out the TTL", async () => {
+    const game = { id: "g", steamAppId: 7, systemRequirements: stored(7) } as unknown as Game;
+    await refreshGameRequirements(game);
+    expect(updateGame.mock.calls[0]?.[1].systemRequirements).toEqual({ ...stored(7), version: 2 });
+  });
+  it("drops requirements that belong to a previously linked app", async () => {
+    const game = { id: "g", steamAppId: 7, systemRequirements: stored(6) } as unknown as Game;
+    await refreshGameRequirements(game);
+    expect(updateGame.mock.calls[0]?.[1].systemRequirements).toMatchObject({
+      steamAppId: 7,
+      minimum: null,
+    });
+  });
+});
+
 describe("refreshStaleRequirements", () => {
   it("re-checks a game whose stored requirements belong to another Steam app", async () => {
     vi.useFakeTimers();

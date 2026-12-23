@@ -5,7 +5,8 @@
  */
 
 // A laptop marker may be glued to the model ("RTX3060Laptop"), so it ends a model like a space does.
-const MARKER = "laptop|mobile|max-q";
+// "LaptopGPU" written as one word is the same marker.
+const MARKER = String.raw`(?:laptop|mobile|max-q)(?=gpu\b|\b)`;
 const END = String.raw`(?=${MARKER}|\b)`;
 // Any other glued letters stay in the key, so that an unlisted variant is not read as its base card.
 const TAIL = `((?:(?!${MARKER})[a-z0-9])*)`;
@@ -29,7 +30,7 @@ const FX_RE = /\bfx[\s-]?(\d{4}[a-z]*)\b/g;
 
 // A laptop marker counts only when it directly follows the model, so that "GTX 970 or mobile
 // equivalent" and the other cards of a mixed line stay desktop models.
-const LAPTOP_RE = /^(?:with\s+)?(?:laptop|mobile|max-q)\b/;
+const LAPTOP_RE = new RegExp(String.raw`^(?:with\s+)?${MARKER}`);
 // What may sit between a model and its laptop marker: "Ada Generation", a memory size, brackets.
 const BEFORE_LAPTOP_RE = [/^ada(?:\s+generation)?\s+/, /^\d+\s?gb\s*,?/];
 const SEPARATORS_RE = /^[\s()-]+/;

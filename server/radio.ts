@@ -93,8 +93,8 @@ async function serverLookup() {
   };
 
   const lookup = async (game: Game): Promise<RadioItem[]> => {
-    if (left <= 0 || failures >= MAX_SERVER_FAILURES) return [];
-    if (!(await stillCurrent())) {
+    if (left <= 0 || failures >= MAX_SERVER_FAILURES || !(await stillCurrent())) {
+      // A game left unsearched is not a game without music.
       state.incomplete = true;
       return [];
     }

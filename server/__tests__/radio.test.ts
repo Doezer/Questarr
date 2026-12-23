@@ -135,4 +135,14 @@ describe("library radio", () => {
     expect(provider.searchAlbums).toHaveBeenCalledTimes(2);
     expect(res.body.incomplete).toBe(true);
   });
+
+  it("reports the games it had no lookup left for", async () => {
+    useServer(...Array.from({ length: 11 }, (_, i) => `Game ${i}`));
+    provider.searchAlbums.mockResolvedValue([]);
+
+    const res = await request(app).get("/api/radio");
+
+    expect(res.body).toEqual({ items: [], incomplete: true });
+    expect(provider.searchAlbums).toHaveBeenCalledTimes(10);
+  });
 });

@@ -73,7 +73,7 @@ export default function SoundtrackRadio() {
         toast({
           title: "Nothing to play",
           description: incomplete
-            ? "The music server could not be searched. Try again."
+            ? "Not every game could be searched on the music server. Try again."
             : "No soundtrack was found for these games.",
         });
         return;

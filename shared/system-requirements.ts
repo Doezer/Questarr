@@ -72,9 +72,10 @@ export function parseSizeMb(text: string): number | null {
   const match = /(?<![\d.,])(\d+(?:[.,]\d+)*)\s*(?:ssd\s+)?([tgmk]b)\b/i.exec(text);
   if (!match?.[1] || !match[2]) return null;
   // "1,500" and "1,000,000" use thousands separators; "1,5" is a decimal comma.
-  const digits = /^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(match[1])
-    ? match[1].replaceAll(",", "")
-    : match[1].replace(",", ".");
+  const grouped = /^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(match[1]);
+  // Anything else with several separators ("1.234.567") is not a number we can read.
+  if (!grouped && !/^\d+(?:[.,]\d+)?$/.test(match[1])) return null;
+  const digits = grouped ? match[1].replaceAll(",", "") : match[1].replace(",", ".");
   const amount = Number.parseFloat(digits);
   const factor = UNIT_TO_MB[match[2].toLowerCase()];
   if (!Number.isFinite(amount) || factor === undefined) return null;

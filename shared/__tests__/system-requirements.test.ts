@@ -48,6 +48,8 @@ describe("parseSizeMb", () => {
   });
   it("returns null when there is no size", () => {
     expect(parseSizeMb("lots")).toBeNull();
+    expect(parseSizeMb("1.234.567 MB")).toBeNull();
+    expect(parseSizeMb("1,5,3 GB")).toBeNull();
   });
 });
 

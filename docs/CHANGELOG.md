@@ -29,12 +29,13 @@ All notable changes to this project will be documented in this file.
 
 **Hardware Reality Check (groundwork)**
 
-- **Steam system requirements**: Questarr now reads the minimum and recommended requirements (OS, CPU, GPU, RAM, VRAM when stated, disk) that Steam lists for games with a Steam app id, and keeps them with the game. A daily task refreshes them (30-day freshness, a few dozen games at a time, never overwriting good data when Steam fails), and `POST /api/games/:id/requirements/refresh` refreshes one game. Nothing is shown in the interface yet; hardware comparison comes in later releases (Questarr-mgmt#121, #1587).
-- **Hardware profiles**: **Settings → Hardware** lets you describe the PCs and handhelds you play on (CPU, GPU, RAM, VRAM, free disk, OS). A preset for Steam Deck (LCD and OLED), ROG Ally or Legion Go fills in the hardware values, and one profile can be the default library filter. Profiles stay on your server. Nothing is compared yet (Questarr-mgmt#121, #1594). See [API](API.md#hardware-profiles).
+- **Steam system requirements**: Questarr now reads the minimum and recommended requirements (OS, CPU, GPU, RAM, VRAM when stated, disk) that Steam lists for games with a Steam app id, and keeps them with the game. A daily task refreshes them (30-day freshness, a few dozen games at a time, never overwriting good data when Steam fails), and `POST /api/games/:id/requirements/refresh` refreshes one game. Its results are shown in the next entry (Questarr-mgmt#121, #1587).
+- **Hardware profiles**: **Settings → Hardware** lets you describe the PCs and handhelds you play on (CPU, GPU, RAM, VRAM, free disk, OS). A preset for Steam Deck (LCD and OLED), ROG Ally or Legion Go fills in the hardware values, and one profile can be the default library filter. Profiles stay on your server (Questarr-mgmt#121, #1594). See [API](API.md#hardware-profiles).
+- **Will it run?**: each game page has a panel with a verdict for every hardware profile, and library covers show a badge for the default profile (or the first one). The verdict compares the game's Steam requirements with the GPU, CPU and memory of the profile, using a render benchmark as a rough proxy, and says **unknown** rather than guess when a model is missing from the data. Steam Deck profiles use the game's Deck status. Scores are not game benchmarks, and library filtering is not part of this release (Questarr-mgmt#121, #1599). See [API](API.md#hardware-profiles).
 
 **Soundtrack**
 
-- **Soundtrack jukebox (phase 1)**: a **Soundtrack** section on a game page lists the original soundtrack files found in the game's folder (from Soundtrack, OST, Music, BGM or Audio folders), and a mini-player above the mobile navigation plays them while you browse. It has play and pause, previous and next, seek, volume and close, and it keeps playing when you move between pages. External sources come in later phases (Questarr-mgmt#137, #1593).
+- **Soundtrack jukebox (phase 1)**: a **Soundtrack** section on a game page lists the original soundtrack files found in the game's folder (from Soundtrack, OST, Music, BGM or Audio folders), and a mini-player above the mobile navigation plays them while you browse. It has play and pause, previous and next, seek, volume and close, and it keeps playing when you move between pages. A music server adds the rest: **Settings → Connections → Music server** can play the soundtrack from a Navidrome or Subsonic server or from Jellyfin when the game folder has none, with a Test button and the album remembered per game. Spotify and YouTube come later (Questarr-mgmt#137, #1593, #1595). See [Soundtracks](SOUNDTRACK.md).
 
 **Packaging**
 
@@ -45,20 +46,30 @@ All notable changes to this project will be documented in this file.
 - **RAR extraction on arm64**: the Docker image shipped an x64 `unrar` that could not run on a Raspberry Pi or other arm64 hosts. The image now builds `unrar` from the checksummed RARLAB source release, so every architecture gets a native binary (Questarr-mgmt#144, #1576).
 - **Clean shutdown in Docker**: `docker stop` ended with a forced kill because Questarr ignored SIGTERM. It now lets running scheduled tasks finish, closes the web server, WebSocket connections and the database, and exits cleanly, with a hard 8-second deadline (Questarr-mgmt#143, #1576).
 - **Playnite play time**: on Playnite 10.67 the start and stop hooks failed with "Cannot index into a null array", so no session reached Questarr. The extension now re-creates its start map when it is missing (#1571, thanks to @MrHoroX).
+- **Apprise alerts for aborted downloads**: with in-app notifications off, a download that a client aborted (or that failed in a usenet client) sent no Apprise alert. Apprise now gets it whenever it is on, whatever the in-app setting (#1591).
 
 ### Security
 
+- **Database values in logs (CWE-532)**: a failed database write logged the values it was writing (profile details, and for other tables possibly personal data or hashes). The logger and the automatic error report now keep the SQL placeholders and the cause and replace the values with `[redacted]`, for every table. A database's own error text can still quote one bad value (#1596).
 - **Docker image on Node.js 26.15.1**: the image was built on Node.js 26.7.0, which is affected by the critical `JSON.parse()` advisory CVE-2026-143945 (Node.js 26.x up to 26.15.0). Both stages of the `Dockerfile` now use `node:26.15.1-alpine`. If you run the 1.7.2 image, update to 1.8.0 or later. (#1574, reported in #1568)
 
 ### Dependencies
 
-- Dependency updates: #1546, #1547, #1548, #1549, #1558, #1579, #1580, #1581.
+- Dependency updates: #1546, #1547, #1548, #1549, #1558, #1579, #1580, #1581, #1586, #1598.
 
 ### Vulnerabilities Addressed
 
 #### Runtime
 
 - **Node.js** 26.7.0 → 26.15.1 (Docker base image) — fixes **CVE-2026-143945** (critical): `JSON.parse()` advisory affecting Node.js 26.x up to 26.15.0 (#1574).
+
+#### Production dependencies
+
+- **es-toolkit** 1.49.0 → 1.54.0 — fixes **CVE-2026-144776** (HIGH, CWE-94, CWE-95, CWE-1336): `compat` `template` compiled attacker-controlled options into executable source.
+
+#### Development dependencies
+
+- **postcss-selector-parser** 7.1.6 → 7.2.1 — fixes **CVE-2026-144684** (MODERATE, CWE-407, CWE-1333): quadratic complexity in selector parsing could exhaust the CPU. Build and test tooling only, not shipped to users.
 
 ## [1.7.2] - 2026-12-16
 

@@ -33,6 +33,10 @@ describe("requirementsHtmlToLines hardening", () => {
 });
 
 describe("parseSizeMb", () => {
+  it("skips a malformed amount and reads a later valid one", () => {
+    expect(parseSizeMb("1.2.3 GB or 8 GB")).toBe(8192);
+  });
+
   it("converts units to megabytes", () => {
     expect(parseSizeMb("8 GB RAM")).toBe(8192);
     expect(parseSizeMb("512MB")).toBe(512);

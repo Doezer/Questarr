@@ -99,7 +99,10 @@ function amountToMb(rawNumber: string, unit: string): number | null {
 /** First "<number> <unit>" amount found in a text, in megabytes. */
 export function parseSizeMb(text: string): number | null {
   for (const match of text.matchAll(AMOUNT_RE)) {
-    if (match[1] && match[2]) return amountToMb(match[1], match[2]);
+    if (!match[1] || !match[2]) continue;
+    // A malformed token such as "1.2.3 GB" is skipped, so a later valid amount can still match.
+    const mb = amountToMb(match[1], match[2]);
+    if (mb !== null) return mb;
   }
   return null;
 }
@@ -110,7 +113,8 @@ export function parseVramMb(text: string): number | null {
     const unit = match[2]?.toLowerCase();
     if (!match[1] || (unit !== "gb" && unit !== "mb")) continue;
     if (VRAM_SUFFIX_RE.test(text.slice(match.index + match[0].length))) {
-      return amountToMb(match[1], unit);
+      const mb = amountToMb(match[1], unit);
+      if (mb !== null) return mb;
     }
   }
   return null;

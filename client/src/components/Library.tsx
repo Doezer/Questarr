@@ -28,6 +28,15 @@ import {
   type LinuxFilterMode,
 } from "@shared/linux-support";
 import LinuxFilterSelect from "./LinuxFilterSelect";
+import HardwareFilterSelects from "./HardwareFilterSelects";
+import { SelectedHardwareProfile } from "./HardwareCheck";
+import { useLibraryHardwareFit } from "@/hooks/use-library-hardware-fit";
+import {
+  HARDWARE_FILTER_LABELS,
+  isHardwareFilterMode,
+  matchesHardwareFilter,
+  type HardwareFilterMode,
+} from "@/lib/hardware-fit";
 import { type GameStatus } from "./StatusBadge";
 import { useHiddenMutation } from "@/hooks/use-hidden-mutation";
 import { useToast } from "@/hooks/use-toast";
@@ -55,7 +64,7 @@ import { useDownloadSummary } from "@/hooks/use-download-summary";
 import GameFilterPills from "./GameFilterPills";
 import PendingImportsCard from "./PendingImportsCard";
 import BacklogRoulette from "./BacklogRoulette";
-import { LIBRARY_SORT_OPTIONS, sortLibraryGames, type LibrarySortOption } from "@/lib/game-sort";
+import { sortLibraryGames, type LibrarySortOption } from "@/lib/game-sort";
 
 function LabeledSwitch({
   id,
@@ -85,6 +94,8 @@ type LibraryListState = {
   genreFilter: string;
   platformFilter: string;
   linuxFilter?: LinuxFilterMode;
+  hardwareFilter?: HardwareFilterMode;
+  hardwareProfileId?: string | null;
   tagFilter?: string;
   showSearchResultsOnly: boolean;
   showDownloadsOnly: boolean;
@@ -109,6 +120,13 @@ export default function Library() {
   const [platformFilter, setPlatformFilter] = useState<string>(restored?.platformFilter ?? "all");
   const [linuxFilter, setLinuxFilter] = useState<LinuxFilterMode>(
     isLinuxFilterMode(restored?.linuxFilter) ? restored.linuxFilter : "all"
+  );
+  const [hardwareFilter, setHardwareFilter] = useState<HardwareFilterMode>(
+    isHardwareFilterMode(restored?.hardwareFilter) ? restored.hardwareFilter : "all"
+  );
+  // Null follows the profile marked as the library filter in Settings.
+  const [hardwareProfileId, setHardwareProfileId] = useState<string | null>(
+    restored?.hardwareProfileId ?? null
   );
   // A tag id, or "all". Resolved to the tagged game ids by the server.
   const [tagFilter, setTagFilter] = useState<string>(restored?.tagFilter ?? "all");
@@ -142,6 +160,8 @@ export default function Library() {
       genreFilter,
       platformFilter,
       linuxFilter,
+      hardwareFilter,
+      hardwareProfileId,
       tagFilter,
       showSearchResultsOnly,
       showDownloadsOnly,
@@ -158,6 +178,8 @@ export default function Library() {
     genreFilter,
     platformFilter,
     linuxFilter,
+    hardwareFilter,
+    hardwareProfileId,
     tagFilter,
     showSearchResultsOnly,
     showDownloadsOnly,
@@ -173,6 +195,7 @@ export default function Library() {
     setGenreFilter("all");
     setPlatformFilter("all");
     setLinuxFilter("all");
+    setHardwareFilter("all");
     setShowSearchResultsOnly(false);
     setShowDownloadsOnly(false);
     setShowUpdateAvailableOnly(false);
@@ -331,6 +354,15 @@ export default function Library() {
     if (tagFilter !== "all" && Array.isArray(userTagsData) && !activeTag) setTagFilter("all");
   }, [tagFilter, userTagsData, activeTag]);
 
+  const {
+    profiles: hardwareProfiles,
+    profile: hardwareProfile,
+    ranks,
+    activeFilter: activeHardwareFilter,
+    effectiveSort,
+    sortOptions,
+  } = useLibraryHardwareFit(games, hardwareProfileId, hardwareFilter, sortBy);
+
   const filteredGames = useMemo(() => {
     const filtered = games.filter((game) => {
       if (statusFilter !== "all" && game.status !== statusFilter) return false;
@@ -342,6 +374,7 @@ export default function Library() {
       if (genreFilter !== "all" && !game.genres?.includes(genreFilter)) return false;
       if (platformFilter !== "all" && !game.platforms?.includes(platformFilter)) return false;
       if (!matchesLinuxFilter(game, linuxFilter)) return false;
+      if (!matchesHardwareFilter(ranks?.get(game.id), activeHardwareFilter)) return false;
       if (showSearchResultsOnly && !game.searchResultsAvailable) return false;
       // Owned games are skipped by the Has Results filter by default (you
       // already own them), unless the user explicitly filters by Owned status.
@@ -359,7 +392,7 @@ export default function Library() {
         return false;
       return true;
     });
-    return sortLibraryGames(filtered, sortBy);
+    return sortLibraryGames(filtered, effectiveSort, ranks);
   }, [
     games,
     statusFilter,
@@ -376,7 +409,9 @@ export default function Library() {
     downloadSummaries,
     minRating,
     showUnratedOnly,
-    sortBy,
+    effectiveSort,
+    ranks,
+    activeHardwareFilter,
   ]);
 
   const activeFilters = useMemo(() => {
@@ -394,6 +429,11 @@ export default function Library() {
       filters.push({
         label: `Linux: ${LINUX_FILTER_LABELS[linuxFilter]}`,
         onRemove: () => setLinuxFilter("all"),
+      });
+    if (activeHardwareFilter !== "all")
+      filters.push({
+        label: `${HARDWARE_FILTER_LABELS[activeHardwareFilter]} on ${hardwareProfile?.name}`,
+        onRemove: () => setHardwareFilter("all"),
       });
     if (tagFilter !== "all")
       filters.push({
@@ -432,6 +472,8 @@ export default function Library() {
     genreFilter,
     platformFilter,
     linuxFilter,
+    activeHardwareFilter,
+    hardwareProfile?.name,
     tagFilter,
     activeTag,
     showSearchResultsOnly,
@@ -578,9 +620,9 @@ export default function Library() {
               />
             </div>
           }
-          sortValue={sortBy}
+          sortValue={effectiveSort}
           onSortChange={handleSortChange}
-          sortOptions={LIBRARY_SORT_OPTIONS}
+          sortOptions={sortOptions}
           sortAriaLabel="Sort library games"
           viewControls={{
             viewMode,
@@ -783,6 +825,15 @@ export default function Library() {
                     onChange={setLinuxFilter}
                   />
                 </div>
+                {hardwareProfile && (
+                  <HardwareFilterSelects
+                    profiles={hardwareProfiles}
+                    profileId={hardwareProfile.id}
+                    onProfileChange={setHardwareProfileId}
+                    mode={hardwareFilter}
+                    onModeChange={setHardwareFilter}
+                  />
+                )}
                 <div className="space-y-2">
                   <Label htmlFor="library-tag-filter">Tag</Label>
                   <Select value={tagFilter} onValueChange={setTagFilter}>
@@ -876,6 +927,7 @@ export default function Library() {
               genreFilter !== "all" ||
               platformFilter !== "all" ||
               linuxFilter !== "all" ||
+              activeHardwareFilter !== "all" ||
               tagFilter !== "all" ||
               showUpdateAvailableOnly ||
               minRating !== null ||
@@ -930,17 +982,19 @@ export default function Library() {
             );
           })()
         ) : (
-          <GameGrid
-            games={filteredGames}
-            onStatusChange={handleStatusChange}
-            onToggleHidden={handleToggleHidden}
-            isLoading={isLoading}
-            isFetching={isFetching}
-            columns={gridColumns}
-            downloadSummaries={downloadSummaries}
-            viewMode={viewMode}
-            density={listDensity}
-          />
+          <SelectedHardwareProfile.Provider value={hardwareProfile?.id ?? null}>
+            <GameGrid
+              games={filteredGames}
+              onStatusChange={handleStatusChange}
+              onToggleHidden={handleToggleHidden}
+              isLoading={isLoading}
+              isFetching={isFetching}
+              columns={gridColumns}
+              downloadSummaries={downloadSummaries}
+              viewMode={viewMode}
+              density={listDensity}
+            />
+          </SelectedHardwareProfile.Provider>
         )}
       </div>
     </div>

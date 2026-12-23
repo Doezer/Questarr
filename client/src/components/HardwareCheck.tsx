@@ -1,9 +1,10 @@
-import { memo } from "react";
+import { createContext, memo, useContext } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Cpu, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { pickProfile } from "@/lib/hardware-fit";
 import { apiRequest } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
 import {
@@ -59,18 +60,21 @@ const LEVELS: Record<ComponentLevel, { label: string; className: string }> = {
   unknown: { label: "unknown", className: NEUTRAL },
 };
 
-function useHardwareProfiles() {
+/** The profile the library is filtering on, so the cover badges agree with it. */
+export const SelectedHardwareProfile = createContext<string | null>(null);
+
+export function useHardwareProfiles() {
   return useQuery<HardwareProfile[]>({ queryKey: ["/api/hardware-profiles"] });
 }
 
-/** Verdict for the default profile (or the first one), shown on a game cover. */
+/** Verdict for the selected profile (else the default, else the first), shown on a game cover. */
 export const HardwareCardBadge = memo(function HardwareCardBadge({
   game,
   compact = false,
 }: Readonly<{ game: Game; compact?: boolean }>) {
   const { data } = useHardwareProfiles();
   const profiles = Array.isArray(data) ? data : [];
-  const profile = profiles.find((p) => p.isDefaultFilter) ?? profiles[0];
+  const profile = pickProfile(profiles, useContext(SelectedHardwareProfile));
   const check = profile ? checkHardware(game, profile, database) : null;
   // "Can't tell" on every other cover would be noise; the details page explains it.
   if (!profile || !check || check.verdict === "unknown") return null;

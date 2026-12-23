@@ -25,7 +25,7 @@ const ARC_RE = /\barc[\s-]?([ab]\d{3}m?)\b/g;
 const INTEL_CORE_RE = /\bi([3579])[\s-]?(\d{3,5})([a-z0-9]*)\b/g;
 const INTEL_ULTRA_RE = /\bultra[\s-]?([579])[\s-]?(\d{3}[a-z]{0,2})\b/g;
 const RYZEN_RE = /\bryzen[\s-]?([3579])[\s-]?(?:pro[\s-])?(\d{4}[a-z0-9]*)\b/g;
-const FX_RE = /\bfx[\s-]?(\d{4})\b/g;
+const FX_RE = /\bfx[\s-]?(\d{4}[a-z]*)\b/g;
 
 // A laptop marker counts only when it directly follows the model, so that "GTX 970 or mobile
 // equivalent" and the other cards of a mixed line stay desktop models.

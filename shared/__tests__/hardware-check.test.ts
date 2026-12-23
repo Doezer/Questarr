@@ -50,6 +50,8 @@ describe("model names", () => {
       "rtx 4070 ti super",
       "rx 6800 xt",
     ]);
+    // A variant the table lacks is kept, not dropped.
+    expect(extractCpuModels("AMD FX-8370E")).toEqual(["fx-8370e"]);
     // A marker glued to the model is still a marker.
     expect(extractGpuModels("RTX3060TiLaptop / GTX1650Max-Q")).toEqual([
       "rtx 3060 ti laptop",

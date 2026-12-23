@@ -284,9 +284,9 @@ See [SOUNDTRACK.md](SOUNDTRACK.md). Game routes answer 404 for a game that is no
 
 ### Radio
 
-| Method | Path         | Auth                             | Description                                                                                                                  |
-| ------ | ------------ | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/api/radio` | JWT + `sensitiveEndpointLimiter` | `?status=all\|owned\|playing\|shelved\|completed&genre=`; `{ items }`, a shuffled batch of soundtrack tracks from your games |
+| Method | Path         | Auth                     | Description                                                                                                                              |
+| ------ | ------------ | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/radio` | JWT + `radioRateLimiter` | `?status=all\|owned\|playing\|shelved\|completed&genre=`; `{ items, incomplete }`, a shuffled batch of soundtrack tracks from your games |
 
 ### Spotify
 

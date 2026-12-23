@@ -68,6 +68,8 @@ interface SoundtrackPlayerValue {
   playQueue: (items: QueueItem[], startIndex?: number) => void;
   /** Whether the queue is a radio, which tops itself up. */
   radio: boolean;
+  /** For a slow start: the returned check turns false once anything else is played or closed. */
+  claim: () => () => boolean;
   /** Play `items`, asking `more` for the next batch when the queue runs low. */
   playRadio: (items: QueueItem[], more: () => Promise<QueueItem[]>) => void;
   toggle: () => void;
@@ -111,6 +113,8 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
   const [topUpRequest, setTopUpRequest] = useState(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const brokenRef = useRef(0);
+  /** Counts the choices of what to play, closing included. */
+  const choiceRef = useRef(0);
   useEffect(() => () => clearTimeout(retryTimerRef.current), []);
 
   const current = queue[index] ?? null;
@@ -172,7 +176,8 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [current?.gameId, current?.track.id, playRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+    // `index`: a later copy of the same track has to start again.
+  }, [current?.gameId, current?.track.id, index, playRequest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (audioRef.current) audioRef.current.volume = volume;
@@ -209,6 +214,7 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
   const playQueue = useCallback(
     (items: QueueItem[], startIndex = 0) => {
       if (items.length === 0) return;
+      choiceRef.current += 1;
       radioRef.current = null;
       setRadio(false);
       start(items, startIndex);
@@ -219,6 +225,7 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
   const playRadio = useCallback(
     (items: QueueItem[], more: () => Promise<QueueItem[]>) => {
       if (items.length === 0) return;
+      choiceRef.current += 1;
       brokenRef.current = 0;
       radioRef.current = { more, loading: false, waiting: false, failures: 0 };
       setRadio(true);
@@ -232,12 +239,21 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
     const station = radioRef.current;
     if (!station || station.loading || queue.length - index > 3) return;
     station.loading = true;
+    // While tracks are queued, the next one asks again. With none left, retry from here.
+    const retry = () => {
+      if (!station.waiting || station.failures >= RADIO_RETRIES) return;
+      station.failures += 1;
+      retryTimerRef.current = setTimeout(() => {
+        if (radioRef.current === station && station.waiting) setTopUpRequest((n) => n + 1);
+      }, RADIO_RETRY_MS);
+    };
     station.more().then(
       (items) => {
         if (radioRef.current !== station) return;
         station.loading = false;
+        // A batch samples only some games, so an empty one is worth another try.
+        if (items.length === 0) return retry();
         station.failures = 0;
-        if (items.length === 0) return;
         setQueue((q) => [...q, ...items]);
         // The last track ended while this batch was on its way, so start on it now.
         if (station.waiting) setIndex((i) => i + 1);
@@ -246,15 +262,10 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
       () => {
         if (radioRef.current !== station) return;
         station.loading = false;
-        // While tracks are queued, the next one asks again. With none left, retry from here.
-        if (!station.waiting || station.failures >= RADIO_RETRIES) return;
-        station.failures += 1;
-        retryTimerRef.current = setTimeout(() => {
-          if (radioRef.current === station && station.waiting) setTopUpRequest((n) => n + 1);
-        }, RADIO_RETRY_MS);
+        retry();
       }
     );
-  }, [index, queue.length, topUpRequest]);
+  }, [index, queue.length, topUpRequest, playRequest]);
 
   const toggle = useCallback(() => {
     const audio = audioRef.current;
@@ -276,7 +287,13 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
     }
   }, []);
 
+  const claim = useCallback(() => {
+    const choice = ++choiceRef.current;
+    return () => choiceRef.current === choice;
+  }, []);
+
   const close = useCallback(() => {
+    choiceRef.current += 1;
     clearTimeout(retryTimerRef.current);
     radioRef.current = null;
     setRadio(false);
@@ -323,6 +340,7 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
       volume,
       playQueue,
       radio,
+      claim,
       playRadio,
       toggle,
       next,
@@ -341,6 +359,7 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
       volume,
       playQueue,
       radio,
+      claim,
       playRadio,
       toggle,
       next,

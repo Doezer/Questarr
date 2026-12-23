@@ -53,5 +53,6 @@ one status (Playing, Completed, Shelved, Owned) and one genre. It plays up to th
 in each batch and fetches the next batch before the queue runs out.
 
 It uses the game folder first and the music server, when one is set up, for games without local
-music. It only takes files from soundtrack folders, or from a folder holding 60 audio files or fewer,
-so that voice lines and sound effects stay off the air. The radio does not use Spotify.
+music. It only takes files from soundtrack folders. A game folder with no soundtrack folder is used
+only when it holds 60 audio files or fewer in all, so that voice lines and sound effects stay off the
+air. The radio does not use Spotify.

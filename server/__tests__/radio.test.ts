@@ -17,7 +17,12 @@ vi.mock("../music-server.js", async (importOriginal) => ({
   createMusicProvider: () => provider,
 }));
 vi.mock("../storage.js", () => ({
-  storage: { getUserGames: vi.fn(), getImportConfig: vi.fn(), getSystemConfig: vi.fn() },
+  storage: {
+    getUserGames: vi.fn(),
+    getImportConfig: vi.fn(),
+    getSystemConfig: vi.fn(),
+    getUserSettings: vi.fn(),
+  },
 }));
 vi.mock("../logger.js", () => createLoggerMocks());
 vi.mock("../auth.js", () => ({
@@ -121,12 +126,13 @@ describe("library radio", () => {
   });
 
   it("stops asking the music server after a failure", async () => {
-    useServer("Hades", "Celeste");
+    useServer("Hades", "Celeste", "Portal");
     provider.searchAlbums.mockRejectedValue(new Error("down"));
 
     const res = await request(app).get("/api/radio");
 
     expect(res.body.items).toEqual([]);
-    expect(provider.searchAlbums).toHaveBeenCalledTimes(1);
+    expect(provider.searchAlbums).toHaveBeenCalledTimes(2);
+    expect(res.body.incomplete).toBe(true);
   });
 });

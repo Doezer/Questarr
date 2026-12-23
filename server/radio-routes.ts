@@ -3,7 +3,8 @@ import z from "zod";
 import { storage } from "./storage.js";
 import { authenticateToken } from "./auth.js";
 import { routesLogger } from "./logger.js";
-import { sensitiveEndpointLimiter } from "./middleware.js";
+import { radioRateLimiter } from "./middleware.js";
+import { excludeFilteredContent, getContentFilterFlags } from "./content-filter.js";
 import { radioBatch } from "./radio.js";
 import { ACQUIRED_GAME_STATUSES, type User } from "../shared/schema.js";
 
@@ -17,7 +18,7 @@ const querySchema = z.object({
 
 router.get(
   "/api/radio",
-  sensitiveEndpointLimiter,
+  radioRateLimiter,
   authenticateToken,
   async (req: Request, res: Response) => {
     const query = querySchema.safeParse(req.query);
@@ -26,9 +27,13 @@ router.get(
       const userId = (req.user as User).id;
       const { status, genre } = query.data;
       const statuses = status === "all" ? [...ACQUIRED_GAME_STATUSES] : [status];
-      const games = await storage.getUserGames(userId, false, statuses);
+      // The same content preferences as the Library.
+      const games = excludeFilteredContent(
+        await storage.getUserGames(userId, false, statuses),
+        await getContentFilterFlags(userId)
+      );
       const matching = genre ? games.filter((g) => g.genres?.includes(genre)) : games;
-      return res.json({ items: await radioBatch(matching, userId) });
+      return res.json(await radioBatch(matching, userId));
     } catch (error) {
       routesLogger.error({ error }, "Error building the radio");
       return res.status(500).json({ error: "Failed to start the radio" });

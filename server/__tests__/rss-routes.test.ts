@@ -69,6 +69,7 @@ vi.mock("../middleware.js", () => ({
   integrationRateLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   igdbRateLimiter: (req: any, res: any, next: any) => next(),
   sensitiveEndpointLimiter: (req: any, res: any, next: any) => next(),
+  radioRateLimiter: (req: any, res: any, next: any) => next(),
   authRateLimiter: (req: any, res: any, next: any) => next(),
   scanRateLimiter: (req: any, res: any, next: any) => next(),
   validateRequest: (req: any, res: any, next: any) => next(),

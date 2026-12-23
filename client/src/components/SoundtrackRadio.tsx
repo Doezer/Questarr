@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Radio } from "lucide-react";
-import type { Game } from "@shared/schema";
+import { ACQUIRED_GAME_STATUSES, type Game } from "@shared/schema";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -24,14 +25,20 @@ const STATUSES = [
   { value: "owned", label: "Owned, not started" },
 ];
 
-async function fetchBatch(status: string, genre: string): Promise<QueueItem[]> {
+interface Batch {
+  items: QueueItem[];
+  /** The music server could not be searched for every game. */
+  incomplete?: boolean;
+}
+
+async function fetchBatch(status: string, genre: string): Promise<Batch> {
   const params = new URLSearchParams({ status, genre });
   const res = await apiRequest("GET", `/api/radio?${params.toString()}`);
-  return ((await res.json()) as { items: QueueItem[] }).items;
+  return (await res.json()) as Batch;
 }
 
 /** Shuffles soundtracks across the library, narrowed by status and genre. */
-export default function SoundtrackRadio({ games }: Readonly<{ games: readonly Game[] }>) {
+export default function SoundtrackRadio() {
   const player = useOptionalSoundtrackPlayer();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
@@ -39,26 +46,39 @@ export default function SoundtrackRadio({ games }: Readonly<{ games: readonly Ga
   const [genre, setGenre] = useState(ANY);
   const [starting, setStarting] = useState(false);
 
-  const genres = useMemo(
-    () => [...new Set(games.flatMap((g) => g.genres ?? []))].sort((a, b) => a.localeCompare(b)),
-    [games]
-  );
+  // The whole library, not what the Library page is searching for. Same key as its query.
+  const { data: games } = useQuery<Game[]>({
+    queryKey: ["/api/games", "", false],
+    queryFn: async () => (await apiRequest("GET", "/api/games?")).json(),
+    enabled: open,
+  });
+  const genres = useMemo(() => {
+    const acquired = (games ?? []).filter((g) =>
+      (ACQUIRED_GAME_STATUSES as readonly string[]).includes(g.status)
+    );
+    return [...new Set(acquired.flatMap((g) => g.genres ?? []))].sort((a, b) => a.localeCompare(b));
+  }, [games]);
 
   if (!player) return null;
 
   const start = async () => {
     setStarting(true);
     const chosen = genre === ANY ? "" : genre;
+    const current = player.claim();
     try {
-      const items = await fetchBatch(status, chosen);
+      const { items, incomplete } = await fetchBatch(status, chosen);
+      // Something else was played, or the player closed, while this was loading.
+      if (!current()) return;
       if (items.length === 0) {
         toast({
           title: "Nothing to play",
-          description: "No soundtrack was found for these games.",
+          description: incomplete
+            ? "The music server could not be searched. Try again."
+            : "No soundtrack was found for these games.",
         });
         return;
       }
-      player.playRadio(items, () => fetchBatch(status, chosen));
+      player.playRadio(items, async () => (await fetchBatch(status, chosen)).items);
       setOpen(false);
     } catch {
       toast({ title: "Could not start the radio", variant: "destructive" });

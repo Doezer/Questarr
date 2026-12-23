@@ -642,7 +642,7 @@ export default function Library() {
                 onTagChange={setRouletteTag}
                 tagGameIds={rouletteTagIds}
               />
-              <SoundtrackRadio games={games} />
+              <SoundtrackRadio />
               <div className="flex sm:hidden items-center gap-2">
                 <GameFilterPills
                   showSearchResultsOnly={showSearchResultsOnly}

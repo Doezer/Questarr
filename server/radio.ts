@@ -49,21 +49,55 @@ async function localTracks(game: Game, userId: string): Promise<SoundtrackTrack[
   }
 }
 
-/** Looks games up on the music server, giving up for the batch at the first failure. */
-async function serverLookup(): Promise<(game: Game) => Promise<RadioItem[]>> {
+/** Consecutive failures after which the music server is left alone for the rest of the batch. */
+const MAX_SERVER_FAILURES = 2;
+
+/**
+ * Looks games up on the music server. `incomplete` reports that some could not be searched, which
+ * is not the same as having no music.
+ */
+async function serverLookup() {
   const settings = await readMusicServerSettings();
-  if (!isConfigured(settings)) return () => Promise.resolve([]);
+  const state = { incomplete: false };
+  if (!isConfigured(settings)) return { state, lookup: () => Promise.resolve([] as RadioItem[]) };
   const provider = createMusicProvider(settings);
   let left = MAX_SERVER_LOOKUPS;
-  return async (game) => {
-    if (left <= 0) return [];
+  let failures = 0;
+
+  /** Whether the server has not been disconnected or replaced since the batch began. */
+  const stillCurrent = async () => {
+    const now = await readMusicServerSettings();
+    return (
+      isConfigured(now) &&
+      serverId(now) === serverId(settings) &&
+      now.username === settings.username &&
+      now.secret === settings.secret
+    );
+  };
+
+  /** The remembered album's tracks, or else those of the album matching the title. */
+  const albumTracks = async (game: Game) => {
+    const chosen = await readChosenAlbum(game.id, settings);
+    if (chosen) {
+      try {
+        const tracks = await provider.albumTracks(chosen.id);
+        if (tracks.length > 0) return tracks;
+      } catch (error) {
+        // The album may be gone from the server, so look for it by title.
+        state.incomplete = true;
+        routesLogger.warn({ error, gameId: game.id }, "Radio could not open a chosen album");
+      }
+    }
+    const match = matchAlbum(game.title, await provider.searchAlbums(game.title));
+    return match && match.id !== chosen?.id ? provider.albumTracks(match.id) : [];
+  };
+
+  const lookup = async (game: Game): Promise<RadioItem[]> => {
+    if (left <= 0 || failures >= MAX_SERVER_FAILURES || !(await stillCurrent())) return [];
     left -= 1;
     try {
-      const album =
-        (await readChosenAlbum(game.id, settings)) ??
-        matchAlbum(game.title, await provider.searchAlbums(game.title));
-      if (!album) return [];
-      const tracks = await provider.albumTracks(album.id);
+      const tracks = await albumTracks(game);
+      failures = 0;
       return shuffle(tracks.filter((t) => MUSIC_ID_PATTERN.test(t.id)))
         .slice(0, TRACKS_PER_GAME)
         .map((track) => ({
@@ -73,10 +107,13 @@ async function serverLookup(): Promise<(game: Game) => Promise<RadioItem[]>> {
         }));
     } catch (error) {
       routesLogger.warn({ error }, "Radio could not use the music server");
-      left = 0;
+      state.incomplete = true;
+      failures += 1;
       return [];
     }
   };
+
+  return { state, lookup };
 }
 
 function toItem(game: Game, track: SoundtrackTrack): RadioItem {
@@ -90,19 +127,19 @@ function toItem(game: Game, track: SoundtrackTrack): RadioItem {
 }
 
 /** A shuffled batch of soundtrack tracks from the given games. */
-export async function radioBatch(games: readonly Game[], userId: string): Promise<RadioItem[]> {
-  const fromServer = await serverLookup();
+export async function radioBatch(games: readonly Game[], userId: string) {
+  const server = await serverLookup();
   const items: RadioItem[] = [];
   for (const game of shuffle(games).slice(0, MAX_GAMES_TRIED)) {
     if (items.length >= BATCH_SIZE) break;
     const local = await localTracks(game, userId);
-    items.push(
-      ...(local.length > 0
+    const found =
+      local.length > 0
         ? shuffle(local)
             .slice(0, TRACKS_PER_GAME)
             .map((track) => toItem(game, track))
-        : await fromServer(game))
-    );
+        : await server.lookup(game);
+    items.push(...found.slice(0, BATCH_SIZE - items.length));
   }
-  return shuffle(items);
+  return { items: shuffle(items), incomplete: server.state.incomplete };
 }

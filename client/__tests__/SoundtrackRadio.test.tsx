@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as queryClientLib from "@/lib/queryClient";
-import { SoundtrackPlayerProvider } from "@/lib/soundtrack-player";
+import { SoundtrackPlayerProvider, useSoundtrackPlayer } from "@/lib/soundtrack-player";
 import SoundtrackRadio from "@/components/SoundtrackRadio";
 import SoundtrackMiniPlayer from "@/components/SoundtrackMiniPlayer";
 
@@ -11,6 +13,7 @@ const toast = vi.fn();
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
 
 const api = vi.spyOn(queryClientLib, "apiRequest");
+const radio = vi.fn();
 const item = (n: number) => ({
   source: "local",
   gameId: "g1",
@@ -19,12 +22,15 @@ const item = (n: number) => ({
 });
 const reply = (items: unknown[]) => ({ json: async () => ({ items }) }) as Response;
 
-function start() {
+function start(extra?: ReactNode) {
   render(
-    <SoundtrackPlayerProvider>
-      <SoundtrackRadio games={[]} />
-      <SoundtrackMiniPlayer />
-    </SoundtrackPlayerProvider>
+    <QueryClientProvider client={new QueryClient()}>
+      <SoundtrackPlayerProvider>
+        <SoundtrackRadio />
+        <SoundtrackMiniPlayer />
+        {extra}
+      </SoundtrackPlayerProvider>
+    </QueryClientProvider>
   );
   fireEvent.click(screen.getByRole("button", { name: "Soundtrack radio" }));
   fireEvent.click(screen.getByRole("button", { name: "Start radio" }));
@@ -32,6 +38,12 @@ function start() {
 
 beforeEach(() => {
   api.mockReset();
+  radio.mockReset();
+  api.mockImplementation((_method, url) =>
+    url.startsWith("/api/radio")
+      ? radio(url)
+      : Promise.resolve({ json: async () => [] } as unknown as Response)
+  );
   toast.mockClear();
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
@@ -41,21 +53,21 @@ afterEach(() => vi.mocked(HTMLMediaElement.prototype.play).mockRestore());
 
 describe("Soundtrack radio", () => {
   it("plays a batch and fetches the next one before it runs out", async () => {
-    api
+    radio
       .mockResolvedValueOnce(reply([item(1), item(2)]))
       .mockResolvedValueOnce(reply([item(3), item(4), item(5), item(6)]));
     start();
     await screen.findByText("Track 1");
     expect(screen.getByText("Radio · Hades")).toBeInTheDocument();
-    await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
-    expect(api).toHaveBeenLastCalledWith("GET", "/api/radio?status=all&genre=");
+    await waitFor(() => expect(radio).toHaveBeenCalledTimes(2));
+    expect(radio).toHaveBeenLastCalledWith("/api/radio?status=all&genre=");
     fireEvent.click(screen.getByRole("button", { name: "Next track" }));
     fireEvent.click(screen.getByRole("button", { name: "Next track" }));
     expect(await screen.findByText("Track 3")).toBeInTheDocument();
   });
 
   it("says so when there is no music", async () => {
-    api.mockResolvedValue(reply([]));
+    radio.mockResolvedValue(reply([]));
     start();
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Nothing to play" }))
@@ -66,11 +78,11 @@ describe("Soundtrack radio", () => {
 
   it("plays a batch that arrives after the last track ended", async () => {
     let deliver: (res: Response) => void = () => {};
-    api
+    radio
       .mockResolvedValueOnce(reply([item(1)]))
       .mockReturnValueOnce(new Promise<Response>((resolve) => (deliver = resolve)));
     start();
-    await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(radio).toHaveBeenCalledTimes(2));
     endTrack();
     deliver(reply([item(2)]));
     expect(await screen.findByText("Track 2")).toBeInTheDocument();
@@ -79,15 +91,15 @@ describe("Soundtrack radio", () => {
   it("retries a failed top-up once the queue has run out", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      api
+      radio
         .mockResolvedValueOnce(reply([item(1)]))
         .mockRejectedValueOnce(new Error("offline"))
         .mockRejectedValueOnce(new Error("offline"))
         .mockResolvedValueOnce(reply([item(2)]));
       start();
-      await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(radio).toHaveBeenCalledTimes(2));
       endTrack();
-      await waitFor(() => expect(api).toHaveBeenCalledTimes(3));
+      await waitFor(() => expect(radio).toHaveBeenCalledTimes(3));
       await vi.advanceTimersByTimeAsync(5000);
       expect(await screen.findByText("Track 2")).toBeInTheDocument();
     } finally {
@@ -97,7 +109,7 @@ describe("Soundtrack radio", () => {
 
   it("gives up when nothing it fetches can be played", async () => {
     let next = 0;
-    api.mockImplementation(async () => reply([item(++next)]));
+    radio.mockImplementation(async () => reply([item(++next)]));
     start();
     await screen.findByText("Track 1");
     const audio = document.querySelector("audio") as HTMLAudioElement;
@@ -108,5 +120,30 @@ describe("Soundtrack radio", () => {
     fireEvent.error(audio);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByText("Track 10")).toBeInTheDocument();
+  });
+
+  it("plays the same track again when the next batch repeats it", async () => {
+    radio.mockResolvedValue(reply([item(1)]));
+    start();
+    await screen.findByText("Track 1");
+    await waitFor(() => expect(radio).toHaveBeenCalledTimes(2));
+    vi.mocked(HTMLMediaElement.prototype.play).mockClear();
+    endTrack();
+    await waitFor(() => expect(HTMLMediaElement.prototype.play).toHaveBeenCalled());
+  });
+
+  it("drops a first batch that arrives after something else was chosen", async () => {
+    let deliver: (res: Response) => void = () => {};
+    radio.mockReturnValueOnce(new Promise<Response>((resolve) => (deliver = resolve)));
+    let player: ReturnType<typeof useSoundtrackPlayer> | undefined;
+    function Probe() {
+      player = useSoundtrackPlayer();
+      return null;
+    }
+    start(<Probe />);
+    await waitFor(() => expect(radio).toHaveBeenCalled());
+    act(() => player?.close());
+    await act(async () => deliver(reply([item(1)])));
+    expect(screen.queryByText("Track 1")).not.toBeInTheDocument();
   });
 });

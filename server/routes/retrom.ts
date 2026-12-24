@@ -8,6 +8,7 @@ export const retromRouter = Router();
 
 const urlSchema = z
   .string()
+  .trim()
   .max(1024)
   .refine((value) => value === "" || /^https?:\/\//i.test(value), {
     message: "URL must start with http:// or https://",

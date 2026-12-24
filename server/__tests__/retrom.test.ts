@@ -83,6 +83,7 @@ describe("gRPC-web", () => {
     const [url, init] = safeFetchMock.mock.calls[0];
     expect(url).toBe("http://retrom.lan:5101/retrom.LibraryService/UpdateLibrary");
     expect(init.method).toBe("POST");
+    expect(init.timeoutMs).toBe(10_000);
     expect(init.headers["Content-Type"]).toBe("application/grpc-web+proto");
     expect(Array.from(init.body)).toEqual([0, 0, 0, 0, 0]);
   });
@@ -105,12 +106,19 @@ describe("gRPC-web", () => {
 });
 
 describe("post-import update", () => {
-  it("does nothing when disabled or switched off, and never throws", async () => {
-    await configure({ enabled: "false" });
-    requestRetromScanAfterImport();
-    await vi.waitFor(() => expect(mockStorage.getSystemConfig).toHaveBeenCalled());
-    expect(safeFetchMock).not.toHaveBeenCalled();
+  it("does nothing when disabled or switched off", async () => {
+    for (const values of [{ enabled: "false" }, { scanAfterImport: "false" }]) {
+      await configure(values);
+      mockStorage.getSystemConfig.mockClear();
+      requestRetromScanAfterImport();
+      // The notifier reads three settings; wait until it has read them all.
+      await vi.waitFor(() => expect(mockStorage.getSystemConfig).toHaveBeenCalledTimes(3));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(safeFetchMock).not.toHaveBeenCalled();
+    }
+  });
 
+  it("never throws when Retrom is down", async () => {
     await configure();
     safeFetchMock.mockRejectedValue(new Error("down"));
     requestRetromScanAfterImport();

@@ -60,6 +60,8 @@ export async function writeRetromSettings(update: RetromSettingsUpdate): Promise
   if (entries.length > 0) await storage.setSystemConfigBatch(entries);
 }
 
+// A Retrom host that does not answer must not hold a request or a detached task for long.
+const RPC_TIMEOUT_MS = 10_000;
 const GRPC_TRAILER_FLAG = 0x80;
 // One gRPC-web frame: flag byte + 4-byte big-endian length + payload. An empty message is 5 zeros.
 const EMPTY_MESSAGE_FRAME = new Uint8Array(5);
@@ -106,6 +108,7 @@ async function callEmptyRpc(
       method: "POST",
       allowPrivate: true,
       redirect: "error",
+      timeoutMs: RPC_TIMEOUT_MS,
       headers: {
         "Content-Type": "application/grpc-web+proto",
         Accept: "application/grpc-web+proto",

@@ -38,9 +38,15 @@ All notable changes to this project will be documented in this file.
 
 - **Soundtrack jukebox (phase 1)**: a **Soundtrack** section on a game page lists the original soundtrack files found in the game's folder (from Soundtrack, OST, Music, BGM or Audio folders), and a mini-player above the mobile navigation plays them while you browse. It has play and pause, previous and next, seek, volume and close, and it keeps playing when you move between pages. A music server adds the rest: **Settings → Connections → Music server** can play the soundtrack from a Navidrome or Subsonic server or from Jellyfin when the game folder has none, with a Test button and the album remembered per game. **Spotify** is a third source for games with neither, and needs your own Spotify developer app and Premium. A **Radio** button on the Library page shuffles soundtracks across your games, filtered by status or genre. As a last fallback, a game page can play a YouTube video or playlist you paste (shown in a player only after you click, and never in the radio or the mini-player) (Questarr-mgmt#137, #1593, #1595, #1602, #1604, #1605). See [Soundtracks](SOUNDTRACK.md).
 
+**Game page and calendar**
+
+- **Flippable case cover**: the cover on a game page can be flipped like a physical case. The back shows the summary, up to three screenshots, game modes, genres and platforms from data Questarr already has (sections without data are hidden). Age rating and controller icons come in a later phase (Questarr-mgmt#129, #1607).
+- **Solo session planner**: plan a gaming session on a library game from the Calendar, see it in the Month and Week views, and download it as an `.ics` file. Invitees are free-text names for now, and reminders come later (Questarr-mgmt#73, #1611).
+
 **Packaging**
 
 - **TrueNAS**: Questarr is in the TrueNAS community app catalog (needs v1.7.1 or later). See [Installation](INSTALLATION.md) and [Home server apps](HOME_SERVER_APPS.md) (#1551).
+- **Playnite extension package**: every stable release now attaches a ready-to-install `Questarr_Integration_<version>.pext` (open it in Playnite instead of copying a folder) and an installer manifest that lists every released version, so Playnite can offer updates (#1615). Questarr is not yet in Playnite's add-on browser; submissions wait for its new portal.
 
 ### Fixed
 

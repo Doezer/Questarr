@@ -830,7 +830,7 @@ integrationRouter.post(
           if (entry.steamAppId && outcome.result !== "not_found") {
             const game = outcome.gameId
               ? (library.find((g) => g.id === outcome.gameId) ??
-                (await storage.getGame(outcome.gameId)))
+                (await storage.getGame(outcome.gameId).catch(() => undefined)))
               : findMatch(entry);
             await linkSteamAppId(game, entry.steamAppId);
           }

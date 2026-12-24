@@ -456,6 +456,16 @@ describe("integration API", () => {
       expect(storage.linkSteamAppId).not.toHaveBeenCalled();
     });
 
+    it("still answers when the id cannot be stored", async () => {
+      (storage.getUserGames as Mock).mockResolvedValue([game("g1", "Celeste")]);
+      (storage.linkSteamAppId as Mock).mockRejectedValue(new Error("database is locked"));
+
+      const res = await sync([{ title: "Celeste", steamAppId: 504230 }]);
+
+      expect(res.status).toBe(200);
+      expect(res.body.matched).toHaveLength(1);
+    });
+
     it("links existing and newly added games on library import", async () => {
       const { igdbClient } = await import("../igdb.js");
       (igdbClient.searchGames as Mock).mockResolvedValue([{ id: 1 }]);

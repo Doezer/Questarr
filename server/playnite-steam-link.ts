@@ -1,5 +1,6 @@
 import { storage } from "./storage.js";
 import { notifyUser } from "./socket.js";
+import { routesLogger } from "./logger.js";
 import { normalizeTitle } from "../shared/title-utils.js";
 import type { Game } from "../shared/schema.js";
 
@@ -9,6 +10,9 @@ import type { Game } from "../shared/schema.js";
  *
  * An id another game already carries is not given to a second one, and nothing is linked when
  * several games share the title: the title alone cannot say which of them Playnite means.
+ *
+ * The id is a bonus on top of the sync or import, so a failed write is logged and does not fail
+ * the request: the next sync tries again.
  */
 export function createSteamAppIdLinker(library: Game[], userId: string) {
   const taken = new Set<number>();
@@ -23,7 +27,13 @@ export function createSteamAppIdLinker(library: Game[], userId: string) {
     if (!game || !steamAppId || game.steamAppId != null || taken.has(steamAppId)) return;
     if ((titleCounts.get(normalizeTitle(game.title)) ?? 0) > 1) return;
 
-    const linked = await storage.linkSteamAppId(game.id, game.igdbId ?? null, steamAppId);
+    let linked: Game | undefined;
+    try {
+      linked = await storage.linkSteamAppId(game.id, game.igdbId ?? null, steamAppId);
+    } catch (error) {
+      routesLogger.warn({ error, gameId: game.id }, "Could not store the Steam app id");
+      return;
+    }
     if (!linked) return;
     taken.add(steamAppId);
     // The caller's copy, so a second entry for the same game in this request sees the id.

@@ -840,12 +840,14 @@ integrationRouter.post(
         const same =
           before?.unlocked === entry.unlocked &&
           before.total === entry.total &&
-          (before.lastUnlockedAt?.getTime() ?? null) === (lastUnlockedAt?.getTime() ?? null);
+          (before.lastUnlockedAt?.getTime() ?? null) === (lastUnlockedAt?.getTime() ?? null) &&
+          (before.rarestName ?? null) === (entry.rarestName ?? null) &&
+          (before.rarestPercent ?? null) === (entry.rarestPercent ?? null);
         if (same) {
           counts.unchanged += 1;
           continue;
         }
-        await storage.upsertAchievementProgress({
+        const row = {
           gameId: game.id,
           userId,
           provider: entry.store,
@@ -855,7 +857,10 @@ integrationRouter.post(
           rarestPercent: entry.rarestPercent ?? null,
           lastUnlockedAt,
           syncedAt: now,
-        });
+        };
+        await storage.upsertAchievementProgress(row);
+        // A second entry for the same game in this request compares against what was just stored.
+        previous.set(`${entry.store}:${game.id}`, { id: before?.id ?? "", ...row });
         counts.updated += 1;
         if (before && entry.unlocked > before.unlocked) {
           const added = entry.unlocked - before.unlocked;

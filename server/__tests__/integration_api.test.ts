@@ -793,6 +793,41 @@ describe("integration API", () => {
       );
     });
 
+    it("counts a game repeated in one request once and refreshes a changed rarest achievement", async () => {
+      (storage.getUserAchievementProgress as Mock).mockResolvedValue([
+        { gameId: "game-1", provider: "gog", unlocked: 8, total: 49, lastUnlockedAt: null },
+        {
+          gameId: "game-2",
+          provider: "gog",
+          unlocked: 3,
+          total: 10,
+          rarestName: "Old",
+          rarestPercent: 5,
+          lastUnlockedAt: null,
+        },
+      ]);
+      (storage.getUserGames as Mock).mockResolvedValue([
+        game,
+        { id: "game-2", userId: USER.id, title: "Celeste" },
+      ]);
+      (storage.addNotification as Mock).mockResolvedValue({ id: "n1", userId: USER.id });
+      const res = await post({
+        games: [
+          entry,
+          entry,
+          {
+            title: "Celeste",
+            store: "gog",
+            unlocked: 3,
+            total: 10,
+            rarestName: "New",
+            rarestPercent: 2,
+          },
+        ],
+      });
+      expect(res.body).toMatchObject({ updated: 2, unchanged: 1, newUnlocks: 2 });
+    });
+
     it("reports unknown games and rejects bad payloads", async () => {
       expect((await post({ games: [{ ...entry, title: "Nothing Like It" }] })).body).toMatchObject({
         unmatched: 1,

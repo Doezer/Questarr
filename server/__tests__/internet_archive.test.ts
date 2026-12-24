@@ -87,6 +87,10 @@ describe("internet-archive", () => {
     expect(String(vi.mocked(safeFetch).mock.calls[1]?.[0])).toBe(
       "https://archive.org/download/doom-manual/doom%20manual.pdf"
     );
+    // archive.org answers downloads with a redirect to a storage host on another origin.
+    for (const call of vi.mocked(safeFetch).mock.calls) {
+      expect(call[1]).not.toHaveProperty("requireHttps");
+    }
   });
 
   it("refuses downloads above the limit, declared or streamed", async () => {

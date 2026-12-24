@@ -1,5 +1,8 @@
 import { safeFetch } from "./ssrf.js";
 
+// Every request starts at this HTTPS origin and carries no credentials. requireHttps is left off on
+// purpose: it would refuse the cross-origin redirect to the archive.org storage host that downloads
+// answer with, while safeFetch still validates every hop against SSRF.
 const IA_ORIGIN = "https://archive.org";
 const REQUEST_TIMEOUT_MS = 20_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
@@ -35,7 +38,6 @@ export async function searchManuals(title: string, limit = 10): Promise<ManualSe
   const res = await safeFetch(`${IA_ORIGIN}/advancedsearch.php?${params.toString()}`, {
     headers: { Accept: "application/json" },
     timeoutMs: REQUEST_TIMEOUT_MS,
-    requireHttps: true,
   });
   if (!res.ok) throw new Error(`Internet Archive search failed with status ${res.status}`);
   const body = (await res.json()) as {
@@ -83,7 +85,6 @@ export async function downloadManual(
   const metaRes = await safeFetch(`${IA_ORIGIN}/metadata/${identifier}`, {
     headers: { Accept: "application/json" },
     timeoutMs: REQUEST_TIMEOUT_MS,
-    requireHttps: true,
   });
   if (!metaRes.ok) throw new ManualNotFoundError(`Metadata request failed (${metaRes.status})`);
   const meta = (await metaRes.json()) as {
@@ -98,7 +99,6 @@ export async function downloadManual(
     `${IA_ORIGIN}/download/${identifier}/${encodeURIComponent(fileName)}`,
     {
       timeoutMs: DOWNLOAD_TIMEOUT_MS,
-      requireHttps: true,
     }
   );
   if (!res.ok || !res.body) throw new ManualNotFoundError(`Download failed (${res.status})`);

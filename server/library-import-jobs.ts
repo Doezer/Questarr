@@ -239,6 +239,8 @@ export function createLibraryJobs<Game extends { title: string }>(cfg: LibraryJo
     try {
       // A retry stays bound to the account of the first run.
       const account = carried.account ?? (await cfg.accountKey?.(userId)) ?? undefined;
+      // Without an account to bind to, the job could later run against a replacement.
+      if (cfg.accountKey && !account) throw new LibraryJobError(cfg.removedMessage);
       const cp: Checkpoint = {
         id: randomUUID(),
         userId,

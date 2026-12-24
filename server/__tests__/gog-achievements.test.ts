@@ -297,6 +297,26 @@ describe.each(activeTestDialects())("GOG achievements sync (%s)", (dialect) => {
     );
   });
 
+  it("does not freeze a game whose other edition never reads", async () => {
+    world.products.push({ id: 444, title: "Gwent" });
+    world.achievements["444"] = "error";
+    await connect();
+    await gog.gogAccount.sync(userId, { now: T0 });
+    // Nothing is stored yet, so the edition that reads is accepted.
+    expect(await ctx.storage.getUserAchievementProgress(userId)).toMatchObject([
+      { gameId, unlocked: 2, total: 4 },
+    ]);
+    // It can grow while the other edition keeps failing.
+    world.achievements["111"] = [
+      item("2026-12-01T10:00:00+0000"),
+      item("2026-12-02T10:00:00+0000"),
+    ];
+    await gog.gogAccount.sync(userId, { now: hours(13) });
+    expect(await ctx.storage.getUserAchievementProgress(userId)).toMatchObject([
+      { gameId, unlocked: 2, total: 2 },
+    ]);
+  });
+
   it("records every game that was asked for, also those without achievements", async () => {
     await connect();
     await gog.gogAccount.sync(userId, { now: T0 });

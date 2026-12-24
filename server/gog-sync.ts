@@ -13,6 +13,7 @@ import {
   refreshTokens,
 } from "./gog.js";
 import { storage } from "./storage.js";
+import { withLibraryWriteLock } from "./library-write-lock.js";
 import type { GogAchievementSummary } from "./gog.js";
 import type { ProgressSummary } from "./achievement-sync.js";
 import type { Game } from "../shared/schema.js";
@@ -82,21 +83,30 @@ const account = createAccountAchievements({
 
     const productIds = await readingOrder(ownerId, tracked, candidates);
     const progress = await readGogProgress(tokens.accessToken, userId, productIds);
-    await markAttempted(ownerId, candidates, productIds.slice(0, MAX_ACHIEVEMENT_REQUESTS));
     // Nothing could be read although games were asked for: report it instead of a quiet success.
     if (productIds.length > 0 && progress.size === 0) {
       throw new GogRequestError("GOG could not be read for any of your games.");
     }
+    // Bookkeeping only: a failed write must not discard the progress that was just read.
+    await markAttempted(ownerId, candidates, productIds.slice(0, MAX_ACHIEVEMENT_REQUESTS)).catch(
+      () => undefined
+    );
+    const storedUnlocked = await storedUnlockedByGame(ownerId);
 
     const entries: { game: Game; summary: ProgressSummary }[] = [];
     for (const game of tracked) {
       const ids = candidates.get(game.id);
       if (!ids) continue;
-      // A product that could not be read or was left for a later run is not in the map: the
-      // stored row stays until every edition of the game was read, so a missing edition cannot
-      // lower the progress or later be reported as new unlocks.
-      if (ids.some((id) => !progress.has(id))) continue;
-      const best = fullestEdition(ids.map((id) => progress.get(id) ?? null));
+      // A product that could not be read or was left for a later run is not in the map. When an
+      // edition is missing, the read must not lower the stored progress (the missing edition may
+      // be the fuller one); an edition that never reads cannot freeze the game otherwise.
+      const read = ids.filter((id) => progress.has(id));
+      if (read.length === 0) continue;
+      const best = fullestEdition(read.map((id) => progress.get(id) ?? null));
+      if (read.length < ids.length) {
+        const stored = storedUnlocked.get(game.id);
+        if (stored !== undefined && (best === null || best.unlocked < stored)) continue;
+      }
       if (best) entries.push({ game, summary: toSummary(best) });
       else dropped.push(game.id);
     }
@@ -125,13 +135,28 @@ async function markAttempted(
   requested: string[]
 ): Promise<void> {
   const asked = new Set(requested);
-  const attempts = await readAttempts(userId);
-  const now = Date.now();
-  for (const [gameId, ids] of candidates)
-    if (ids.some((id) => asked.has(id))) attempts.set(gameId, now);
-  // Only games still matched are kept, so the record cannot outgrow the library.
-  for (const gameId of [...attempts.keys()]) if (!candidates.has(gameId)) attempts.delete(gameId);
-  await storage.setSystemConfig(attemptsKey(userId), JSON.stringify(Object.fromEntries(attempts)));
+  // Two runs of one user must not overwrite each other's timestamps.
+  await withLibraryWriteLock(`gog-attempts:${userId}`, async () => {
+    const attempts = await readAttempts(userId);
+    const now = Date.now();
+    for (const [gameId, ids] of candidates) {
+      if (ids.some((id) => asked.has(id))) attempts.set(gameId, now);
+    }
+    // Only games still matched are kept, so the record cannot outgrow the library.
+    for (const gameId of [...attempts.keys()]) if (!candidates.has(gameId)) attempts.delete(gameId);
+    await storage.setSystemConfig(
+      attemptsKey(userId),
+      JSON.stringify(Object.fromEntries(attempts))
+    );
+  });
+}
+
+/** Unlock counts of the stored GOG rows, by game. */
+async function storedUnlockedByGame(userId: string): Promise<Map<string, number>> {
+  const stored = await storage.getUserAchievementProgress(userId);
+  return new Map(
+    stored.filter((row) => row.provider === GOG_PROVIDER_ID).map((r) => [r.gameId, r.unlocked])
+  );
 }
 
 /**

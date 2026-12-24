@@ -472,6 +472,30 @@ describe("TorBoxClient", () => {
       expect(safeFetchMock).toHaveBeenCalledTimes(1);
     });
 
+    it("keeps the usenet refusal visible when usenet downloads are tracked", async () => {
+      safeFetchMock
+        .mockResolvedValueOnce(reply([torrent()]))
+        .mockResolvedValueOnce(failure("PLAN_RESTRICTED_FEATURE", "no usenet", 403));
+      await expect(
+        new TorBoxClient(createDownloader()).getAllDownloads({ throwOnError: true })
+      ).rejects.toThrow();
+    });
+
+    it("accepts an NZB with a long XML preamble", async () => {
+      const preamble = "<!-- " + "x".repeat(8000) + " -->";
+      safeFetchMock
+        .mockResolvedValueOnce(
+          new Response(`<?xml version="1.0"?>${preamble}<NZB></NZB>`, { status: 200 })
+        )
+        .mockResolvedValueOnce(reply({ usenetdownload_id: 3 }));
+      const result = await new TorBoxClient(createDownloader()).addDownload({
+        url: NZB_URL,
+        title: "Game",
+        downloadType: "usenet",
+      });
+      expect(result).toMatchObject({ success: true, id: "nzb3" });
+    });
+
     it("keeps torrents listed when the usenet list fails and no usenet is tracked", async () => {
       getDownloadingMock.mockResolvedValue([{ downloaderId: "tb-1", downloadHash: "7" }]);
       safeFetchMock
@@ -498,6 +522,7 @@ describe("TorBoxClient", () => {
       const all = await new TorBoxClient(createDownloader()).getAllDownloads();
       expect(all.map((d) => d.id)).toEqual(["7", "nzb5"]);
 
+      getDownloadingMock.mockResolvedValue([{ downloaderId: "tb-1", downloadHash: "7" }]);
       safeFetchMock
         .mockResolvedValueOnce(reply([torrent()]))
         .mockResolvedValueOnce(failure("PLAN_RESTRICTED_FEATURE", "no usenet", 403));

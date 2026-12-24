@@ -686,14 +686,18 @@ export class TorBoxClient implements DownloaderClient {
     const nzbUrl = fixNzbUrlEncoding(request.url);
     const response = await safeFetch(nzbUrl, { timeoutMs: 30_000 });
     if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
       return { success: false, message: `Failed to fetch NZB: HTTP ${response.status}` };
     }
     const declared = Number(response.headers.get("content-length") ?? 0);
-    if (declared > NZB_MAX_BYTES) return { success: false, message: "The NZB is too large" };
+    if (declared > NZB_MAX_BYTES) {
+      await response.body?.cancel().catch(() => undefined);
+      return { success: false, message: "The NZB is too large" };
+    }
     const bytes = await readCapped(response, NZB_MAX_BYTES);
     if (!bytes) return { success: false, message: "The NZB is too large" };
     // Only something that looks like an NZB is sent on to TorBox.
-    if (!new TextDecoder().decode(bytes.subarray(0, 4096)).includes("<nzb")) {
+    if (!/<nzb[\s>]/i.test(new TextDecoder().decode(bytes))) {
       return { success: false, message: "The indexer did not return a valid NZB file" };
     }
     const fields: Record<string, string> = { as_queued: "false" };
@@ -861,7 +865,7 @@ export class TorBoxClient implements DownloaderClient {
    */
   private async listUsenetSafely(tracked: Set<string>): Promise<TorBoxTorrent[]> {
     try {
-      return await this.listUsenet();
+      return await this.listUsenet(tracked);
     } catch (error) {
       if ([...tracked].some((id) => isTorBoxUsenetId(id))) throw error;
       downloadersLogger.warn({ error }, "TorBox usenet list failed");
@@ -874,7 +878,7 @@ export class TorBoxClient implements DownloaderClient {
    * an auth failure) yields an empty list; any other failure propagates, so tracked downloads are
    * never mistaken for missing ones.
    */
-  private async listUsenet(): Promise<TorBoxTorrent[]> {
+  private async listUsenet(tracked: Set<string>): Promise<TorBoxTorrent[]> {
     const all: TorBoxTorrent[] = [];
     for (let page = 0; page < 50; page++) {
       const reply = await this.request<TorBoxTorrent[] | null>("/usenet/mylist", undefined, {
@@ -885,7 +889,7 @@ export class TorBoxClient implements DownloaderClient {
         },
       });
       if (!reply.body?.success) {
-        if (reply.status === 403) return [];
+        if (reply.status === 403 && ![...tracked].some((id) => isTorBoxUsenetId(id))) return [];
         throw new Error(this.describeFailure(reply));
       }
       const batch = reply.body.data;

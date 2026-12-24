@@ -78,9 +78,12 @@ export default function GameFranchise({
   const queryClient = useQueryClient();
   const { data: groups = [], isLoading } = useGameFranchise(igdbId, kind);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [confirmOpenState, setConfirmOpen] = useState(false);
-  // The prompt is portaled, so hiding the list alone would leave it actionable.
-  const confirmOpen = confirmOpenState && !suspended;
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  // The prompt is portaled, so hiding the list alone would leave it actionable. Closing it, not
+  // just masking it, keeps it from reopening on its own when the list comes back.
+  useEffect(() => {
+    if (suspended) setConfirmOpen(false);
+  }, [suspended]);
 
   // Leaving the page (or logging out, which unmounts it) must stop a batch that is waiting on
   // the rate limiter, so it can never add games under another account.

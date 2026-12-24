@@ -2,7 +2,12 @@ import { Router } from "express";
 import z from "zod";
 import { routesLogger as logger } from "../logger.js";
 import { sensitiveEndpointLimiter } from "../middleware.js";
-import { readRetromSettings, retromClient, writeRetromSettings } from "../retrom.js";
+import {
+  readRetromSettings,
+  retromClient,
+  stripTrailingSlashes,
+  writeRetromSettings,
+} from "../retrom.js";
 
 export const retromRouter = Router();
 
@@ -56,7 +61,9 @@ retromRouter.post("/test", sensitiveEndpointLimiter, async (req, res) => {
       .object({ url: urlSchema.optional() })
       .strict()
       .parse(req.body ?? {});
-    const url = candidate.url?.trim().replace(/\/+$/, "") || (await readRetromSettings()).url;
+    const url =
+      (candidate.url ? stripTrailingSlashes(candidate.url.trim()) : "") ||
+      (await readRetromSettings()).url;
     await retromClient.testConnection({ url });
     return res.json({ success: true });
   } catch (error) {

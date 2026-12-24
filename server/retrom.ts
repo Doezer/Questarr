@@ -25,6 +25,13 @@ export interface RetromSettings {
   scanAfterImport: boolean;
 }
 
+/** Drops trailing slashes without a regex (a user-supplied run of slashes backtracks badly). */
+export function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") end--;
+  return value.slice(0, end);
+}
+
 export class RetromError extends Error {}
 
 export async function readRetromSettings(): Promise<RetromSettings> {
@@ -35,7 +42,7 @@ export async function readRetromSettings(): Promise<RetromSettings> {
   ]);
   return {
     enabled: enabled === "true",
-    url: (url ?? "").replace(/\/+$/, ""),
+    url: stripTrailingSlashes(url ?? ""),
     scanAfterImport: scanAfterImport !== "false",
   };
 }
@@ -56,7 +63,7 @@ export async function writeRetromSettings(update: RetromSettingsUpdate): Promise
       value: String(update.scanAfterImport),
     });
   if (update.url !== undefined)
-    entries.push({ key: RETROM_CONFIG_KEYS.url, value: update.url.trim().replace(/\/+$/, "") });
+    entries.push({ key: RETROM_CONFIG_KEYS.url, value: stripTrailingSlashes(update.url.trim()) });
   if (entries.length > 0) await storage.setSystemConfigBatch(entries);
 }
 

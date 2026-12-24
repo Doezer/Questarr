@@ -67,6 +67,7 @@ All notable changes to this project will be documented in this file.
 #### Production dependencies
 
 - **es-toolkit** 1.49.0 → 1.54.0 — fixes **CVE-2026-144776** (HIGH, CWE-94, CWE-95, CWE-1336): `compat` `template` compiled attacker-controlled options into executable source.
+- **axios** 1.21.1 → 1.22.0 — fixes **CVE-2026-144616** (MODERATE, CWE-918, server-side request forgery): `allowAbsoluteUrls` could be bypassed to redirect requests from a slash-only base URL.
 
 #### Development dependencies
 

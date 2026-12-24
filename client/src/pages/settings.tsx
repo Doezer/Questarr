@@ -136,6 +136,7 @@ const NOTIFICATION_EVENT_ROWS: { key: NotificationEvent; label: string; group: s
   { key: "achievementUnlocked", label: "Achievements Unlocked", group: "integrations" },
   { key: "errorDetected", label: "Error Detected", group: "system" },
   { key: "libraryIntegrity", label: "Library Integrity Problem", group: "library" },
+  { key: "sessionReminder", label: "Planned Session Reminder", group: "library" },
 ];
 
 function isHttpUrl(value: string): boolean {

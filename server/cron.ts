@@ -64,6 +64,7 @@ import {
 } from "../shared/version-utils.js";
 import { decideUpgrade, type UpgradeDecision } from "../shared/upgrade-decision.js";
 import { rssService } from "./rss.js";
+import { checkSessionReminders } from "./session-reminders.js";
 import { registerTask, startTaskScheduler, type TaskDefinition } from "./task-registry.js";
 import {
   activePreferredGroupFormat,
@@ -799,6 +800,7 @@ const DOWNLOAD_EVENT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const IMPORT_TASK_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const LINUX_COMPAT_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const SYSTEM_REQUIREMENTS_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const SESSION_REMINDER_CHECK_INTERVAL_MS = 60 * 1000;
 const BACKUP_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 const LABEL_SHARE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
@@ -828,6 +830,14 @@ function registerCronTasks(): void {
       intervalMs: AUTO_SEARCH_CHECK_INTERVAL_MS,
       runOnStartup: true,
       run: checkAutoSearch,
+    },
+    {
+      name: "session-reminders",
+      title: "Session reminders",
+      description: "Remind about planned game sessions that are about to start.",
+      intervalMs: SESSION_REMINDER_CHECK_INTERVAL_MS,
+      runOnStartup: false,
+      run: () => checkSessionReminders(),
     },
     {
       name: "xrel-releases",

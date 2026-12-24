@@ -1,0 +1,78 @@
+import { describe, it, expect, beforeEach, vi } from "vitest";
+
+const sent = vi.hoisted(() => ({ apprise: [] as unknown[] }));
+
+vi.mock("../db.js", () => ({ dialect: "sqlite", pool: {}, db: {} }));
+vi.mock("../socket.js", () => ({ notifyUser: vi.fn() }));
+vi.mock("../apprise.js", () => ({
+  appriseClient: { send: vi.fn(async (n: unknown) => void sent.apprise.push(n)) },
+}));
+vi.mock("../storage.js", async () => {
+  const actual = await vi.importActual<typeof import("../storage.js")>("../storage.js");
+  return { ...actual, storage: new actual.MemStorage() };
+});
+
+import { storage } from "../storage.js";
+import { checkSessionReminders } from "../session-reminders.js";
+
+const START = new Date("2027-01-10T19:00:00.000Z");
+const minutesBefore = (m: number) => new Date(START.getTime() - m * 60_000);
+
+describe("checkSessionReminders", () => {
+  let gameId: string;
+
+  beforeEach(async () => {
+    sent.apprise.length = 0;
+    for (const s of await storage.getPlannedSessions("user-1")) {
+      await storage.deletePlannedSession(s.id, "user-1");
+    }
+    const game = await storage.addGame({
+      userId: "user-1",
+      title: "It Takes Two",
+      status: "wanted",
+    } as Parameters<typeof storage.addGame>[0]);
+    gameId = game.id;
+  });
+
+  const plan = (reminderMinutes: number | null) =>
+    storage.createPlannedSession({
+      userId: "user-1",
+      gameId,
+      startsAt: START,
+      durationMinutes: 120,
+      invitees: ["Sam"],
+      notes: null,
+      reminderMinutes,
+    });
+
+  it("waits until the lead time is reached, then reminds once", async () => {
+    const session = await plan(60);
+    await checkSessionReminders(minutesBefore(90));
+    expect(await storage.getDueSessionReminders(minutesBefore(90))).toHaveLength(0);
+
+    await checkSessionReminders(minutesBefore(59));
+    await checkSessionReminders(minutesBefore(30));
+    const notes = await storage.getNotifications("user-1");
+    expect(notes.filter((n) => n.title === "Game session starting soon")).toHaveLength(1);
+    expect(notes[0]?.message).toContain("It Takes Two");
+    expect(notes[0]?.message).toContain("Sam");
+    expect(sent.apprise).toHaveLength(1);
+    expect((await storage.getPlannedSession(session!.id, "user-1"))?.reminderSentAt).toBeTruthy();
+  });
+
+  it("skips sessions without a reminder and sessions that already started", async () => {
+    await plan(null);
+    await checkSessionReminders(minutesBefore(10));
+    await checkSessionReminders(new Date(START.getTime() + 60_000));
+    expect(sent.apprise).toHaveLength(0);
+  });
+
+  it("re-arms the reminder when the session is rescheduled", async () => {
+    const session = await plan(60);
+    await checkSessionReminders(minutesBefore(30));
+    await storage.updatePlannedSession(session!.id, "user-1", {
+      startsAt: new Date(START.getTime() + 3600_000),
+    });
+    expect(await storage.getDueSessionReminders(minutesBefore(-30))).toHaveLength(1);
+  });
+});

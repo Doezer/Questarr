@@ -102,7 +102,7 @@ export function GaseousSettings() {
 
   const resync = async () => {
     const result = await refetch();
-    if (result.data) {
+    if (result.isSuccess && result.data) {
       const stored = result.data;
       setForm((current) => ({
         ...current,

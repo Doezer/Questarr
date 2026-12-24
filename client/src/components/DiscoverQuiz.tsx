@@ -143,7 +143,8 @@ export default function DiscoverQuiz({
 
   return (
     <section
-      className="space-y-4"
+      id="discover-quiz"
+      className="scroll-mt-16 space-y-4"
       aria-labelledby="discover-quiz-title"
       data-testid="discover-quiz"
     >

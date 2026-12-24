@@ -643,6 +643,7 @@ export default function DiscoverPage() {
     queryKey: [...RECOMMENDATIONS_QUERY_KEY, ...carouselFilterKey],
     queryFn: fetchRecommendedGames,
     staleTime: DISCOVERY_STALE_TIME,
+    enabled: !config || config.igdb.configured,
   });
   const heroGame = heroRows?.[0] as RecommendedGame | undefined;
 

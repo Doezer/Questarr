@@ -12,17 +12,20 @@ describe("DiscoverJumpBar", () => {
     section.scrollIntoView = scrollIntoView;
     document.body.appendChild(section);
 
-    render(
-      <DiscoverJumpBar
-        targets={[
-          { id: "discover-top", label: "Top" },
-          { id: "discover-quiz", label: "Quiz" },
-        ]}
-      />
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Quiz" }));
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
-    section.remove();
+    try {
+      render(
+        <DiscoverJumpBar
+          targets={[
+            { id: "discover-top", label: "Top" },
+            { id: "discover-quiz", label: "Quiz" },
+          ]}
+        />
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Quiz" }));
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    } finally {
+      section.remove();
+    }
   });
 });
 

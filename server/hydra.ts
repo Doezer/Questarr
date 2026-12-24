@@ -270,10 +270,13 @@ export async function loadCatalog(
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
         searchLogger.warn({ indexer: indexer.name, error: message }, "Hydra catalog failed");
-        if (cached?.entries) {
+        // A failed connection test only reports: it must not evict or replace what searches use
+        if (options.force) throw error;
+        const current = cache.get(key) ?? cached;
+        if (current?.entries) {
           // keep serving the last good copy, retry after the failure delay
           const stale = {
-            ...cached,
+            ...current,
             at: Date.now() - HYDRA_CACHE_TTL_MS + FAILURE_TTL_MS,
             refreshError: message,
           };

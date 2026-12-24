@@ -237,6 +237,13 @@ describe("hydraClient", () => {
     });
   });
 
+  it("does not let a failed connection test replace the catalog searches use", async () => {
+    mocks.safeFetch.mockRejectedValueOnce(new Error("offline"));
+    await expect(loadCatalog(makeIndexer(), { force: true })).rejects.toThrow("offline");
+    reply(catalog);
+    await expect(loadCatalog(makeIndexer())).resolves.toMatchObject({ entries: expect.any(Array) });
+  });
+
   it("fetches over HTTPS on every hop without pinning the origin", async () => {
     reply(catalog);
     await loadCatalog(makeIndexer());

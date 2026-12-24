@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- **Playnite extension package**: every stable release now attaches a ready-to-install `Questarr_Integration_<version>.pext` (open it in Playnite instead of copying a folder) and an installer manifest. The extension README no longer claims Playnite asks for confirmation on first load: it does not.
+- **Playnite extension package**: every stable release now attaches a ready-to-install `Questarr_Integration_<version>.pext` (open it in Playnite instead of copying a folder) and an installer manifest.
 - **Your year in gaming (Questarr Wrapped)**: a swipeable yearly recap at `/wrapped` (play time, top games, genres, streaks, library and achievements) with a player type and per-card "Save as image". Linked from the Statistics page. It opens full-screen like a story with game covers as backgrounds, and has an optional background music button (off by default). The music is AI-generated and labelled as such.
 - **Hardlink only**: a new option under Settings → Import (Hardlink mode) that makes a file that cannot be hardlinked fail the import, instead of being copied. The links the attempt made are removed and the source stays in place, so you can fix your mounts and retry. (#1564)
 

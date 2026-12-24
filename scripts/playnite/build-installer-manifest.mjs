@@ -12,15 +12,20 @@ if (!tag || !repo || !output || !stableVersionFromTag(tag)) {
   process.exit(1);
 }
 
-const raw = execFileSync("gh", ["api", `repos/${repo}/releases?per_page=100`, "--jq", "."], {
-  encoding: "utf8",
-});
-const releases = JSON.parse(raw).map((r) => ({
-  tag: r.tag_name,
-  draft: r.draft,
-  date: (r.published_at ?? r.created_at).slice(0, 10),
-  assets: r.assets.map((a) => a.name),
-}));
+// --paginate --slurp wraps every page in one array: pages of releases, flattened below.
+const raw = execFileSync(
+  "gh",
+  ["api", "--paginate", "--slurp", `repos/${repo}/releases?per_page=100`],
+  { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }
+);
+const releases = JSON.parse(raw)
+  .flat()
+  .map((r) => ({
+    tag: r.tag_name,
+    draft: r.draft,
+    date: (r.published_at ?? r.created_at).slice(0, 10),
+    assets: r.assets.map((a) => a.name),
+  }));
 
 // A release is listed once its package is attached; the current one is added explicitly because
 // its asset is uploaded in the same job.

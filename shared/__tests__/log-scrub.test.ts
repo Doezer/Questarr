@@ -272,3 +272,16 @@ describe("scrubPii library details", () => {
     expect(out).toContain("Library import received");
   });
 });
+
+describe("scrubPii library details, hard cases", () => {
+  it("removes leftOut nested inside another JSON object", () => {
+    const line = JSON.stringify({ msg: "x", ctx: { leftOut: [{ title: "Celeste" }] } });
+    expect(scrubPii(line)).not.toContain("Celeste");
+  });
+
+  it("removes every title when one contains a closing bracket", () => {
+    const out = scrubPii('sync "leftOut":[{"title":"Game [Beta], Deluxe"},{"title":"Hades"}] end');
+    expect(out).not.toContain("Hades");
+    expect(out).not.toContain("Deluxe");
+  });
+});

@@ -268,6 +268,21 @@ function isLikelyEmail(candidate: string): boolean {
  */
 const LEFT_OUT_KEY = '"leftOut"';
 const LEFT_OUT_TRUNCATED_KEY = "leftOutTruncated";
+
+/** Removes the fields at any depth, so a line that nests them is cleaned too. */
+function dropLeftOut(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(dropLeftOut);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, inner] of Object.entries(value)) {
+      if (key === "leftOut" || key === LEFT_OUT_TRUNCATED_KEY) continue;
+      out[key] = dropLeftOut(inner);
+    }
+    return out;
+  }
+  return value;
+}
+
 export function stripLibraryDetails(text: string): string {
   if (!text.includes(LEFT_OUT_KEY)) return text;
   return text
@@ -276,16 +291,15 @@ export function stripLibraryDetails(text: string): string {
       if (!line.includes(LEFT_OUT_KEY)) return line;
       try {
         const parsed: unknown = JSON.parse(line);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          const record = { ...(parsed as Record<string, unknown>) };
-          delete record["leftOut"];
-          delete record[LEFT_OUT_TRUNCATED_KEY];
-          return JSON.stringify(record);
-        }
+        if (parsed && typeof parsed === "object") return JSON.stringify(dropLeftOut(parsed));
       } catch {
-        // Not a JSON line: fall through to the plain-text cut below.
+        // Not a JSON line: cut from the key to the end of the line below.
       }
-      return line.replace(/"leftOut"\s*:\s*\[.*?\](?=\s*[,}]|$)/g, '"leftOut":"[removed]"');
+      // A title can hold "]" or ",", so no closing bracket is trusted: everything after the key
+      // goes, and the count field with it.
+      return line
+        .replace(/"leftOut"\s*:.*$/, '"leftOut":"[removed]"')
+        .replace(/"leftOutTruncated"\s*:\s*\d+,?/g, "");
     })
     .join("\n");
 }

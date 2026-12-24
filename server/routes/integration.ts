@@ -823,6 +823,27 @@ function withAchievementLock<T>(userId: string, task: () => Promise<T>): Promise
   return result;
 }
 
+/** Fullest snapshot wins: most unlocked, then largest total, then the newest last unlock. */
+function isFuller(a: AchievementEntry, b: AchievementEntry): boolean {
+  if (a.unlocked !== b.unlocked) return a.unlocked > b.unlocked;
+  if (a.total !== b.total) return a.total > b.total;
+  return (a.lastUnlockedAt?.getTime() ?? 0) >= (b.lastUnlockedAt?.getTime() ?? 0);
+}
+
+/** The stored row already holds exactly what the snapshot says. */
+function isStoredAchievement(
+  before: Awaited<ReturnType<typeof storage.getUserAchievementProgress>>[number] | undefined,
+  entry: AchievementEntry
+): boolean {
+  return (
+    before?.unlocked === entry.unlocked &&
+    before.total === entry.total &&
+    (before.lastUnlockedAt?.getTime() ?? null) === (entry.lastUnlockedAt?.getTime() ?? null) &&
+    (before.rarestName ?? null) === (entry.rarestName ?? null) &&
+    (before.rarestPercent ?? null) === (entry.rarestPercent ?? null)
+  );
+}
+
 async function applyAchievements(userId: string, incoming: AchievementEntry[]) {
   const library = await storage.getUserGames(userId, true);
   const resolveGame = buildPlayTimeResolver(library);
@@ -841,17 +862,7 @@ async function applyAchievements(userId: string, incoming: AchievementEntry[]) {
     }
     const key = `${entry.store}:${game.id}`;
     const kept = snapshots.get(key);
-    // Fullest wins: most unlocked, then largest total, then the newest last unlock.
-    if (
-      !kept ||
-      entry.unlocked > kept.entry.unlocked ||
-      (entry.unlocked === kept.entry.unlocked &&
-        (entry.total > kept.entry.total ||
-          (entry.total === kept.entry.total &&
-            (entry.lastUnlockedAt?.getTime() ?? 0) >= (kept.entry.lastUnlockedAt?.getTime() ?? 0))))
-    ) {
-      snapshots.set(key, { game, entry });
-    }
+    if (!kept || isFuller(entry, kept.entry)) snapshots.set(key, { game, entry });
   }
 
   const unlockedNow: { title: string; added: number }[] = [];
@@ -860,12 +871,7 @@ async function applyAchievements(userId: string, incoming: AchievementEntry[]) {
     for (const [key, { game, entry }] of snapshots) {
       const before = previous.get(key);
       const lastUnlockedAt = entry.lastUnlockedAt ?? null;
-      const same =
-        before?.unlocked === entry.unlocked &&
-        before.total === entry.total &&
-        (before.lastUnlockedAt?.getTime() ?? null) === (lastUnlockedAt?.getTime() ?? null) &&
-        (before.rarestName ?? null) === (entry.rarestName ?? null) &&
-        (before.rarestPercent ?? null) === (entry.rarestPercent ?? null);
+      const same = isStoredAchievement(before, entry);
       if (same) {
         counts.unchanged += 1;
         continue;

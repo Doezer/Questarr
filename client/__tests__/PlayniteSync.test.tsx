@@ -57,6 +57,21 @@ describe("PlayniteSyncStatus", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("The server could not import.");
     expect(screen.getByTestId("playnite-sync-sources")).toHaveTextContent("Epic 1, Steam 3");
   });
+
+  it("says so when an older server does not report a kind", async () => {
+    apiRequest.mockResolvedValue(
+      json({
+        playStatus: { at: null, counts: {}, error: null },
+        libraryImport: { at: null, counts: {}, error: null },
+        playTime: { at: null, counts: {}, error: null },
+        syncedStatuses: {},
+      })
+    );
+    wrap(<PlayniteSyncStatus />);
+
+    expect(await screen.findByText("Not reported by this server version")).toBeInTheDocument();
+    expect(screen.getByText("Achievements")).toBeInTheDocument();
+  });
 });
 
 describe("SyncedStatusNote", () => {

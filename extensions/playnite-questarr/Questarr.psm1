@@ -699,6 +699,7 @@ function New-QuestarrSyncWork {
     $gogTotals = New-Object System.Collections.ArrayList
     $epicTotals = New-Object System.Collections.ArrayList
     $achievementEntries = New-Object System.Collections.ArrayList
+    $achievementCandidates = 0
     $successStoryDir = ""
     try {
         $successStoryDir = Join-Path $Api.Paths.ExtensionsDataPath "cebe6d32-8c46-4459-b993-5a5189d60788\SuccessStory"
@@ -777,6 +778,7 @@ function New-QuestarrSyncWork {
         # Achievements: GOG/Epic games SuccessStory holds progress for.
         if (($game.PluginId -eq $gogGuid -or $game.PluginId -eq $epicGuid) -and
             $successStoryDir -and $title.Length -le 500) {
+            $achievementCandidates++
             $achievement = Get-QuestarrAchievementTotals `
                 -Path (Join-Path $successStoryDir "$($game.Id.ToString()).json")
             if ($null -ne $achievement) {
@@ -833,6 +835,7 @@ function New-QuestarrSyncWork {
         GogTotals     = $gogTotals
         EpicTotals    = $epicTotals
         AchievementEntries = $achievementEntries
+        AchievementCandidates = $achievementCandidates
         Excluded      = $excluded
         HeldTotals    = $heldTotals
     }
@@ -1430,6 +1433,7 @@ function Invoke-QuestarrSyncCore {
         Totals          = @{}
         TotalsDeferred  = 0
         Achievements    = $null
+        AchievementCandidates = [int]$Work.AchievementCandidates
         Excluded        = [int]$Work.Excluded
         HeldTotals      = [int]$Work.HeldTotals
         Errors          = (New-Object System.Collections.ArrayList)
@@ -1736,6 +1740,10 @@ function Get-QuestarrSyncSummary {
     if ($null -ne $Report.Achievements) {
         [void]$parts.Add(("achievements: {0} updated ({1} new unlocks)" -f `
                 $Report.Achievements.Updated, $Report.Achievements.NewUnlocks))
+    }
+    elseif ($Report.AchievementCandidates -gt 0) {
+        [void]$parts.Add(("achievements: no SuccessStory data found for {0} GOG/Epic game(s)" -f `
+                $Report.AchievementCandidates))
     }
     if ($Report.TotalsDeferred -gt 0) {
         [void]$parts.Add(("GOG/Epic play time deferred for {0} game(s) with a session still queued (or the queue is busy)" -f $Report.TotalsDeferred))

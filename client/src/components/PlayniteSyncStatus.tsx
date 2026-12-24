@@ -93,8 +93,20 @@ export function PlayniteSyncStatus() {
           <ul className="space-y-2" data-testid="playnite-sync-list">
             {KINDS.map(({ kind, label, summary }) => {
               const entry = data[kind];
-              // An older server has no entry for a kind it does not know.
-              if (!entry) return null;
+              // An older server has no entry for a kind it does not know: say so
+              // instead of hiding the row, so a missing line is never a mystery.
+              if (!entry) {
+                return (
+                  <li key={kind} className="rounded-md border border-border p-3 text-sm">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                      <span className="font-medium">{label}</span>
+                      <span className="text-xs text-muted-foreground">
+                        Not reported by this server version
+                      </span>
+                    </div>
+                  </li>
+                );
+              }
               return (
                 <li key={kind} className="rounded-md border border-border p-3 text-sm">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3">

@@ -930,6 +930,7 @@ export default function SettingsPage() {
       queryClient.removeQueries({ queryKey: ["/api/collections"] });
       queryClient.invalidateQueries({ queryKey: ["/api/games"] });
       queryClient.invalidateQueries({ queryKey: ["/api/igdb/game"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/igdb/quiz"] });
       queryClient.invalidateQueries({ queryKey: ["/api/quests"] });
       queryClient.invalidateQueries({ queryKey: ["/api/achievements/progress"] });
       // The PATCH answers with the saved settings: make the fields this save sent the baseline
@@ -999,6 +1000,7 @@ export default function SettingsPage() {
       queryClient.removeQueries({ queryKey: ["/api/collections"] });
       queryClient.invalidateQueries({ queryKey: ["/api/games"] });
       queryClient.invalidateQueries({ queryKey: ["/api/igdb/game"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/igdb/quiz"] });
       queryClient.invalidateQueries({ queryKey: ["/api/achievements/progress"] });
     },
     onError: (error: Error) => {

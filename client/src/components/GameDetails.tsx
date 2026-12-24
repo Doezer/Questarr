@@ -2190,7 +2190,8 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                 </div>
               </Section>
             )}
-            {companyCount > 0 && game.igdbId != null && (
+            {/* A failed refresh hides the cached list so stale, possibly filtered games are not shown. */}
+            {!companyError && companyCount > 0 && game.igdbId != null && (
               <Section
                 id="studio"
                 title="Same developer / publisher"

@@ -460,6 +460,18 @@ describe("TorBoxClient", () => {
       expect(safeFetchMock).toHaveBeenCalledTimes(1);
     });
 
+    it("stops reading an oversized NZB", async () => {
+      const big = new Response("<nzb>" + "x".repeat(26 * 1024 * 1024), { status: 200 });
+      safeFetchMock.mockResolvedValueOnce(big);
+      const result = await new TorBoxClient(createDownloader()).addDownload({
+        url: NZB_URL,
+        title: "Game",
+        downloadType: "usenet",
+      });
+      expect(result).toMatchObject({ success: false, message: "The NZB is too large" });
+      expect(safeFetchMock).toHaveBeenCalledTimes(1);
+    });
+
     it("keeps torrents listed when the usenet list fails and no usenet is tracked", async () => {
       getDownloadingMock.mockResolvedValue([{ downloaderId: "tb-1", downloadHash: "7" }]);
       safeFetchMock

@@ -131,6 +131,28 @@ const NAMED_ERRORS: Record<string, string> = {
   DOWNLOAD_TOO_LARGE: "This torrent is larger than your TorBox plan allows.",
 };
 
+/** Reads a response body, or returns null as soon as it exceeds `limit` bytes (stops reading). */
+async function readCapped(response: Response, limit: number): Promise<Buffer | null> {
+  if (!response.body) {
+    const whole = Buffer.from(await response.arrayBuffer());
+    return whole.length > limit ? null : whole;
+  }
+  const chunks: Buffer[] = [];
+  let total = 0;
+  const reader = response.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks);
+}
+
 const nextRequestSlot = new Map<string, number>();
 
 const NOT_FOUND = /not.?found|no.?torrent|no.?item/i;
@@ -659,8 +681,8 @@ export class TorBoxClient implements DownloaderClient {
     }
     const declared = Number(response.headers.get("content-length") ?? 0);
     if (declared > NZB_MAX_BYTES) return { success: false, message: "The NZB is too large" };
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.length > NZB_MAX_BYTES) return { success: false, message: "The NZB is too large" };
+    const bytes = await readCapped(response, NZB_MAX_BYTES);
+    if (!bytes) return { success: false, message: "The NZB is too large" };
     // Only something that looks like an NZB is sent on to TorBox.
     if (!bytes.subarray(0, 4096).toString("utf8").includes("<nzb")) {
       return { success: false, message: "The indexer did not return a valid NZB file" };

@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { readStableConfig } from "./stable-config.js";
 import { storage } from "./storage.js";
 import { logger } from "./logger.js";
 import { safeFetch } from "./ssrf.js";
@@ -38,8 +39,9 @@ const CHUNK_TIMEOUT_MS = 120_000;
 export const CHUNK_SIZE = 8 * 1024 * 1024;
 
 export async function readLanCommanderSettings(): Promise<LanCommanderSettings> {
-  const [enabled, url, username, password, uploadAfterImport] = await Promise.all(
-    Object.values(LANCOMMANDER_CONFIG_KEYS).map((key) => storage.getSystemConfig(key))
+  const [enabled, url, username, password, uploadAfterImport] = await readStableConfig(
+    Object.values(LANCOMMANDER_CONFIG_KEYS),
+    () => new LanCommanderError("LANCommander settings changed while being read; try again")
   );
   let plainPassword: string | null = null;
   if (password) {

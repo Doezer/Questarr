@@ -40,6 +40,7 @@ import { appriseClient } from "./apprise.js";
 import { emitWebhookEvent, purgeWebhookDeliveries } from "./webhooks.js";
 import { refreshStaleLinuxCompat } from "./linux-compat.js";
 import { refreshStaleRequirements } from "./system-requirements.js";
+import { backfillSteamAppIds } from "./steam-id-backfill.js";
 import { isLinuxAutoSearchPolicy, shouldSkipForLinux } from "../shared/linux-support.js";
 import { importManager } from "./services/index.js";
 import {
@@ -799,6 +800,7 @@ const DOWNLOAD_EVENT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const IMPORT_TASK_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const LINUX_COMPAT_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const SYSTEM_REQUIREMENTS_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const STEAM_ID_BACKFILL_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const BACKUP_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 const LABEL_SHARE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
@@ -980,6 +982,13 @@ function registerCronTasks(): void {
         await storage.deleteImportTasksOlderThan(Date.now() - IMPORT_TASK_RETENTION_MS);
         await storage.deleteDownloadEventsOlderThan(Date.now() - DOWNLOAD_EVENT_RETENTION_MS);
       },
+    },
+    {
+      name: "steam-id-backfill",
+      title: "Steam app ids",
+      description: "Look up on IGDB the Steam app id of games that do not have one.",
+      intervalMs: STEAM_ID_BACKFILL_INTERVAL_MS,
+      run: backfillSteamAppIds,
     },
     {
       name: "linux-compat-refresh",

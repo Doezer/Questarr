@@ -18,6 +18,7 @@ import {
   updateGameFinishBySchema,
   updateGameInstalledVersionSchema,
   updateGameTargetPlatformSchema,
+  indexerProtocolProblem,
   insertIndexerSchema,
   insertDownloaderSchema,
   insertNotificationSchema,
@@ -45,7 +46,7 @@ import { isLinkOnlyDownloader, isUsenetDownloaderType } from "../shared/download
 import { parseJsonObject } from "../shared/json-object-utils.js";
 import { torznabClient } from "./torznab.js";
 import { newznabClient, type NewznabResult } from "./newznab.js";
-import { hydraClient } from "./hydra.js";
+import { catalogMatchesCategories, hydraClient } from "./hydra.js";
 import { rssService } from "./rss.js";
 import { DownloaderManager } from "./downloaders.js";
 import { cancelStagingJobs, setStagingBlocked } from "./downloaders/debrid-staging.js";
@@ -4186,6 +4187,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
           delete updates.apiKey;
         }
 
+        const existing = await storage.getIndexer(id);
+        if (!existing) {
+          return res.status(404).json({ error: "Indexer not found" });
+        }
+        // A change of protocol, URL or key must leave a record the create route would accept:
+        // a Hydra catalog on an HTTP URL, or a keyed protocol left without its key
+        if ("protocol" in updates || "url" in updates || "apiKey" in updates) {
+          const problem = indexerProtocolProblem({ ...existing, ...updates });
+          if (problem) {
+            return res.status(400).json({ error: problem.message });
+          }
+        }
+
         const indexer = await storage.updateIndexer(id, updates);
         if (!indexer) {
           return res.status(404).json({ error: "Indexer not found" });
@@ -4598,8 +4612,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
           ]),
           {},
           (signal) => {
-            if (indexer.protocol === "hydra")
-              return hydraClient.search(indexer, searchParams, signal);
+            if (indexer.protocol === "hydra") {
+              // a console-only filter has nothing to find in a catalog of PC games
+              return catalogMatchesCategories(searchParams.category)
+                ? hydraClient.search(indexer, searchParams, signal)
+                : Promise.resolve({ items: [], total: 0 });
+            }
             return isUsenetProtocol(indexer.protocol)
               ? newznabClient.search(indexer, searchParams, signal)
               : torznabClient.searchGames(indexer, searchParams, signal);

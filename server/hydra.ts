@@ -317,6 +317,11 @@ function toSearchItem(indexer: Indexer, entry: HydraEntry): SearchItem {
   };
 }
 
+/** Hydra catalogs list PC games: they are skipped when a search filters on other categories. */
+export function catalogMatchesCategories(category: string[] | undefined): boolean {
+  return !category?.length || category.some((c) => c === PC_CATEGORY || c === "4050");
+}
+
 export interface HydraSearchParams {
   query: string;
   limit?: number | undefined;

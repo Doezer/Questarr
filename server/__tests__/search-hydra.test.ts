@@ -9,7 +9,11 @@ vi.mock("../fitgirl.js", () => ({
   isFitGirlSearchEnabled: () => false,
   searchFitGirl: vi.fn(),
 }));
-vi.mock("../hydra.js", () => ({ hydraClient: { searchMultiple: vi.fn() } }));
+vi.mock("../hydra.js", () => ({
+  hydraClient: { searchMultiple: vi.fn() },
+  catalogMatchesCategories: (category?: string[]) =>
+    !category?.length || category.some((c) => c === "4000" || c === "4050"),
+}));
 vi.mock("../typesafe.js", () => ({
   typesafeClient: { isConfigured: vi.fn().mockResolvedValue(false), analyzeRelease: vi.fn() },
 }));

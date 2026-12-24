@@ -10,7 +10,7 @@ import { config } from "./config.js";
 import type { SearchPriority } from "./search-guard.js";
 import { buildSearchCacheKey, getCachedSearch, setCachedSearch } from "./search-cache.js";
 import { isFitGirlSearchEnabled, searchFitGirl } from "./fitgirl.js";
-import { hydraClient } from "./hydra.js";
+import { catalogMatchesCategories, hydraClient } from "./hydra.js";
 import { classifyRelease, legacyType, PROVIDER_MAX_ITEMS } from "./classification/hold.js";
 
 // Cap how many top results get AI-enriched per search so an optional, user-supplied
@@ -196,10 +196,9 @@ async function runIndexerSearch(
   const torznabIndexers = enabledIndexers.filter(
     (i) => i.protocol !== "newznab" && i.protocol !== "g4u" && i.protocol !== "hydra"
   );
-  // Hydra catalogs list PC games: skip them when the caller filters on other categories
-  const wantsPc =
-    !options.category?.length || options.category.some((c) => c === "4000" || c === "4050");
-  const hydraIndexers = wantsPc ? enabledIndexers.filter((i) => i.protocol === "hydra") : [];
+  const hydraIndexers = catalogMatchesCategories(options.category)
+    ? enabledIndexers.filter((i) => i.protocol === "hydra")
+    : [];
   const newznabIndexers = enabledIndexers.filter((i) => i.protocol === "newznab");
   // g4u.to uses the Newznab protocol but requires Scene-style dot-separated queries
   const g4uIndexers = enabledIndexers.filter((i) => i.protocol === "g4u");

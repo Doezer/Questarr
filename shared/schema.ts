@@ -1309,11 +1309,31 @@ export const updateGameScreenshotSchema = z.object({
     .transform((val) => val?.trim() || null),
 });
 
+/**
+ * What makes an indexer's protocol, URL and key inconsistent, if anything: a Hydra catalog is a
+ * public file that must be served over HTTPS, every other protocol needs an API key. Used by
+ * the create schema and by the update route on the merged record.
+ */
+export function indexerProtocolProblem(indexer: {
+  protocol?: string | null | undefined;
+  url?: string | null | undefined;
+  apiKey?: string | null | undefined;
+}): { path: ["url"] | ["apiKey"]; message: string } | null {
+  if (indexer.protocol === "hydra") {
+    return /^https:\/\//i.test((indexer.url ?? "").trim())
+      ? null
+      : { path: ["url"], message: "A Hydra catalog must be served over HTTPS" };
+  }
+  return (indexer.apiKey ?? "").trim()
+    ? null
+    : { path: ["apiKey"], message: "API key is required" };
+}
+
 export const insertIndexerSchema = createInsertSchema(indexers, {
   name: (schema) => schema.trim().min(1, "Name is required"),
   url: (schema) => schema.trim().min(1, "URL is required"),
   // A Hydra catalog is a public file: only the other protocols need a key (checked below)
-  apiKey: (schema) => schema.trim(),
+  apiKey: (schema) => schema.trim().default(""),
   timeoutSeconds: (schema) => schema.int().min(1).max(300),
 })
   .omit({
@@ -1322,17 +1342,8 @@ export const insertIndexerSchema = createInsertSchema(indexers, {
     updatedAt: true,
   })
   .superRefine((indexer, ctx) => {
-    if (indexer.protocol === "hydra") {
-      if (!/^https:\/\//i.test(indexer.url.trim())) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["url"],
-          message: "A Hydra catalog must be served over HTTPS",
-        });
-      }
-    } else if (!indexer.apiKey) {
-      ctx.addIssue({ code: "custom", path: ["apiKey"], message: "API key is required" });
-    }
+    const problem = indexerProtocolProblem(indexer);
+    if (problem) ctx.addIssue({ code: "custom", ...problem });
   });
 
 // Trim helper for nullable/optional string fields in Zod schemas.

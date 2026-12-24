@@ -11,6 +11,7 @@ const { store, mockStorage, safeFetchMock } = vi.hoisted(() => {
     store,
     mockStorage: {
       getSystemConfig: vi.fn(async (key: string) => store.get(key)),
+      getSystemConfigs: vi.fn(async (keys: string[]) => keys.map((key) => store.get(key))),
       setSystemConfigBatch: vi.fn(async (entries: { key: string; value: string }[]) => {
         for (const { key, value } of entries) store.set(key, value);
       }),
@@ -168,7 +169,7 @@ describe("post-import upload", () => {
   it("does nothing when disabled, without game details, or without a single zip", async () => {
     requestLanCommanderUploadAfterImport(undefined);
     requestLanCommanderUploadAfterImport(game());
-    await vi.waitFor(() => expect(mockStorage.getSystemConfig).toHaveBeenCalled());
+    await vi.waitFor(() => expect(mockStorage.getSystemConfigs).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(safeFetchMock).not.toHaveBeenCalled();
 

@@ -1206,7 +1206,9 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     },
     ...(hasExpansions ? [{ id: "dlc", label: "DLC", count: game.expansions?.length ?? 0 }] : []),
     ...(franchiseCount > 0 ? [{ id: "franchise", label: "Franchise", count: franchiseCount }] : []),
-    ...(companyCount > 0 ? [{ id: "studio", label: "Same studio", count: companyCount }] : []),
+    ...(companyError || companyCount > 0
+      ? [{ id: "studio", label: "Same studio", count: companyError ? undefined : companyCount }]
+      : []),
     ...(nexusDomain ? [{ id: "mods", label: "Mods" }] : []),
     ...(isLibraryGame ? [{ id: "files", label: "Files" }] : []),
     { id: "details", label: "Details & links" },
@@ -2171,34 +2173,31 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
             )}
 
             {/* ── Same developer / publisher ── */}
-            {companyError && game.igdbId != null && (
+            {/* A failed refresh hides the cached list, without unmounting it so a running
+                "Add all missing" batch survives, so stale filtered games are not shown. */}
+            {(companyError || companyCount > 0) && game.igdbId != null && (
               <Section
                 id="studio"
                 title="Same developer / publisher"
                 icon={<Library className="h-5 w-5" />}
+                count={companyError ? undefined : companyCount}
               >
-                <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-                  <span>Could not load games from the same studio.</span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="min-h-11 sm:min-h-9"
-                    onClick={() => void refetchCompanies()}
-                  >
-                    Retry
-                  </Button>
+                {companyError && (
+                  <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+                    <span>Could not load games from the same studio.</span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="min-h-11 sm:min-h-9"
+                      onClick={() => void refetchCompanies()}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                )}
+                <div hidden={companyError}>
+                  <GameFranchise igdbId={game.igdbId} kind="companies" />
                 </div>
-              </Section>
-            )}
-            {/* A failed refresh hides the cached list so stale, possibly filtered games are not shown. */}
-            {!companyError && companyCount > 0 && game.igdbId != null && (
-              <Section
-                id="studio"
-                title="Same developer / publisher"
-                icon={<Library className="h-5 w-5" />}
-                count={companyCount}
-              >
-                <GameFranchise igdbId={game.igdbId} kind="companies" />
               </Section>
             )}
 

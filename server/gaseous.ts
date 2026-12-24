@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { storage } from "./storage.js";
 import { logger } from "./logger.js";
 import { safeFetch } from "./ssrf.js";
@@ -45,6 +46,7 @@ export class GaseousError extends Error {
 }
 
 const RPC_TIMEOUT_MS = 15_000;
+const MAX_SESSIONS = 20;
 const SESSION_TTL_MS = 10 * 60 * 1000;
 
 export async function readGaseousSettings(): Promise<GaseousSettings> {
@@ -177,17 +179,27 @@ async function authed(
   method: "GET" | "POST",
   path: string
 ): Promise<Response> {
-  // The password is part of the key so a changed or mistyped one is never served a cached session.
-  const key = `${credentials.url}\n${credentials.username}\n${credentials.password ?? ""}`;
+  // The password is part of the key (hashed) so a changed or mistyped one is never served a cached session.
+  const key = createHash("sha256")
+    .update(`${credentials.url}\n${credentials.username}\n${credentials.password ?? ""}`)
+    .digest("hex");
+  const now = Date.now();
+  for (const [k, v] of sessions) if (v.expires < now) sessions.delete(k);
+  if (sessions.size >= MAX_SESSIONS) sessions.clear();
+  let cached = sessions.get(key);
   for (let attempt = 0; attempt < 2; attempt++) {
-    let session = sessions.get(key);
-    if (!session || session.expires < Date.now() || attempt > 0) {
-      session = { cookie: await login(credentials), expires: Date.now() + SESSION_TTL_MS };
-      sessions.set(key, session);
-    }
+    const usedCache = cached !== undefined;
+    const session = cached ?? {
+      cookie: await login(credentials),
+      expires: Date.now() + SESSION_TTL_MS,
+    };
+    sessions.set(key, session);
     const response = await request(`${credentials.url}${path}`, { method, cookie: session.cookie });
     if (response.status !== 401 && response.status !== 403) return response;
     sessions.delete(key);
+    cached = undefined;
+    // A session that was just created and still got refused will not improve on a retry.
+    if (!usedCache) break;
   }
   throw new GaseousError("This Gaseous account is not an administrator");
 }

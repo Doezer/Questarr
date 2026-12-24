@@ -120,11 +120,14 @@ describe("client", () => {
   it("logs in again once when the session was rejected", async () => {
     safeFetchMock
       .mockResolvedValueOnce(loginOk("a=1"))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      // The cached session has since expired on the server.
       .mockResolvedValueOnce(new Response(null, { status: 401 }))
       .mockResolvedValueOnce(loginOk("a=2"))
       .mockResolvedValueOnce(new Response(null, { status: 200 }));
     await gaseousClient.scan(CREDS, "1");
-    expect(safeFetchMock.mock.calls[3][1].headers.Cookie).toBe("a=2");
+    await gaseousClient.scan(CREDS, "1");
+    expect(safeFetchMock.mock.calls[4][1].headers.Cookie).toBe("a=2");
   });
 
   it("explains the failures a user can fix", async () => {
@@ -137,8 +140,6 @@ describe("client", () => {
     safeFetchMock.mockRejectedValueOnce(new Error("refused"));
     await expect(gaseousClient.listLibraries(CREDS)).rejects.toThrow(/Could not reach Gaseous/);
     safeFetchMock
-      .mockResolvedValueOnce(loginOk())
-      .mockResolvedValueOnce(new Response(null, { status: 403 }))
       .mockResolvedValueOnce(loginOk())
       .mockResolvedValueOnce(new Response(null, { status: 403 }));
     await expect(gaseousClient.listLibraries(CREDS)).rejects.toThrow(/administrator/);

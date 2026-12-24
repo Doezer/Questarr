@@ -27,6 +27,8 @@ All notable changes to this project will be documented in this file.
 - **Your year in gaming (Questarr Wrapped)**: a swipeable yearly recap at `/wrapped` (play time, top games, genres, streaks, library and achievements) with a player type and per-card "Save as image". Linked from the Statistics page. It opens full-screen like a story with game covers as backgrounds, and has an optional background music button (off by default). The music is AI-generated and labelled as such. (Questarr-mgmt#145, #1583). See [Play time](PLAY_TIME.md).
 - **Hardlink only**: a new option under Settings → Import (Hardlink mode) that makes a file that cannot be hardlinked fail the import, instead of being copied. The links the attempt made are removed and the source stays in place, so you can fix your mounts and retry. (#1564, #1582). See [Library import](LIBRARY_IMPORT.md).
 
+- **Play time growth chart**: the Statistics page has a **Play time growth** area chart of cumulative play time over the selected range, following the range selector. Undated imports (Steam and Playnite imports) are left out of the curve (Questarr-mgmt#135, #1612). See [Play time](PLAY_TIME.md).
+
 **Hardware Reality Check**
 
 - **Steam system requirements**: Questarr now reads the minimum and recommended requirements (OS, CPU, GPU, RAM, VRAM when stated, disk) that Steam lists for games with a Steam app id, and keeps them with the game. A daily task refreshes them (30-day freshness, a few dozen games at a time, never overwriting good data when Steam fails), and `POST /api/games/:id/requirements/refresh` refreshes one game. Its results are shown in the next entry (Questarr-mgmt#121, #1587).
@@ -37,6 +39,11 @@ All notable changes to this project will be documented in this file.
 **Soundtrack**
 
 - **Soundtrack jukebox (phase 1)**: a **Soundtrack** section on a game page lists the original soundtrack files found in the game's folder (from Soundtrack, OST, Music, BGM or Audio folders), and a mini-player above the mobile navigation plays them while you browse. It has play and pause, previous and next, seek, volume and close, and it keeps playing when you move between pages. A music server adds the rest: **Settings → Connections → Music server** can play the soundtrack from a Navidrome or Subsonic server or from Jellyfin when the game folder has none, with a Test button and the album remembered per game. **Spotify** is a third source for games with neither, and needs your own Spotify developer app and Premium. A **Radio** button on the Library page shuffles soundtracks across your games, filtered by status or genre. As a last fallback, a game page can play a YouTube video or playlist you paste (shown in a player only after you click, and never in the radio or the mini-player) (Questarr-mgmt#137, #1593, #1595, #1602, #1604, #1605). See [Soundtracks](SOUNDTRACK.md).
+
+**Library targets and search**
+
+- **Retrom integration**: a Retrom card under **Settings → Import**. After an import, Questarr asks Retrom to rescan its library. Add your Questarr library folder to Retrom as a content directory; the default naming pattern already produces the one-folder-per-platform layout Retrom reads (Questarr-mgmt#23, #1608).
+- **Title filter on search**: the Search page has a **Title contains** field that keeps releases whose title contains any of a comma-separated list of terms, for example `nsp, xci`. It matches the release title only and combines with the date filter (#1606).
 
 **Game page and calendar**
 

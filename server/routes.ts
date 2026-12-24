@@ -407,6 +407,7 @@ import { normalizeInitialReleaseStatus } from "./game-status.js";
 import { quickAddGameByTitle } from "./game-quick-add.js";
 import { importRouter } from "./routes/import.js";
 import { rommRouter } from "./routes/romm.js";
+import { retromRouter } from "./routes/retrom.js";
 import {
   PlatformRelocationError,
   previewPlatformRelocation,
@@ -2120,6 +2121,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // already accepted the request) while doubling the per-request auth cost.
   app.use("/api/imports", importRouter);
   app.use("/api/settings/romm", rommRouter);
+  app.use("/api/settings/retrom", retromRouter);
   app.use("/api/import-tasks", importTasksRouter);
   app.use("/api/system/backups", backupsRouter);
   app.use("/api/system/setup-checks", setupChecksRouter);

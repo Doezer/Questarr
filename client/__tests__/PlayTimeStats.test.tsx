@@ -30,6 +30,7 @@ const empty: Data = {
   perMonth: [],
   sessionStats: { sampleSize: 0, averageMinutes: 0, medianMinutes: 0, buckets: [] },
   heatmap: { days: [], perWeekday: [0, 0, 0, 0, 0, 0, 0], perHour: new Array<number>(24).fill(0) },
+  burnUp: { bucket: "day", points: [] },
 };
 
 function renderStats(data: Data) {
@@ -111,6 +112,29 @@ describe("PlayTimeStats", () => {
     expect(screen.getByRole("link", { name: "Hades" })).toHaveAttribute("href", "/games/g-9");
     expect(screen.getByText("Behind")).toBeInTheDocument();
     expect(screen.getByText(/10 days left · 10h to beat · 55m\/day needed/)).toBeInTheDocument();
+  });
+
+  it("shows the cumulative play time chart, or an empty note", async () => {
+    renderStats({
+      ...empty,
+      sessionCount: 1,
+      totalMinutes: 90,
+      burnUp: {
+        bucket: "day",
+        points: [
+          { start: "2026-11-02", minutes: 30, cumulativeMinutes: 30 },
+          { start: "2026-11-03", minutes: 60, cumulativeMinutes: 90 },
+        ],
+      },
+    });
+    const card = await screen.findByTestId("play-burnup");
+    expect(within(card).getByText(/Total 1h 30m played over 2 days/)).toBeInTheDocument();
+  });
+
+  it("says when the range has no dated play time", async () => {
+    renderStats({ ...empty, sessionCount: 1, totalMinutes: 600 });
+    const card = await screen.findByTestId("play-burnup");
+    expect(within(card).getByText(/No dated play time in this range/)).toBeInTheDocument();
   });
 
   it("draws the heatmap and session length figures", async () => {

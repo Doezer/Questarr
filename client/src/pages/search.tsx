@@ -18,6 +18,7 @@ import {
 } from "@/components/SearchResultNotices";
 import { isTorrentDownloaderType, isUsenetCapableDownloaderType } from "@shared/downloader-types";
 import { cleanReleaseName } from "@shared/title-utils";
+import { matchesTitleTerms, parseTitleTerms } from "@/lib/title-filter";
 import {
   Search,
   Download,
@@ -139,6 +140,7 @@ export default function SearchPage() {
   const [showFilters, setShowFilters] = useState(false);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [titleContains, setTitleContains] = useState("");
   const lastSearchQueryRef = useRef("");
   const sentinelRef = useRef<HTMLDivElement>(null);
 
@@ -206,6 +208,19 @@ export default function SearchPage() {
     },
   });
 
+  const titleFilterActive = useMemo(
+    () => parseTitleTerms(titleContains).length > 0,
+    [titleContains]
+  );
+
+  const noResultsMessage = useMemo(() => {
+    if (titleFilterActive) return "No releases match the selected filters. Try adjusting them.";
+    if (dateFrom || dateTo) {
+      return "No releases match the selected date range. Try adjusting the filter.";
+    }
+    return "Try adjusting your search terms or check if your indexers are properly configured.";
+  }, [titleFilterActive, dateFrom, dateTo]);
+
   const allItems = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
 
   const filteredAndSortedItems = useMemo(() => {
@@ -215,11 +230,13 @@ export default function SearchPage() {
     const parseLocalDay = (s: string): number => new Date(`${s}T00:00:00`).getTime();
     const fromTime = dateFrom ? parseLocalDay(dateFrom) : null;
     const toTime = dateTo ? parseLocalDay(dateTo) + 86399999 : null;
+    const titleTerms = parseTitleTerms(titleContains);
     const mapped: { item: DownloadItem; time: number }[] = [];
     for (const item of allItems) {
       const time = new Date(item.pubDate).getTime();
       if (
         !Number.isNaN(time) &&
+        matchesTitleTerms(item.title, titleTerms) &&
         (fromTime === null || time >= fromTime) &&
         (toTime === null || time <= toTime)
       ) {
@@ -227,7 +244,7 @@ export default function SearchPage() {
       }
     }
     return mapped.toSorted((a, b) => b.time - a.time).map(({ item }) => item);
-  }, [allItems, dateFrom, dateTo]);
+  }, [allItems, dateFrom, dateTo, titleContains]);
 
   useEffect(() => {
     const el = sentinelRef.current;
@@ -238,7 +255,7 @@ export default function SearchPage() {
         // Don't auto-fetch when an active date filter yields zero visible results —
         // that would spam the backend with rapid consecutive requests until hasNextPage
         // is exhausted (sentinel always visible in an empty list).
-        const filterActive = !!(dateFrom || dateTo);
+        const filterActive = !!(dateFrom || dateTo || titleFilterActive);
         const listIsEmpty = filteredAndSortedItems.length === 0;
         if (
           entries[0]?.isIntersecting &&
@@ -260,6 +277,7 @@ export default function SearchPage() {
     filteredAndSortedItems.length,
     dateFrom,
     dateTo,
+    titleFilterActive,
   ]);
 
   useEffect(() => {
@@ -483,7 +501,21 @@ export default function SearchPage() {
               data-testid="input-date-to"
             />
           </div>
-          {!!(dateFrom || dateTo) && (
+          <div className="flex items-center gap-2">
+            <label htmlFor="title-contains" className="text-sm font-medium text-muted-foreground">
+              Title contains
+            </label>
+            <Input
+              id="title-contains"
+              type="text"
+              value={titleContains}
+              onChange={(e) => setTitleContains(e.target.value)}
+              placeholder="nsp, xci"
+              className="w-48 h-8 text-sm"
+              data-testid="input-title-contains"
+            />
+          </div>
+          {!!(dateFrom || dateTo || titleFilterActive) && (
             <Button
               type="button"
               variant="ghost"
@@ -491,6 +523,7 @@ export default function SearchPage() {
               onClick={() => {
                 setDateFrom("");
                 setDateTo("");
+                setTitleContains("");
               }}
               data-testid="button-clear-dates"
             >
@@ -521,11 +554,12 @@ export default function SearchPage() {
           <div className="flex justify-between items-center mb-4">
             <h2 className="text-base font-semibold" data-testid="text-search-results-count">
               {totalResults} result{totalResults !== 1 ? "s" : ""} found
-              {!!(dateFrom || dateTo) && filteredAndSortedItems.length !== allItems.length && (
-                <span className="text-muted-foreground font-normal text-sm ml-2">
-                  ({filteredAndSortedItems.length} shown with filter)
-                </span>
-              )}
+              {!!(dateFrom || dateTo || titleFilterActive) &&
+                filteredAndSortedItems.length !== allItems.length && (
+                  <span className="text-muted-foreground font-normal text-sm ml-2">
+                    ({filteredAndSortedItems.length} shown with filter)
+                  </span>
+                )}
             </h2>
             {!!indexerErrors && indexerErrors.length > 0 && (
               <Badge variant="destructive" data-testid="badge-indexer-errors">
@@ -742,11 +776,20 @@ export default function SearchPage() {
             ) : (
               <div className="p-8 text-center text-muted-foreground" data-testid="card-no-results">
                 <p className="font-medium text-foreground">No Results Found</p>
-                <p className="text-sm mt-1">
-                  {dateFrom || dateTo
-                    ? "No releases match the selected date range. Try adjusting the filter."
-                    : "Try adjusting your search terms or check if your indexers are properly configured."}
-                </p>
+                <p className="text-sm mt-1">{noResultsMessage}</p>
+                {!!hasNextPage && (dateFrom || dateTo || titleFilterActive) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-4"
+                    disabled={isFetchingNextPage}
+                    onClick={() => void fetchNextPage()}
+                    data-testid="button-load-more-results"
+                  >
+                    Load more results
+                  </Button>
+                )}
               </div>
             )}
             {/* Infinite scroll sentinel — always rendered so observer reattaches after filter changes */}

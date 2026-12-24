@@ -245,3 +245,30 @@ describe("scrubPii IP classes", () => {
     expect(scrubPii("http://localhost:8080/api")).toBe("http://localhost:8080/api");
   });
 });
+
+describe("scrubPii library details", () => {
+  it("drops the games a Playnite sync left alone from a JSON log line", () => {
+    const line = JSON.stringify({
+      level: 30,
+      userId: "u1",
+      skipped: 1,
+      leftOut: [{ title: "Celeste", result: "skipped", reason: "manual_status" }],
+      leftOutTruncated: 0,
+      msg: "Play status received through the integration API",
+    });
+    const out = scrubPii(line);
+    expect(out).not.toContain("Celeste");
+    expect(out).not.toContain("leftOut");
+    expect(out).toContain("Play status received through the integration API");
+    expect(out).toContain('"skipped":1');
+  });
+
+  it("removes the list from a line that is not JSON and leaves other lines alone", () => {
+    const out = scrubLogLines([
+      'sync done "leftOut":[{"title":"Hades"}], skipped=1',
+      "Library import received",
+    ]);
+    expect(out).not.toContain("Hades");
+    expect(out).toContain("Library import received");
+  });
+});

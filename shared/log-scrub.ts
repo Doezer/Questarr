@@ -126,7 +126,7 @@ const WINDOWS_USERS_SEGMENT = String.raw`\Users`;
  */
 export function scrubPii(text: string): string {
   return redactSecretText(
-    scrubUsernames(scrubEmailAddresses(text))
+    scrubUsernames(scrubEmailAddresses(stripLibraryDetails(text)))
       .replace(JWT_RE, "[jwt]") // before email — JWTs contain dots
       .replace(IPV4_MAPPED_RE, (match, v4: string) =>
         isIpv4(v4) ? `[ip:${classifyIpv4(v4)}]` : match
@@ -258,6 +258,36 @@ function isLikelyEmail(candidate: string): boolean {
       !label.endsWith("-") &&
       /^[A-Za-z0-9-]+$/.test(label)
   );
+}
+
+/**
+ * Playnite sync logs list the games it left alone (`leftOut`: titles and reasons). That is the
+ * person's own library activity, useful in the local log but not something to send to support,
+ * so the field is dropped from any line that carries it. A line that is not JSON keeps its
+ * other text and loses the list.
+ */
+const LEFT_OUT_KEY = '"leftOut"';
+const LEFT_OUT_TRUNCATED_KEY = "leftOutTruncated";
+export function stripLibraryDetails(text: string): string {
+  if (!text.includes(LEFT_OUT_KEY)) return text;
+  return text
+    .split("\n")
+    .map((line) => {
+      if (!line.includes(LEFT_OUT_KEY)) return line;
+      try {
+        const parsed: unknown = JSON.parse(line);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          const record = { ...(parsed as Record<string, unknown>) };
+          delete record["leftOut"];
+          delete record[LEFT_OUT_TRUNCATED_KEY];
+          return JSON.stringify(record);
+        }
+      } catch {
+        // Not a JSON line: fall through to the plain-text cut below.
+      }
+      return line.replace(/"leftOut"\s*:\s*\[.*?\](?=\s*[,}]|$)/g, '"leftOut":"[removed]"');
+    })
+    .join("\n");
 }
 
 /**

@@ -670,7 +670,7 @@ export class TorBoxClient implements DownloaderClient {
       "/usenet/createusenetdownload",
       { method: "POST", body }
     );
-    if (data?.usenetdownload_id === undefined) {
+    if (typeof data?.usenetdownload_id !== "number") {
       return {
         success: false,
         message: "TorBox queued the NZB instead of starting it (active download limit)",
@@ -815,27 +815,31 @@ export class TorBoxClient implements DownloaderClient {
     }
   }
 
-  /** Every usenet download in the account. A plan without usenet must not break the torrent list. */
+  /**
+   * Every usenet download in the account. Only a plan without usenet access (a refusal that is not
+   * an auth failure) yields an empty list; any other failure propagates, so tracked downloads are
+   * never mistaken for missing ones.
+   */
   private async listUsenet(): Promise<TorBoxTorrent[]> {
-    try {
-      const all: TorBoxTorrent[] = [];
-      for (let page = 0; page < 50; page++) {
-        const batch = await this.call<TorBoxTorrent[] | null>("/usenet/mylist", undefined, {
-          query: {
-            bypass_cache: "true",
-            limit: String(LIST_PAGE_SIZE),
-            offset: String(page * LIST_PAGE_SIZE),
-          },
-        });
-        const items = Array.isArray(batch) ? batch : [];
-        all.push(...items.map((item) => ({ ...item, kind: "usenet" as const })));
-        if (items.length < LIST_PAGE_SIZE) break;
+    const all: TorBoxTorrent[] = [];
+    for (let page = 0; page < 50; page++) {
+      const reply = await this.request<TorBoxTorrent[] | null>("/usenet/mylist", undefined, {
+        query: {
+          bypass_cache: "true",
+          limit: String(LIST_PAGE_SIZE),
+          offset: String(page * LIST_PAGE_SIZE),
+        },
+      });
+      if (!reply.body?.success) {
+        if (reply.status === 403 || reply.status === 404) return [];
+        throw new Error(this.describeFailure(reply));
       }
-      return all;
-    } catch (error) {
-      downloadersLogger.warn({ error }, "TorBox usenet list failed");
-      return [];
+      const batch = reply.body.data;
+      const items = Array.isArray(batch) ? batch : [];
+      all.push(...items.map((item) => ({ ...item, kind: "usenet" as const })));
+      if (items.length < LIST_PAGE_SIZE) break;
     }
+    return all;
   }
 
   /** Every torrent in the account, page by page. */

@@ -1238,7 +1238,7 @@ describe("GameDetails", () => {
     it("keeps the title from Spotify when the game folder cannot be read", async () => {
       const routes = makeFetchMock({ "/music": { configured: false, album: null, tracks: [] } });
       (global.fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) =>
-        String(url).endsWith("/soundtrack")
+        /\/games\/[^/]+\/soundtrack$/.test(String(url))
           ? Promise.resolve(new Response('{"error":"unreadable"}', { status: 500 }))
           : routes(url)
       );

@@ -74,7 +74,7 @@ gogLibraryRoutes.post("/api/gog/library/import/jobs", async (req, res) => {
   try {
     const blocker = await importBlocker(userId);
     if (blocker) return res.status(400).json({ error: blocker });
-    return res.status(202).json({ job: await startGogLibraryJob(userId, parsed.data.productIds) });
+    return res.status(202).json({ job: await startGogLibraryJob(userId, parsed.data.ids) });
   } catch (error) {
     const busy = error instanceof GogLibraryBusyError;
     return res.status(busy ? 409 : 500).json({

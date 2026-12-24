@@ -142,6 +142,7 @@ vi.mock("lucide-react", () => ({
   ChevronRight: (props: Record<string, unknown>) => (
     <div data-testid="icon-chevron-right" {...props} />
   ),
+  RotateCw: (props: Record<string, unknown>) => <div data-testid="icon-rotate-cw" {...props} />,
   ShieldCheck: (props: Record<string, unknown>) => (
     <div data-testid="icon-shield-check" {...props} />
   ),

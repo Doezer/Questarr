@@ -342,6 +342,16 @@ describe("routes", () => {
       .expect(400);
   });
 
+  it("keeps internal fields out of the settings answer", async () => {
+    await configure({});
+    const res = await request(app).get("/api/settings/gaseous").expect(200);
+    expect(res.body).not.toHaveProperty("passwordStored");
+    expect(res.body.password).toBe("********");
+    store.set("gaseous.password", "bad:cipher");
+    const undecryptable = await request(app).get("/api/settings/gaseous").expect(200);
+    expect(undecryptable.body.password).toBe("********");
+  });
+
   it("rejects a URL with a port but no host", async () => {
     await request(app).post("/api/settings/gaseous").send({ url: "http://:5198" }).expect(400);
   });

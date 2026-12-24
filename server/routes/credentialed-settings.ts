@@ -94,11 +94,9 @@ export function createCredentialedSettingsRouter<
 
   router.get("/", async (_req, res) => {
     try {
-      const settings = await read();
-      res.json({
-        ...settings,
-        password: settings.password || settings.passwordStored ? REDACTED : "",
-      });
+      // passwordStored is internal: the strict save schema would reject it if the form sent it back.
+      const { passwordStored, ...settings } = await read();
+      res.json({ ...settings, password: settings.password || passwordStored ? REDACTED : "" });
     } catch (error) {
       logger.error({ error }, `Failed to read ${name} settings`);
       res.status(500).json({ error: `Failed to read ${name} settings` });

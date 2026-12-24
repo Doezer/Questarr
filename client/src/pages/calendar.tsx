@@ -126,7 +126,6 @@ export default function CalendarPage() {
 
   const { data: games = [], isLoading } = useQuery<Game[]>({
     queryKey: ["/api/games"],
-    enabled: !!config?.igdb.configured,
   });
 
   const plannedSessions = usePlannedSessions();
@@ -206,18 +205,22 @@ export default function CalendarPage() {
 
   if (config && !config.igdb.configured) {
     return (
-      <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-4">
-        <div className="bg-muted p-4 rounded-full">
-          <AlertCircle className="h-12 w-12 text-muted-foreground" />
+      <div className="h-full overflow-auto p-4 md:p-6">
+        <div className="flex flex-col items-center justify-center p-8 text-center space-y-4">
+          <div className="bg-muted p-4 rounded-full">
+            <AlertCircle className="h-12 w-12 text-muted-foreground" />
+          </div>
+          <h2 className="text-2xl font-bold">IGDB Configuration Required</h2>
+          <p className="text-muted-foreground max-w-md">
+            To track game release dates and view the calendar, you need to configure your IGDB
+            credentials in the settings.
+          </p>
+          <Link href="/settings">
+            <Button>Go to Settings</Button>
+          </Link>
         </div>
-        <h2 className="text-2xl font-bold">IGDB Configuration Required</h2>
-        <p className="text-muted-foreground max-w-md">
-          To track game release dates and view the calendar, you need to configure your IGDB
-          credentials in the settings.
-        </p>
-        <Link href="/settings">
-          <Button>Go to Settings</Button>
-        </Link>
+        {/* Planning sessions only needs the library, not IGDB */}
+        <PlannedSessions games={games} />
       </div>
     );
   }
@@ -570,11 +573,8 @@ function MonthView({
                   </div>
                 )}
               </button>
-              <div
-                className="hidden md:block space-y-1"
-                aria-hidden={gamesOnDay.length === 0 ? undefined : true}
-              >
-                {(sessionsByDate[dateKey] ?? []).map((session) => (
+              <div className="hidden md:block space-y-1">
+                {sessionsOnDay.map((session) => (
                   <SessionChip
                     key={session.id}
                     session={session}
@@ -582,6 +582,11 @@ function MonthView({
                     muted={isPast && !isToday}
                   />
                 ))}
+              </div>
+              <div
+                className="hidden md:block space-y-1"
+                aria-hidden={gamesOnDay.length === 0 ? undefined : true}
+              >
                 {gamesOnDay.map((game) => (
                   <GameBadge
                     key={game.id}

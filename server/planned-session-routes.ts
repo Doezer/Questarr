@@ -22,9 +22,32 @@ const sanitizeIdParam = [
   param("sessionId").trim().matches(UUID).withMessage("Invalid session ID format"),
 ];
 
+// Accepts "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm[:ss[.sss]]" with an optional zone, and rejects
+// impossible calendar dates (2026-02-30) that Date would silently roll over.
+const RANGE_BOUND =
+  /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})?)?$/;
+
+export function isValidRangeBound(value: string): boolean {
+  const match = RANGE_BOUND.exec(value);
+  if (!match) return false;
+  const [, year, month, day] = match;
+  const probe = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  const calendarOk =
+    probe.getUTCFullYear() === Number(year) &&
+    probe.getUTCMonth() === Number(month) - 1 &&
+    probe.getUTCDate() === Number(day);
+  return calendarOk && !Number.isNaN(new Date(value).getTime());
+}
+
 const validateRange = [
-  query("from").optional().isISO8601().withMessage("from must be an ISO date"),
-  query("to").optional().isISO8601().withMessage("to must be an ISO date"),
+  query("from")
+    .optional()
+    .custom((value) => typeof value === "string" && isValidRangeBound(value))
+    .withMessage("from must be an ISO date"),
+  query("to")
+    .optional()
+    .custom((value) => typeof value === "string" && isValidRangeBound(value))
+    .withMessage("to must be an ISO date"),
 ];
 
 function parseRange(req: Request): { from?: Date; to?: Date } {

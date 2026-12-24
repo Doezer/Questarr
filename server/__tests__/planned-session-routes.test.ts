@@ -80,6 +80,17 @@ describe("planned session routes", () => {
     expect(other.body).toHaveLength(0);
   });
 
+  it("rejects impossible or unsupported range bounds", async () => {
+    for (const from of ["2026-02-30", "2026-W52", "garbage"]) {
+      const res = await request(app).get("/api/planned-sessions").query({ from });
+      expect(res.status).toBe(400);
+    }
+    const ok = await request(app)
+      .get("/api/planned-sessions")
+      .query({ from: "2027-01-01", to: "2027-02-01T00:00:00Z" });
+    expect(ok.status).toBe(200);
+  });
+
   it("updates and deletes a session", async () => {
     const { body } = await create();
     const patched = await request(app)

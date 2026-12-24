@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Download, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -92,6 +92,9 @@ interface Draft {
   durationMinutes: string;
   invitees: string; // comma-separated
   notes: string;
+  // Instant of the session being edited, kept so an unchanged start field is submitted as-is
+  // (a local datetime-local value is ambiguous during a DST fall-back hour).
+  originalStartsAt: string | null;
 }
 
 function toLocalInput(date: Date): string {
@@ -109,6 +112,7 @@ function defaultDraft(): Draft {
     durationMinutes: "120",
     invitees: "",
     notes: "",
+    originalStartsAt: null,
   };
 }
 
@@ -119,12 +123,16 @@ function draftFromSession(session: PlannedSessionDto): Draft {
     durationMinutes: String(session.durationMinutes),
     invitees: session.invitees.join(", "),
     notes: session.notes ?? "",
+    originalStartsAt: session.startsAt,
   };
 }
 
 function bodyFromDraft(draft: Draft) {
   return {
-    startsAt: new Date(draft.startsAt).toISOString(),
+    startsAt:
+      draft.originalStartsAt && draft.startsAt === toLocalInput(new Date(draft.originalStartsAt))
+        ? draft.originalStartsAt
+        : new Date(draft.startsAt).toISOString(),
     durationMinutes: Number(draft.durationMinutes),
     invitees: draft.invitees
       .split(",")
@@ -140,6 +148,8 @@ export default function PlannedSessions({ games }: { games: Game[] }) {
   const queryClient = useQueryClient();
   const sessions = usePlannedSessions();
   const [editingId, setEditingId] = useState<string | "new" | null>(null);
+  // Bumped whenever the dialog is opened or closed, so a late save only closes its own dialog.
+  const dialogGeneration = useRef(0);
   const [draft, setDraft] = useState<Draft>(defaultDraft);
 
   const titleById = useMemo(() => new Map(games.map((g) => [g.id, g.title])), [games]);
@@ -147,10 +157,13 @@ export default function PlannedSessions({ games }: { games: Game[] }) {
     () => [...games].sort((a, b) => a.title.localeCompare(b.title)),
     [games]
   );
+  const [showPast, setShowPast] = useState(false);
   const upcoming = useMemo(() => {
+    if (showPast) return sessions;
     const cutoff = Date.now() - 24 * 3600_000;
     return sessions.filter((s) => new Date(s.startsAt).getTime() >= cutoff);
-  }, [sessions]);
+  }, [sessions, showPast]);
+  const hasPast = sessions.length > upcoming.length || showPast;
 
   const fail = (fallback: string) => (error: Error) =>
     toast({
@@ -159,7 +172,12 @@ export default function PlannedSessions({ games }: { games: Game[] }) {
     });
   const refresh = () => void queryClient.invalidateQueries({ queryKey: PLANNED_SESSIONS_KEY });
 
-  const save = useMutation<void, Error, { id: string | "new"; draft: Draft }>({
+  const closeDialog = () => {
+    dialogGeneration.current += 1;
+    setEditingId(null);
+  };
+
+  const save = useMutation<void, Error, { id: string | "new"; draft: Draft; generation: number }>({
     mutationFn: async ({ id, draft: value }) => {
       const body = bodyFromDraft(value);
       if (id === "new") {
@@ -168,8 +186,8 @@ export default function PlannedSessions({ games }: { games: Game[] }) {
         await apiRequest("PATCH", `/api/planned-sessions/${id}`, body);
       }
     },
-    onSuccess: () => {
-      setEditingId(null);
+    onSuccess: (_result, variables) => {
+      if (dialogGeneration.current === variables.generation) closeDialog();
       refresh();
     },
     onError: fail("Could not save the session"),
@@ -203,10 +221,12 @@ export default function PlannedSessions({ games }: { games: Game[] }) {
   };
 
   const openNew = () => {
+    dialogGeneration.current += 1;
     setDraft(defaultDraft());
     setEditingId("new");
   };
   const openEdit = (session: PlannedSessionDto) => {
+    dialogGeneration.current += 1;
     setDraft(draftFromSession(session));
     setEditingId(session.id);
   };
@@ -231,6 +251,11 @@ export default function PlannedSessions({ games }: { games: Game[] }) {
           </p>
         </div>
         <div className="flex gap-2">
+          {hasPast && (
+            <Button variant="ghost" size="sm" onClick={() => setShowPast((v) => !v)}>
+              {showPast ? "Hide past sessions" : "Show past sessions"}
+            </Button>
+          )}
           {sessions.length > 0 && (
             <Button variant="outline" size="sm" onClick={() => void exportIcs()}>
               <Download className="mr-1 h-4 w-4" aria-hidden="true" />
@@ -309,7 +334,7 @@ export default function PlannedSessions({ games }: { games: Game[] }) {
         </ul>
       )}
 
-      <Dialog open={editingId !== null} onOpenChange={(open) => !open && setEditingId(null)}>
+      <Dialog open={editingId !== null} onOpenChange={(open) => !open && closeDialog()}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{editingId === "new" ? "Plan a session" : "Edit session"}</DialogTitle>
@@ -384,12 +409,15 @@ export default function PlannedSessions({ games }: { games: Game[] }) {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setEditingId(null)}>
+            <Button variant="outline" onClick={closeDialog}>
               Cancel
             </Button>
             <Button
               disabled={!valid || save.isPending}
-              onClick={() => editingId && save.mutate({ id: editingId, draft })}
+              onClick={() =>
+                editingId &&
+                save.mutate({ id: editingId, draft, generation: dialogGeneration.current })
+              }
             >
               Save
             </Button>

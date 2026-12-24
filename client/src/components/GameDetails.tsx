@@ -1088,6 +1088,8 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
 
   const { data: franchiseGroups } = useGameFranchise(game.igdbId);
   const franchiseCount = franchiseGroups?.reduce((n, g) => n + g.games.length, 0) ?? 0;
+  const { data: companyGroups } = useGameFranchise(game.igdbId, "companies");
+  const companyCount = companyGroups?.reduce((n, g) => n + g.games.length, 0) ?? 0;
 
   const {
     data: soundtrackData,
@@ -1195,6 +1197,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     },
     ...(hasExpansions ? [{ id: "dlc", label: "DLC", count: game.expansions?.length ?? 0 }] : []),
     ...(franchiseCount > 0 ? [{ id: "franchise", label: "Franchise", count: franchiseCount }] : []),
+    ...(companyCount > 0 ? [{ id: "studio", label: "Same studio", count: companyCount }] : []),
     ...(nexusDomain ? [{ id: "mods", label: "Mods" }] : []),
     ...(isLibraryGame ? [{ id: "files", label: "Files" }] : []),
     { id: "details", label: "Details & links" },
@@ -2155,6 +2158,18 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                 count={franchiseCount}
               >
                 <GameFranchise igdbId={game.igdbId} />
+              </Section>
+            )}
+
+            {/* ── Same developer / publisher ── */}
+            {companyCount > 0 && game.igdbId != null && (
+              <Section
+                id="studio"
+                title="Same developer / publisher"
+                icon={<Library className="h-5 w-5" />}
+                count={companyCount}
+              >
+                <GameFranchise igdbId={game.igdbId} kind="companies" />
               </Section>
             )}
 

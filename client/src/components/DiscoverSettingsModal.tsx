@@ -19,7 +19,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
-import { Eye, BookMarked, CheckCircle2 } from "lucide-react";
+import { Eye, BookMarked, CheckCircle2, Cake } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { type Game } from "@shared/schema";
 import { useToast } from "@/hooks/use-toast";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -32,7 +34,12 @@ interface DiscoverSettingsModalProps {
   onHideOwnedChange: (hide: boolean) => void;
   hideWanted: boolean;
   onHideWantedChange: (hide: boolean) => void;
+  /** Year the player was born (0 = not set); Discover then shows the best games of that year. */
+  birthYear: number;
+  onBirthYearChange: (year: number) => void;
 }
+
+const MIN_BIRTH_YEAR = 1940;
 
 export default function DiscoverSettingsModal({
   open,
@@ -42,6 +49,8 @@ export default function DiscoverSettingsModal({
   onHideOwnedChange,
   hideWanted,
   onHideWantedChange,
+  birthYear,
+  onBirthYearChange,
 }: DiscoverSettingsModalProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -93,6 +102,37 @@ export default function DiscoverSettingsModal({
             </span>
           </div>
           <Switch checked={hideWanted} onCheckedChange={onHideWantedChange} />
+        </div>
+
+        <div className="flex items-center justify-between space-x-2">
+          <div className="flex flex-col space-y-1">
+            <Label htmlFor="discover-birth-year" className="flex items-center gap-2">
+              <Cake className="w-4 h-4 text-primary" />
+              Birth year
+            </Label>
+            <span className="text-xs text-muted-foreground">
+              Show the best games released the year you were born. Stays in this browser.
+            </span>
+          </div>
+          <Input
+            id="discover-birth-year"
+            type="number"
+            inputMode="numeric"
+            className="w-24"
+            min={MIN_BIRTH_YEAR}
+            max={new Date().getFullYear()}
+            placeholder="Year"
+            value={birthYear > 0 ? String(birthYear) : ""}
+            onChange={(e) => {
+              const year = Number.parseInt(e.target.value, 10);
+              const valid =
+                Number.isInteger(year) &&
+                year >= MIN_BIRTH_YEAR &&
+                year <= new Date().getFullYear();
+              // A partly typed or cleared field turns the row off instead of keeping a bad year.
+              onBirthYearChange(valid ? year : 0);
+            }}
+          />
         </div>
       </div>
 

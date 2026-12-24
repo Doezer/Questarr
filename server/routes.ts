@@ -3932,6 +3932,54 @@ export async function registerRoutes(app: Express): Promise<Server> {
     igdbClient.getUpcomingReleases(fetchLimit)
   );
 
+  // Best rated games first released in a given year ("top of the year")
+  registerIgdbParamListRoute(
+    app,
+    "/api/igdb/top-year/:year",
+    "year",
+    "top of the year",
+    (year, fetchLimit) => {
+      const parsed = /^\d{4}$/.test(year) ? Number.parseInt(year, 10) : NaN;
+      return igdbClient.getTopGamesOfYear(parsed, fetchLimit);
+    }
+  );
+
+  // Discovery quiz: games matching the answers (genre, theme, mode, era)
+  app.get("/api/igdb/quiz", igdbRateLimiter, async (req, res) => {
+    try {
+      const str = (v: unknown) => (typeof v === "string" && v.length <= 100 ? v : undefined);
+      const num = (v: unknown) => {
+        const n = typeof v === "string" ? Number.parseInt(v, 10) : NaN;
+        return Number.isInteger(n) && n >= 1970 && n <= 2100 ? n : undefined;
+      };
+      const rawLimit =
+        typeof req.query.limit === "string" ? Number.parseInt(req.query.limit, 10) : NaN;
+      const limit = Number.isNaN(rawLimit) || rawLimit < 1 ? 20 : Math.min(rawLimit, 50);
+      const genre = str(req.query.genre);
+      const theme = str(req.query.theme);
+      const mode = str(req.query.mode);
+      const sinceYear = num(req.query.since);
+      const untilYear = num(req.query.until);
+      const games = await fetchFilteredIgdbGames(req.user!.id, limit, (fetchLimit) =>
+        igdbClient.getQuizGames(
+          {
+            ...(genre ? { genre } : {}),
+            ...(theme ? { theme } : {}),
+            ...(mode ? { mode } : {}),
+            ...(sinceYear ? { sinceYear } : {}),
+            ...(untilYear ? { untilYear } : {}),
+          },
+          fetchLimit
+        )
+      );
+      res.set("Cache-Control", CC_IGDB_GAME_LIST_PRIVATE);
+      return res.json(games);
+    } catch (error) {
+      routesLogger.error({ error }, "error fetching quiz games");
+      return res.status(500).json({ error: "Failed to fetch quiz games" });
+    }
+  });
+
   // Get games by genre
   registerIgdbParamListRoute(
     app,
@@ -4033,6 +4081,44 @@ export async function registerRoutes(app: Express): Promise<Server> {
       } catch (error) {
         routesLogger.error({ error }, "error fetching game franchise");
         return res.status(500).json({ error: "Failed to fetch franchise games" });
+      }
+    }
+  );
+
+  // Other games of the developers and publishers behind an IGDB game
+  app.get(
+    "/api/igdb/game/:id/companies",
+    igdbRateLimiter,
+    sanitizeIgdbId,
+    validateRequest,
+    async (req: Request, res: Response) => {
+      try {
+        const { id } = req.params as { id: string };
+        const igdbId = parseInt(id);
+        if (isNaN(igdbId)) {
+          return res.status(400).json({ error: "Invalid game ID" });
+        }
+        const groups = await igdbClient.getGamesBySameCompany(igdbId);
+        const filterFlags = await getContentFilterFlags(req.user!.id);
+        const visible = groups
+          .map((group) => ({
+            name: group.name,
+            games: group.games
+              .map((g) => igdbClient.formatGameData(g))
+              .filter(
+                (g) =>
+                  !isContentFiltered(
+                    g as { isAdultContent?: boolean; isAgeRestricted?: boolean },
+                    filterFlags
+                  )
+              ),
+          }))
+          .filter((group) => group.games.length > 0);
+        res.set("Cache-Control", CC_NO_STORE);
+        return res.json(visible);
+      } catch (error) {
+        routesLogger.error({ error }, "error fetching games of the same company");
+        return res.status(500).json({ error: "Failed to fetch games of the same company" });
       }
     }
   );

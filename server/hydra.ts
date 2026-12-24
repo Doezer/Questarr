@@ -1,0 +1,345 @@
+import { createHash } from "node:crypto";
+import type { Indexer } from "@shared/schema";
+import { searchLogger } from "./logger.js";
+import { getIndexerTimeoutMs } from "./search-guard.js";
+import { safeFetch } from "./ssrf.js";
+import { normalizeTitleForMatch } from "../shared/title-utils.js";
+import type { SearchItem } from "./search.js";
+
+/**
+ * Hydra-format JSON catalogs (the source format of the Hydra launcher) as a search source.
+ *
+ * A catalog is one public HTTPS JSON file the user points an indexer at:
+ * `{ "name": "...", "downloads": [{ "title", "uris": ["magnet:..."], "uploadDate", "fileSize" }] }`.
+ * Questarr ships no catalog; the file is fetched through the SSRF-protected fetch, cached in
+ * memory and searched locally, so a search never costs more than a lookup in a cached list.
+ */
+
+/** The catalog is re-downloaded at most this often. */
+export const HYDRA_CACHE_TTL_MS = 60 * 60 * 1000;
+/** A catalog that could not be read is not asked again for this long (the last good copy stays). */
+const FAILURE_TTL_MS = 5 * 60 * 1000;
+/** Larger catalogs are refused: the whole file is held in memory. */
+export const HYDRA_MAX_BYTES = 50 * 1024 * 1024;
+/** Per catalog, so that a hostile or broken file cannot make a search arbitrarily expensive. */
+export const HYDRA_MAX_ENTRIES = 200_000;
+const MAX_URI_LENGTH = 4000;
+const MAX_TITLE_LENGTH = 500;
+const MAX_CACHED_CATALOGS = 20;
+/** Hydra catalogs list PC games. */
+const PC_CATEGORY = "4000";
+const DEFAULT_LIMIT = 50;
+
+export interface HydraEntry {
+  title: string;
+  /** Pre-normalized words of the title, for matching without re-parsing the catalog. */
+  tokens: ReadonlySet<string>;
+  link: string;
+  pubDate: string;
+  size?: number;
+  guid: string;
+}
+
+interface CatalogState {
+  at: number;
+  entries: HydraEntry[] | null;
+  name: string | undefined;
+  error?: string;
+}
+
+const cache = new Map<string, CatalogState>();
+const inFlight = new Map<string, Promise<CatalogState>>();
+
+const SIZE_UNITS: Record<string, number> = {
+  b: 1,
+  kb: 1024,
+  mb: 1024 ** 2,
+  gb: 1024 ** 3,
+  tb: 1024 ** 4,
+};
+
+/** "20.6 GB", "850 MB" or a number of bytes, in bytes. Undefined when it is not a size. */
+export function parseHydraSize(value: unknown): number | undefined {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value > 0 ? Math.round(value) : undefined;
+  }
+  if (typeof value !== "string") return undefined;
+  const match = /^\s*~?\s*([\d.,]+)\s*([kmgt]?i?b)?\s*$/i.exec(value);
+  if (!match) return undefined;
+  const amount = Number.parseFloat((match[1] ?? "").replace(",", "."));
+  if (!Number.isFinite(amount) || amount <= 0) return undefined;
+  const unit = (match[2] ?? "b").toLowerCase().replace("ib", "b");
+  const factor = SIZE_UNITS[unit];
+  return factor === undefined ? undefined : Math.round(amount * factor);
+}
+
+/** The first link a torrent client can take: a magnet URI or an HTTPS .torrent file. */
+export function pickDownloadLink(uris: unknown): string | null {
+  if (!Array.isArray(uris)) return null;
+  const links = uris.filter(
+    (uri): uri is string =>
+      typeof uri === "string" && uri.length > 0 && uri.length <= MAX_URI_LENGTH
+  );
+  const magnet = links.find((uri) => /^magnet:\?xt=urn:bt(?:ih|mh):/i.test(uri.trim()));
+  if (magnet) return magnet.trim();
+  // Direct hoster links are not downloadable by a torrent client: only keep .torrent files
+  const torrent = links.find((uri) => {
+    try {
+      const url = new URL(uri.trim());
+      return url.protocol === "https:" && url.pathname.toLowerCase().endsWith(".torrent");
+    } catch {
+      return false;
+    }
+  });
+  return torrent ? torrent.trim() : null;
+}
+
+function matchTokens(text: string): string[] {
+  return normalizeTitleForMatch(text).split(" ").filter(Boolean);
+}
+
+function parseDate(value: unknown): string {
+  if (typeof value === "string" || typeof value === "number") {
+    const time = new Date(value).getTime();
+    if (Number.isFinite(time)) return new Date(time).toISOString();
+  }
+  // A missing date sorts last rather than looking brand new
+  return new Date(0).toISOString();
+}
+
+/**
+ * The entries of a catalog document, and its name. Entries with no title, or with no link a
+ * torrent client could take, are dropped. Throws when the document is not a catalog.
+ */
+export function parseHydraCatalog(document: unknown): {
+  name: string | undefined;
+  entries: HydraEntry[];
+} {
+  if (document === null || typeof document !== "object" || Array.isArray(document)) {
+    throw new Error("Not a Hydra catalog: the file is not a JSON object");
+  }
+  const { name, downloads } = document as { name?: unknown; downloads?: unknown };
+  if (!Array.isArray(downloads)) {
+    throw new Error('Not a Hydra catalog: the "downloads" list is missing');
+  }
+  const entries: HydraEntry[] = [];
+  for (const raw of downloads.slice(0, HYDRA_MAX_ENTRIES)) {
+    if (raw === null || typeof raw !== "object") continue;
+    const item = raw as Record<string, unknown>;
+    const title = typeof item.title === "string" ? item.title.replaceAll(/\s+/g, " ").trim() : "";
+    const link = pickDownloadLink(item.uris);
+    if (!title || title.length > MAX_TITLE_LENGTH || !link) continue;
+    const size = parseHydraSize(item.fileSize);
+    entries.push({
+      title,
+      tokens: new Set(matchTokens(title)),
+      link,
+      pubDate: parseDate(item.uploadDate),
+      ...(size === undefined ? {} : { size }),
+      guid: createHash("sha1").update(`${title}\n${link}`).digest("hex"),
+    });
+  }
+  return { name: typeof name === "string" ? name.trim().slice(0, 200) : undefined, entries };
+}
+
+/** The response body as text, refused once it exceeds the size cap (even with no Content-Length). */
+async function readCapped(response: Response, maxBytes: number): Promise<string> {
+  const declared = Number.parseInt(response.headers.get("content-length") ?? "", 10);
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error(`The catalog is larger than ${Math.round(maxBytes / 1024 ** 2)} MB`);
+  }
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let received = 0;
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    received += value.byteLength;
+    if (received > maxBytes) {
+      await reader.cancel();
+      throw new Error(`The catalog is larger than ${Math.round(maxBytes / 1024 ** 2)} MB`);
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  return text + decoder.decode();
+}
+
+async function downloadCatalog(indexer: Indexer, signal?: AbortSignal): Promise<CatalogState> {
+  const response = await safeFetch(indexer.url, {
+    headers: { "User-Agent": "Questarr/1.0", Accept: "application/json" },
+    timeoutMs: getIndexerTimeoutMs(indexer),
+    requireHttps: true,
+    ...(signal ? { signal } : {}),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  let document: unknown;
+  try {
+    document = JSON.parse(await readCapped(response, HYDRA_MAX_BYTES));
+  } catch (error) {
+    if (error instanceof SyntaxError)
+      throw new Error("The file is not valid JSON", { cause: error });
+    throw error;
+  }
+  const { name, entries } = parseHydraCatalog(document);
+  return { at: Date.now(), entries, name };
+}
+
+function remember(key: string, state: CatalogState): void {
+  cache.delete(key);
+  if (cache.size >= MAX_CACHED_CATALOGS) cache.delete(cache.keys().next().value as string);
+  cache.set(key, state);
+}
+
+/**
+ * The parsed catalog of an indexer: from memory while it is fresh, otherwise downloaded once
+ * (overlapping searches share the request). When a refresh fails the last good copy keeps being
+ * served and the failure is only reported if there is none.
+ */
+export async function loadCatalog(
+  indexer: Indexer,
+  options: { force?: boolean; signal?: AbortSignal } = {}
+): Promise<{ entries: HydraEntry[]; name: string | undefined }> {
+  const key = indexer.url;
+  const cached = cache.get(key);
+  const fresh =
+    cached &&
+    !options.force &&
+    Date.now() - cached.at < (cached.entries ? HYDRA_CACHE_TTL_MS : FAILURE_TTL_MS);
+  if (cached && fresh) {
+    if (cached.entries) return { entries: cached.entries, name: cached.name };
+    throw new Error(cached.error ?? "The catalog could not be read");
+  }
+  let pending = inFlight.get(key);
+  if (!pending) {
+    pending = downloadCatalog(indexer, options.signal)
+      .then((state) => {
+        remember(key, state);
+        return state;
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        searchLogger.warn({ indexer: indexer.name, error: message }, "Hydra catalog failed");
+        if (cached?.entries) {
+          // keep serving the last good copy, retry after the failure delay
+          const stale = { ...cached, at: Date.now() - HYDRA_CACHE_TTL_MS + FAILURE_TTL_MS };
+          remember(key, stale);
+          return stale;
+        }
+        remember(key, { at: Date.now(), entries: null, name: undefined, error: message });
+        throw error;
+      })
+      .finally(() => inFlight.delete(key));
+    inFlight.set(key, pending);
+  }
+  const state = await pending;
+  if (!state.entries) throw new Error(state.error ?? "The catalog could not be read");
+  return { entries: state.entries, name: state.name };
+}
+
+/** Catalog entries whose title holds every word of the query, newest first. */
+export function matchEntries(entries: readonly HydraEntry[], query: string): HydraEntry[] {
+  const words = matchTokens(query);
+  if (words.length === 0) return [];
+  return entries
+    .filter((entry) => words.every((word) => entry.tokens.has(word)))
+    .sort((a, b) => b.pubDate.localeCompare(a.pubDate));
+}
+
+function toSearchItem(indexer: Indexer, entry: HydraEntry): SearchItem {
+  return {
+    title: entry.title,
+    link: entry.link,
+    pubDate: entry.pubDate,
+    ...(entry.size === undefined ? {} : { size: entry.size }),
+    indexerId: indexer.id,
+    indexerName: indexer.name,
+    indexerUrl: indexer.url,
+    category: [PC_CATEGORY],
+    // the cached catalog is shared by every indexer on that URL: the id is added here
+    guid: `hydra:${indexer.id}:${entry.guid}`,
+    downloadType: "torrent",
+  };
+}
+
+export interface HydraSearchParams {
+  query: string;
+  limit?: number | undefined;
+  offset?: number | undefined;
+}
+
+export const hydraClient = {
+  /** Searches one catalog. */
+  async search(
+    indexer: Indexer,
+    params: HydraSearchParams,
+    signal?: AbortSignal
+  ): Promise<{ items: SearchItem[]; total: number }> {
+    const { entries } = await loadCatalog(indexer, signal ? { signal } : {});
+    const matches = matchEntries(entries, params.query);
+    const offset = params.offset ?? 0;
+    const limit = params.limit ?? DEFAULT_LIMIT;
+    return {
+      items: matches.slice(offset, offset + limit).map((entry) => toSearchItem(indexer, entry)),
+      total: matches.length,
+    };
+  },
+
+  /** Searches several catalogs; a catalog that fails is reported, not fatal. */
+  async searchMultiple(
+    indexers: Indexer[],
+    params: HydraSearchParams,
+    signal?: AbortSignal
+  ): Promise<{ items: SearchItem[]; total: number; errors: string[] }> {
+    const settled = await Promise.all(
+      indexers.map(async (indexer) => {
+        try {
+          return { indexer, result: await this.search(indexer, params, signal), error: null };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Unknown error";
+          return { indexer, result: null, error: `${indexer.name}: ${message}` };
+        }
+      })
+    );
+    const items: SearchItem[] = [];
+    const errors: string[] = [];
+    let total = 0;
+    for (const { result, error } of settled) {
+      if (error) errors.push(error);
+      else if (result) {
+        items.push(...result.items);
+        total += result.total;
+      }
+    }
+    return { items, total, errors };
+  },
+
+  /** Downloads the catalog and says how many releases it lists. */
+  async testConnection(indexer: Indexer): Promise<{ success: boolean; message: string }> {
+    try {
+      const { entries, name } = await loadCatalog(indexer, { force: true });
+      const label = name ? `"${name}"` : "Catalog";
+      return {
+        success: true,
+        message:
+          entries.length === 0
+            ? `${label} loaded, but it lists no downloadable release (needs magnet links).`
+            : `${label} loaded: ${entries.length} releases.`,
+      };
+    } catch (error) {
+      return { success: false, message: error instanceof Error ? error.message : String(error) };
+    }
+  },
+
+  /** Catalogs have a single category: PC games. */
+  async getCategories(): Promise<{ id: string; name: string }[]> {
+    return [{ id: PC_CATEGORY, name: "PC" }];
+  },
+};
+
+/** For tests. */
+export function clearHydraCache(): void {
+  cache.clear();
+  inFlight.clear();
+}

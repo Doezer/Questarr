@@ -1025,11 +1025,14 @@ async function logClientVersions(): Promise<void> {
 
   await Promise.allSettled([
     ...downloaders.map((downloader) => DownloaderManager.logVersionInfo(downloader)),
-    ...indexers.map((indexer) =>
-      indexer.protocol === "newznab"
-        ? newznabClient.logVersionInfo(indexer)
-        : torznabClient.logVersionInfo(indexer)
-    ),
+    // a Hydra catalog is a plain file: it has no server version to log
+    ...indexers
+      .filter((indexer) => indexer.protocol !== "hydra")
+      .map((indexer) =>
+        indexer.protocol === "newznab"
+          ? newznabClient.logVersionInfo(indexer)
+          : torznabClient.logVersionInfo(indexer)
+      ),
   ]);
 }
 

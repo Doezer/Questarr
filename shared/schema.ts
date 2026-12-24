@@ -1312,13 +1312,28 @@ export const updateGameScreenshotSchema = z.object({
 export const insertIndexerSchema = createInsertSchema(indexers, {
   name: (schema) => schema.trim().min(1, "Name is required"),
   url: (schema) => schema.trim().min(1, "URL is required"),
-  apiKey: (schema) => schema.trim().min(1, "API key is required"),
+  // A Hydra catalog is a public file: only the other protocols need a key (checked below)
+  apiKey: (schema) => schema.trim(),
   timeoutSeconds: (schema) => schema.int().min(1).max(300),
-}).omit({
-  id: true,
-  createdAt: true,
-  updatedAt: true,
-});
+})
+  .omit({
+    id: true,
+    createdAt: true,
+    updatedAt: true,
+  })
+  .superRefine((indexer, ctx) => {
+    if (indexer.protocol === "hydra") {
+      if (!/^https:\/\//i.test(indexer.url.trim())) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["url"],
+          message: "A Hydra catalog must be served over HTTPS",
+        });
+      }
+    } else if (!indexer.apiKey) {
+      ctx.addIssue({ code: "custom", path: ["apiKey"], message: "API key is required" });
+    }
+  });
 
 // Trim helper for nullable/optional string fields in Zod schemas.
 const trimIfString = <T>(v: T): T => (typeof v === "string" ? (v.trim() as T) : v);

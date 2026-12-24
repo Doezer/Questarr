@@ -284,4 +284,24 @@ describe("resolveUpgradePolicy", () => {
     expect(resolveUpgradePolicy(null, null)).toBe("notify");
     expect(resolveUpgradePolicy("bogus", "off")).toBe("off");
   });
+  it("takes a Hydra catalog without an API key, over HTTPS only", () => {
+    const base = {
+      name: "Catalog",
+      protocol: "hydra",
+      apiKey: "",
+      enabled: true,
+      priority: 1,
+      categories: [],
+      rssEnabled: false,
+      autoSearchEnabled: true,
+    };
+    expect(
+      insertIndexerSchema.safeParse({ ...base, url: "https://catalog.example/source.json" }).success
+    ).toBe(true);
+    const plain = insertIndexerSchema.safeParse({ ...base, url: "http://catalog.example/a.json" });
+    expect(plain.success).toBe(false);
+    expect(plain.error?.flatten().fieldErrors.url).toEqual([
+      "A Hydra catalog must be served over HTTPS",
+    ]);
+  });
 });

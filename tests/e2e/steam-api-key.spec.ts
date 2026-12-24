@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openSettingsSection } from "./helpers";
+import { openSettingsSection, openConnection } from "./helpers";
 
 interface KeyStatus {
   apiKeyConfigured: boolean;
@@ -23,6 +23,7 @@ test("saves and removes the Steam Web API key from the settings", async ({ page 
 
   await page.goto("/settings?tab=integrations");
   await openSettingsSection(page, "Connections");
+  await openConnection(page, "Steam");
   const card = page.locator("#steam-config");
   const input = card.getByLabel("Steam Web API key");
   const save = card.getByRole("button", { name: "Save key" });

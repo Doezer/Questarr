@@ -102,7 +102,7 @@ import {
   type CanonicalPlatform,
 } from "@shared/title-utils";
 import { canonicalPlatformsForIgdbIds, matchesSelectedIgdbPlatform } from "@shared/platforms";
-import { isTorrentDownloaderType, isUsenetDownloaderType } from "@shared/downloader-types";
+import { isTorrentDownloaderType, isUsenetCapableDownloaderType } from "@shared/downloader-types";
 
 type SortField = "score" | "seeders" | "date" | "size" | "priority";
 
@@ -1435,7 +1435,7 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
                               {(() => {
                                 const compatibleDownloaders = downloaders.filter((d) =>
                                   isUsenet
-                                    ? isUsenetDownloaderType(d.type)
+                                    ? isUsenetCapableDownloaderType(d.type)
                                     : isTorrentDownloaderType(d.type)
                                 );
                                 if (compatibleDownloaders.length <= 1) return null;

@@ -55,6 +55,21 @@ whose list starts with `RD`) cannot be embedded, so only their video is kept, an
 is refused. YouTube links are not part
 of the radio or the mini-player.
 
+## Tags
+
+When a file in the game folder carries embedded tags, Questarr shows its title, artist and album, and
+plays a folder in disc and track order if every file in it has a track number. What it reads is kept
+in the database, so a file is only read again when its size or modification time changes. Cover art
+embedded in files is not used.
+
+## Switching it off, and hover preview
+
+**Settings → Soundtracks** has two switches. **Enable soundtrack features** (on by default) hides the
+soundtrack section, the radio and the players, and stops Questarr asking for any music. **Preview a
+game's music when the mouse rests on its cover** (off by default) plays the game folder's soundtrack
+quietly after a moment; it needs a mouse, so phones and tablets never preview, and browsers only
+allow it once you have clicked somewhere on the page.
+
 ## Radio
 
 The **Radio** button on the Library page shuffles soundtracks across your games. You can narrow it to

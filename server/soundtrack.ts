@@ -29,6 +29,9 @@ export interface SoundtrackTrack {
   folder: string;
   format: string;
   size: number;
+  /** From the file's embedded tags, when it has them. */
+  artist?: string;
+  album?: string;
 }
 
 export function encodeTrackId(relativePath: string): string {

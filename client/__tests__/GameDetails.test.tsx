@@ -1200,6 +1200,16 @@ describe("GameDetails", () => {
         String(url).endsWith(path)
       );
 
+    it("asks for no music once soundtracks are switched off", async () => {
+      (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(
+        makeFetchMock({ "/api/settings/soundtrack": { enabled: false } })
+      );
+      renderComponent(owned);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(asked("/music")).toBe(false);
+      expect(screen.queryByRole("heading", { name: "Soundtrack" })).not.toBeInTheDocument();
+    });
+
     it("asks Spotify once the music server has nothing", async () => {
       (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(
         makeFetchMock({ "/music": { configured: false, album: null, tracks: [] } })

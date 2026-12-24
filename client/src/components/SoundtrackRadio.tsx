@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
+import { useSoundtrackSettings } from "@/lib/soundtrack-settings";
 import { useOptionalSoundtrackPlayer, type QueueItem } from "@/lib/soundtrack-player";
 
 const ANY = "any";
@@ -41,6 +42,7 @@ async function fetchBatch(status: string, genre: string): Promise<Batch> {
 export default function SoundtrackRadio() {
   const player = useOptionalSoundtrackPlayer();
   const { toast } = useToast();
+  const { enabled } = useSoundtrackSettings();
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState("all");
   const [genre, setGenre] = useState(ANY);
@@ -59,7 +61,7 @@ export default function SoundtrackRadio() {
     return [...new Set(acquired.flatMap((g) => g.genres ?? []))].sort((a, b) => a.localeCompare(b));
   }, [games]);
 
-  if (!player) return null;
+  if (!player || !enabled) return null;
 
   const start = async () => {
     setStarting(true);

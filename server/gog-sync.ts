@@ -97,22 +97,40 @@ const account = createAccountAchievements({
     for (const game of tracked) {
       const ids = candidates.get(game.id);
       if (!ids) continue;
-      // A product that could not be read or was left for a later run is not in the map. When an
-      // edition is missing, the read must not lower the stored progress (the missing edition may
-      // be the fuller one); an edition that never reads cannot freeze the game otherwise.
-      const read = ids.filter((id) => progress.has(id));
-      if (read.length === 0) continue;
-      const best = fullestEdition(read.map((id) => progress.get(id) ?? null));
-      if (read.length < ids.length) {
-        const stored = storedUnlocked.get(game.id);
-        if (stored !== undefined && (best === null || best.unlocked < stored)) continue;
-      }
-      if (best) entries.push({ game, summary: toSummary(best) });
-      else dropped.push(game.id);
+      const outcome = chooseGameProgress(ids, progress, storedUnlocked.get(game.id));
+      if (outcome === "keep") continue;
+      if (outcome === null) dropped.push(game.id);
+      else entries.push({ game, summary: toSummary(outcome) });
     }
     return { entries, dropped };
   },
 });
+
+/**
+ * What to do with one game after a run: its best edition, null when none has achievements (the
+ * stored row goes), or "keep" to leave the stored row alone. A product that could not be read or
+ * was left for a later run is not in the map. With an edition missing, the read must not lower
+ * the stored progress (the missing edition may be the fuller one); an edition that never reads
+ * cannot freeze the game otherwise.
+ */
+function chooseGameProgress(
+  ids: string[],
+  progress: Map<string, GogAchievementSummary | null>,
+  storedUnlocked: number | undefined
+): GogAchievementSummary | null | "keep" {
+  const read = ids.filter((id) => progress.has(id));
+  if (read.length === 0) return "keep";
+  const best = fullestEdition(read.map((id) => progress.get(id) ?? null));
+  const incomplete = read.length < ids.length;
+  if (
+    incomplete &&
+    storedUnlocked !== undefined &&
+    (best === null || best.unlocked < storedUnlocked)
+  ) {
+    return "keep";
+  }
+  return best;
+}
 
 const attemptsKey = (userId: string) => `gog.achievements.reads.${userId}`;
 

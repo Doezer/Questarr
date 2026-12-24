@@ -220,27 +220,29 @@ export interface UploadOptions {
  * tested against mocks so far: verify the offsets against a real LANCommander.
  */
 async function uploadArchive(url: string, token: string, options: UploadOptions): Promise<void> {
-  const initResponse = await send(
-    `${url}/api/Upload/Init`,
-    {
-      method: "POST",
-      headers: { ...authHeaders(token), "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    },
-    REQUEST_TIMEOUT_MS,
-    "the upload start"
-  );
-  const init = (await initResponse.json().catch(() => null)) as {
-    key?: string;
-    Key?: string;
-  } | null;
-  const key = init?.key ?? init?.Key;
-  if (!key) throw new LanCommanderError("LANCommander did not return an upload key");
-
+  let key: string;
   const handle = await fs.open(options.filePath, "r");
   try {
     const total = (await handle.stat()).size;
     if (total === 0) throw new LanCommanderError("The archive is empty");
+    // Only start an upload on the server once the local file is known to be usable.
+    const initResponse = await send(
+      `${url}/api/Upload/Init`,
+      {
+        method: "POST",
+        headers: { ...authHeaders(token), "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      },
+      REQUEST_TIMEOUT_MS,
+      "the upload start"
+    );
+    const init = (await initResponse.json().catch(() => null)) as {
+      key?: string;
+      Key?: string;
+    } | null;
+    const uploadKey = init?.key ?? init?.Key;
+    if (!uploadKey) throw new LanCommanderError("LANCommander did not return an upload key");
+    key = uploadKey;
     let start = 0;
     while (start < total) {
       const length = Math.min(CHUNK_SIZE, total - start);

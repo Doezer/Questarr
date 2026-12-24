@@ -228,7 +228,9 @@ export async function openTrack(
   filePath: string,
   root: string
 ): Promise<fs.promises.FileHandle | null> {
-  if (!(await isUnlinkedTrackPath(filePath, root))) return null;
+  // Resolved before the checks, to compare with where the descriptor really ended up.
+  const realRoot = await fs.realpath(root).catch(() => null);
+  if (!realRoot || !(await isUnlinkedTrackPath(filePath, root))) return null;
   let handle: fs.promises.FileHandle;
   try {
     // Without following a link in the last path segment.
@@ -248,8 +250,15 @@ export async function openTrack(
     const stat = await handle.stat();
     // The descriptor must still be the file the checks above looked at.
     const onDisk = await fs.lstat(filePath).catch(() => null);
+    // Linux says which file a descriptor holds. That is the only check a parent folder swapped for
+    // a link just before the open cannot pass; other systems have the checks above and below.
+    const opened = await fs.promises.readlink(`/proc/self/fd/${handle.fd}`).catch(() => null);
     same =
-      stat.isFile() && !!onDisk?.isFile() && onDisk.ino === stat.ino && onDisk.dev === stat.dev;
+      stat.isFile() &&
+      !!onDisk?.isFile() &&
+      onDisk.ino === stat.ino &&
+      onDisk.dev === stat.dev &&
+      (opened === null || opened === path.join(realRoot, path.relative(root, filePath)));
     return same ? handle : null;
   } finally {
     if (!same) await handle.close().catch(() => undefined);

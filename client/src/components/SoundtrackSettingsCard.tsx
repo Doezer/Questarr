@@ -20,7 +20,11 @@ export function SoundtrackSettingsCard() {
       (await (
         await apiRequest("PUT", "/api/settings/soundtrack", change)
       ).json()) as SoundtrackSettings,
-    onSuccess: (saved) => queryClient.setQueryData(SOUNDTRACK_SETTINGS_KEY, saved),
+    onSuccess: async (saved) => {
+      // A read still in flight would put the old value back over the saved one.
+      await queryClient.cancelQueries({ queryKey: SOUNDTRACK_SETTINGS_KEY });
+      queryClient.setQueryData(SOUNDTRACK_SETTINGS_KEY, saved);
+    },
     onError: (error) =>
       toast({
         title: "Could not save the soundtrack settings",

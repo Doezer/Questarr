@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import os from "node:os";
 import path from "node:path";
 import fs from "node:fs/promises";
@@ -116,4 +116,30 @@ describe.each(activeTestDialects())("soundtrack tags on %s", (dialect) => {
       await fs.rm(outside, { recursive: true, force: true });
     }
   });
+
+  // Only Linux can say which file a descriptor holds.
+  it.runIf(process.platform === "linux")(
+    "refuses a file opened through a folder swapped just before the open",
+    async () => {
+      const outside = await fs.mkdtemp(path.join(os.tmpdir(), "outside-"));
+      const open = fs.open;
+      try {
+        await fs.writeFile(path.join(outside, "a.mp3"), taggedMp3({ TIT2: "Outside" }));
+        await fs.mkdir(path.join(dir, "OST"));
+        await fs.writeFile(path.join(dir, "OST", "a.mp3"), taggedMp3({ TIT2: "Inside" }));
+        const spy = vi.spyOn(fs, "open").mockImplementationOnce(async (...args) => {
+          await fs.rm(path.join(dir, "OST"), { recursive: true });
+          await fs.symlink(outside, path.join(dir, "OST"));
+          return open(...args);
+        });
+        const { openTrack } = await import("../soundtrack.js");
+
+        expect(await openTrack(path.join(dir, "OST", "a.mp3"), dir)).toBeNull();
+        expect(spy).toHaveBeenCalled();
+        spy.mockRestore();
+      } finally {
+        await fs.rm(outside, { recursive: true, force: true });
+      }
+    }
+  );
 });

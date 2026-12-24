@@ -19,7 +19,7 @@ export function useSoundtrackSettings({ active = true } = {}): SoundtrackSetting
     enabled: active,
     // The switch may be flipped in another tab or on another device.
     staleTime: 60_000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: "always",
     retry: false,
   });
   const enabled = !isPending && data?.enabled !== false;

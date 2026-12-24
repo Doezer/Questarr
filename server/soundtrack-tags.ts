@@ -71,12 +71,21 @@ async function refresh(
   const handle = await openTrack(file, root);
   if (!handle) return null;
   let tags: Tags;
+  let read: { size: number; mtimeMs: number };
   try {
+    // Stamped from the file that is read, which may have been replaced since the lstat above.
+    read = await handle.stat();
     tags = await readTags(handle, file);
   } finally {
     await handle.close().catch(() => undefined);
   }
-  const row = { gameId, path: relative, size: stat.size, modifiedAt, ...tags };
+  const row = {
+    gameId,
+    path: relative,
+    size: read.size,
+    modifiedAt: new Date(Math.floor(read.mtimeMs)),
+    ...tags,
+  };
   await db
     .insert(gameSoundtrackTracks)
     .values(row)

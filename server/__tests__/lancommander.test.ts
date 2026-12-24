@@ -134,9 +134,7 @@ describe("client", () => {
     await fs.writeFile(file, "");
     safeFetchMock
       .mockResolvedValueOnce(json({ accessToken: "tok" }))
-      .mockResolvedValueOnce(json([{ id: "g1", title: "Empty" }]))
-      .mockResolvedValueOnce(json({ key: "k1" }))
-      .mockResolvedValue(new Response(null, { status: 200 }));
+      .mockResolvedValueOnce(json([{ id: "g1", title: "Empty" }]));
     await expect(
       lanCommanderClient.uploadForGame(CREDS, "Empty", {
         filePath: file,
@@ -144,9 +142,9 @@ describe("client", () => {
         changelog: "",
       })
     ).rejects.toThrow(/empty/);
-    expect(safeFetchMock.mock.calls.map((c) => c[0])).not.toContain(
-      "http://lc.lan:1337/api/Games/UploadArchive"
-    );
+    const urls = safeFetchMock.mock.calls.map((c) => c[0]);
+    expect(urls).not.toContain("http://lc.lan:1337/api/Upload/Init");
+    expect(urls).not.toContain("http://lc.lan:1337/api/Games/UploadArchive");
   });
 
   it("does not upload when LANCommander has no such game", async () => {

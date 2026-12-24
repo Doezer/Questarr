@@ -19,6 +19,7 @@ vi.mock("../steam.js", () => ({
   steamService: {
     validateSteamId: vi.fn(),
     getPlayerAchievements: vi.fn(),
+    getOwnedGames: vi.fn(),
   },
 }));
 
@@ -234,11 +235,33 @@ describe("steamRoutes", () => {
       vi.mocked(steamService.getPlayerAchievements).mockRejectedValue(
         new Error("Steam achievements are private")
       );
+      vi.mocked(steamService.getOwnedGames).mockResolvedValueOnce([
+        { steamAppId: 12345, title: "Owned" },
+      ]);
 
       const response = await request(app).get(`/api/games/${gameId}/achievements`);
 
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ achievements: [], reason: "private" });
+    });
+
+    it("says a game outside the Steam library is not owned, not private", async () => {
+      config.steam.isConfigured = true;
+      config.steam.apiKey = "test-key";
+      currentUser = { id: "user-1", username: "tester", steamId64: "76561198000000000" };
+      vi.mocked(storage.getGame).mockResolvedValue({
+        id: gameId,
+        userId: "user-1",
+        steamAppId: 12345,
+      } as unknown as Awaited<ReturnType<typeof storage.getGame>>);
+      vi.mocked(steamService.getPlayerAchievements).mockRejectedValue(
+        new Error("Steam achievements are private")
+      );
+      vi.mocked(steamService.getOwnedGames).mockResolvedValueOnce([]);
+
+      const response = await request(app).get(`/api/games/${gameId}/achievements`);
+
+      expect(response.body).toEqual({ achievements: [], reason: "not_owned" });
     });
 
     it("returns 500 when fetching achievements throws", async () => {

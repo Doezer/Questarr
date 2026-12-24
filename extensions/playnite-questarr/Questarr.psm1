@@ -1428,11 +1428,11 @@ function Invoke-QuestarrSyncCore {
                     $report.NewlyAdded += [int]$response.added
                     $report.ImportExisting += [int]$response.existing
                     $report.NotMatched += [int]$response.notFound
+                    Add-QuestarrLeftOut -Report $report -Section "library import" -Results $response.results
                     foreach ($r in @($response.results)) {
                         if ($r.externalId -and $r.gameId) {
                             $gameIds[[string]$r.externalId] = [string]$r.gameId
                         }
-                        Add-QuestarrLeftOut -Report $report -Section "library import" -Result $r
                         if ($r.result -eq "not_found" -and $r.externalId) {
                             [void]$notFoundIds.Add([string]$r.externalId)
                         }
@@ -1515,9 +1515,7 @@ function Invoke-QuestarrSyncCore {
                 $report.Unchanged += [int]$response.unchanged
                 $report.StatusSkipped += [int]$response.skipped
                 $report.StatusUnmatched += [int]$response.unmatched
-                foreach ($r in @($response.results)) {
-                    Add-QuestarrLeftOut -Report $report -Section "play status" -Result $r
-                }
+                Add-QuestarrLeftOut -Report $report -Section "play status" -Results $response.results
             }
         }
     }
@@ -1582,9 +1580,7 @@ function Invoke-QuestarrSyncCore {
                         $t.Skipped += [int]$response.skipped
                         $t.Unmatched += [int]$response.unmatched
                         $t.Minutes += [int]$response.minutesAdded
-                        foreach ($r in @($response.results)) {
-                            Add-QuestarrLeftOut -Report $report -Section "$($store.label) play time" -Result $r
-                        }
+                        Add-QuestarrLeftOut -Report $report -Section "$($store.label) play time" -Results $response.results
                     }
                 }
             }
@@ -1606,27 +1602,28 @@ function Add-QuestarrLeftOut {
     param(
         [Parameter(Mandatory)] $Report,
         [Parameter(Mandatory)] [string] $Section,
-        $Result
+        $Results
     )
 
-    if ($null -eq $Result) { return }
-    $outcome = [string]$Result.result
-    if ($outcome -notin @("skipped", "unmatched", "not_found")) { return }
-    if ($Report.LeftOut.Count -ge 200) {
-        $Report.LeftOutDropped += 1
-        return
+    foreach ($result in @($Results)) {
+        $outcome = [string]$result.result
+        if ($outcome -notin @("skipped", "unmatched", "not_found")) { continue }
+        if ($Report.LeftOut.Count -ge 200) {
+            $Report.LeftOutDropped += 1
+            continue
+        }
+        $why = switch ([string]$result.reason) {
+            "manual_status"  { "status set by hand in Questarr" }
+            "downloading"    { "still downloading in Questarr" }
+            "wanted"         { "still wanted in Questarr" }
+            "unknown_status" { "Playnite completion status Questarr does not know" }
+            "timer_running"  { "play timer running in Questarr" }
+            ""               { if ($outcome -eq "skipped") { "skipped" } else { "not in Questarr" } }
+            default          { [string]$result.reason }
+        }
+        if ($outcome -eq "not_found") { $why = "no IGDB match" }
+        [void]$Report.LeftOut.Add(("{0}: {1} - {2}" -f $Section, [string]$result.title, $why))
     }
-    $why = switch ([string]$Result.reason) {
-        "manual_status"  { "status set by hand in Questarr" }
-        "downloading"    { "still downloading in Questarr" }
-        "wanted"         { "still wanted in Questarr" }
-        "unknown_status" { "Playnite completion status Questarr does not know" }
-        "timer_running"  { "play timer running in Questarr" }
-        ""               { if ($outcome -eq "skipped") { "skipped" } else { "not in Questarr" } }
-        default          { [string]$Result.reason }
-    }
-    if ($outcome -eq "not_found") { $why = "no IGDB match" }
-    [void]$Report.LeftOut.Add(("{0}: {1} - {2}" -f $Section, [string]$Result.title, $why))
 }
 
 <#

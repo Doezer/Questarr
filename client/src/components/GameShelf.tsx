@@ -90,10 +90,15 @@ const ShelfRow = memo(function ShelfRow({
   initiallyVisible,
 }: ShelfRowProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const lastHeight = useRef(estimatedHeight);
+  const measuredHeight = useRef<number | null>(null);
   const [visible, setVisible] = useState(
     initiallyVisible || typeof IntersectionObserver === "undefined"
   );
+
+  useEffect(() => {
+    // A height measured under a previous width or shelf size is stale.
+    measuredHeight.current = null;
+  }, [estimatedHeight]);
 
   useEffect(() => {
     const node = ref.current;
@@ -101,7 +106,8 @@ const ShelfRow = memo(function ShelfRow({
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (!entry) return;
-        if (!entry.isIntersecting && node.offsetHeight > 0) lastHeight.current = node.offsetHeight;
+        if (!entry.isIntersecting && node.offsetHeight > 0)
+          measuredHeight.current = node.offsetHeight;
         setVisible(entry.isIntersecting);
       },
       { rootMargin: OFFSCREEN_MARGIN }
@@ -113,7 +119,7 @@ const ShelfRow = memo(function ShelfRow({
   return (
     <div
       ref={ref}
-      style={visible ? undefined : { height: lastHeight.current }}
+      style={visible ? undefined : { height: measuredHeight.current ?? estimatedHeight }}
       data-testid="shelf-row"
       data-mounted={visible}
     >

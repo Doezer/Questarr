@@ -113,9 +113,13 @@ export default function ManualViewer({ open, onOpenChange, title, url }: ManualV
         await throwIfResNotOk(res);
         const data = new Uint8Array(await res.arrayBuffer());
         const pdfjs = await loadPdfjs();
+        if (cancelled) return;
         task = pdfjs.getDocument({ data });
         const loaded = await task.promise;
-        if (cancelled) return;
+        if (cancelled) {
+          void task.destroy();
+          return;
+        }
         setPdf(loaded);
       } catch {
         if (!cancelled) setError(true);

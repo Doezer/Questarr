@@ -237,12 +237,28 @@ describe("routes", () => {
       .expect(502);
   });
 
+  it("forgets the library id when the URL changes", async () => {
+    await configure({ libraryId: "4" });
+    await request(app)
+      .post("/api/settings/gaseous")
+      .send({ url: "http://other.lan:5198", password: "new" })
+      .expect(200);
+    expect(store.get("gaseous.libraryId")).toBe("");
+    await configure({ libraryId: "4" });
+    await request(app)
+      .post("/api/settings/gaseous")
+      .send({ url: "http://gaseous.lan:5198" })
+      .expect(200);
+    expect(store.get("gaseous.libraryId")).toBe("4");
+  });
+
   it("refuses a manual scan while disabled and rejects odd URLs", async () => {
     await configure({ enabled: "false" });
     safeFetchMock.mockClear();
     await request(app).post("/api/settings/gaseous/scan").expect(409);
     expect(safeFetchMock).not.toHaveBeenCalled();
     await request(app).post("/api/settings/gaseous").send({ url: "http://g.lan/?x=1" }).expect(400);
+    await request(app).post("/api/settings/gaseous").send({ url: "http://" }).expect(400);
     await request(app).post("/api/settings/gaseous/test").send({ url: "" }).expect(400);
   });
 });

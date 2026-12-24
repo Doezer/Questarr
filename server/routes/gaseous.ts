@@ -31,7 +31,14 @@ export const gaseousRouter = createCredentialedSettingsRouter({
   settingsSchema,
   testSchema,
   read: readGaseousSettings,
-  write: writeGaseousSettings,
+  write: async (values) => {
+    // A library id belongs to one server: forget it when the URL changes.
+    if (typeof values.url === "string" && values.libraryId === undefined) {
+      const saved = await readGaseousSettings();
+      if (values.url !== saved.url) values = { ...values, libraryId: "" };
+    }
+    await writeGaseousSettings(values);
+  },
   test: async (credentials) => ({ libraries: await gaseousClient.listLibraries(credentials) }),
 });
 

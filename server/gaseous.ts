@@ -49,9 +49,18 @@ const MAX_SESSIONS = 20;
 const SESSION_TTL_MS = 10 * 60 * 1000;
 
 export async function readGaseousSettings(): Promise<GaseousSettings> {
-  const [enabled, url, username, password, libraryId, scanAfterImport] = await Promise.all(
-    Object.values(GASEOUS_CONFIG_KEYS).map((key) => storage.getSystemConfig(key))
-  );
+  // The keys are read one by one, so read until two passes agree: a save that lands in between
+  // must not pair the old URL with the new password.
+  const readAll = () =>
+    Promise.all(Object.values(GASEOUS_CONFIG_KEYS).map((key) => storage.getSystemConfig(key)));
+  let values = await readAll();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const again = await readAll();
+    const stable = again.every((value, index) => value === values[index]);
+    values = again;
+    if (stable) break;
+  }
+  const [enabled, url, username, password, libraryId, scanAfterImport] = values;
   let plainPassword: string | null = null;
   if (password) {
     try {

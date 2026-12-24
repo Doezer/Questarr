@@ -44,6 +44,9 @@ async function errorMessage(error: unknown): Promise<string> {
   }
 }
 
+const credentialKey = (values: Pick<GaseousSettingsView, "url" | "username" | "password">) =>
+  JSON.stringify([values.url, values.username, values.password]);
+
 export function GaseousSettings() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -51,7 +54,9 @@ export function GaseousSettings() {
     queryKey: ["/api/settings/gaseous"],
   });
   const [form, setForm] = useState<GaseousSettingsView>(EMPTY);
-  const [libraries, setLibraries] = useState<GaseousLibrary[] | null>(null);
+  const [tested, setTested] = useState<{ credentials: string; libraries: GaseousLibrary[] } | null>(
+    null
+  );
 
   const [initialized, setInitialized] = useState(false);
 
@@ -81,15 +86,18 @@ export function GaseousSettings() {
   const test = useMutation({
     // Test what is on screen without saving it.
     mutationFn: async () => {
+      const credentials = credentialKey(form);
       const res = await apiRequest("POST", "/api/settings/gaseous/test", {
         url: form.url,
         username: form.username,
         password: form.password,
       });
-      return (await res.json()) as { libraries: GaseousLibrary[] };
+      const body = (await res.json()) as { libraries: GaseousLibrary[] };
+      return { credentials, libraries: body.libraries };
     },
+    onMutate: () => setTested(null),
     onSuccess: (result) => {
-      setLibraries(result.libraries);
+      setTested(result);
       toast({
         title: "Gaseous reachable",
         description: `Signed in. Gaseous has ${result.libraries.length} librar${
@@ -125,6 +133,8 @@ export function GaseousSettings() {
     );
   }
 
+  // The library list only describes the server and account it was fetched for.
+  const libraries = tested && tested.credentials === credentialKey(form) ? tested.libraries : null;
   const insecure = /^http:\/\//i.test(form.url);
   const set = <K extends keyof GaseousSettingsView>(key: K, value: GaseousSettingsView[K]) =>
     setForm((current) => ({ ...current, [key]: value }));

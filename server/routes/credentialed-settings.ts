@@ -13,9 +13,20 @@ export const urlSchema = z
   .refine((value) => value === "" || /^https?:\/\//i.test(value), {
     message: "URL must start with http:// or https://",
   })
+  .refine((value) => value === "" || /^https?:\/\/[^/\s]/i.test(value), {
+    message: "URL must include a host",
+  })
   .refine((value) => value === "" || !/[?#]/.test(value), {
     message: "URL must not contain a query string or fragment",
   });
+
+/** Runs saves one at a time so the password check and the write act on the same settings. */
+let saveQueue: Promise<unknown> = Promise.resolve();
+function serialized<T>(task: () => Promise<T>): Promise<T> {
+  const run = saveQueue.then(task, task);
+  saveQueue = run.catch(() => undefined);
+  return run;
+}
 
 export interface Credentials {
   url: string;
@@ -79,25 +90,27 @@ export function createCredentialedSettingsRouter<
 
   router.post("/", async (req, res) => {
     try {
-      const { password, ...rest } = options.settingsSchema.parse(req.body);
-      const keepsPassword = password === undefined || password === REDACTED || password === "";
-      const url = rest.url !== undefined ? stripTrailingSlashes(rest.url) : undefined;
-      if (keepsPassword && (url !== undefined || rest.username !== undefined)) {
-        const saved = await read();
-        const urlChanged = url !== undefined && url !== saved.url;
-        const userChanged = rest.username !== undefined && rest.username !== saved.username;
-        if (saved.password && (urlChanged || userChanged)) {
-          return res
-            .status(400)
-            .json({ error: `Enter the ${name} password again for this URL or username` });
+      return await serialized(async () => {
+        const { password, ...rest } = options.settingsSchema.parse(req.body);
+        const keepsPassword = password === undefined || password === REDACTED || password === "";
+        const url = rest.url !== undefined ? stripTrailingSlashes(rest.url) : undefined;
+        if (keepsPassword && (url !== undefined || rest.username !== undefined)) {
+          const saved = await read();
+          const urlChanged = url !== undefined && url !== saved.url;
+          const userChanged = rest.username !== undefined && rest.username !== saved.username;
+          if (saved.password && (urlChanged || userChanged)) {
+            return res
+              .status(400)
+              .json({ error: `Enter the ${name} password again for this URL or username` });
+          }
         }
-      }
-      await write({
-        ...rest,
-        ...(url !== undefined ? { url } : {}),
-        ...(!keepsPassword ? { password } : {}),
+        await write({
+          ...rest,
+          ...(url !== undefined ? { url } : {}),
+          ...(!keepsPassword ? { password } : {}),
+        });
+        return res.json({ success: true });
       });
-      return res.json({ success: true });
     } catch (error) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.issues.map((i) => i.message).join(", ") });

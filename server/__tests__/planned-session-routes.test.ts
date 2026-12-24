@@ -64,6 +64,8 @@ describe("planned session routes", () => {
     expect(other.status).toBe(404);
     const bad = await create({ durationMinutes: 1 });
     expect(bad.status).toBe(400);
+    expect((await create({ startsAt: null })).status).toBe(400);
+    expect((await create({ startsAt: 0 })).status).toBe(400);
   });
 
   it("filters by range and keeps sessions per user", async () => {

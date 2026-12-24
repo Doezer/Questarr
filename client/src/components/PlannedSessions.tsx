@@ -193,8 +193,10 @@ export default function PlannedSessions({ games }: { games: Game[] }) {
       const link = document.createElement("a");
       link.href = objectUrl;
       link.download = session ? "questarr-session.ics" : "questarr-sessions.ics";
+      document.body.appendChild(link);
       link.click();
-      URL.revokeObjectURL(objectUrl);
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     } catch (error) {
       fail("Could not export the calendar file")(error as Error);
     }

@@ -1232,14 +1232,14 @@ export const updateTagSchema = insertTagSchema.partial();
 
 export const insertPlannedSessionSchema = z.object({
   gameId: z.string().uuid(),
-  startsAt: z.coerce.date(),
+  startsAt: z.string().datetime({ offset: true }).pipe(z.coerce.date()),
   durationMinutes: z.number().int().min(5).max(1440).default(120),
   invitees: z.array(z.string().trim().min(1).max(100)).max(20).default([]),
   notes: z.string().trim().max(2000).nullable().default(null),
 });
 
 export const updatePlannedSessionSchema = z.object({
-  startsAt: z.coerce.date().optional(),
+  startsAt: z.string().datetime({ offset: true }).pipe(z.coerce.date()).optional(),
   durationMinutes: z.number().int().min(5).max(1440).optional(),
   invitees: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
   notes: z.string().trim().max(2000).nullable().optional(),

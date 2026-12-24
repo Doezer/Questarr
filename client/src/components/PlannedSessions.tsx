@@ -95,6 +95,9 @@ interface Draft {
   // Instant of the session being edited, kept so an unchanged start field is submitted as-is
   // (a local datetime-local value is ambiguous during a DST fall-back hour).
   originalStartsAt: string | null;
+  // The local datetime-local string shown when editing opened; compared as-is on save so a time
+  // zone change while the dialog is open cannot shift an unchanged start.
+  originalLocalStartsAt: string | null;
 }
 
 function toLocalInput(date: Date): string {
@@ -113,6 +116,7 @@ function defaultDraft(): Draft {
     invitees: "",
     notes: "",
     originalStartsAt: null,
+    originalLocalStartsAt: null,
   };
 }
 
@@ -124,13 +128,14 @@ function draftFromSession(session: PlannedSessionDto): Draft {
     invitees: session.invitees.join(", "),
     notes: session.notes ?? "",
     originalStartsAt: session.startsAt,
+    originalLocalStartsAt: toLocalInput(new Date(session.startsAt)),
   };
 }
 
 function bodyFromDraft(draft: Draft) {
   return {
     startsAt:
-      draft.originalStartsAt && draft.startsAt === toLocalInput(new Date(draft.originalStartsAt))
+      draft.originalStartsAt && draft.startsAt === draft.originalLocalStartsAt
         ? draft.originalStartsAt
         : new Date(draft.startsAt).toISOString(),
     durationMinutes: Number(draft.durationMinutes),
@@ -250,7 +255,7 @@ export default function PlannedSessions({ games }: { games: Game[] }) {
             Plan when you play, and add it to your own calendar app.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {hasPast && (
             <Button variant="ghost" size="sm" onClick={() => setShowPast((v) => !v)}>
               {showPast ? "Hide past sessions" : "Show past sessions"}

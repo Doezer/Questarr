@@ -2,6 +2,7 @@ import { requestRommScanAfterImport } from "./romm.js";
 import { requestRetromScanAfterImport } from "./retrom.js";
 import { requestGaseousScanAfterImport } from "./gaseous.js";
 import { requestGameVaultSyncAfterImport, type ImportedGame } from "./gamevault.js";
+import { requestLanCommanderUploadAfterImport } from "./lancommander.js";
 
 /**
  * Library targets are the external managers (RomM, Retrom, Gaseous, GameVault, ...) that read the folder Questarr
@@ -13,6 +14,7 @@ const SCAN_NOTIFIERS: ReadonlyArray<(game?: ImportedGame) => void> = [
   requestRetromScanAfterImport,
   requestGaseousScanAfterImport,
   requestGameVaultSyncAfterImport,
+  requestLanCommanderUploadAfterImport,
 ];
 
 /**

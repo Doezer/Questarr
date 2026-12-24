@@ -41,11 +41,11 @@ export function RetromSettings() {
   // Fill the form from the first successful load only: a refetch after a save must not replace
   // what the user has typed since.
   useEffect(() => {
-    if (data && !initialized && !isFetching) {
+    if (data && !initialized && (!isFetching || isError)) {
       setForm({ ...EMPTY, ...data });
       setInitialized(true);
     }
-  }, [data, initialized, isFetching]);
+  }, [data, initialized, isFetching, isError]);
 
   const fail = (title: string) => async (error: unknown) =>
     toast({ title, description: await errorMessage(error), variant: "destructive" });

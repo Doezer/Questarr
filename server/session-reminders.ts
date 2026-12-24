@@ -5,7 +5,7 @@ import { appriseClient } from "./apprise.js";
 import { resolvePrefs } from "./notification-prefs.js";
 import type { Notification, PlannedSession } from "../shared/schema.js";
 
-const log = routesLogger.child({ module: "session-reminders" });
+const log = routesLogger;
 
 function formatLead(minutes: number): string {
   if (minutes < 60) return `${minutes} min`;

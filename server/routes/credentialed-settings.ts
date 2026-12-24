@@ -48,6 +48,8 @@ interface SavedSettings {
   url: string;
   username: string;
   password: string | null;
+  /** True when a password is stored, even one that cannot be decrypted at the moment. */
+  passwordStored?: boolean;
 }
 
 interface Candidate {
@@ -93,7 +95,10 @@ export function createCredentialedSettingsRouter<
   router.get("/", async (_req, res) => {
     try {
       const settings = await read();
-      res.json({ ...settings, password: settings.password ? REDACTED : "" });
+      res.json({
+        ...settings,
+        password: settings.password || settings.passwordStored ? REDACTED : "",
+      });
     } catch (error) {
       logger.error({ error }, `Failed to read ${name} settings`);
       res.status(500).json({ error: `Failed to read ${name} settings` });
@@ -110,7 +115,7 @@ export function createCredentialedSettingsRouter<
           const saved = await read();
           const urlChanged = url !== undefined && url !== saved.url;
           const userChanged = rest.username !== undefined && rest.username !== saved.username;
-          if (saved.password && (urlChanged || userChanged)) {
+          if ((saved.password || saved.passwordStored) && (urlChanged || userChanged)) {
             return res
               .status(400)
               .json({ error: `Enter the ${name} password again for this URL or username` });

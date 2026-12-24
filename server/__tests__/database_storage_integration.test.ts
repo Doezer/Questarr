@@ -435,6 +435,22 @@ describe("DatabaseStorage Integration", () => {
     });
   });
 
+  describe("getSystemConfigs", () => {
+    it("returns the values in the order asked, undefined for a missing key", async () => {
+      await storage.setSystemConfigBatch([
+        { key: "multi.a", value: "1" },
+        { key: "multi.b", value: "2" },
+        { key: "multi.c", value: "3" },
+      ]);
+      expect(await storage.getSystemConfigs(["multi.c", "multi.missing", "multi.a"])).toEqual([
+        "3",
+        undefined,
+        "1",
+      ]);
+      expect(await storage.getSystemConfigs([])).toEqual([]);
+    });
+  });
+
   describe("credential encryption at rest", () => {
     it("encrypts an indexer's apiKey in the DB but returns it decrypted", async () => {
       const added = await storage.addIndexer({

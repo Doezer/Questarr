@@ -31,6 +31,8 @@ export interface GaseousSettings {
   /** Email or username of a Gaseous administrator. */
   username: string;
   password: string | null;
+  /** A password is stored, even if it cannot be decrypted right now (wrong key). */
+  passwordStored: boolean;
   /** Library to scan; empty scans every library. */
   libraryId: string;
   scanAfterImport: boolean;
@@ -68,6 +70,7 @@ export async function readGaseousSettings(): Promise<GaseousSettings> {
     url: stripTrailingSlashes(url ?? ""),
     username: username ?? "",
     password: plainPassword,
+    passwordStored: Boolean(password),
     libraryId: libraryId ?? "",
     scanAfterImport: scanAfterImport !== "false",
   };

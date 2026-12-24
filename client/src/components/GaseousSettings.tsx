@@ -75,11 +75,16 @@ export function GaseousSettings() {
   const save = useMutation({
     mutationFn: async (values: GaseousSettingsView) => {
       const res = await apiRequest("POST", "/api/settings/gaseous", values);
-      // The server forgets the library id when the URL changed: take what it stored.
-      return ((await res.json()) as { libraryId?: string }).libraryId;
+      // The server forgets the library id and switches the integration off when the URL
+      // changed: take what it stored.
+      return (await res.json()) as { libraryId?: string; enabled?: boolean };
     },
-    onSuccess: (libraryId) => {
-      if (libraryId !== undefined) setForm((current) => ({ ...current, libraryId }));
+    onSuccess: ({ libraryId, enabled }) => {
+      setForm((current) => ({
+        ...current,
+        ...(libraryId !== undefined ? { libraryId } : {}),
+        ...(enabled !== undefined ? { enabled } : {}),
+      }));
       queryClient.invalidateQueries({ queryKey: ["/api/settings/gaseous"] });
       toast({ title: "Gaseous settings saved" });
     },
@@ -178,6 +183,7 @@ export function GaseousSettings() {
             <Label htmlFor="gaseous-url">Gaseous URL</Label>
             <Input
               id="gaseous-url"
+              disabled={save.isPending}
               placeholder="http://gaseous:5198"
               value={form.url}
               onChange={(e) => set("url", e.target.value)}
@@ -206,6 +212,7 @@ export function GaseousSettings() {
             <Label htmlFor="gaseous-library">Library id (optional)</Label>
             <Input
               id="gaseous-library"
+              disabled={save.isPending}
               inputMode="numeric"
               placeholder="All libraries"
               value={form.libraryId}

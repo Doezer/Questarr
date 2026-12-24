@@ -21,7 +21,10 @@ vi.mock("../storage.js", () => ({ storage: mockStorage }));
 vi.mock("../ssrf.js", () => ({ safeFetch: safeFetchMock }));
 vi.mock("../credential-crypto.js", () => ({
   encryptCredential: async (value: string) => `enc:${value}`,
-  decryptCredential: async (value: string) => value.replace(/^enc:/, ""),
+  decryptCredential: async (value: string) => {
+    if (value.startsWith("bad:")) throw new Error("wrong key");
+    return value.replace(/^enc:/, "");
+  },
 }));
 vi.mock("../middleware.js", () => ({
   sensitiveEndpointLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
@@ -282,7 +285,7 @@ describe("routes", () => {
       .post("/api/settings/gaseous")
       .send({ url: "http://other.lan:5198", password: "new", libraryId: "4" })
       .expect(200)
-      .expect((res) => expect(res.body).toEqual({ success: true, libraryId: "" }));
+      .expect((res) => expect(res.body).toEqual({ success: true, libraryId: "", enabled: false }));
     // The follow-up failure injections were never consumed, so nothing read after the write.
     mockStorage.getSystemConfig
       .mockReset()
@@ -309,6 +312,34 @@ describe("routes", () => {
       expect.arrayContaining(["gaseous.url", "gaseous.password"])
     );
     expect(mockStorage.getSystemConfig).not.toHaveBeenCalled();
+  });
+
+  it("switches the integration off when it moves to another server", async () => {
+    await configure({ enabled: true, libraryId: "4" });
+    await request(app)
+      .post("/api/settings/gaseous")
+      .send({ url: "http://other.lan:5198", password: "new", enabled: true })
+      .expect(200)
+      .expect((res) => expect(res.body).toMatchObject({ enabled: false, libraryId: "" }));
+    expect(store.get("gaseous.enabled")).toBe("false");
+  });
+
+  it("does not switch it off on first setup", async () => {
+    store.clear();
+    await request(app)
+      .post("/api/settings/gaseous")
+      .send({ url: "http://g.lan:5198", password: "pw", enabled: true })
+      .expect(200);
+    expect(store.get("gaseous.enabled")).toBe("true");
+  });
+
+  it("still asks for the password when the stored one cannot be decrypted", async () => {
+    await configure({});
+    store.set("gaseous.password", "bad:cipher");
+    await request(app)
+      .post("/api/settings/gaseous")
+      .send({ url: "http://other.lan:5198" })
+      .expect(400);
   });
 
   it("rejects a URL with a port but no host", async () => {

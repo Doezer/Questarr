@@ -33,16 +33,24 @@ export const gaseousRouter = createCredentialedSettingsRouter({
   read: readGaseousSettings,
   write: async (values) => {
     // A library id belongs to one server: forget it when the URL changes, unless the caller
-    // sends a different id than the one saved for the old server.
+    // sends a different id than the one saved for the old server. A blank id means "every
+    // library", so moving to another server also switches the integration off until the
+    // operator has confirmed the scope there.
+    let moved = false;
     if (typeof values.url === "string") {
       const saved = await readGaseousSettings();
       if (values.url !== saved.url && (values.libraryId ?? saved.libraryId) === saved.libraryId) {
         values = { ...values, libraryId: "" };
       }
+      moved = Boolean(saved.url) && values.url !== saved.url;
+      if (moved) values = { ...values, enabled: false };
     }
     await writeGaseousSettings(values);
-    // The id the form should show: the one just stored.
-    return typeof values.libraryId === "string" ? { libraryId: values.libraryId } : {};
+    // What the form should show: the values just stored.
+    return {
+      ...(typeof values.libraryId === "string" ? { libraryId: values.libraryId } : {}),
+      ...(moved ? { enabled: false } : {}),
+    };
   },
   test: async (credentials) => ({ libraries: await gaseousClient.listLibraries(credentials) }),
 });

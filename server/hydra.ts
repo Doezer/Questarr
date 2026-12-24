@@ -136,7 +136,7 @@ export function parseHydraCatalog(document: unknown): {
       link,
       pubDate: parseDate(item.uploadDate),
       ...(size === undefined ? {} : { size }),
-      guid: createHash("sha1").update(`${title}\n${link}`).digest("hex"),
+      guid: createHash("sha256").update(`${title}\n${link}`).digest("hex").slice(0, 40),
     });
   }
   return { name: typeof name === "string" ? name.trim().slice(0, 200) : undefined, entries };

@@ -848,7 +848,7 @@ integrationRouter.post(
       });
 
       logger.info(
-        { userId, received: incoming.length, ...counts, ...summarizeLeftOut(results) },
+        { ...summarizeLeftOut(results), userId, received: incoming.length, ...counts },
         "Library import received through the integration API"
       );
       await recordPlayniteSync(userId, "libraryImport", { received: incoming.length, ...counts });

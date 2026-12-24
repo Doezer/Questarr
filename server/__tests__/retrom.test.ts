@@ -150,6 +150,8 @@ describe("routes", () => {
     safeFetchMock.mockResolvedValueOnce(grpcResponse("0"));
     await request(app).post("/api/settings/retrom/test").send({ url: "http://a:5101" }).expect(200);
     expect(safeFetchMock.mock.calls[0][0]).toBe("http://a:5101/retrom.ServerService/GetServerInfo");
+    // A blank candidate is rejected rather than silently testing the saved URL.
+    await request(app).post("/api/settings/retrom/test").send({ url: "  " }).expect(400);
     safeFetchMock.mockRejectedValueOnce(new Error("refused"));
     await request(app).post("/api/settings/retrom/test").send({ url: "http://a:5101" }).expect(502);
   });

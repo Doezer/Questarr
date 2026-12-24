@@ -32,12 +32,20 @@ async function errorMessage(error: unknown): Promise<string> {
 export function RetromSettings() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { data, isLoading } = useQuery<RetromSettingsView>({ queryKey: ["/api/settings/retrom"] });
+  const { data, isLoading, isError, refetch } = useQuery<RetromSettingsView>({
+    queryKey: ["/api/settings/retrom"],
+  });
   const [form, setForm] = useState<RetromSettingsView>(EMPTY);
+  const [initialized, setInitialized] = useState(false);
 
+  // Fill the form from the first successful load only: a refetch after a save must not replace
+  // what the user has typed since.
   useEffect(() => {
-    if (data) setForm({ ...EMPTY, ...data });
-  }, [data]);
+    if (data && !initialized) {
+      setForm({ ...EMPTY, ...data });
+      setInitialized(true);
+    }
+  }, [data, initialized]);
 
   const fail = (title: string) => async (error: unknown) =>
     toast({ title, description: await errorMessage(error), variant: "destructive" });
@@ -72,6 +80,21 @@ export function RetromSettings() {
   });
 
   if (isLoading) return null;
+  if (isError && !initialized) {
+    // Saving the empty fallback form would wipe the stored settings.
+    return (
+      <Card>
+        <CardContent className="pt-6 space-y-3">
+          <p className="text-sm text-destructive" role="alert">
+            Could not load the Retrom settings.
+          </p>
+          <Button variant="outline" onClick={() => refetch()}>
+            Retry
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
 
   const set = <K extends keyof RetromSettingsView>(key: K, value: RetromSettingsView[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
@@ -128,7 +151,7 @@ export function RetromSettings() {
         />
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={() => save.mutate(form)} disabled={save.isPending}>
+          <Button onClick={() => save.mutate(form)} disabled={save.isPending || !initialized}>
             {save.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
             Save Retrom settings
           </Button>

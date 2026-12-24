@@ -61,9 +61,13 @@ retromRouter.post("/test", sensitiveEndpointLimiter, async (req, res) => {
       .object({ url: urlSchema.optional() })
       .strict()
       .parse(req.body ?? {});
+    if (candidate.url === "") {
+      return res.status(400).json({ error: "URL must not be blank" });
+    }
     const url =
-      (candidate.url ? stripTrailingSlashes(candidate.url.trim()) : "") ||
-      (await readRetromSettings()).url;
+      candidate.url !== undefined
+        ? stripTrailingSlashes(candidate.url)
+        : (await readRetromSettings()).url;
     await retromClient.testConnection({ url });
     return res.json({ success: true });
   } catch (error) {

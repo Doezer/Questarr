@@ -36,7 +36,11 @@ With several debrid downloaders enabled, each link goes to the first one (by dow
 
 ## Usenet (NZB)
 
-A TorBox downloader also takes NZBs, so a usenet release picked from search or a game's download dialog can go to TorBox as well as to SABnzbd or NZBGet. Questarr downloads the NZB itself and uploads it, so TorBox never sees your indexer URL or API key. The release's archive password is passed along. Usenet downloads are tracked as `nzb<id>` and then follow the same flow as torrents: TorBox fetches them, the files are copied to the staging path (or exposed as a link in link-only mode), and the normal import takes over. This needs a TorBox plan with usenet access; if your plan has none, torrents keep working and usenet adds fail with TorBox's own message.
+A TorBox downloader also takes NZBs, so a usenet release picked from search or a game's download dialog can go to TorBox as well as to SABnzbd or NZBGet. Questarr downloads the NZB itself (it must be a valid NZB, at most 25 MB) and uploads it, so TorBox never sees your indexer URL or API key. The "Cached torrents only" option also applies to NZBs: an uncached NZB is refused while it is on.
+
+Usenet downloads are tracked as `nzb<id>`. With **Fetch files to this server** on, the finished files are copied to the staging path and imported like a torrent. In link-only mode they stay on TorBox and are exposed as a download link, with no import. An archive password is only passed along when the request carries one: the search dialog lets you enter one, the game download dialog does not send one.
+
+This needs a TorBox plan with usenet access. Without it, torrents keep working and usenet adds fail with TorBox's own message.
 
 ## Good to know
 

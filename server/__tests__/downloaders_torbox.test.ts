@@ -411,7 +411,7 @@ describe("TorBoxClient", () => {
 
     it("uploads an NZB it fetched itself and prefixes the id", async () => {
       safeFetchMock
-        .mockResolvedValueOnce(new Response("<nzb/>", { status: 200 }))
+        .mockResolvedValueOnce(new Response('<?xml version="1.0"?><nzb></nzb>', { status: 200 }))
         .mockResolvedValueOnce(reply({ usenetdownload_id: 5 }));
       const result = await new TorBoxClient(createDownloader()).addDownload({
         url: NZB_URL,
@@ -431,7 +431,7 @@ describe("TorBoxClient", () => {
 
     it("reports a queued NZB as not started and a failed fetch", async () => {
       safeFetchMock
-        .mockResolvedValueOnce(new Response("<nzb/>", { status: 200 }))
+        .mockResolvedValueOnce(new Response('<?xml version="1.0"?><nzb></nzb>', { status: 200 }))
         .mockResolvedValueOnce(reply({ queued_id: 9 }));
       const queued = await new TorBoxClient(createDownloader()).addDownload({
         url: NZB_URL,
@@ -447,6 +447,28 @@ describe("TorBoxClient", () => {
         downloadType: "usenet",
       });
       expect(missing.success).toBe(false);
+    });
+
+    it("refuses a response that is not an NZB", async () => {
+      safeFetchMock.mockResolvedValueOnce(new Response("<html>login</html>", { status: 200 }));
+      const result = await new TorBoxClient(createDownloader()).addDownload({
+        url: NZB_URL,
+        title: "Game",
+        downloadType: "usenet",
+      });
+      expect(result.success).toBe(false);
+      expect(safeFetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps torrents listed when the usenet list fails and no usenet is tracked", async () => {
+      getDownloadingMock.mockResolvedValue([{ downloaderId: "tb-1", downloadHash: "7" }]);
+      safeFetchMock
+        .mockResolvedValueOnce(reply([torrent()]))
+        .mockResolvedValueOnce(new Response("boom", { status: 500 }));
+      const all = await new TorBoxClient(createDownloader()).getAllDownloads({
+        throwOnError: true,
+      });
+      expect(all.map((d) => d.id)).toEqual(["7"]);
     });
 
     it("reads status from the usenet list", async () => {
@@ -480,7 +502,7 @@ describe("TorBoxClient", () => {
       ).rejects.toThrow();
 
       safeFetchMock
-        .mockResolvedValueOnce(new Response("<nzb/>", { status: 200 }))
+        .mockResolvedValueOnce(new Response('<?xml version="1.0"?><nzb></nzb>', { status: 200 }))
         .mockResolvedValueOnce(reply({ usenetdownload_id: null }));
       const result = await new TorBoxClient(createDownloader()).addDownload({
         url: NZB_URL,

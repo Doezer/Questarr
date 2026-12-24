@@ -58,6 +58,8 @@ const REQUEST_SPACING_MS = IS_TEST ? 0 : 250;
 const RATE_LIMIT_BACKOFF_MS = IS_TEST ? 1 : 2_000;
 const MAX_RATE_LIMIT_RETRIES = 3;
 const LIST_PAGE_SIZE = 1000;
+/** NZB files are small text; anything bigger than this is not one. */
+const NZB_MAX_BYTES = 25 * 1024 * 1024;
 const DDL_POLL_MS = IS_TEST ? 1 : 5_000;
 const HOSTERS_TTL_MS = 60 * 60 * 1000;
 /** Staging folders are TorBox's integer torrent ids, or "ddl" + 32 hex for a link job. */
@@ -655,7 +657,14 @@ export class TorBoxClient implements DownloaderClient {
     if (!response.ok) {
       return { success: false, message: `Failed to fetch NZB: HTTP ${response.status}` };
     }
+    const declared = Number(response.headers.get("content-length") ?? 0);
+    if (declared > NZB_MAX_BYTES) return { success: false, message: "The NZB is too large" };
     const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length > NZB_MAX_BYTES) return { success: false, message: "The NZB is too large" };
+    // Only something that looks like an NZB is sent on to TorBox.
+    if (!bytes.subarray(0, 4096).toString("utf8").includes("<nzb")) {
+      return { success: false, message: "The indexer did not return a valid NZB file" };
+    }
     const fields: Record<string, string> = { as_queued: "false" };
     if (request.title) fields.name = request.title;
     if (request.password) fields.password = request.password;
@@ -798,8 +807,8 @@ export class TorBoxClient implements DownloaderClient {
 
   async getAllDownloads(options?: { throwOnError?: boolean }): Promise<DownloadStatus[]> {
     try {
-      const torrents = [...(await this.listTorrents()), ...(await this.listUsenet())];
       const tracked = await this.trackedTorrentIds();
+      const torrents = [...(await this.listTorrents()), ...(await this.listUsenetSafely(tracked))];
       const { storage } = await import("../storage.js");
       const ddlJobs = await storage.getDdlJobsByDownloader(this.downloader.id);
       return [
@@ -811,6 +820,20 @@ export class TorBoxClient implements DownloaderClient {
     } catch (error) {
       if (options?.throwOnError) throw error;
       downloadersLogger.warn({ error }, "TorBox download list failed");
+      return [];
+    }
+  }
+
+  /**
+   * The usenet list for the merged view. A failing usenet endpoint must not hide healthy torrents,
+   * unless Questarr tracks usenet downloads here: then the list is incomplete and the error is kept.
+   */
+  private async listUsenetSafely(tracked: Set<string>): Promise<TorBoxTorrent[]> {
+    try {
+      return await this.listUsenet();
+    } catch (error) {
+      if ([...tracked].some((id) => isTorBoxUsenetId(id))) throw error;
+      downloadersLogger.warn({ error }, "TorBox usenet list failed");
       return [];
     }
   }
@@ -831,7 +854,7 @@ export class TorBoxClient implements DownloaderClient {
         },
       });
       if (!reply.body?.success) {
-        if (reply.status === 403 || reply.status === 404) return [];
+        if (reply.status === 403) return [];
         throw new Error(this.describeFailure(reply));
       }
       const batch = reply.body.data;

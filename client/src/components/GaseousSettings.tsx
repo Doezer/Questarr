@@ -59,6 +59,8 @@ export function GaseousSettings() {
   );
 
   const [initialized, setInitialized] = useState(false);
+  // Set after a failed save until the stored library id and enabled state are back in the form.
+  const [needsResync, setNeedsResync] = useState(false);
 
   // Fill the form from the first settled load only: a refetch after a save must not replace what
   // the user has typed since.
@@ -89,12 +91,27 @@ export function GaseousSettings() {
       toast({ title: "Gaseous settings saved" });
     },
     onError: async (error) => {
-      // A failed save may still have changed what is stored: refresh the cache so the
-      // buttons follow the stored state. The form keeps the user's edits.
-      queryClient.invalidateQueries({ queryKey: ["/api/settings/gaseous"] });
+      // A failed save may still have committed (the answer can be lost). Take the stored library
+      // id and enabled state back into the form, keep what the user typed, and block saving until
+      // that worked: a retry from stale values could undo the server-move safeguard.
+      setNeedsResync(true);
       await fail("Could not save Gaseous settings")(error);
+      await resync();
     },
   });
+
+  const resync = async () => {
+    const result = await refetch();
+    if (result.data) {
+      const stored = result.data;
+      setForm((current) => ({
+        ...current,
+        libraryId: stored.libraryId,
+        enabled: stored.enabled,
+      }));
+      setNeedsResync(false);
+    }
+  };
 
   const test = useMutation({
     // Test what is on screen without saving it.
@@ -247,10 +264,18 @@ export function GaseousSettings() {
         />
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={() => save.mutate(form)} disabled={save.isPending || !initialized}>
+          <Button
+            onClick={() => save.mutate(form)}
+            disabled={save.isPending || !initialized || needsResync}
+          >
             {save.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
             Save Gaseous settings
           </Button>
+          {needsResync && (
+            <Button variant="outline" onClick={() => void resync()} disabled={isFetching}>
+              Reload stored settings
+            </Button>
+          )}
           <Button
             variant="outline"
             onClick={() => test.mutate()}

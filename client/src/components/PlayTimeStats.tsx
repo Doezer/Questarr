@@ -7,6 +7,7 @@ import { apiFetch, apiRequest, throwIfResNotOk } from "@/lib/queryClient";
 import { useViewerZone } from "@/hooks/use-viewer-zone";
 import { useToast } from "@/hooks/use-toast";
 import { localDay, PLAY_RANGE_LABELS, presetBounds, type PlayRangePreset } from "@/lib/play-range";
+import PlayTimeBurnUp from "@/components/PlayTimeBurnUp";
 import { PlayTimeHeatmap, PlaySessionLengths } from "@/components/PlayTimeInsights";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -422,6 +423,8 @@ export default function PlayTimeStats() {
               </CardContent>
             </Card>
           </div>
+
+          <PlayTimeBurnUp burnUp={data.burnUp} />
 
           <div className="grid gap-4 lg:grid-cols-7">
             <div className="min-w-0 lg:col-span-4">

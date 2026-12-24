@@ -143,7 +143,7 @@ async function markAttempted(
       if (ids.some((id) => asked.has(id))) attempts.set(gameId, now);
     }
     // Only games still matched are kept, so the record cannot outgrow the library.
-    for (const gameId of [...attempts.keys()]) if (!candidates.has(gameId)) attempts.delete(gameId);
+    for (const gameId of attempts.keys()) if (!candidates.has(gameId)) attempts.delete(gameId);
     await storage.setSystemConfig(
       attemptsKey(userId),
       JSON.stringify(Object.fromEntries(attempts))

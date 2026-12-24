@@ -251,8 +251,12 @@ export async function openTrack(
     // The descriptor must still be the file the checks above looked at.
     const onDisk = await fs.lstat(filePath).catch(() => null);
     // Linux says which file a descriptor holds. That is the only check a parent folder swapped for
-    // a link just before the open cannot pass; other systems have the checks above and below.
-    const opened = await fs.promises.readlink(`/proc/self/fd/${handle.fd}`).catch(() => null);
+    // a link just before the open cannot pass, so there a failed lookup refuses the file (undefined
+    // matches nothing). Other systems (null) have only the checks above and below.
+    const opened =
+      process.platform === "linux"
+        ? await fs.promises.readlink(`/proc/self/fd/${handle.fd}`).catch(() => undefined)
+        : null;
     same =
       stat.isFile() &&
       !!onDisk?.isFile() &&

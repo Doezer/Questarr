@@ -117,6 +117,19 @@ describe.each(activeTestDialects())("soundtrack tags on %s", (dialect) => {
     }
   });
 
+  it.runIf(process.platform === "linux")(
+    "refuses a file when Linux cannot say which file was opened",
+    async () => {
+      await fs.writeFile(path.join(dir, "a.mp3"), taggedMp3({ TIT2: "Inside" }));
+      const spy = vi.spyOn(fs, "readlink").mockRejectedValueOnce(new Error("no /proc"));
+      const { openTrack } = await import("../soundtrack.js");
+
+      expect(await openTrack(path.join(dir, "a.mp3"), dir)).toBeNull();
+      expect(spy).toHaveBeenCalled();
+      spy.mockRestore();
+    }
+  );
+
   // Only Linux can say which file a descriptor holds.
   it.runIf(process.platform === "linux")(
     "refuses a file opened through a folder swapped just before the open",

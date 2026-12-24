@@ -221,6 +221,11 @@ describe("routes", () => {
       .post("/api/settings/lancommander/test")
       .send({ url: "http://evil.lan" })
       .expect(400);
+    await request(app).post("/api/settings/lancommander").send({ username: "other" }).expect(400);
+    await request(app)
+      .post("/api/settings/lancommander/test")
+      .send({ username: "other" })
+      .expect(400);
     await request(app).post("/api/settings/lancommander/test").send({ url: "" }).expect(400);
     await request(app).post("/api/settings/lancommander").send({ extra: 1 }).expect(400);
   });

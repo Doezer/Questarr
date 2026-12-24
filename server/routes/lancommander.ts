@@ -61,13 +61,15 @@ lanCommanderRouter.post("/", async (req, res) => {
   try {
     const { password, ...rest } = settingsSchema.parse(req.body);
     const keepsPassword = password === undefined || password === REDACTED || password === "";
-    if (keepsPassword && rest.url !== undefined) {
-      // The saved password is only ever sent to the saved URL.
+    if (keepsPassword && (rest.url !== undefined || rest.username !== undefined)) {
+      // The saved password is only ever sent to the saved URL and username.
       const saved = await readLanCommanderSettings();
-      if (saved.password && stripTrailingSlashes(rest.url) !== saved.url) {
+      const urlChanged = rest.url !== undefined && stripTrailingSlashes(rest.url) !== saved.url;
+      const userChanged = rest.username !== undefined && rest.username !== saved.username;
+      if (saved.password && (urlChanged || userChanged)) {
         return res
           .status(400)
-          .json({ error: "Enter the LANCommander password again for this URL" });
+          .json({ error: "Enter the LANCommander password again for this URL or username" });
       }
     }
     await writeLanCommanderSettings({
@@ -95,13 +97,16 @@ lanCommanderRouter.post("/test", sensitiveEndpointLimiter, async (req, res) => {
       candidate.password === undefined ||
       candidate.password === REDACTED ||
       candidate.password === "";
-    // The saved password is only ever sent to the saved URL.
-    if (reuseSaved && url !== saved.url) {
-      return res.status(400).json({ error: "Enter the LANCommander password again for this URL" });
+    const account = candidate.username ?? saved.username;
+    // The saved password is only ever sent to the saved URL and username.
+    if (reuseSaved && (url !== saved.url || account !== saved.username)) {
+      return res
+        .status(400)
+        .json({ error: "Enter the LANCommander password again for this URL or username" });
     }
     const { games } = await lanCommanderClient.testConnection({
       url,
-      username: candidate.username ?? saved.username,
+      username: account,
       password: reuseSaved ? saved.password : (candidate.password ?? null),
     });
     return res.json({ success: true, games });

@@ -7,6 +7,8 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - **Hydra catalogs as a search source**: add an indexer with the new **Hydra catalog** protocol and the HTTPS address of a Hydra-format JSON file, and its magnet links show up in search next to your Torznab and Newznab results. Questarr ships no catalog; the file is cached for an hour and searched locally. (Questarr-mgmt#41, #336)
+- **Retrom integration**: a Retrom card under Settings → Import. After an import, Questarr asks Retrom to update its library. With the default naming pattern, imports already use the one-folder-per-platform layout Retrom reads, so you add your Questarr library folder to Retrom (a pattern must begin with `{Platform}/`). Shared "library target" notifier so Gaseous, GameVault and LANCommander can follow. (mgmt #23)
+- **Playnite extension package**: every stable release now attaches a ready-to-install `Questarr_Integration_<version>.pext` (open it in Playnite instead of copying a folder) and an installer manifest.
 - **Your year in gaming (Questarr Wrapped)**: a swipeable yearly recap at `/wrapped` (play time, top games, genres, streaks, library and achievements) with a player type and per-card "Save as image". Linked from the Statistics page. It opens full-screen like a story with game covers as backgrounds, and has an optional background music button (off by default). The music is AI-generated and labelled as such.
 - **Hardlink only**: a new option under Settings → Import (Hardlink mode) that makes a file that cannot be hardlinked fail the import, instead of being copied. The links the attempt made are removed and the source stays in place, so you can fix your mounts and retry. (#1564)
 

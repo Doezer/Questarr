@@ -86,6 +86,23 @@ export interface PlayHeatmap {
   perHour: number[];
 }
 
+export type BurnUpBucketSize = "day" | "week" | "month";
+
+export interface PlayBurnUpPoint {
+  /** Local calendar date the bucket starts on, `YYYY-MM-DD` (weeks start on Monday). */
+  start: string;
+  /** Minutes played in the bucket (only the part inside the range for the first and last one). */
+  minutes: number;
+  /** Minutes played from the start of the range up to the end of this bucket. */
+  cumulativeMinutes: number;
+}
+
+export interface PlayBurnUp {
+  bucket: BurnUpBucketSize;
+  /** Oldest first, one point per bucket including empty ones. Empty when nothing was played. */
+  points: PlayBurnUpPoint[];
+}
+
 export interface PlayTimeStats {
   /** The local days the range-aware figures cover (`null` = unbounded). */
   range: { from: string | null; to: string | null };
@@ -106,6 +123,8 @@ export interface PlayTimeStats {
   perMonth: PlayTimeBucket[];
   sessionStats: PlaySessionDurationStats;
   heatmap: PlayHeatmap;
+  /** Cumulative play time over the selected range. Hours imported without a date are left out. */
+  burnUp: PlayBurnUp;
 }
 
 /** Longest window the heatmap draws, in weeks. */
@@ -132,6 +151,9 @@ export const WEEKS_SHOWN = 12;
 export const MONTHS_SHOWN = 12;
 const TOP_GAMES = 10;
 const TOP_TAGS = 6;
+/** Ranges up to this many days are drawn per day, up to a year per week, longer ones per month. */
+const BURN_UP_DAILY_MAX_DAYS = 31;
+const BURN_UP_WEEKLY_MAX_DAYS = 366;
 
 /** Whole minutes between two instants (never negative). */
 export function sessionMinutes(startedAt: Date, endedAt: Date): number {
@@ -411,6 +433,58 @@ function heatmapDays(
   return days;
 }
 
+/** Imported totals have no real date, so they would show up as a false jump on one day. */
+function isUndatedImport(source: string | null | undefined): boolean {
+  return source === "steam_import" || source === "playnite_import";
+}
+
+/**
+ * Cumulative minutes over the range, bucketed by day, week or month depending on its length.
+ * An open start means "from the first dated session", an open end means "until today".
+ */
+function buildBurnUp(
+  dayMinutes: ReadonlyMap<number, number>,
+  today: number,
+  fromDay: number | null,
+  toDay: number | null
+): PlayBurnUp {
+  const first = dayMinutes.size > 0 ? Math.min(...dayMinutes.keys()) : null;
+  const start = fromDay ?? first;
+  const end = Math.min(toDay ?? today, today);
+  if (start === null || start > end) return { bucket: "day", points: [] };
+
+  const span = end - start + 1;
+  let bucket: BurnUpBucketSize = "month";
+  if (span <= BURN_UP_DAILY_MAX_DAYS) bucket = "day";
+  else if (span <= BURN_UP_WEEKLY_MAX_DAYS) bucket = "week";
+
+  const startOf = (day: number) => {
+    if (bucket === "week") return weekStartOfDay(day);
+    return bucket === "month" ? monthStartOfDay(day) : day;
+  };
+  const totals = new Map<number, number>();
+  for (const [day, minutes] of dayMinutes) {
+    if (day < start || day > end) continue;
+    totals.set(startOf(day), (totals.get(startOf(day)) ?? 0) + minutes);
+  }
+  const points: PlayBurnUpPoint[] = [];
+  let cumulative = 0;
+  let cursor = startOf(start);
+  const last = startOf(end);
+  while (cursor <= last) {
+    const minutes = totals.get(cursor) ?? 0;
+    cumulative += minutes;
+    points.push({ start: dayToDateString(cursor), minutes, cumulativeMinutes: cumulative });
+    if (bucket === "day") cursor += 1;
+    else if (bucket === "week") cursor += 7;
+    else {
+      const date = new Date(cursor * DAY_MS);
+      cursor = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1) / DAY_MS;
+    }
+  }
+  return { bucket, points };
+}
+
 function describeLongest(
   longest: { gameId: string; minutes: number } | null,
   gameById: ReadonlyMap<string, PlayGameInput>
@@ -433,6 +507,8 @@ interface PlayAccumulator {
   monthMinutes: Map<number, number>;
   activeDays: Set<number>;
   dayMinutes: Map<number, number>;
+  /** Dated minutes per local day, estimates from Steam syncs included, imported totals not. */
+  burnDayMinutes: Map<number, number>;
   perWeekday: number[];
   perHour: number[];
   realDurations: number[];
@@ -451,6 +527,7 @@ function newAccumulator(): PlayAccumulator {
     monthMinutes: new Map(),
     activeDays: new Set(),
     dayMinutes: new Map(),
+    burnDayMinutes: new Map(),
     perWeekday: new Array<number>(7).fill(0),
     perHour: new Array<number>(24).fill(0),
     realDurations: [],
@@ -498,6 +575,9 @@ function recordSession(
   acc.totalMinutes += minutes;
   rangeEntry.minutes += minutes;
   if (!estimated) acc.longest = longerSession(acc.longest, session.gameId, minutes);
+  if (!isUndatedImport(session.source)) {
+    acc.burnDayMinutes.set(day, (acc.burnDayMinutes.get(day) ?? 0) + minutes);
+  }
   const game = gameById.get(session.gameId);
   addTagMinutes(acc.perGenre, game?.genres, minutes);
   addTagMinutes(acc.perPlatform, game?.platforms, minutes);
@@ -574,6 +654,7 @@ export function computePlayStats(
     perMonth,
     sessionStats,
     heatmap: { days: heatDays, perWeekday, perHour },
+    burnUp: buildBurnUp(acc.burnDayMinutes, dayNumber(localNow), fromDay, toDay),
   };
 }
 

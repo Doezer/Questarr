@@ -18,12 +18,21 @@ import { cn } from "@/lib/utils";
 import { Link } from "wouter";
 import { apiRequest } from "@/lib/queryClient";
 import GameDownloadDialog from "@/components/GameDownloadDialog";
+import PlannedSessions, {
+  SessionChip,
+  groupSessionsByDate,
+  usePlannedSessions,
+  type PlannedSessionDto,
+} from "@/components/PlannedSessions";
 
 type ViewMode = "year" | "month" | "week";
 
 interface GamesByDate {
   [date: string]: Game[];
 }
+
+type SessionsByDate = Record<string, PlannedSessionDto[]>;
+type TitleById = Map<string, string>;
 
 export function formatDate(date: Date): string {
   const y = date.getFullYear();
@@ -117,8 +126,11 @@ export default function CalendarPage() {
 
   const { data: games = [], isLoading } = useQuery<Game[]>({
     queryKey: ["/api/games"],
-    enabled: !!config?.igdb.configured,
   });
+
+  const plannedSessions = usePlannedSessions();
+  const sessionsByDate = useMemo(() => groupSessionsByDate(plannedSessions), [plannedSessions]);
+  const titleById = useMemo(() => new Map(games.map((g) => [g.id, g.title])), [games]);
 
   // Games with year-only release dates use YYYY-12-31 as a placeholder
   const isYearOnlyDate = (releaseDate: string) => releaseDate.endsWith("-12-31");
@@ -193,18 +205,22 @@ export default function CalendarPage() {
 
   if (config && !config.igdb.configured) {
     return (
-      <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-4">
-        <div className="bg-muted p-4 rounded-full">
-          <AlertCircle className="h-12 w-12 text-muted-foreground" />
+      <div className="h-full overflow-auto p-4 md:p-6">
+        <div className="flex flex-col items-center justify-center p-8 text-center space-y-4">
+          <div className="bg-muted p-4 rounded-full">
+            <AlertCircle className="h-12 w-12 text-muted-foreground" />
+          </div>
+          <h2 className="text-2xl font-bold">IGDB Configuration Required</h2>
+          <p className="text-muted-foreground max-w-md">
+            To track game release dates and view the calendar, you need to configure your IGDB
+            credentials in the settings.
+          </p>
+          <Link href="/settings">
+            <Button>Go to Settings</Button>
+          </Link>
         </div>
-        <h2 className="text-2xl font-bold">IGDB Configuration Required</h2>
-        <p className="text-muted-foreground max-w-md">
-          To track game release dates and view the calendar, you need to configure your IGDB
-          credentials in the settings.
-        </p>
-        <Link href="/settings">
-          <Button>Go to Settings</Button>
-        </Link>
+        {/* Planning sessions only needs the library, not IGDB */}
+        <PlannedSessions games={games} />
       </div>
     );
   }
@@ -255,18 +271,20 @@ export default function CalendarPage() {
 
       {isLoading ? (
         <div className="text-center py-12 text-muted-foreground">Loading calendar...</div>
-      ) : wantedGames.length === 0 && undatedGames.length === 0 ? (
+      ) : wantedGames.length === 0 && undatedGames.length === 0 && plannedSessions.length === 0 ? (
         <div className="text-center py-12 text-muted-foreground">
           No games in your wishlist. Add games to track their release dates.
         </div>
       ) : (
         <div className="space-y-6">
-          {wantedGames.length > 0 && (
+          {(wantedGames.length > 0 || plannedSessions.length > 0) && (
             <>
               {viewMode === "year" && (
                 <YearView
                   currentDate={currentDate}
                   gamesByDate={gamesByDate}
+                  sessionsByDate={sessionsByDate}
+                  titleById={titleById}
                   onGameClick={handleGameClick}
                   today={today}
                 />
@@ -275,6 +293,8 @@ export default function CalendarPage() {
                 <MonthView
                   currentDate={currentDate}
                   gamesByDate={gamesByDate}
+                  sessionsByDate={sessionsByDate}
+                  titleById={titleById}
                   onGameClick={handleGameClick}
                   today={today}
                 />
@@ -283,6 +303,8 @@ export default function CalendarPage() {
                 <WeekView
                   currentDate={currentDate}
                   gamesByDate={gamesByDate}
+                  sessionsByDate={sessionsByDate}
+                  titleById={titleById}
                   onGameClick={handleGameClick}
                   today={today}
                 />
@@ -299,6 +321,8 @@ export default function CalendarPage() {
         </div>
       )}
 
+      <PlannedSessions games={games} />
+
       <GameDownloadDialog
         game={selectedGame}
         open={downloadDialogOpen}
@@ -311,11 +335,15 @@ export default function CalendarPage() {
 function YearView({
   currentDate,
   gamesByDate,
+  sessionsByDate,
+  titleById,
   onGameClick,
   today,
 }: {
   currentDate: Date;
   gamesByDate: GamesByDate;
+  sessionsByDate: SessionsByDate;
+  titleById: TitleById;
   onGameClick: (game: Game) => void;
   today: Date;
 }) {
@@ -326,6 +354,10 @@ function YearView({
 
   // Pre-calculate entries once outside the render loop
   const allGamesEntries = useMemo(() => Object.entries(gamesByDate), [gamesByDate]);
+  const allSessionEntries = useMemo(
+    () => Object.entries(sessionsByDate).sort(([a], [b]) => a.localeCompare(b)),
+    [sessionsByDate]
+  );
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -342,6 +374,8 @@ function YearView({
             gameCount += entry[1].length;
           }
         }
+
+        const sessionsInMonth = allSessionEntries.filter(([date]) => date.startsWith(monthPrefix));
 
         const isPastMonth = monthPrefix < currentMonthPrefix;
 
@@ -362,29 +396,50 @@ function YearView({
               )}
             </div>
             <div className="space-y-2">
-              {gamesInMonth.length > 0 ? (
-                gamesInMonth.map(([date, games]) => (
-                  <div key={date} className="text-sm">
-                    <div className="text-muted-foreground mb-1">
-                      {new Date(date).toLocaleDateString(undefined, {
-                        month: "short",
-                        day: "numeric",
-                        timeZone: "UTC",
-                      })}
-                    </div>
-                    {games.map((game) => (
-                      <GameBadge
-                        key={game.id}
-                        game={game}
-                        muted={!isPastMonth && toLocalDateKey(date) < todayKey}
-                        onClick={() => onGameClick(game)}
+              {sessionsInMonth.map(([date, sessions]) => (
+                <div key={`session-${date}`} className="text-sm">
+                  <div className="text-muted-foreground mb-1">
+                    {new Date(date).toLocaleDateString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                      timeZone: "UTC",
+                    })}
+                  </div>
+                  <div className="space-y-1">
+                    {sessions.map((session) => (
+                      <SessionChip
+                        key={session.id}
+                        session={session}
+                        title={titleById.get(session.gameId)}
+                        muted={!isPastMonth && date < todayKey}
                       />
                     ))}
                   </div>
-                ))
-              ) : (
-                <p className="text-xs text-muted-foreground">No releases</p>
-              )}
+                </div>
+              ))}
+              {gamesInMonth.length > 0
+                ? gamesInMonth.map(([date, games]) => (
+                    <div key={date} className="text-sm">
+                      <div className="text-muted-foreground mb-1">
+                        {new Date(date).toLocaleDateString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                          timeZone: "UTC",
+                        })}
+                      </div>
+                      {games.map((game) => (
+                        <GameBadge
+                          key={game.id}
+                          game={game}
+                          muted={!isPastMonth && toLocalDateKey(date) < todayKey}
+                          onClick={() => onGameClick(game)}
+                        />
+                      ))}
+                    </div>
+                  ))
+                : sessionsInMonth.length === 0 && (
+                    <p className="text-xs text-muted-foreground">No releases</p>
+                  )}
             </div>
           </div>
         );
@@ -396,11 +451,15 @@ function YearView({
 function MonthView({
   currentDate,
   gamesByDate,
+  sessionsByDate,
+  titleById,
   onGameClick,
   today,
 }: {
   currentDate: Date;
   gamesByDate: GamesByDate;
+  sessionsByDate: SessionsByDate;
+  titleById: TitleById;
   onGameClick: (game: Game) => void;
   today: Date;
 }) {
@@ -411,8 +470,8 @@ function MonthView({
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
   const todayKey = formatDate(today);
 
-  const handleCellClick = (dateKey: string, gamesOnDay: Game[]) => {
-    if (gamesOnDay.length === 0) {
+  const handleCellClick = (dateKey: string, itemsOnDay: number) => {
+    if (itemsOnDay === 0) {
       setSelectedDayKey(null);
       return;
     }
@@ -420,6 +479,7 @@ function MonthView({
   };
 
   const selectedGames = selectedDayKey ? (gamesByDate[selectedDayKey] ?? []) : [];
+  const selectedSessions = selectedDayKey ? (sessionsByDate[selectedDayKey] ?? []) : [];
 
   return (
     <div className="bg-card border rounded-lg p-2 md:p-4">
@@ -439,6 +499,8 @@ function MonthView({
           const isCurrentMonth = day.getMonth() === month;
           const dateKey = formatDate(day);
           const gamesOnDay = gamesByDate[dateKey] || [];
+          const sessionsOnDay = sessionsByDate[dateKey] || [];
+          const itemsOnDay = gamesOnDay.length + sessionsOnDay.length;
           const isToday = todayKey === dateKey;
           const isPast = dateKey < todayKey;
           const isSelected = selectedDayKey === dateKey;
@@ -449,8 +511,15 @@ function MonthView({
           });
           const releaseLabel =
             gamesOnDay.length === 1 ? "1 release" : `${gamesOnDay.length} releases`;
-          const mobileButtonLabel =
-            gamesOnDay.length > 0 ? `${formattedDayLabel}, ${releaseLabel}` : formattedDayLabel;
+          const sessionLabel =
+            sessionsOnDay.length === 1 ? "1 session" : `${sessionsOnDay.length} sessions`;
+          const mobileButtonLabel = [
+            formattedDayLabel,
+            gamesOnDay.length > 0 ? releaseLabel : "",
+            sessionsOnDay.length > 0 ? sessionLabel : "",
+          ]
+            .filter(Boolean)
+            .join(", ");
 
           return (
             <div
@@ -465,10 +534,10 @@ function MonthView({
             >
               <button
                 type="button"
-                onClick={() => handleCellClick(dateKey, gamesOnDay)}
+                onClick={() => handleCellClick(dateKey, itemsOnDay)}
                 className={cn(
                   "w-full text-left md:pointer-events-none",
-                  gamesOnDay.length > 0 ? "cursor-pointer" : "cursor-default"
+                  itemsOnDay > 0 ? "cursor-pointer" : "cursor-default"
                 )}
                 aria-label={mobileButtonLabel}
               >
@@ -482,8 +551,11 @@ function MonthView({
                   {day.getDate()}
                 </div>
                 {/* Mobile: colored dots per game */}
-                {gamesOnDay.length > 0 && (
+                {itemsOnDay > 0 && (
                   <div className="flex flex-wrap gap-0.5 md:hidden">
+                    {sessionsOnDay.slice(0, 3).map((session) => (
+                      <div key={session.id} className="w-1.5 h-1.5 rounded-sm bg-emerald-500" />
+                    ))}
                     {gamesOnDay.slice(0, 3).map((game) => (
                       <div
                         key={game.id}
@@ -501,6 +573,16 @@ function MonthView({
                   </div>
                 )}
               </button>
+              <div className="hidden md:block space-y-1">
+                {sessionsOnDay.map((session) => (
+                  <SessionChip
+                    key={session.id}
+                    session={session}
+                    title={titleById.get(session.gameId)}
+                    muted={isPast && !isToday}
+                  />
+                ))}
+              </div>
               <div
                 className="hidden md:block space-y-1"
                 aria-hidden={gamesOnDay.length === 0 ? undefined : true}
@@ -520,7 +602,7 @@ function MonthView({
         })}
       </div>
       {/* Mobile day detail — shown below grid when a day with games is tapped */}
-      {selectedDayKey && selectedGames.length > 0 && (
+      {selectedDayKey && selectedGames.length + selectedSessions.length > 0 && (
         <div className="mt-3 p-3 bg-muted/50 rounded-lg md:hidden">
           <p className="text-xs font-semibold text-muted-foreground mb-2">
             {new Date(selectedDayKey).toLocaleDateString(undefined, {
@@ -531,6 +613,14 @@ function MonthView({
             })}
           </p>
           <div className="space-y-2">
+            {selectedSessions.map((session) => (
+              <SessionChip
+                key={session.id}
+                session={session}
+                title={titleById.get(session.gameId)}
+                muted={selectedDayKey < todayKey}
+              />
+            ))}
             {selectedGames.map((game) => (
               <GameBadge
                 key={game.id}
@@ -549,11 +639,15 @@ function MonthView({
 function WeekView({
   currentDate,
   gamesByDate,
+  sessionsByDate,
+  titleById,
   onGameClick,
   today,
 }: {
   currentDate: Date;
   gamesByDate: GamesByDate;
+  sessionsByDate: SessionsByDate;
+  titleById: TitleById;
   onGameClick: (game: Game) => void;
   today: Date;
 }) {
@@ -600,8 +694,16 @@ function WeekView({
               <div className="w-px shrink-0 bg-border" />
               {/* Games column */}
               <div className="flex min-w-0 flex-1 items-center">
-                {gamesOnDay.length > 0 ? (
+                {gamesOnDay.length > 0 || (sessionsByDate[dateKey] ?? []).length > 0 ? (
                   <div className="w-full space-y-2">
+                    {(sessionsByDate[dateKey] ?? []).map((session) => (
+                      <SessionChip
+                        key={session.id}
+                        session={session}
+                        title={titleById.get(session.gameId)}
+                        muted={isPast && !isToday}
+                      />
+                    ))}
                     {gamesOnDay.map((game) => (
                       <GameBadge
                         key={game.id}
@@ -648,6 +750,14 @@ function WeekView({
                 </div>
               </div>
               <div className="space-y-2">
+                {(sessionsByDate[dateKey] ?? []).map((session) => (
+                  <SessionChip
+                    key={session.id}
+                    session={session}
+                    title={titleById.get(session.gameId)}
+                    muted={isPast && !isToday}
+                  />
+                ))}
                 {gamesOnDay.length > 0 ? (
                   gamesOnDay.map((game) => (
                     <GameBadge

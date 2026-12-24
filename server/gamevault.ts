@@ -251,10 +251,18 @@ export async function placeInGameVault(
         const code = (error as NodeJS.ErrnoException).code;
         if (code === "EEXIST") return { placed: false, reason: `${name} already exists` };
         // Another volume, or a file system without hardlinks: copy instead.
-        if (code !== "EXDEV" && code !== "EPERM" && code !== "ENOTSUP") throw error;
+        if (code === "ENOENT") throw error;
       }
     }
-    await fs.copyFile(source.file, target, fs.constants.COPYFILE_EXCL);
+    try {
+      await fs.copyFile(source.file, target, fs.constants.COPYFILE_EXCL);
+    } catch (copyError) {
+      // Never leave a half-written archive for GameVault to index.
+      if ((copyError as NodeJS.ErrnoException).code !== "EEXIST") {
+        await fs.rm(target, { force: true }).catch(() => undefined);
+      }
+      throw copyError;
+    }
     return { placed: true, target, method: "copy" };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EEXIST") {
@@ -317,10 +325,13 @@ export const gameVaultClient = {
     } | null;
     // /users/me answers for any role; the reindex endpoint is the admin-only one, but calling it
     // would start an index, so the role is read instead (GameVault: 0 guest .. 3 admin).
-    if (typeof me?.role === "number" && me.role < 3) {
+    if (typeof me?.role !== "number") {
+      throw new GameVaultError("GameVault did not report this account's role");
+    }
+    if (me.role < 3) {
       throw new GameVaultError("This GameVault account is not an administrator");
     }
-    return me?.username ?? credentials.username;
+    return me.username ?? credentials.username;
   },
 
   /** Asks GameVault to index its files folder now instead of waiting for its file watcher. */

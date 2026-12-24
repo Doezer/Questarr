@@ -121,6 +121,16 @@ describe("finding the file to place", () => {
 describe("placement", () => {
   const game = () => ({ title: "Minecraft", version: "1.12", year: "2011", libraryPath: library });
 
+  it("copies when the file system answers a hardlink with an unexpected error", async () => {
+    await write("library/PC/Minecraft/release-name-GOG.zip", "zipdata");
+    const link = vi
+      .spyOn(fs, "link")
+      .mockRejectedValueOnce(Object.assign(new Error("no links"), { code: "EOPNOTSUPP" }));
+    const outcome = await placeInGameVault({ filesFolder: files, placement: "hardlink" }, game());
+    link.mockRestore();
+    expect(outcome).toMatchObject({ placed: true, method: "copy" });
+  });
+
   it("hardlinks the archive under GameVault's name", async () => {
     await write("library/PC/Minecraft/release-name-GOG.zip", "zipdata");
     const outcome = await placeInGameVault({ filesFolder: files, placement: "hardlink" }, game());
@@ -196,6 +206,8 @@ describe("client", () => {
     await expect(gameVaultClient.testConnection(CREDS)).rejects.toThrow(/administrator/);
     safeFetchMock.mockResolvedValueOnce(json({ username: "admin", role: 3 }));
     await expect(gameVaultClient.testConnection(CREDS)).resolves.toBe("admin");
+    safeFetchMock.mockResolvedValueOnce(json({ username: "mystery" }));
+    await expect(gameVaultClient.testConnection(CREDS)).rejects.toThrow(/role/);
     safeFetchMock.mockRejectedValueOnce(new Error("refused"));
     await expect(gameVaultClient.reindex(CREDS)).rejects.toThrow(/Could not reach/);
   });

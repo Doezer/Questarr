@@ -39,6 +39,11 @@ describe("PlayniteSyncStatus", () => {
           counts: {},
           error: { at: "2026-11-20T11:00:00.000Z", message: "The server could not import." },
         },
+        achievements: {
+          at: "2026-11-20T12:00:00.000Z",
+          counts: { received: 4, updated: 3, newUnlocks: 7, unchanged: 1, unmatched: 0 },
+          error: null,
+        },
         syncedStatuses: { steam: 3, epic: 1 },
       })
     );
@@ -46,6 +51,9 @@ describe("PlayniteSyncStatus", () => {
 
     expect(await screen.findByText(/5 games in that request: 2 updated/)).toBeInTheDocument();
     expect(screen.getAllByText("Never succeeded")).toHaveLength(2);
+    expect(
+      screen.getByText(/4 games in that request: 3 updated \(7 new unlocks\)/)
+    ).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("The server could not import.");
     expect(screen.getByTestId("playnite-sync-sources")).toHaveTextContent("Epic 1, Steam 3");
   });

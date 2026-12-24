@@ -7,7 +7,7 @@ import { storage, type IStorage } from "./storage.js";
 import { stripUndefined } from "./object-utils.js";
 import { normalizeDownloadHash, normalizeTrackedKey } from "./download-hash.js";
 import { igdbClient } from "./igdb.js";
-import type { IGDBGame } from "./igdb.js";
+import type { IGDBGame, IGDBFranchiseGroup } from "./igdb.js";
 import { pingDatabase } from "./db.js";
 import {
   insertGameSchema,
@@ -1187,6 +1187,25 @@ function registerIgdbListRoute(
       res.status(500).json({ error: `Failed to fetch ${errorLabel}` });
     }
   });
+}
+
+/** Formats IGDB game groups for the client and drops what the user's content filters hide. */
+async function visibleGameGroups(userId: string, groups: IGDBFranchiseGroup[]) {
+  const filterFlags = await getContentFilterFlags(userId);
+  return groups
+    .map((group) => ({
+      name: group.name,
+      games: group.games
+        .map((g) => igdbClient.formatGameData(g))
+        .filter(
+          (g) =>
+            !isContentFiltered(
+              g as { isAdultContent?: boolean; isAgeRestricted?: boolean },
+              filterFlags
+            )
+        ),
+    }))
+    .filter((group) => group.games.length > 0);
 }
 
 /** Registers a `:param`-scoped, `limit`/`offset`-paginated IGDB list endpoint (genre/platform), adult-filtered and privately cached. */
@@ -4060,21 +4079,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return res.status(400).json({ error: "Invalid game ID" });
         }
         const groups = await igdbClient.getGameFranchises(igdbId);
-        const filterFlags = await getContentFilterFlags(req.user!.id);
-        const visible = groups
-          .map((group) => ({
-            name: group.name,
-            games: group.games
-              .map((g) => igdbClient.formatGameData(g))
-              .filter(
-                (g) =>
-                  !isContentFiltered(
-                    g as { isAdultContent?: boolean; isAgeRestricted?: boolean },
-                    filterFlags
-                  )
-              ),
-          }))
-          .filter((group) => group.games.length > 0);
+        const visible = await visibleGameGroups(req.user!.id, groups);
         // Filtered per user, so the browser must not reuse it after a content filter changes.
         res.set("Cache-Control", CC_NO_STORE);
         return res.json(visible);
@@ -4099,21 +4104,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return res.status(400).json({ error: "Invalid game ID" });
         }
         const groups = await igdbClient.getGamesBySameCompany(igdbId);
-        const filterFlags = await getContentFilterFlags(req.user!.id);
-        const visible = groups
-          .map((group) => ({
-            name: group.name,
-            games: group.games
-              .map((g) => igdbClient.formatGameData(g))
-              .filter(
-                (g) =>
-                  !isContentFiltered(
-                    g as { isAdultContent?: boolean; isAgeRestricted?: boolean },
-                    filterFlags
-                  )
-              ),
-          }))
-          .filter((group) => group.games.length > 0);
+        const visible = await visibleGameGroups(req.user!.id, groups);
         res.set("Cache-Control", CC_NO_STORE);
         return res.json(visible);
       } catch (error) {

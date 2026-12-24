@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
-import type { PDFDocumentProxy } from "pdfjs-dist";
+import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 import { apiFetch, throwIfResNotOk } from "@/lib/queryClient";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Button } from "@/components/ui/button";
@@ -103,7 +103,7 @@ export default function ManualViewer({ open, onOpenChange, title, url }: ManualV
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    let loaded: PDFDocumentProxy | null = null;
+    let task: PDFDocumentLoadingTask | null = null;
     setPdf(null);
     setError(false);
     setPosition(1);
@@ -113,11 +113,9 @@ export default function ManualViewer({ open, onOpenChange, title, url }: ManualV
         await throwIfResNotOk(res);
         const data = new Uint8Array(await res.arrayBuffer());
         const pdfjs = await loadPdfjs();
-        loaded = await pdfjs.getDocument({ data }).promise;
-        if (cancelled) {
-          void loaded.destroy();
-          return;
-        }
+        task = pdfjs.getDocument({ data });
+        const loaded = await task.promise;
+        if (cancelled) return;
         setPdf(loaded);
       } catch {
         if (!cancelled) setError(true);
@@ -125,7 +123,7 @@ export default function ManualViewer({ open, onOpenChange, title, url }: ManualV
     })();
     return () => {
       cancelled = true;
-      void loaded?.destroy();
+      void task?.destroy();
     };
   }, [open, url]);
 

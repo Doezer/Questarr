@@ -292,10 +292,23 @@ describe("routes", () => {
       .mockImplementation(async (keys: string[]) => keys.map((key) => store.get(key)));
     await request(app)
       .post("/api/settings/gaseous")
-      .send({ url: "http://other.lan:5198", libraryId: "4" })
+      .send({ url: "http://other.lan:5198", libraryId: "" })
       .expect(200)
-      .expect((res) => expect(res.body.libraryId).toBe("4"));
-    expect(store.get("gaseous.libraryId")).toBe("4");
+      .expect((res) => expect(res.body.libraryId).toBe(""));
+    expect(store.get("gaseous.libraryId")).toBe("");
+  });
+
+  it("reads the URL and password in one query", async () => {
+    await configure({});
+    mockStorage.getSystemConfig.mockClear();
+    mockStorage.getSystemConfigs.mockClear();
+    const settings = await readGaseousSettings();
+    expect(settings.url).toBe(CREDS.url);
+    expect(mockStorage.getSystemConfigs).toHaveBeenCalledTimes(1);
+    expect(mockStorage.getSystemConfigs.mock.calls[0]?.[0]).toEqual(
+      expect.arrayContaining(["gaseous.url", "gaseous.password"])
+    );
+    expect(mockStorage.getSystemConfig).not.toHaveBeenCalled();
   });
 
   it("rejects a URL with a port but no host", async () => {

@@ -54,7 +54,7 @@ export function GameCaseCover({ game, className }: GameCaseCoverProps) {
           <div
             className={cn(
               faceBase,
-              "flex flex-col gap-2 border border-border bg-card p-2 text-[0.6rem] leading-tight [transform:rotateY(180deg)] sm:p-3 sm:text-xs"
+              "flex flex-col gap-2 overflow-y-auto border border-border bg-card p-2 text-[0.6rem] leading-tight [transform:rotateY(180deg)] sm:p-3 sm:text-xs [&>*]:shrink-0"
             )}
             aria-hidden={!flipped}
             data-testid={`case-back-${game.id}`}

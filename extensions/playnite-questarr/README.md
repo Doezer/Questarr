@@ -79,9 +79,9 @@ restarted, the **Extensions → Questarr** menu should be there. If it is not, s
 [Troubleshooting](#troubleshooting).
 
 Questarr is not in Playnite's add-on browser yet: its add-on database is closed to
-new submissions for now. The release also carries an installer manifest and
-[`addon-manifest.yaml`](addon-manifest.yaml) so the extension can be submitted when
-submissions reopen.
+new submissions for now. Each release also carries an installer manifest, and the repository holds
+[`addon-manifest.yaml`](addon-manifest.yaml) (not a release asset), so the extension
+can be submitted when submissions reopen.
 
 ## Connect
 

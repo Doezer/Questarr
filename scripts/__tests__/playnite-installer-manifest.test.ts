@@ -10,6 +10,7 @@ import {
 describe("playnite installer manifest", () => {
   it("accepts only stable tags", () => {
     expect(stableVersionFromTag("v1.8.0")).toBe("1.8.0");
+    expect(stableVersionFromTag("1.8.0")).toBeNull();
     expect(stableVersionFromTag("v1.8.0-rc1")).toBeNull();
     expect(stableVersionFromTag("v1.8.0-dev.20261224")).toBeNull();
   });
@@ -35,7 +36,11 @@ describe("playnite installer manifest", () => {
       "v1.8.0"
     );
     expect(manifest.startsWith("AddonId: Questarr_Integration\nPackages:\n")).toBe(true);
-    expect(manifest.indexOf("Version: 1.8.1")).toBeLessThan(manifest.indexOf("Version: 1.8.0"));
+    const newer = manifest.indexOf("Version: 1.8.1");
+    const older = manifest.indexOf("Version: 1.8.0");
+    expect(newer).toBeGreaterThanOrEqual(0);
+    expect(older).toBeGreaterThanOrEqual(0);
+    expect(newer).toBeLessThan(older);
     expect(manifest).not.toContain("1.7.2");
     expect(manifest).not.toContain("rc1");
     expect(manifest).toContain(

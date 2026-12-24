@@ -4,12 +4,12 @@
 export const ADDON_ID = "Questarr_Integration";
 export const PEXT_REQUIRED_API_VERSION = "6.0.0";
 
-const STABLE_VERSION = /^\d+\.\d+\.\d+$/;
+const STABLE_TAG = /^v(\d+\.\d+\.\d+)$/;
 
 /** Version of the `vX.Y.Z` tag of a stable release, or null for any other tag. */
 export function stableVersionFromTag(tag) {
-  const version = String(tag ?? "").replace(/^v/, "");
-  return STABLE_VERSION.test(version) ? version : null;
+  const match = STABLE_TAG.exec(String(tag ?? ""));
+  return match ? match[1] : null;
 }
 
 export function pextFileName(version) {

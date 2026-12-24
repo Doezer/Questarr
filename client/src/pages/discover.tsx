@@ -734,38 +734,70 @@ export default function DiscoverPage() {
               onBirthYearChange={setBirthYear}
             />
 
-            {heroGame && (
-              <DiscoverHero
-                game={heroGame}
-                reason={primaryRecommendationReason(heroGame.recommendation)}
-                onTrackGame={handleTrackGame}
-                onSeeMore={() => scrollToSection("discover-for-you")}
-              />
-            )}
-
-            {birthYear === 0 && (
-              <section
-                aria-labelledby="discover-birth-title"
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"
-                data-testid="discover-birth-prompt"
-              >
-                <div>
-                  <h2 id="discover-birth-title" className="font-semibold">
-                    Born in a great year for games?
-                  </h2>
-                  <p className="text-sm text-muted-foreground">
-                    Add your birth year to see the best games released that year.
-                  </p>
+            <div className="grid gap-4 lg:grid-cols-3">
+              {heroGame && (
+                <div className="lg:col-span-2">
+                  <DiscoverHero
+                    game={heroGame}
+                    reason={primaryRecommendationReason(heroGame.recommendation)}
+                    onTrackGame={handleTrackGame}
+                    onSeeMore={() => scrollToSection("discover-for-you")}
+                  />
                 </div>
-                <Button
-                  variant="outline"
-                  className="min-h-11 sm:min-h-9"
-                  onClick={() => setShowSettings(true)}
+              )}
+              <div
+                className={
+                  heroGame ? "flex flex-col gap-4" : "grid gap-4 sm:grid-cols-2 lg:col-span-3"
+                }
+              >
+                <section
+                  aria-labelledby="discover-quiz-card-title"
+                  className="flex flex-1 flex-col justify-between gap-3 rounded-xl border bg-card p-4"
+                  data-testid="discover-quiz-card"
                 >
-                  Add birth year
-                </Button>
-              </section>
-            )}
+                  <div>
+                    <h2 id="discover-quiz-card-title" className="font-semibold">
+                      Not sure what to play?
+                    </h2>
+                    <p className="text-sm text-muted-foreground">
+                      Four quick questions: genre, mood, how you play, era.
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    className="min-h-11 w-fit sm:min-h-9"
+                    onClick={() => scrollToSection("discover-quiz")}
+                  >
+                    Take the quiz
+                  </Button>
+                </section>
+                <section
+                  aria-labelledby="discover-birth-title"
+                  className="flex flex-1 flex-col justify-between gap-3 rounded-xl border bg-card p-4"
+                  data-testid="discover-birth-prompt"
+                >
+                  <div>
+                    <h2 id="discover-birth-title" className="font-semibold">
+                      {birthYear > 0 ? `Born in ${birthYear}?` : "Born in a great year for games?"}
+                    </h2>
+                    <p className="text-sm text-muted-foreground">
+                      {birthYear > 0
+                        ? "The best games from your birth year."
+                        : "Add your birth year to see the best games from that year."}
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    className="min-h-11 w-fit sm:min-h-9"
+                    onClick={() =>
+                      birthYear > 0 ? scrollToSection("discover-birth-year") : setShowSettings(true)
+                    }
+                  >
+                    {birthYear > 0 ? `See ${birthYear}` : "Add birth year"}
+                  </Button>
+                </section>
+              </div>
+            </div>
 
             {/* Recommended for you: only shown once the library says something about the taste */}
             <div id="discover-for-you" className="scroll-mt-16">

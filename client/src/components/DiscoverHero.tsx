@@ -1,6 +1,7 @@
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Game } from "@shared/schema";
+import { useGameDetailsLink } from "@/hooks/use-game-details-link";
 
 interface DiscoverHeroProps {
   game: Game;
@@ -12,6 +13,7 @@ interface DiscoverHeroProps {
 
 /** The single best pick, large, with the reason it was chosen and one-tap actions. */
 export default function DiscoverHero({ game, reason, onTrackGame, onSeeMore }: DiscoverHeroProps) {
+  const details = useGameDetailsLink(game);
   const facts = [game.genres?.[0], game.releaseDate?.slice(0, 4)].filter(Boolean).join(" · ");
   return (
     <section
@@ -50,6 +52,14 @@ export default function DiscoverHero({ game, reason, onTrackGame, onSeeMore }: D
           </Button>
           <Button
             variant="secondary"
+            className="min-h-11 sm:min-h-9"
+            onClick={(e) => details.openDetails(e)}
+            data-testid="hero-details"
+          >
+            Details
+          </Button>
+          <Button
+            variant="ghost"
             className="min-h-11 sm:min-h-9"
             onClick={onSeeMore}
             data-testid="hero-more"

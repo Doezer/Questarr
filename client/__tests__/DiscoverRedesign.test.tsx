@@ -48,4 +48,9 @@ describe("DiscoverHero", () => {
     fireEvent.click(screen.getByTestId("hero-add"));
     expect(onTrackGame).toHaveBeenCalledWith(game);
   });
+
+  it("offers a Details button next to the wishlist action", () => {
+    render(<DiscoverHero game={game} onTrackGame={() => {}} onSeeMore={() => {}} />);
+    expect(screen.getByTestId("hero-details")).toBeTruthy();
+  });
 });

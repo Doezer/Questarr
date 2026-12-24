@@ -47,15 +47,22 @@ async function errorMessage(error: unknown): Promise<string> {
 export function GaseousSettings() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { data, isLoading } = useQuery<GaseousSettingsView>({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery<GaseousSettingsView>({
     queryKey: ["/api/settings/gaseous"],
   });
   const [form, setForm] = useState<GaseousSettingsView>(EMPTY);
   const [libraries, setLibraries] = useState<GaseousLibrary[] | null>(null);
 
+  const [initialized, setInitialized] = useState(false);
+
+  // Fill the form from the first settled load only: a refetch after a save must not replace what
+  // the user has typed since.
   useEffect(() => {
-    if (data) setForm({ ...EMPTY, ...data });
-  }, [data]);
+    if (data && !initialized && (!isFetching || isError)) {
+      setForm({ ...EMPTY, ...data });
+      setInitialized(true);
+    }
+  }, [data, initialized, isFetching, isError]);
 
   const fail = (title: string) => async (error: unknown) =>
     toast({ title, description: await errorMessage(error), variant: "destructive" });
@@ -102,6 +109,21 @@ export function GaseousSettings() {
   });
 
   if (isLoading) return null;
+  if (isError && !initialized) {
+    // Saving the empty fallback form would wipe the stored settings.
+    return (
+      <Card>
+        <CardContent className="pt-6 space-y-3">
+          <p className="text-sm text-destructive" role="alert">
+            Could not load the Gaseous settings.
+          </p>
+          <Button variant="outline" onClick={() => refetch()}>
+            Retry
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
 
   const insecure = /^http:\/\//i.test(form.url);
   const set = <K extends keyof GaseousSettingsView>(key: K, value: GaseousSettingsView[K]) =>
@@ -115,7 +137,7 @@ export function GaseousSettings() {
             Gaseous
           </p>
           <p className="text-xs text-muted-foreground">
-            Point your library root at a folder{" "}
+            Add your Questarr library folder to{" "}
             <a
               href="https://github.com/gaseous-project/gaseous-server"
               target="_blank"
@@ -124,8 +146,9 @@ export function GaseousSettings() {
             >
               Gaseous
             </a>{" "}
-            watches and Questarr asks it to scan once an import has finished. Gaseous has no API
-            tokens, so use a dedicated administrator account without two-factor authentication.
+            as a library path, and Questarr asks it to scan once an import has finished. Gaseous has
+            no API tokens, so use a dedicated administrator account without two-factor
+            authentication.
           </p>
         </div>
 
@@ -198,7 +221,7 @@ export function GaseousSettings() {
         />
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={() => save.mutate(form)} disabled={save.isPending}>
+          <Button onClick={() => save.mutate(form)} disabled={save.isPending || !initialized}>
             {save.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
             Save Gaseous settings
           </Button>

@@ -15,6 +15,9 @@ const urlSchema = z
   .max(1024)
   .refine((value) => value === "" || /^https?:\/\//i.test(value), {
     message: "URL must start with http:// or https://",
+  })
+  .refine((value) => value === "" || !/[?#]/.test(value), {
+    message: "URL must not contain a query string or fragment",
   });
 
 const settingsSchema = z
@@ -84,7 +87,8 @@ gaseousRouter.post("/test", sensitiveEndpointLimiter, async (req, res) => {
   try {
     const candidate = testSchema.parse(req.body ?? {});
     const saved = await readGaseousSettings();
-    const url = candidate.url ? stripTrailingSlashes(candidate.url) : saved.url;
+    if (candidate.url === "") return res.status(400).json({ error: "URL must not be blank" });
+    const url = candidate.url !== undefined ? stripTrailingSlashes(candidate.url) : saved.url;
     const reuseSaved =
       candidate.password === undefined ||
       candidate.password === REDACTED ||
@@ -112,6 +116,10 @@ gaseousRouter.post("/test", sensitiveEndpointLimiter, async (req, res) => {
 gaseousRouter.post("/scan", sensitiveEndpointLimiter, async (_req, res) => {
   try {
     const settings = await readGaseousSettings();
+    if (!settings.enabled) {
+      res.status(409).json({ error: "Gaseous integration is disabled" });
+      return;
+    }
     const libraries = await gaseousClient.scan(settings, settings.libraryId);
     res.json({ success: true, libraries });
   } catch (error) {

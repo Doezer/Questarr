@@ -119,8 +119,8 @@ you would rather keep, you can instead point Questarr's library root at it.
 ## Gaseous integration
 
 [Gaseous](https://github.com/gaseous-project/gaseous-server) scans a library folder on
-disk. Point Questarr's library root at a folder Gaseous watches (a Gaseous library path), then
-use the **Gaseous** card in **Settings → Import**. Gaseous has no API tokens and its library API
+disk. Questarr's library stays where it is: add that folder to Gaseous as a library path (mounting
+it into Gaseous's container if needed), then use the **Gaseous** card in **Settings → Import**. Gaseous has no API tokens and its library API
 needs an administrator session, so Questarr stores the account's password (encrypted) and signs in
 when it needs to. Use a dedicated administrator account without two-factor authentication.
 Gaseous's upload endpoints only attach images and manuals to a game, so imports cannot be

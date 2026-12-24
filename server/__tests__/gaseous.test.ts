@@ -226,4 +226,13 @@ describe("routes", () => {
       .send({ url: "http://g.lan:5198", username: "typed2@x.io", password: "typed" })
       .expect(502);
   });
+
+  it("refuses a manual scan while disabled and rejects odd URLs", async () => {
+    await configure({ enabled: "false" });
+    safeFetchMock.mockClear();
+    await request(app).post("/api/settings/gaseous/scan").expect(409);
+    expect(safeFetchMock).not.toHaveBeenCalled();
+    await request(app).post("/api/settings/gaseous").send({ url: "http://g.lan/?x=1" }).expect(400);
+    await request(app).post("/api/settings/gaseous/test").send({ url: "" }).expect(400);
+  });
 });

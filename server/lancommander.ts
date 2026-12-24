@@ -216,8 +216,9 @@ export interface UploadOptions {
 }
 
 /**
- * Init, then chunked uploads, then attaches the archive to the game. `Start`/`End` are inclusive
- * byte offsets as LANCommander's SDK sends them, and `End == Total` marks the last chunk.
+ * Init, then chunked uploads, then attaches the archive to the game. `Start` is the chunk's first
+ * byte offset and `End` is its exclusive end offset; `End == Total` marks the last chunk. Only
+ * tested against mocks so far: verify the offsets against a real LANCommander.
  */
 async function uploadArchive(url: string, token: string, options: UploadOptions): Promise<void> {
   const initResponse = await send(
@@ -240,11 +241,15 @@ async function uploadArchive(url: string, token: string, options: UploadOptions)
   const handle = await fs.open(options.filePath, "r");
   try {
     const total = (await handle.stat()).size;
+    if (total === 0) throw new LanCommanderError("The archive is empty");
     let start = 0;
     while (start < total) {
       const length = Math.min(CHUNK_SIZE, total - start);
       const data = Buffer.alloc(length);
-      await handle.read(data, 0, length, start);
+      const { bytesRead } = await handle.read(data, 0, length, start);
+      if (bytesRead !== length) {
+        throw new LanCommanderError("The archive changed on disk while it was being uploaded");
+      }
       const end = start + length;
       const { body, contentType } = multipartBody(
         { Start: String(start), End: String(end), Total: String(total), Key: key },

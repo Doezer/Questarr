@@ -106,8 +106,10 @@ credential handling.
 per platform. Questarr's default naming pattern (`{Platform}/{Title} ({Region})`) imports into
 that layout; a pattern without `{Platform}/` puts games straight in the library root, which Retrom
 does not read as platforms. Changing the pattern does not move games that are already imported.
-Point Questarr's library root at the folder Retrom watches, then use the **Retrom** card in
-**Settings → Import**.
+Questarr's library stays where it is. Add that folder (the library root, or the platform folders
+inside it) to Retrom as a content directory, mounting it into Retrom's container if Retrom runs in
+Docker, then use the **Retrom** card in **Settings → Import**. If you already have a Retrom folder
+you would rather keep, you can instead point Questarr's library root at it.
 
 | Setting                       | What it does                                                                                                                                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |

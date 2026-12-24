@@ -107,7 +107,7 @@ export function RetromSettings() {
             Retrom
           </p>
           <p className="text-xs text-muted-foreground">
-            Point your library root at the folder{" "}
+            Add your Questarr library folder to{" "}
             <a
               href="https://github.com/JMBeresford/retrom"
               target="_blank"
@@ -116,8 +116,8 @@ export function RetromSettings() {
             >
               Retrom
             </a>{" "}
-            watches (one folder per platform) and Questarr asks Retrom to update its library once an
-            import has finished.
+            as a content directory (one folder per platform), and Questarr asks Retrom to update its
+            library once an import has finished.
           </p>
         </div>
 

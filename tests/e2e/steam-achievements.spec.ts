@@ -88,8 +88,13 @@ test("turns the Steam achievements sync on and shows progress on the card and St
 
   await page.goto("/settings?tab=integrations");
   await openSettingsSection(page, "Connections");
-  await page.getByRole("tab", { name: "Steam", exact: true }).click();
-  const panel = page.getByRole("tabpanel", { name: "Steam", exact: true });
+  await page
+    .getByRole("tablist", { name: "Achievement sources" })
+    .getByRole("tab", { name: "Steam", exact: true })
+    .click();
+  const panel = page
+    .getByRole("region", { name: "Achievements", exact: true })
+    .getByRole("tabpanel", { name: "Steam", exact: true });
   const toggle = panel.getByRole("switch", { name: "Sync Steam achievements" });
   await expect(toggle).toBeEnabled();
   await expect(toggle).not.toBeChecked();

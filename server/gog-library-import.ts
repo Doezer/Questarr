@@ -1,4 +1,5 @@
 import { storage } from "./storage.js";
+import { withLibraryWriteLock } from "./library-write-lock.js";
 import { igdbClient } from "./igdb.js";
 import { pickIgdbMatch, wholeTitleKey } from "./itch-library-import.js";
 import { getContentFilterFlags, isContentFiltered } from "./content-filter.js";
@@ -14,7 +15,7 @@ export const gogLibraryImporting = new Set<string>();
  * Import one bounded batch. Writes are sequential: two GOG games can resolve to the same
  * IGDB game, so each row must see the rows before it. Successful rows survive a partial failure.
  */
-export async function importGogLibraryBatch(
+async function importGogLibraryBatchUnlocked(
   userId: string,
   selected: GogOwnedGame[]
 ): Promise<GogBatchResult[]> {
@@ -65,3 +66,9 @@ export async function importGogLibraryBatch(
   if (changedGameId) notifyUser("gameUpdated", changedGameId, userId);
   return results;
 }
+
+/** One batch at a time per user, across every store's import. */
+export const importGogLibraryBatch = (
+  userId: string,
+  selected: Parameters<typeof importGogLibraryBatchUnlocked>[1]
+) => withLibraryWriteLock(userId, () => importGogLibraryBatchUnlocked(userId, selected));

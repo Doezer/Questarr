@@ -177,6 +177,33 @@ describe.each(activeTestDialects())("GOG library import (%s)", (dialect) => {
     expect(await waitForJob()).toMatchObject({ added: 0, duplicates: 1 });
   });
 
+  it("flags a title match only for library entries without an IGDB id", async () => {
+    await ctx.storage.addGame({
+      userId,
+      igdbId: 555,
+      title: "Same Name",
+      status: "owned",
+      source: "manual",
+    } as Parameters<typeof ctx.storage.addGame>[0]);
+    fixtures.owned.mockResolvedValue([{ gogProductId: 50, title: "Same Name" }]);
+    const preview = await request(app).get("/api/gog/library");
+    expect(preview.body.games[0]).toMatchObject({ gogProductId: 50, alreadyTracked: false });
+  });
+
+  it("stops the job when the connected account is replaced", async () => {
+    fixtures.credentials.mockResolvedValueOnce({ username: "u", accountId: "A", secret: "s" });
+    fixtures.credentials.mockResolvedValueOnce({ username: "u", accountId: "A", secret: "s" });
+    fixtures.credentials.mockResolvedValue({ username: "u", accountId: "B", secret: "s" });
+    await request(app)
+      .post("/api/gog/library/import/jobs")
+      .send({ productIds: [10, 20] });
+    expect(await waitForJob()).toMatchObject({
+      state: "failed",
+      added: 0,
+      message: expect.stringMatching(/account changed/),
+    });
+  });
+
   it("fails the job when the account is removed and rejects a bad selection", async () => {
     fixtures.owned.mockResolvedValue(null);
     await request(app)

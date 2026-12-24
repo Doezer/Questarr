@@ -274,6 +274,36 @@ describe.each(activeTestDialects())("GOG achievements sync (%s)", (dialect) => {
     expect(await ctx.storage.getUserAchievementProgress(userId)).toHaveLength(1);
   });
 
+  it("keeps the stored progress while one edition of a title is unreadable", async () => {
+    world.products.push({ id: 444, title: "Gwent" });
+    world.achievements["444"] = [item(null), item(null)];
+    await connect();
+    await gog.gogAccount.sync(userId, { now: T0 });
+    expect(await ctx.storage.getUserAchievementProgress(userId)).toMatchObject([
+      { gameId, unlocked: 2, total: 4 },
+    ]);
+
+    fixtures.notify.mockClear();
+    // The fuller edition fails once: the other edition must not replace its progress.
+    world.achievements["111"] = "error";
+    await gog.gogAccount.sync(userId, { now: hours(13) });
+    expect(await ctx.storage.getUserAchievementProgress(userId)).toMatchObject([
+      { gameId, unlocked: 2, total: 4 },
+    ]);
+    expect(fixtures.notify).not.toHaveBeenCalledWith(
+      "achievementsUpdated",
+      { source: "gog" },
+      userId
+    );
+  });
+
+  it("records every game that was asked for, also those without achievements", async () => {
+    await connect();
+    await gog.gogAccount.sync(userId, { now: T0 });
+    const raw = await ctx.storage.getSystemConfig(`gog.achievements.reads.${userId}`);
+    expect(Object.keys(JSON.parse(raw ?? "{}")).sort()).toEqual([gameId, noAchievementsId].sort());
+  });
+
   it("reports a refused sign-in without leaking a token", async () => {
     await connect();
     world.validRefresh.clear();

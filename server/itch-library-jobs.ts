@@ -12,6 +12,7 @@ const jobs = createLibraryJobs({
   },
   importBatch: importItchLibraryBatch,
   removedMessage: "Your itch.io API key was removed. Save it again.",
+  accountChangedMessage: "The itch.io key changed. Start a new import.",
   interruptedMessage:
     "Import interrupted. Check your itch.io key and IGDB connection, then retry unfinished games.",
 });

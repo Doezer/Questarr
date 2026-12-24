@@ -25,7 +25,8 @@ const REDIRECT_URI = "https://embed.gog.com/on_login_success?origin=client";
 
 const MAX_PRODUCT_PAGES = 50;
 /** Games read per run: one request each, so a very large library is read over several runs. */
-const MAX_ACHIEVEMENT_REQUESTS = 400;
+/** Achievement requests of one run; later games are read by the next runs. */
+export const MAX_ACHIEVEMENT_REQUESTS = 400;
 
 /** Where the user signs in. */
 export const GOG_LOGIN_URL =
@@ -187,7 +188,11 @@ function toProduct(p: NonNullable<ProductsPage["products"]>[number]): GogProduct
 export async function fetchOwnedProducts(accessToken: string): Promise<GogProduct[]> {
   const products: GogProduct[] = [];
   let totalPages = 1;
-  for (let page = 1; page <= Math.min(totalPages, MAX_PRODUCT_PAGES); page++) {
+  for (let page = 1; page <= totalPages; page++) {
+    // A catalogue cut short would look like games the account no longer owns.
+    if (page > MAX_PRODUCT_PAGES) {
+      throw new GogRequestError("Your GOG library is too large to read completely.");
+    }
     const response = await request(
       `${EMBED_BASE}/account/getFilteredProducts?mediaType=1&page=${page}`,
       { headers: bearer(accessToken) }

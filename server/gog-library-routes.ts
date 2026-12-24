@@ -46,7 +46,10 @@ gogLibraryRoutes.get("/api/gog/library", async (req, res) => {
     ]);
     if (!games) return res.status(400).json({ error: noAccount });
     const tracked = new Set(library.flatMap((game) => (game.igdbId == null ? [] : [game.igdbId])));
-    const titles = new Set(library.map((game) => wholeTitleKey(game.title)));
+    // Titles only stand in for an IGDB id when the library entry has none, like the importer.
+    const titles = new Set(
+      library.filter((game) => game.igdbId == null).map((game) => wholeTitleKey(game.title))
+    );
     return res.json({
       games: games.map((game) => {
         const igdbId = resolved.get(game.gogProductId);

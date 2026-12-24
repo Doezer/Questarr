@@ -48,8 +48,15 @@ export interface LibraryJobsConfig<Game extends { title: string }> {
   importing: Set<string>;
   /** Job message when `getOwned` finds no account. */
   removedMessage: string;
+  /** Job message when the connected account is not the one the job started with. */
+  accountChangedMessage: string;
   /** Job message when the import stops on an unexpected error. */
   interruptedMessage: string;
+  /**
+   * Identity of the connected account. A job is bound to the account it started with and stops
+   * when the account was disconnected or replaced.
+   */
+  accountKey?(userId: string): Promise<string | null>;
   /** Errors whose own message is safe to show in the job. */
   isShownError?: (error: unknown) => boolean;
 }
@@ -78,6 +85,7 @@ export function createLibraryJobs<Game extends { title: string }>(cfg: LibraryJo
       .default([]),
     state: z.enum(["queued", "running", "completed", "failed"]),
     message: z.string().optional(),
+    account: z.string().optional(),
   });
   type Checkpoint = Omit<z.infer<typeof checkpoint>, "recent"> & { recent: BatchResult[] };
   const idOf = (row: object) => (row as Record<string, number>)[cfg.idKey]!;
@@ -168,10 +176,18 @@ export function createLibraryJobs<Game extends { title: string }>(cfg: LibraryJo
     cp.recent = recent;
   }
 
+  async function assertSameAccount(cp: Checkpoint): Promise<void> {
+    if (!cfg.accountKey || !cp.account) return;
+    if ((await cfg.accountKey(cp.userId)) !== cp.account) {
+      throw new LibraryJobError(cfg.accountChangedMessage);
+    }
+  }
+
   async function run(cp: Checkpoint): Promise<void> {
     try {
       cp.state = "running";
       await persist(cp);
+      await assertSameAccount(cp);
       // Read the store once per run, restarts included, before any write.
       const games = await cfg.getOwned(cp.userId);
       if (!games) throw new LibraryJobError(cfg.removedMessage);
@@ -181,6 +197,8 @@ export function createLibraryJobs<Game extends { title: string }>(cfg: LibraryJo
       const todo = pending(cp);
       for (let at = 0; at < todo.length; at += BATCH_SIZE) {
         const batch = todo.slice(at, at + BATCH_SIZE).map((id) => owned.get(id)!);
+        // Disconnecting or replacing the account stops the import before the next batch.
+        await assertSameAccount(cp);
         await recordBatch(cp, await cfg.importBatch(cp.userId, batch));
         await new Promise<void>((resolve) => setImmediate(resolve));
       }
@@ -209,15 +227,22 @@ export function createLibraryJobs<Game extends { title: string }>(cfg: LibraryJo
   async function startJob(
     userId: string,
     gameIds: number[],
-    carriedOver?: Pick<Checkpoint, "outcomes" | "recent">
+    carriedOver?: Pick<Checkpoint, "outcomes" | "recent" | "account">
   ): Promise<LibraryJobView> {
-    const carried = carriedOver ?? { outcomes: {}, recent: [] };
+    const carried: Pick<Checkpoint, "outcomes" | "recent"> & { account?: string | undefined } =
+      carriedOver ?? {
+        outcomes: {},
+        recent: [],
+      };
     if (cfg.importing.has(userId)) throw new LibraryBusyError();
     cfg.importing.add(userId);
     try {
+      // A retry stays bound to the account of the first run.
+      const account = carried.account ?? (await cfg.accountKey?.(userId)) ?? undefined;
       const cp: Checkpoint = {
         id: randomUUID(),
         userId,
+        ...(account ? { account } : {}),
         // A retry keeps the finished games in the selection so totals and counters carry over.
         gameIds: [...new Set([...Object.keys(carried.outcomes).map(Number), ...gameIds])],
         ...carried,
@@ -248,6 +273,7 @@ export function createLibraryJobs<Game extends { title: string }>(cfg: LibraryJo
         Object.entries(previous.outcomes).filter(([, o]) => o !== "failed")
       ),
       recent: previous.recent.filter((row) => row.outcome !== "failed"),
+      ...(previous.account ? { account: previous.account } : {}),
     });
   }
 

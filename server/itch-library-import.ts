@@ -1,4 +1,5 @@
 import { storage } from "./storage.js";
+import { withLibraryWriteLock } from "./library-write-lock.js";
 import { igdbClient, type IGDBGame } from "./igdb.js";
 import { getContentFilterFlags, isContentFiltered } from "./content-filter.js";
 import { normalizeInitialReleaseStatus } from "./game-status.js";
@@ -51,7 +52,7 @@ export function pickIgdbMatch(
  * Import one bounded batch. Writes are sequential: two itch.io games can resolve to the same
  * IGDB game, so each row must see the rows before it. Successful rows survive a partial failure.
  */
-export async function importItchLibraryBatch(
+async function importItchLibraryBatchUnlocked(
   userId: string,
   selected: ItchOwnedGame[]
 ): Promise<ItchBatchResult[]> {
@@ -98,3 +99,9 @@ export async function importItchLibraryBatch(
   if (changedGameId) notifyUser("gameUpdated", changedGameId, userId);
   return results;
 }
+
+/** One batch at a time per user, across every store's import. */
+export const importItchLibraryBatch = (
+  userId: string,
+  selected: Parameters<typeof importItchLibraryBatchUnlocked>[1]
+) => withLibraryWriteLock(userId, () => importItchLibraryBatchUnlocked(userId, selected));

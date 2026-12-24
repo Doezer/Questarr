@@ -61,13 +61,16 @@ router.post("/api/steam/wishlist/sync", authenticateToken, async (req, res) => {
 async function privateOrNotOwned(
   steamId: string,
   steamAppId: number
-): Promise<"private" | "not_owned"> {
+): Promise<"private" | "not_owned" | "ownership_unknown"> {
   try {
     const library = await steamService.getOwnedGames(config.steam.apiKey!, steamId);
     return library.some((g) => g.steamAppId === steamAppId) ? "private" : "not_owned";
   } catch (error) {
-    if (error instanceof SteamRequestError && error.reason === "private") return "private";
-    throw error;
+    const reason = error instanceof SteamRequestError ? error.reason : undefined;
+    if (reason === "private") return "private";
+    // Do not log the error: Steam request URLs contain the API key.
+    routesLogger.warn({ reason }, "Could not check whether the game is in the Steam library");
+    return "ownership_unknown";
   }
 }
 

@@ -87,6 +87,22 @@ describe("steamService", () => {
         );
       }
     });
+    it("calls only an empty response private, and a dropped body unreachable", async () => {
+      const answer = (json: () => Promise<unknown>) =>
+        vi.mocked(safeFetch).mockResolvedValueOnce({ ok: true, json } as Response);
+      answer(async () => ({ response: {} }));
+      await expect(steamService.getOwnedGames("test-key", id)).rejects.toMatchObject({
+        reason: "private",
+      });
+      answer(async () => ({ response: { game_count: 1, games: [{ appid: "bad" }] } }));
+      await expect(steamService.getOwnedGames("test-key", id)).rejects.not.toHaveProperty("reason");
+      answer(async () => {
+        throw new TypeError("terminated");
+      });
+      await expect(steamService.getOwnedGames("test-key", id)).rejects.toMatchObject({
+        reason: "unreachable",
+      });
+    });
     it("validates the Steam ID and redacts network errors", async () => {
       await expect(steamService.getOwnedGames("test-key", "bad")).rejects.toThrow(
         "Invalid Steam ID"

@@ -5,7 +5,8 @@ import { z } from "zod";
 
 const ownedGamesResponse = z.object({
   response: z.object({
-    game_count: z.number().int().nonnegative(),
+    // Absent only when the account does not share its library.
+    game_count: z.number().int().nonnegative().optional(),
     games: z
       .array(
         z.object({
@@ -221,15 +222,22 @@ export const steamService = {
       const reason = failureForStatus(response.status);
       throw reason ? new SteamRequestError(reason, message) : new Error(message);
     }
-    const parsed = ownedGamesResponse.safeParse(await response.json().catch(() => null));
-    if (!parsed.success || (parsed.data.response.game_count > 0 && !parsed.data.response.games)) {
-      // A private profile or private Game details answers an empty `response` object.
-      throw new SteamRequestError(
-        "private",
-        "Steam library unavailable. Check the API key and make Game details public."
-      );
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      // The connection dropped mid-answer, or the answer is not JSON.
+      throw new SteamRequestError("unreachable", "Could not reach Steam. Try again later.");
     }
-    return parsed.data.response.games ?? [];
+    const unavailable =
+      "Steam library unavailable. Check the API key and make Game details public.";
+    const parsed = ownedGamesResponse.safeParse(body);
+    if (!parsed.success) throw new Error(unavailable);
+    const { game_count: count, games } = parsed.data.response;
+    // A private profile or private Game details answers an empty `response` object.
+    if (count === undefined && !games) throw new SteamRequestError("private", unavailable);
+    if (count === undefined || (count > 0 && !games)) throw new Error(unavailable);
+    return games ?? [];
   },
   validateSteamId(id: string): boolean {
     return /^7656\d{13}$/.test(id);

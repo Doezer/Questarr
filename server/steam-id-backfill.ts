@@ -21,11 +21,10 @@ export async function backfillSteamAppIds(): Promise<unknown> {
   for (const { id, igdbId } of missing) {
     const steamAppId = appIds.get(igdbId as number);
     if (steamAppId === undefined) continue;
-    // Read again: a Steam sync or import may have linked the game while IGDB was answering.
-    const current = await storage.getGame(id);
-    if (!current || current.steamAppId != null || current.igdbId !== igdbId) continue;
-    const updated = await storage.updateGame(id, { steamAppId });
-    if (updated?.userId) notifyUser("gameUpdated", updated.id, updated.userId);
+    // Conditional write: a Steam sync or import may have linked the game while IGDB was answering.
+    const updated = await storage.linkSteamAppId(id, igdbId as number, steamAppId);
+    if (!updated) continue;
+    if (updated.userId) notifyUser("gameUpdated", updated.id, updated.userId);
     linked++;
   }
   igdbLogger.info({ linked, missing: missing.length }, "Filled in missing Steam app ids");

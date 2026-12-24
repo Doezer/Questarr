@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -91,6 +91,14 @@ vi.mock("@/components/ui/select", () => ({
     <option value={value}>{children}</option>
   ),
 }));
+
+function renderDiscover() {
+  render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <DiscoverPage />
+    </QueryClientProvider>
+  );
+}
 
 describe("DiscoverPage", () => {
   beforeEach(() => {
@@ -221,6 +229,7 @@ describe("DiscoverPage", () => {
 
   it("re-keys the carousels when a game becomes wanted while wanted games are hidden", async () => {
     storedValues.discoverHideWanted = true;
+    storedValues.discoverTopMode = "all";
     let library: unknown[] = [];
     vi.mocked(apiRequest).mockImplementation((_method: string, url: string) => {
       if (url.includes("/api/games?includeHidden=true")) {
@@ -236,7 +245,9 @@ describe("DiscoverPage", () => {
         </QueryClientProvider>
       );
       const popularKey = async () =>
-        (await screen.findByText("Popular Games")).getAttribute("data-query-key");
+        (
+          await screen.findByText("Popular Games", { selector: "[data-testid=carousel-section]" })
+        ).getAttribute("data-query-key");
 
       await waitFor(async () =>
         expect(await popularKey()).toBe('["/api/igdb/popular","","owned-shown",""]')
@@ -255,6 +266,33 @@ describe("DiscoverPage", () => {
       );
     } finally {
       delete storedValues.discoverHideWanted;
+      delete storedValues.discoverTopMode;
+    }
+  });
+
+  it("shows the top of the current year by default and switches to all time", async () => {
+    renderDiscover();
+    const year = new Date().getFullYear();
+    expect(
+      await screen.findByText(`Top of ${year}`, { selector: "[data-testid=carousel-section]" })
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("Popular Games", { selector: "[data-testid=carousel-section]" })
+    ).toBeNull();
+
+    fireEvent.click(await screen.findByTestId("top-mode-all"));
+    expect(
+      await screen.findByText("Popular Games", { selector: "[data-testid=carousel-section]" })
+    ).toBeTruthy();
+  });
+
+  it("adds a birth year row only when a birth year is set", async () => {
+    storedValues.discoverBirthYear = 1990;
+    try {
+      renderDiscover();
+      expect(await screen.findByText("Games from 1990")).toBeTruthy();
+    } finally {
+      delete storedValues.discoverBirthYear;
     }
   });
 });

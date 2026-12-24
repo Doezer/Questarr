@@ -1469,6 +1469,120 @@ class IGDBClient {
     return this.makeRequest<IGDBGame[]>("games", igdbQuery, HOUR_IN_SECONDS * 1000);
   }
 
+  /**
+   * The best rated games first released in the given calendar year ("top of the year"). Ratings
+   * of a young year are thin, so the vote count floor is lower than for the all-time list.
+   */
+  async getTopGamesOfYear(
+    year: number,
+    limit: number = 20,
+    offset: number = 0
+  ): Promise<IGDBGame[]> {
+    if (!(await this.ensureConfigured())) return [];
+    if (!Number.isInteger(year) || year < 1970 || year > 2100) return [];
+
+    const start = Date.UTC(year, 0, 1) / 1000;
+    const end = Date.UTC(year + 1, 0, 1) / 1000 - 1;
+    const igdbQuery = `
+      fields ${IGDB_GAME_FIELDS};
+      where first_release_date >= ${start} & first_release_date <= ${end} & game_type = (0,8,9,10,11) & cover != null & rating_count > 5;
+      sort rating desc;
+      limit ${limit};
+      offset ${Math.min(Math.max(0, offset), MAX_OFFSET)};
+    `;
+    return this.makeRequest<IGDBGame[]>("games", igdbQuery, HOUR_IN_SECONDS * 1000);
+  }
+
+  /**
+   * Other games made or published by the companies behind the given game, one group per company
+   * ("Developer: Name"), best known first. The game itself is left out.
+   */
+  async getGamesBySameCompany(id: number, perCompany: number = 12): Promise<IGDBFranchiseGroup[]> {
+    if (!(await this.ensureConfigured())) return [];
+
+    const rows = await this.makeRequest<
+      Array<{
+        involved_companies?: Array<{
+          developer?: boolean;
+          publisher?: boolean;
+          company: { id: number; name: string };
+        }>;
+      }>
+    >(
+      "games",
+      `fields involved_companies.company.id, involved_companies.company.name, involved_companies.developer, involved_companies.publisher; where id = ${id};`,
+      24 * HOUR_IN_SECONDS * 1000
+    );
+    const involved = rows[0]?.involved_companies ?? [];
+
+    // A company that both develops and publishes is listed once, as the developer.
+    const companies: Array<{ id: number; name: string; role: "Developer" | "Publisher" }> = [];
+    const seen = new Set<number>();
+    for (const role of ["Developer", "Publisher"] as const) {
+      for (const ic of involved) {
+        const matches = role === "Developer" ? ic.developer : ic.publisher;
+        if (!matches || seen.has(ic.company.id)) continue;
+        seen.add(ic.company.id);
+        companies.push({ id: ic.company.id, name: ic.company.name, role });
+      }
+    }
+
+    const groups: IGDBFranchiseGroup[] = [];
+    for (const company of companies.slice(0, 4)) {
+      const field =
+        company.role === "Developer"
+          ? "involved_companies.developer"
+          : "involved_companies.publisher";
+      const games = await this.makeRequest<IGDBGame[]>(
+        "games",
+        `fields ${IGDB_GAME_FIELDS};
+         where involved_companies.company = ${company.id} & ${field} = true & id != ${id} & game_type = (0,8,9,10,11) & cover != null;
+         sort aggregated_rating_count desc;
+         limit ${perCompany};`,
+        HOUR_IN_SECONDS * 1000
+      );
+      if (games.length > 0) groups.push({ name: `${company.role}: ${company.name}`, games });
+    }
+    return groups;
+  }
+
+  /** Games matching the quiz answers: any of the given genre, theme and mode names, in an era. */
+  async getQuizGames(
+    answers: {
+      genre?: string;
+      theme?: string;
+      mode?: string;
+      sinceYear?: number;
+      untilYear?: number;
+    },
+    limit: number = 20
+  ): Promise<IGDBGame[]> {
+    if (!(await this.ensureConfigured())) return [];
+
+    const conditions = ["game_type = (0,8,9,10,11)", "cover != null", "rating_count > 5"];
+    const byName = (field: string, value: string | undefined) => {
+      const clean = value ? exactIgdbStringValue(value.replaceAll("*", "")) : "";
+      if (clean) conditions.push(`${field} = ("${clean}")`);
+    };
+    byName("genres.name", answers.genre);
+    byName("themes.name", answers.theme);
+    byName("game_modes.name", answers.mode);
+    if (answers.sinceYear && Number.isInteger(answers.sinceYear)) {
+      conditions.push(`first_release_date >= ${Date.UTC(answers.sinceYear, 0, 1) / 1000}`);
+    }
+    if (answers.untilYear && Number.isInteger(answers.untilYear)) {
+      conditions.push(`first_release_date < ${Date.UTC(answers.untilYear, 0, 1) / 1000}`);
+    }
+
+    const igdbQuery = `
+      fields ${IGDB_GAME_FIELDS};
+      where ${conditions.join(" & ")};
+      sort rating desc;
+      limit ${limit};
+    `;
+    return this.makeRequest<IGDBGame[]>("games", igdbQuery, HOUR_IN_SECONDS * 1000);
+  }
+
   async getRecentReleases(limit: number = 20): Promise<IGDBGame[]> {
     if (!(await this.ensureConfigured())) return [];
 

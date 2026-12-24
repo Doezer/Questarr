@@ -158,10 +158,15 @@ export async function fetchGogProfile(accessToken: string): Promise<GogProfile> 
     response
   );
   if (body.isLoggedIn === false) throw new GogAuthError();
-  if (typeof body.username !== "string" || !body.username || body.userId == null) {
+  const id = body.userId;
+  if (
+    typeof body.username !== "string" ||
+    !body.username ||
+    (typeof id !== "string" && typeof id !== "number")
+  ) {
     throw new GogRequestError("GOG did not say which account signed in.");
   }
-  return { username: body.username, userId: String(body.userId) };
+  return { username: body.username, userId: String(id) };
 }
 
 interface ProductsPage {
@@ -199,6 +204,48 @@ interface AchievementsBody {
   items?: { date_unlocked?: unknown; name?: unknown; rarity?: unknown }[];
 }
 
+type AchievementItem = NonNullable<AchievementsBody["items"]>[number];
+
+/** The unlock date of an item, null while locked. An unreadable date is reported as unreadable. */
+function unlockDate(item: AchievementItem): Date | null {
+  const value = item.date_unlocked;
+  if (value === null || value === undefined || value === "") return null;
+  const date = typeof value === "string" ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) {
+    throw new GogRequestError("GOG sent an unreadable answer.");
+  }
+  return date;
+}
+
+/** A rarity (percent of players) next to a name, or null when GOG did not send both. */
+function rarityOf(item: AchievementItem): { name: string; percent: number } | null {
+  const { rarity, name } = item;
+  if (typeof rarity !== "number" || !Number.isFinite(rarity)) return null;
+  if (typeof name !== "string" || !name) return null;
+  return { name, percent: Math.round(rarity * 10) / 10 };
+}
+
+function summarizeItems(items: AchievementItem[]): GogAchievementSummary {
+  let unlocked = 0;
+  let last: Date | null = null;
+  let rarest: { name: string; percent: number } | null = null;
+  for (const item of items) {
+    const date = unlockDate(item);
+    if (!date) continue;
+    unlocked++;
+    if (!last || date > last) last = date;
+    const rarity = rarityOf(item);
+    if (rarity && (!rarest || rarity.percent < rarest.percent)) rarest = rarity;
+  }
+  return {
+    unlocked,
+    total: items.length,
+    lastUnlockedAt: last,
+    rarestName: rarest?.name ?? null,
+    rarestPercent: rarest?.percent ?? null,
+  };
+}
+
 /**
  * The progress of one game, or null when the game has no achievements. An unlock date GOG sends
  * as null means locked (unlocked ones look like "2015-05-27T20:31:42+0000"); a date that does not
@@ -218,38 +265,7 @@ export async function fetchGogAchievements(
   const body = await readJson<AchievementsBody>(response);
   if (!Array.isArray(body.items)) throw new GogRequestError("GOG sent an unreadable answer.");
   if (body.items.length === 0) return null;
-  let unlocked = 0;
-  let last: Date | null = null;
-  let rarestName: string | null = null;
-  let rarestPercent: number | null = null;
-  for (const item of body.items) {
-    const value = item.date_unlocked;
-    if (value === null || value === undefined || value === "") continue;
-    const date = typeof value === "string" ? new Date(value) : null;
-    if (!date || Number.isNaN(date.getTime())) {
-      throw new GogRequestError("GOG sent an unreadable answer.");
-    }
-    unlocked++;
-    if (!last || date > last) last = date;
-    const rarity = item.rarity;
-    if (
-      typeof rarity === "number" &&
-      Number.isFinite(rarity) &&
-      typeof item.name === "string" &&
-      item.name &&
-      (rarestPercent === null || rarity < rarestPercent)
-    ) {
-      rarestPercent = Math.round(rarity * 10) / 10;
-      rarestName = item.name;
-    }
-  }
-  return {
-    unlocked,
-    total: body.items.length,
-    lastUnlockedAt: last,
-    rarestName,
-    rarestPercent,
-  };
+  return summarizeItems(body.items);
 }
 
 /** GOG sells PC games: a library copy on a PC platform is the copy the account owns. */

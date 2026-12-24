@@ -75,6 +75,8 @@ export interface VerifiedAccount {
 }
 
 export interface AccountReadContext {
+  /** The Questarr user whose account is read. */
+  userId: string;
   /**
    * Replace the saved secret of the account being read. Ignored when the account was removed or
    * replaced meanwhile, so a finished run never brings a removed account back.
@@ -174,8 +176,11 @@ export function createAccountAchievements(def: AccountProviderDefinition): Accou
   function replaceSecret(userId: string, read: AccountCredentials, secret: string): Promise<void> {
     return withAccountLock(`${def.id}:${userId}`, async () => {
       const { credentials } = await readAccount(userId);
-      if (!credentials || credentials.username !== read.username) return;
+      if (credentials?.username !== read.username) return;
+      if (!credentials) return;
       if ((credentials.accountId ?? null) !== (read.accountId ?? null)) return;
+      // A secret the user saved while the run was in flight is newer than the run's.
+      if (credentials.secret !== read.secret) return;
       await storage.setSystemConfig(
         def.credentialsKey(userId),
         JSON.stringify({
@@ -218,6 +223,7 @@ export function createAccountAchievements(def: AccountProviderDefinition): Accou
       );
       try {
         const { entries, dropped } = await def.read(credentials, tracked, {
+          userId,
           updateSecret: (secret) => replaceSecret(userId, credentials, secret),
         });
         return { entries, failed: 0, dropped };

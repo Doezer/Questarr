@@ -305,6 +305,37 @@ describe.each(activeTestDialects())("GOG achievements sync (%s)", (dialect) => {
     expect(await ctx.storage.getUserAchievementProgress(userId)).toHaveLength(0);
   });
 
+  it("does not overwrite a sign-in saved while a run was in flight", async () => {
+    await connect();
+    const answer = fixtures.safeFetch.getMockImplementation()!;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let gated = false;
+    fixtures.safeFetch.mockImplementation(async (url: string) => {
+      if (!gated && String(url).includes("grant_type=refresh_token")) {
+        gated = true;
+        await gate;
+      }
+      return answer(url);
+    });
+    const running = gog.gogAccount.sync(userId, { now: T0 });
+    await vi.waitFor(() => expect(gated).toBe(true));
+    // The user signs in again (same account) while the run still holds the old token.
+    await gog.gogAccount.saveAccount(userId, { secret: `login:${LOGIN_ADDRESS}` });
+    const saved = await gog.gogAccount.getCredentials(userId);
+    release();
+    await running;
+    expect((await gog.gogAccount.getCredentials(userId))?.secret).toBe(saved?.secret);
+  });
+
+  it("reports an error when GOG could not be read for any game", async () => {
+    await connect();
+    world.achievements["111"] = "error";
+    world.achievements["222"] = "error";
+    await gog.gogAccount.sync(userId, { now: T0 });
+    expect((await gog.gogAccount.getStatus(userId)).lastError).toMatch(/GOG/);
+  });
+
   it("saves, shows and removes the account over HTTP", async () => {
     answerGog();
     const bad = await request(app)

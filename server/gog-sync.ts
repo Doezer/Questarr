@@ -6,10 +6,12 @@ import {
   fetchGogProfile,
   fetchOwnedProducts,
   GogAuthError,
+  GogRequestError,
   matchGogGames,
   readGogProgress,
   refreshTokens,
 } from "./gog.js";
+import { storage } from "./storage.js";
 import type { GogAchievementSummary } from "./gog.js";
 import type { ProgressSummary } from "./achievement-sync.js";
 import type { Game } from "../shared/schema.js";
@@ -62,7 +64,7 @@ const account = createAccountAchievements({
     return { username: profile.username, accountId: profile.userId, secret: tokens.refreshToken };
   },
 
-  async read({ secret, accountId }, tracked, { updateSecret }) {
+  async read({ secret, accountId }, tracked, { userId: ownerId, updateSecret }) {
     const tokens = await refreshTokens(secret);
     // GOG may hand out a new refresh token: keep it, or the next run could not sign in.
     if (tokens.refreshToken !== secret) await updateSecret(tokens.refreshToken);
@@ -77,8 +79,13 @@ const account = createAccountAchievements({
       else dropped.push(game.id);
     }
 
-    const productIds = [...new Set([...candidates.values()].flat())];
+    const productIds = await readingOrder(ownerId, tracked, candidates);
     const progress = await readGogProgress(tokens.accessToken, userId, productIds);
+    // Nothing could be read although games were asked for: report it instead of a quiet success.
+    if (productIds.length > 0 && progress.size === 0) {
+      throw new GogRequestError("GOG could not be read for any of your games.");
+    }
+
     const entries: { game: Game; summary: ProgressSummary }[] = [];
     for (const game of tracked) {
       const ids = candidates.get(game.id);
@@ -87,29 +94,53 @@ const account = createAccountAchievements({
       // none of the game's products was read, the stored row stays.
       const read = ids.filter((id) => progress.has(id));
       if (read.length === 0) continue;
-      let best: GogAchievementSummary | null = null;
-      for (const id of read) {
-        const found = progress.get(id);
-        if (found && isFuller(found, best)) best = found;
-      }
-      if (!best) {
-        dropped.push(game.id);
-        continue;
-      }
-      entries.push({
-        game,
-        summary: {
-          unlocked: best.unlocked,
-          total: best.total,
-          rarestName: best.rarestName,
-          rarestPercent: best.rarestPercent,
-          lastUnlockedAt: best.lastUnlockedAt,
-        },
-      });
+      const best = fullestEdition(read.map((id) => progress.get(id) ?? null));
+      if (best) entries.push({ game, summary: toSummary(best) });
+      else dropped.push(game.id);
     }
     return { entries, dropped };
   },
 });
+
+/**
+ * The GOG products to read, games never read first and then the ones read longest ago: with more
+ * games than one run reads, every game is reached over several runs.
+ */
+async function readingOrder(
+  ownerId: string,
+  tracked: Game[],
+  candidates: Map<string, string[]>
+): Promise<string[]> {
+  const stored = await storage.getUserAchievementProgress(ownerId);
+  const syncedAt = new Map(
+    stored
+      .filter((row) => row.provider === GOG_PROVIDER_ID)
+      .map((row) => [row.gameId, row.syncedAt?.getTime() ?? 0])
+  );
+  const ordered = tracked
+    .filter((game) => candidates.has(game.id))
+    .sort((a, b) => (syncedAt.get(a.id) ?? -1) - (syncedAt.get(b.id) ?? -1));
+  return [...new Set(ordered.flatMap((game) => candidates.get(game.id) ?? []))];
+}
+
+/** Of the editions of one title, the one with the most progress; null when none has achievements. */
+function fullestEdition(editions: (GogAchievementSummary | null)[]): GogAchievementSummary | null {
+  let best: GogAchievementSummary | null = null;
+  for (const found of editions) {
+    if (found && isFuller(found, best)) best = found;
+  }
+  return best;
+}
+
+function toSummary(found: GogAchievementSummary): ProgressSummary {
+  return {
+    unlocked: found.unlocked,
+    total: found.total,
+    rarestName: found.rarestName,
+    rarestPercent: found.rarestPercent,
+    lastUnlockedAt: found.lastUnlockedAt,
+  };
+}
 
 export const GOG_LOGIN_PREFIX = LOGIN_PREFIX;
 export const gogAccount = account;

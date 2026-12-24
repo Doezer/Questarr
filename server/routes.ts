@@ -360,6 +360,7 @@ import { steamAchievementsRoutes } from "./steam-achievements-routes.js";
 import { retroAchievementsRoutes } from "./retroachievements-routes.js";
 import { psnRoutes } from "./psn-routes.js";
 import { xboxRoutes } from "./xbox-routes.js";
+import { gogRoutes } from "./gog-routes.js";
 import { playniteSyncRoutes } from "./playnite-sync-routes.js";
 import { releaseScoringRoutes } from "./release-scoring-routes.js";
 import { classificationCandidatesRoutes } from "./classification-candidates-routes.js";
@@ -1473,6 +1474,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use(retroAchievementsRoutes);
   app.use(psnRoutes);
   app.use(xboxRoutes);
+  app.use(gogRoutes);
   app.use(playniteSyncRoutes);
   app.use(releaseScoringRoutes);
   app.use(classificationCandidatesRoutes);

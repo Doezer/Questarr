@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestQueryClient } from "./test-utils";
 import { PsnAchievementsSync } from "../src/components/PsnAchievementsSync";
 import { XboxAchievementsSync } from "../src/components/XboxAchievementsSync";
+import { GogAchievementsSync } from "../src/components/GogAchievementsSync";
 import type { AchievementAccountStatus } from "../src/components/AchievementAccountSync";
 
 const apiRequest = vi.hoisted(() => vi.fn());
@@ -35,6 +36,16 @@ const cases = [
     bodyKey: "apiKey",
     secret: "abcd1234-ef56-7890-abcd-ef1234567890",
     account: "MasterChief",
+  },
+  {
+    name: "GOG",
+    Component: GogAchievementsSync,
+    apiPath: "/api/gog-achievements",
+    secretLabel: "Address after GOG sign-in",
+    bodyKey: "login",
+    secret:
+      "https://embed.gog.com/on_login_success?origin=client&code=oF8OSgZVMFb7a8Y3Dolrz4YPqDUnG7TC",
+    account: "VincentG",
   },
 ];
 

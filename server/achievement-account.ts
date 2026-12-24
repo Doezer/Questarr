@@ -53,8 +53,15 @@ export interface AccountProviderDefinition {
    * what the user typed, when the provider asks for one. Throws when the secret is refused.
    */
   verify(input: { username: string | null; secret: string }): Promise<string | VerifiedAccount>;
-  /** Read the progress of the tracked games. Throws when the provider cannot be read. */
-  read(credentials: AccountCredentials, tracked: Game[]): Promise<AccountProgress>;
+  /**
+   * Read the progress of the tracked games. Throws when the provider cannot be read. `context`
+   * lets a provider whose secret changes on every use (a rotating refresh token) save the new one.
+   */
+  read(
+    credentials: AccountCredentials,
+    tracked: Game[],
+    context: AccountReadContext
+  ): Promise<AccountProgress>;
   /** The error means the secret is refused: one failure is reported instead of one per game. */
   isAuthError(error: unknown): boolean;
 }
@@ -63,6 +70,16 @@ export interface AccountProviderDefinition {
 export interface VerifiedAccount {
   username: string;
   accountId?: string | undefined;
+  /** The secret to store instead of the one typed (a login code traded for a refresh token). */
+  secret?: string | undefined;
+}
+
+export interface AccountReadContext {
+  /**
+   * Replace the saved secret of the account being read. Ignored when the account was removed or
+   * replaced meanwhile, so a finished run never brings a removed account back.
+   */
+  updateSecret(secret: string): Promise<void>;
 }
 
 export class AccountSecretRequiredError extends Error {}
@@ -153,6 +170,23 @@ export function createAccountAchievements(def: AccountProviderDefinition): Accou
     }
   }
 
+  /** Save a new secret for the account that was read, unless it was removed or replaced meanwhile. */
+  function replaceSecret(userId: string, read: AccountCredentials, secret: string): Promise<void> {
+    return withAccountLock(`${def.id}:${userId}`, async () => {
+      const { credentials } = await readAccount(userId);
+      if (!credentials || credentials.username !== read.username) return;
+      if ((credentials.accountId ?? null) !== (read.accountId ?? null)) return;
+      await storage.setSystemConfig(
+        def.credentialsKey(userId),
+        JSON.stringify({
+          username: credentials.username,
+          apiKey: await encryptCredential(secret),
+          ...(credentials.accountId ? { accountId: credentials.accountId } : {}),
+        })
+      );
+    });
+  }
+
   const provider: AchievementProvider = {
     id: def.id,
     label: def.label,
@@ -183,7 +217,9 @@ export function createAccountAchievements(def: AccountProviderDefinition): Accou
         (g) => g.status === "playing" || OWNED_GAME_STATUSES.has(g.status)
       );
       try {
-        const { entries, dropped } = await def.read(credentials, tracked);
+        const { entries, dropped } = await def.read(credentials, tracked, {
+          updateSecret: (secret) => replaceSecret(userId, credentials, secret),
+        });
         return { entries, failed: 0, dropped };
       } catch (error) {
         // The request can hold the secret: report the failure without the error.
@@ -224,12 +260,18 @@ export function createAccountAchievements(def: AccountProviderDefinition): Accou
         const secret = input.secret ?? current?.secret;
         if (!secret) throw new AccountSecretRequiredError();
         const verified = await def.verify({ username: input.username ?? null, secret });
-        const { username, accountId } =
-          typeof verified === "string" ? { username: verified, accountId: undefined } : verified;
+        const {
+          username,
+          accountId,
+          secret: verifiedSecret,
+        } = typeof verified === "string"
+          ? { username: verified, accountId: undefined, secret: undefined }
+          : verified;
+        const storedSecret = verifiedSecret ?? secret;
         const accountChanged =
           previousKey !== null && previousKey !== (accountId ?? username).toLowerCase();
-        const secretChanged = current !== null && current.secret !== secret;
-        const encryptedSecret = await encryptCredential(secret);
+        const secretChanged = current !== null && current.secret !== storedSecret;
+        const encryptedSecret = await encryptCredential(storedSecret);
         await withCommitLock(provider, userId, async () => {
           if (accountChanged) {
             // The run is invalidated first, so a sync still in flight cannot write the old account back.

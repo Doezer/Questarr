@@ -901,6 +901,18 @@ function registerCronTasks(): void {
       },
     },
     {
+      name: "gog-achievements",
+      title: "GOG achievements sync",
+      description:
+        "Refresh achievement progress of owned and playing GOG games for users who signed in to GOG and turned the sync on.",
+      intervalMs: STEAM_ACHIEVEMENTS_SYNC_INTERVAL_MS,
+      runOnStartup: false,
+      run: async () => {
+        const { gogAccount } = await import("./gog-sync.js");
+        await gogAccount.runScheduled();
+      },
+    },
+    {
       name: "romm-sync",
       title: "RomM sync",
       description: "Synchronise the library with the configured RomM server.",

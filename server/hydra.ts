@@ -24,6 +24,7 @@ export const HYDRA_MAX_BYTES = 50 * 1024 * 1024;
 /** Per catalog, so that a hostile or broken file cannot make a search arbitrarily expensive. */
 export const HYDRA_MAX_ENTRIES = 200_000;
 const MAX_URI_LENGTH = 4000;
+const MAX_SIZE_TEXT_LENGTH = 40;
 const MAX_TITLE_LENGTH = 500;
 const MAX_CACHED_CATALOGS = 20;
 /** Hydra catalogs list PC games. */
@@ -45,6 +46,8 @@ interface CatalogState {
   entries: HydraEntry[] | null;
   name: string | undefined;
   error?: string;
+  /** Set when this is the last good copy kept after a failed refresh. */
+  refreshError?: string;
 }
 
 const cache = new Map<string, CatalogState>();
@@ -63,8 +66,9 @@ export function parseHydraSize(value: unknown): number | undefined {
   if (typeof value === "number") {
     return Number.isFinite(value) && value > 0 ? Math.round(value) : undefined;
   }
-  if (typeof value !== "string") return undefined;
-  const match = /^\s*~?\s*([\d.,]+)\s*([kmgt]?i?b)?\s*$/i.exec(value);
+  // A real size is a few characters: refuse anything longer before the regex runs
+  if (typeof value !== "string" || value.length > MAX_SIZE_TEXT_LENGTH) return undefined;
+  const match = /^\s*~?\s*([\d.,]+)\s*([kmgt]?i?b)?\s*$/i.exec(value.trim());
   if (!match) return undefined;
   // "1,024 MB" has a thousands separator, "1,5 GB" a decimal comma
   const raw = match[1] ?? "";
@@ -76,6 +80,19 @@ export function parseHydraSize(value: unknown): number | undefined {
   return factor === undefined ? undefined : Math.round(amount * factor);
 }
 
+/** A magnet URI naming a BitTorrent hash, whatever the order of its parameters. */
+function isBitTorrentMagnet(uri: string): boolean {
+  try {
+    const url = new URL(uri.trim());
+    return (
+      url.protocol === "magnet:" &&
+      url.searchParams.getAll("xt").some((value) => /^urn:bt(?:ih|mh):/i.test(value))
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** The first link a torrent client can take: a magnet URI or an HTTPS .torrent file. */
 export function pickDownloadLink(uris: unknown): string | null {
   if (!Array.isArray(uris)) return null;
@@ -83,7 +100,7 @@ export function pickDownloadLink(uris: unknown): string | null {
     (uri): uri is string =>
       typeof uri === "string" && uri.length > 0 && uri.length <= MAX_URI_LENGTH
   );
-  const magnet = links.find((uri) => /^magnet:\?xt=urn:bt(?:ih|mh):/i.test(uri.trim()));
+  const magnet = links.find(isBitTorrentMagnet);
   if (magnet) return magnet.trim();
   // Direct hoster links are not downloadable by a torrent client: only keep .torrent files
   const torrent = links.find((uri) => {
@@ -173,7 +190,8 @@ async function downloadCatalog(indexer: Indexer): Promise<CatalogState> {
   const response = await safeFetch(indexer.url, {
     headers: { "User-Agent": "Questarr/1.0", Accept: "application/json" },
     timeoutMs: getIndexerTimeoutMs(indexer),
-    requireHttps: true,
+    // a public file: HTTPS on every hop, but a redirect to a CDN is fine
+    httpsOnly: true,
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   let document: unknown;
@@ -188,13 +206,29 @@ async function downloadCatalog(indexer: Indexer): Promise<CatalogState> {
   return { at: Date.now(), entries, name };
 }
 
-function raceAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (!signal) return promise;
-  if (signal.aborted) return Promise.reject(signal.reason ?? new Error("Aborted"));
+/**
+ * Waits for a download shared with other searches. This caller stops waiting when its own search
+ * is cancelled or its own timeout passes; the download itself carries on for the others.
+ */
+function waitForShared<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined,
+  timeoutMs: number
+): Promise<T> {
+  // Whoever stops waiting must not leave the download's failure unhandled
+  promise.catch(() => undefined);
+  if (signal?.aborted) return Promise.reject(signal.reason ?? new Error("Aborted"));
   return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason ?? new Error("Aborted"));
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    const onAbort = () => reject(signal?.reason ?? new Error("Aborted"));
+    const timer = setTimeout(
+      () => reject(new Error(`Timed out after ${Math.round(timeoutMs / 1000)} s`)),
+      timeoutMs
+    );
+    signal?.addEventListener("abort", onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    });
   });
 }
 
@@ -235,7 +269,11 @@ export async function loadCatalog(
         searchLogger.warn({ indexer: indexer.name, error: message }, "Hydra catalog failed");
         if (cached?.entries) {
           // keep serving the last good copy, retry after the failure delay
-          const stale = { ...cached, at: Date.now() - HYDRA_CACHE_TTL_MS + FAILURE_TTL_MS };
+          const stale = {
+            ...cached,
+            at: Date.now() - HYDRA_CACHE_TTL_MS + FAILURE_TTL_MS,
+            refreshError: message,
+          };
           remember(key, stale);
           return stale;
         }
@@ -247,8 +285,10 @@ export async function loadCatalog(
   }
   // The download is shared by every search waiting for it, so it must not be tied to one of
   // them: a cancelled search just stops waiting
-  const state = await raceAbort(pending, options.signal);
+  const state = await waitForShared(pending, options.signal, getIndexerTimeoutMs(indexer));
   if (!state.entries) throw new Error(state.error ?? "The catalog could not be read");
+  // A connection test must report a failed refresh, not the copy kept for searches
+  if (options.force && state.refreshError) throw new Error(state.refreshError);
   return { entries: state.entries, name: state.name };
 }
 

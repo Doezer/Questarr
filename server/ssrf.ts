@@ -13,6 +13,10 @@ type SafeFetchOptions = RequestInit & {
   // whenever the request carries a credential (a password, an API key) that
   // must never travel -- or be replayed by a redirect -- over plaintext.
   requireHttps?: boolean;
+  // Reject the initial URL and every redirect hop that isn't HTTPS, like requireHttps, but for
+  // a public resource that carries no credential: a redirect to another HTTPS origin (a CDN)
+  // is fine.
+  httpsOnly?: boolean;
   // Reject any redirect to a different origin. For credential-bearing requests that
   // are allowed over plain HTTP (an explicit "Allow insecure LAN" opt-in), where
   // requireHttps can't be used.
@@ -480,6 +484,7 @@ export async function safeFetch(urlStr: string, options: SafeFetchOptions = {}):
     pinOrigin = false,
     redirect = "follow",
     requireHttps = false,
+    httpsOnly = false,
     signal,
     timeoutMs = DEFAULT_SAFE_FETCH_TIMEOUT_MS,
     ...fetchOptions
@@ -502,6 +507,10 @@ export async function safeFetch(urlStr: string, options: SafeFetchOptions = {}):
       throw new Error(
         `Refusing to send a credential-bearing request over a non-HTTPS connection: ${currentUrl.origin}`
       );
+    }
+
+    if (httpsOnly && currentUrl.protocol !== "https:") {
+      throw new Error(`Refusing to fetch over a non-HTTPS connection: ${currentUrl.origin}`);
     }
 
     const response = await fetchValidatedOnce(

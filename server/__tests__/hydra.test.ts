@@ -78,12 +78,22 @@ describe("parseHydraSize", () => {
     expect(parseHydraSize("")).toBeUndefined();
     expect(parseHydraSize(null)).toBeUndefined();
     expect(parseHydraSize("0 GB")).toBeUndefined();
+    // a hostile value must be refused fast, not backtracked through
+    const started = Date.now();
+    expect(parseHydraSize(" ".repeat(32_000) + "!")).toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(100);
   });
 });
 
 describe("pickDownloadLink", () => {
   it("prefers a magnet link", () => {
     expect(pickDownloadLink(["https://x.example/a.rar", MAGNET])).toBe(MAGNET);
+  });
+
+  it("accepts a magnet whatever the order of its parameters", () => {
+    const magnet = "magnet:?dn=Hades&xt=urn:btih:6E2118E42A50A6C07E841675BB3B4BE913969EE5";
+    expect(pickDownloadLink([magnet])).toBe(magnet);
+    expect(pickDownloadLink(["magnet:?dn=Hades"])).toBeNull();
   });
 
   it("accepts an HTTPS .torrent file", () => {
@@ -163,7 +173,7 @@ describe("hydraClient", () => {
     await hydraClient.search(makeIndexer(), { query: "hades" });
     await hydraClient.search(makeIndexer(), { query: "celeste" });
     expect(mocks.safeFetch).toHaveBeenCalledTimes(1);
-    expect(mocks.safeFetch.mock.calls[0]?.[1]).toMatchObject({ requireHttps: true });
+    expect(mocks.safeFetch.mock.calls[0]?.[1]).toMatchObject({ httpsOnly: true });
   });
 
   it("pages the matches", async () => {
@@ -213,12 +223,36 @@ describe("hydraClient", () => {
     await expect(loadCatalog(makeIndexer())).rejects.toThrow(/larger than/);
   });
 
-  it("keeps serving the last good copy when a refresh fails", async () => {
+  it("keeps serving the last good copy when a refresh fails, but a test reports the failure", async () => {
     reply(catalog);
     await loadCatalog(makeIndexer());
     mocks.safeFetch.mockRejectedValue(new Error("offline"));
-    const refreshed = await loadCatalog(makeIndexer(), { force: true });
-    expect(refreshed.entries).toHaveLength(2);
+    await expect(loadCatalog(makeIndexer(), { force: true })).rejects.toThrow("offline");
+    // searches still use the copy that was kept
+    const kept = await loadCatalog(makeIndexer());
+    expect(kept.entries).toHaveLength(2);
+    await expect(hydraClient.testConnection(makeIndexer())).resolves.toMatchObject({
+      success: false,
+      message: "offline",
+    });
+  });
+
+  it("fetches over HTTPS on every hop without pinning the origin", async () => {
+    reply(catalog);
+    await loadCatalog(makeIndexer());
+    expect(mocks.safeFetch.mock.calls[0]?.[1]).toMatchObject({ httpsOnly: true });
+    expect(mocks.safeFetch.mock.calls[0]?.[1]).not.toHaveProperty("requireHttps");
+  });
+
+  it("does not crash when a search was cancelled before the download failed", async () => {
+    mocks.safeFetch.mockRejectedValue(new Error("boom"));
+    const controller = new AbortController();
+    controller.abort(new Error("cancelled"));
+    await expect(loadCatalog(makeIndexer(), { signal: controller.signal })).rejects.toThrow(
+      "cancelled"
+    );
+    // let the failed download settle: an unhandled rejection would fail the run
+    await new Promise((resolve) => setTimeout(resolve, 20));
   });
 
   it("lets a cancelled search stop waiting without failing the others", async () => {

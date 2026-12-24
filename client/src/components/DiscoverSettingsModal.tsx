@@ -115,7 +115,8 @@ export default function DiscoverSettingsModal({
               Birth year
             </Label>
             <span className="text-xs text-muted-foreground">
-              Show the best games released the year you were born. Stays in this browser.
+              Show the best games released the year you were born. Saved in this browser only; the
+              year is sent to the server to fetch that row.
             </span>
           </div>
           <Input

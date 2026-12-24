@@ -1,0 +1,364 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { storage } from "./storage.js";
+import { logger } from "./logger.js";
+import { safeFetch } from "./ssrf.js";
+import { stripTrailingSlashes } from "./retrom.js";
+import { renderName } from "../shared/naming.js";
+
+/**
+ * GameVault (https://gamevau.lt) library target. GameVault indexes a `/files` folder of archives
+ * (or single-file installers) named `Title (vVersion) (Year).ext`, so unlike the folder-per-game
+ * targets Questarr places a *copy or hardlink of the game's archive* there under that name, then
+ * asks GameVault to reindex (`PUT /api/games/reindex`, administrators only, Basic auth).
+ *
+ * Only a single archive or installer can be placed: GameVault has one file per game version, so a
+ * folder of loose game files (an extracted release) or a multi-part archive is reported and
+ * skipped. Keep archives (leave auto-unpack off) for the games you want in GameVault.
+ */
+
+export const GAMEVAULT_CONFIG_KEYS = {
+  enabled: "gamevault.enabled",
+  url: "gamevault.url",
+  username: "gamevault.username",
+  password: "gamevault.password",
+  filesFolder: "gamevault.filesFolder",
+  placement: "gamevault.placement",
+  syncAfterImport: "gamevault.syncAfterImport",
+} as const;
+
+export type GameVaultPlacement = "hardlink" | "copy";
+
+export interface GameVaultSettings {
+  enabled: boolean;
+  url: string;
+  username: string;
+  password: string | null;
+  /** GameVault's `/files` folder as Questarr sees it. */
+  filesFolder: string;
+  /** Hardlink falls back to a copy when the folders are on different volumes. */
+  placement: GameVaultPlacement;
+  syncAfterImport: boolean;
+}
+
+export class GameVaultError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number
+  ) {
+    super(message);
+  }
+}
+
+const REQUEST_TIMEOUT_MS = 30_000;
+// Reindexing walks every game, which can take a while on a large library.
+const REINDEX_TIMEOUT_MS = 120_000;
+
+export async function readGameVaultSettings(): Promise<GameVaultSettings> {
+  const [enabled, url, username, password, filesFolder, placement, syncAfterImport] =
+    await Promise.all(
+      Object.values(GAMEVAULT_CONFIG_KEYS).map((key) => storage.getSystemConfig(key))
+    );
+  let plainPassword: string | null = null;
+  if (password) {
+    try {
+      // Loaded on demand: the crypto module opens the database when imported.
+      const { decryptCredential } = await import("./credential-crypto.js");
+      plainPassword = (await decryptCredential(password)) || null;
+    } catch (error) {
+      logger.warn({ error }, "Could not decrypt the saved GameVault password");
+    }
+  }
+  return {
+    enabled: enabled === "true",
+    url: stripTrailingSlashes(url ?? ""),
+    username: username ?? "",
+    password: plainPassword,
+    filesFolder: filesFolder ?? "",
+    placement: placement === "copy" ? "copy" : "hardlink",
+    syncAfterImport: syncAfterImport !== "false",
+  };
+}
+
+export interface GameVaultSettingsUpdate {
+  enabled?: boolean | undefined;
+  url?: string | undefined;
+  username?: string | undefined;
+  /** Plain password; stored encrypted. Omit to keep the stored one. */
+  password?: string | undefined;
+  filesFolder?: string | undefined;
+  placement?: GameVaultPlacement | undefined;
+  syncAfterImport?: boolean | undefined;
+}
+
+export async function writeGameVaultSettings(update: GameVaultSettingsUpdate): Promise<void> {
+  const K = GAMEVAULT_CONFIG_KEYS;
+  const entries: { key: string; value: string }[] = [];
+  if (update.enabled !== undefined) entries.push({ key: K.enabled, value: String(update.enabled) });
+  if (update.syncAfterImport !== undefined)
+    entries.push({ key: K.syncAfterImport, value: String(update.syncAfterImport) });
+  if (update.url !== undefined)
+    entries.push({ key: K.url, value: stripTrailingSlashes(update.url.trim()) });
+  if (update.username !== undefined)
+    entries.push({ key: K.username, value: update.username.trim() });
+  if (update.filesFolder !== undefined)
+    entries.push({ key: K.filesFolder, value: update.filesFolder.trim() });
+  if (update.placement !== undefined) entries.push({ key: K.placement, value: update.placement });
+  if (update.password !== undefined) {
+    const { encryptCredential } = await import("./credential-crypto.js");
+    entries.push({
+      key: K.password,
+      value: update.password ? await encryptCredential(update.password) : "",
+    });
+  }
+  if (entries.length > 0) await storage.setSystemConfigBatch(entries);
+}
+
+// --- Naming and source discovery -------------------------------------------------------------
+
+const ARCHIVE_EXTENSIONS = [
+  ".zip",
+  ".7z",
+  ".rar",
+  ".iso",
+  ".tar",
+  ".tgz",
+  ".gz",
+  ".bz2",
+  ".xz",
+  ".tbz2",
+  ".txz",
+  ".wim",
+  ".cab",
+  ".img",
+  ".dmg",
+] as const;
+const INSTALLER_EXTENSIONS = [".exe", ".sh", ".appimage"] as const;
+// Parts of a split archive; GameVault cannot index them as one game.
+const MULTIPART = /\.(?:part0*\d+\.rar|7z\.\d{3}|zip\.\d{3}|z\d{2}|r\d{2})$/i;
+const COMPOUND_EXTENSIONS = [".tar.gz", ".tar.bz2", ".tar.xz"] as const;
+
+export interface ImportedGame {
+  title: string;
+  year?: string | null;
+  version?: string | null;
+  /** Folder the import ended in. */
+  libraryPath: string;
+}
+
+/** `Title (v1.2) (2011)`: GameVault's file name without the extension. */
+export function gameVaultBaseName(game: Pick<ImportedGame, "title" | "year" | "version">): string {
+  // GameVault adds the "v" itself, so a version that already has one must not get a second.
+  const version = (game.version ?? "").trim().replace(/^v(?=\d)/i, "");
+  return renderName(version ? "{Title} (v{Version}) ({Year})" : "{Title} ({Year})", {
+    title: game.title,
+    version: version || null,
+    year: game.year ?? null,
+  });
+}
+
+function extensionOf(file: string): string {
+  const lower = file.toLowerCase();
+  const compound = COMPOUND_EXTENSIONS.find((ext) => lower.endsWith(ext));
+  return compound ?? path.extname(lower);
+}
+
+export type SourceResult =
+  | { kind: "file"; file: string; extension: string }
+  | { kind: "none" | "ambiguous" | "multipart"; detail: string };
+
+/**
+ * The one archive or installer a game folder holds (the folder itself and one level below), or why
+ * there is not exactly one. Links and anything GameVault would not recognise are ignored.
+ */
+export async function findGameVaultSource(folder: string): Promise<SourceResult> {
+  const found: string[] = [];
+  let multipart = false;
+  const scan = async (dir: string, depth: number): Promise<void> => {
+    let entries: import("node:fs").Dirent[];
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) {
+        if (depth < 1) await scan(full, depth + 1);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      if (MULTIPART.test(entry.name)) {
+        multipart = true;
+        continue;
+      }
+      const ext = extensionOf(entry.name);
+      if (
+        (ARCHIVE_EXTENSIONS as readonly string[]).includes(ext) ||
+        (INSTALLER_EXTENSIONS as readonly string[]).includes(ext) ||
+        (COMPOUND_EXTENSIONS as readonly string[]).includes(ext)
+      ) {
+        found.push(full);
+      }
+    }
+  };
+  await scan(folder, 0);
+  if (multipart) {
+    return { kind: "multipart", detail: "the release is a multi-part archive" };
+  }
+  if (found.length === 0) {
+    return { kind: "none", detail: "no archive or installer was found (turn auto-unpack off)" };
+  }
+  if (found.length > 1) {
+    return { kind: "ambiguous", detail: `${found.length} archives or installers were found` };
+  }
+  const file = found[0] as string;
+  return { kind: "file", file, extension: extensionOf(file) };
+}
+
+export type PlacementOutcome =
+  { placed: true; target: string; method: "hardlink" | "copy" } | { placed: false; reason: string };
+
+/** Links or copies the game's archive into GameVault's files folder under its naming convention. */
+export async function placeInGameVault(
+  settings: Pick<GameVaultSettings, "filesFolder" | "placement">,
+  game: ImportedGame
+): Promise<PlacementOutcome> {
+  const root = settings.filesFolder;
+  if (!root || !path.isAbsolute(root)) {
+    return { placed: false, reason: "the GameVault files folder is not set to an absolute path" };
+  }
+  try {
+    if (!(await fs.stat(root)).isDirectory()) throw new Error("not a folder");
+  } catch {
+    return { placed: false, reason: `the GameVault files folder ${root} is not reachable` };
+  }
+  const source = await findGameVaultSource(game.libraryPath);
+  if (source.kind !== "file") return { placed: false, reason: source.detail };
+
+  const name = gameVaultBaseName(game) + source.extension;
+  const target = path.join(root, name);
+  // The name comes out of a sanitizer, so it stays inside the folder; verify anyway.
+  if (path.dirname(target) !== path.resolve(root)) {
+    return { placed: false, reason: "the file name was not safe to use" };
+  }
+  try {
+    if (settings.placement === "hardlink") {
+      try {
+        await fs.link(source.file, target);
+        return { placed: true, target, method: "hardlink" };
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "EEXIST") return { placed: false, reason: `${name} already exists` };
+        // Another volume, or a file system without hardlinks: copy instead.
+        if (code !== "EXDEV" && code !== "EPERM" && code !== "ENOTSUP") throw error;
+      }
+    }
+    await fs.copyFile(source.file, target, fs.constants.COPYFILE_EXCL);
+    return { placed: true, target, method: "copy" };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      return { placed: false, reason: `${name} already exists` };
+    }
+    return {
+      placed: false,
+      reason: `could not place the file: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+}
+
+// --- API -------------------------------------------------------------------------------------
+
+type Credentials = Pick<GameVaultSettings, "url" | "username" | "password">;
+
+async function call(
+  credentials: Credentials,
+  method: "GET" | "PUT",
+  apiPath: string,
+  timeoutMs: number
+): Promise<Response> {
+  if (!credentials.url || !credentials.username || !credentials.password) {
+    throw new GameVaultError("GameVault URL, username and password are required");
+  }
+  let response: Response;
+  try {
+    response = await safeFetch(`${credentials.url}${apiPath}`, {
+      method,
+      allowPrivate: true,
+      // The credentials must not follow a redirect to another host.
+      redirect: "error",
+      timeoutMs,
+      headers: {
+        Accept: "application/json",
+        Authorization: `Basic ${Buffer.from(`${credentials.username}:${credentials.password}`).toString("base64")}`,
+      },
+    });
+  } catch (error) {
+    throw new GameVaultError(
+      `Could not reach GameVault: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+  if (response.status === 401)
+    throw new GameVaultError("GameVault rejected the username or password");
+  if (response.status === 403)
+    throw new GameVaultError("This GameVault account is not an administrator");
+  if (!response.ok)
+    throw new GameVaultError(`GameVault answered HTTP ${response.status}`, response.status);
+  return response;
+}
+
+export const gameVaultClient = {
+  /** Checks the login and the administrator role; returns the signed-in username. */
+  async testConnection(credentials: Credentials): Promise<string> {
+    const response = await call(credentials, "GET", "/api/users/me", REQUEST_TIMEOUT_MS);
+    const me = (await response.json().catch(() => null)) as {
+      username?: string;
+      role?: number;
+    } | null;
+    // /users/me answers for any role; the reindex endpoint is the admin-only one, but calling it
+    // would start an index, so the role is read instead (GameVault: 0 guest .. 3 admin).
+    if (typeof me?.role === "number" && me.role < 3) {
+      throw new GameVaultError("This GameVault account is not an administrator");
+    }
+    return me?.username ?? credentials.username;
+  },
+
+  /** Asks GameVault to index its files folder now instead of waiting for its file watcher. */
+  async reindex(credentials: Credentials): Promise<void> {
+    await call(credentials, "PUT", "/api/games/reindex", REINDEX_TIMEOUT_MS);
+  },
+};
+
+/**
+ * Places the imported game's archive in GameVault's files folder and reindexes. Detached like the
+ * other targets: a GameVault problem must never fail an import. A game that cannot be placed is
+ * logged with the reason.
+ */
+export function requestGameVaultSyncAfterImport(game?: ImportedGame): void {
+  if (!game) return;
+  void (async () => {
+    try {
+      const settings = await readGameVaultSettings();
+      if (!settings.enabled || !settings.syncAfterImport || !settings.filesFolder) return;
+      const outcome = await placeInGameVault(settings, game);
+      if (!outcome.placed) {
+        logger.warn(
+          { title: game.title },
+          `Not adding "${game.title}" to GameVault: ${outcome.reason}`
+        );
+        return;
+      }
+      logger.info(
+        { title: game.title, method: outcome.method },
+        "Placed a game in GameVault's files folder"
+      );
+      if (settings.password && settings.url && settings.username) {
+        await gameVaultClient.reindex(settings);
+        logger.info("Asked GameVault to reindex after an import");
+      }
+    } catch (error) {
+      logger.warn({ error }, "Could not sync an import to GameVault");
+    }
+  })();
+}

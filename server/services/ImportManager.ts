@@ -25,6 +25,7 @@ import { isSensitivePath, assertWithinRoots } from "../path-security.js";
 import { notifyUser } from "../socket.js";
 import type { DownloadCategory } from "../../shared/download-categorizer.js";
 import { carriesBaseGameVersion, inferReleaseCategory } from "../../shared/version-utils.js";
+import { buildNamingContext } from "../../shared/naming.js";
 import { recordVersionFromInstallFolder } from "../game-version.js";
 import { resolvePrefs } from "../notification-prefs.js";
 import { appriseClient } from "../apprise.js";
@@ -794,7 +795,28 @@ export class ImportManager {
     // Last, and it never throws: a write that fails above puts the previous version back, and
     // the new version must not stay recorded for it.
     await this.recordInstalledVersion(download.id, game, libraryPath);
-    requestLibraryTargetScans();
+    await this.notifyLibraryTargets(download, game, libraryPath);
+  }
+
+  /** Tells the library targets about the import; the version is read back after it was recorded. */
+  private async notifyLibraryTargets(
+    download: { downloadTitle?: string | null },
+    game: NonNullable<Awaited<ReturnType<IStorage["getGame"]>>>,
+    libraryPath: string
+  ): Promise<void> {
+    let version: string | null = null;
+    try {
+      version = (await this.storage.getGame(game.id))?.installedVersion ?? null;
+    } catch {
+      // The version only names a GameVault file; the targets still run without it.
+    }
+    const ctx = buildNamingContext(game, null, download.downloadTitle);
+    requestLibraryTargetScans({
+      title: game.title,
+      year: ctx.year == null ? null : String(ctx.year),
+      version: version ?? ctx.version ?? null,
+      libraryPath,
+    });
   }
 
   /** Waits for the game's running import, if any; the returned function lets the next one in. */

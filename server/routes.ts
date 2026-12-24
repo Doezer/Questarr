@@ -418,6 +418,7 @@ import { importRouter } from "./routes/import.js";
 import { rommRouter } from "./routes/romm.js";
 import { retromRouter } from "./routes/retrom.js";
 import { gaseousRouter } from "./routes/gaseous.js";
+import { gameVaultRouter } from "./routes/gamevault.js";
 import {
   PlatformRelocationError,
   previewPlatformRelocation,
@@ -2163,6 +2164,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use("/api/settings/romm", rommRouter);
   app.use("/api/settings/retrom", retromRouter);
   app.use("/api/settings/gaseous", gaseousRouter);
+  app.use("/api/settings/gamevault", gameVaultRouter);
   app.use("/api/import-tasks", importTasksRouter);
   app.use("/api/system/backups", backupsRouter);
   app.use("/api/system/setup-checks", setupChecksRouter);

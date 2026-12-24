@@ -39,7 +39,8 @@ interface DiscoverSettingsModalProps {
   onBirthYearChange: (year: number) => void;
 }
 
-const MIN_BIRTH_YEAR = 1940;
+// IGDB top lists start at 1970, so earlier years would show an empty row.
+const MIN_BIRTH_YEAR = 1970;
 
 export default function DiscoverSettingsModal({
   open,
@@ -55,6 +56,9 @@ export default function DiscoverSettingsModal({
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const isMobile = useIsMobile();
+  const [birthYearDraft, setBirthYearDraft] = React.useState(
+    birthYear > 0 ? String(birthYear) : ""
+  );
 
   const unhideMutation = useMutation({
     mutationFn: async (gameId: string) => {
@@ -122,14 +126,16 @@ export default function DiscoverSettingsModal({
             min={MIN_BIRTH_YEAR}
             max={new Date().getFullYear()}
             placeholder="Year"
-            value={birthYear > 0 ? String(birthYear) : ""}
+            value={birthYearDraft}
             onChange={(e) => {
-              const year = Number.parseInt(e.target.value, 10);
+              const text = e.target.value;
+              setBirthYearDraft(text);
+              const year = Number.parseInt(text, 10);
               const valid =
                 Number.isInteger(year) &&
                 year >= MIN_BIRTH_YEAR &&
                 year <= new Date().getFullYear();
-              // A partly typed or cleared field turns the row off instead of keeping a bad year.
+              // Partly typed or invalid input turns the row off; the field keeps what was typed.
               onBirthYearChange(valid ? year : 0);
             }}
           />

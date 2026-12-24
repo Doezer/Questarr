@@ -32,7 +32,7 @@ async function errorMessage(error: unknown): Promise<string> {
 export function RetromSettings() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { data, isLoading, isError, refetch } = useQuery<RetromSettingsView>({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery<RetromSettingsView>({
     queryKey: ["/api/settings/retrom"],
   });
   const [form, setForm] = useState<RetromSettingsView>(EMPTY);
@@ -41,11 +41,11 @@ export function RetromSettings() {
   // Fill the form from the first successful load only: a refetch after a save must not replace
   // what the user has typed since.
   useEffect(() => {
-    if (data && !initialized) {
+    if (data && !initialized && !isFetching) {
       setForm({ ...EMPTY, ...data });
       setInitialized(true);
     }
-  }, [data, initialized]);
+  }, [data, initialized, isFetching]);
 
   const fail = (title: string) => async (error: unknown) =>
     toast({ title, description: await errorMessage(error), variant: "destructive" });

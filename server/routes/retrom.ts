@@ -83,6 +83,10 @@ retromRouter.post("/test", sensitiveEndpointLimiter, async (req, res) => {
 retromRouter.post("/scan", sensitiveEndpointLimiter, async (_req, res) => {
   try {
     const settings = await readRetromSettings();
+    if (!settings.enabled) {
+      res.status(409).json({ error: "Retrom integration is disabled" });
+      return;
+    }
     await retromClient.updateLibrary(settings);
     res.json({ success: true });
   } catch (error) {

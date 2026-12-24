@@ -135,6 +135,13 @@ describe("routes", () => {
   });
   app.use("/api/settings/retrom", retromRouter);
 
+  it("refuses a manual scan while the integration is disabled", async () => {
+    await configure({ enabled: "false" });
+    safeFetchMock.mockClear();
+    await request(app).post("/api/settings/retrom/scan").expect(409);
+    expect(safeFetchMock).not.toHaveBeenCalled();
+  });
+
   it("saves and returns settings, rejecting bad URLs and unknown keys", async () => {
     await request(app)
       .post("/api/settings/retrom")

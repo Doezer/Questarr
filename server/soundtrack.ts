@@ -49,7 +49,8 @@ export function decodeTrackId(id: string): string | null {
 export function titleFromFileName(fileName: string): string {
   const base = fileName.slice(0, fileName.length - path.extname(fileName).length);
   const cleaned = base
-    .replace(/^\s*(?:disc\s*\d+\s*[-_. ]+)?\d{1,3}(?:\s*[-_.)]+\s*|\s+)/i, "")
+    .replace(/^\s*disc\s*\d+[\s\-_.]*(?<=[-_. ])(?=\d{1,3}[\s\-_.)])/i, "")
+    .replace(/^\s*\d{1,3}(?:[-_.)]+\s*|\s+(?:[-_.)]+\s*)?)/, "")
     .replace(/_/g, " ")
     .trim();
   return cleaned || base;
@@ -114,15 +115,19 @@ async function walk(
       (inSoundtrackFolder || !onlySoundtrackFolders) &&
       AUDIO_MIME_TYPES[path.extname(entry.name).toLowerCase()]
     ) {
-      try {
-        // lstat, so a file swapped for a link after the listing is not followed.
-        const stat = await fs.lstat(full);
-        if (stat.isFile())
-          state.files.push({ relative: path.relative(root, full), size: stat.size });
-      } catch {
-        // Unreadable file: skip it.
-      }
+      await recordAudioFile(root, full, state);
     }
+  }
+}
+
+/** Adds one audio file to the scan state, skipping anything that is not a plain readable file. */
+async function recordAudioFile(root: string, full: string, state: WalkState): Promise<void> {
+  try {
+    // lstat, so a file swapped for a link after the listing is not followed.
+    const stat = await fs.lstat(full);
+    if (stat.isFile()) state.files.push({ relative: path.relative(root, full), size: stat.size });
+  } catch {
+    // Unreadable file: skip it.
   }
 }
 

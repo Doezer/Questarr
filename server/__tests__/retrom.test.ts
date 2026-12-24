@@ -150,6 +150,14 @@ describe("routes", () => {
     const res = await request(app).get("/api/settings/retrom").expect(200);
     expect(res.body).toMatchObject({ enabled: true, url: "http://retrom:5101" });
     await request(app).post("/api/settings/retrom").send({ url: "ftp://x" }).expect(400);
+    await request(app)
+      .post("/api/settings/retrom")
+      .send({ url: "http://retrom:5101/?x=1" })
+      .expect(400);
+    await request(app)
+      .post("/api/settings/retrom")
+      .send({ url: "http://retrom:5101/#frag" })
+      .expect(400);
     await request(app).post("/api/settings/retrom").send({ extra: 1 }).expect(400);
   });
 

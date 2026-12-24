@@ -17,6 +17,9 @@ const urlSchema = z
   .max(1024)
   .refine((value) => value === "" || /^https?:\/\//i.test(value), {
     message: "URL must start with http:// or https://",
+  })
+  .refine((value) => value === "" || !/[?#]/.test(value), {
+    message: "URL must not contain a query string or fragment",
   });
 
 const retromSettingsSchema = z

@@ -168,3 +168,51 @@ jobs:
           files: |
             release-assets/*.tar.gz
             release-assets/*.sha256
+
+  playnite-extension:
+    needs: create-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 22.x
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.x
+          package-manager-cache: false
+
+      - name: Build the Playnite extension package and installer manifest
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Release candidates (vX.Y.Z-rc1) match the tag trigger too; only stable tags ship a package.
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a stable tag, skipping the Playnite package."
+            exit 0
+          fi
+          scripts/playnite/build-pext.sh "${TAG#v}" playnite-assets
+          node scripts/playnite/build-installer-manifest.mjs "$TAG" "$REPO" playnite-assets/Questarr_Integration_InstallerManifest.yaml
+
+      - name: Attach the package and manifest to the draft release
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        with:
+          tag_name: ${{ github.ref_name }}
+          draft: true
+          fail_on_unmatched_files: false
+          files: |
+            playnite-assets/*.pext
+            playnite-assets/*.yaml

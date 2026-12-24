@@ -92,6 +92,9 @@ import {
   type GameTag,
   type InsertGameTag,
   type HardwareProfile,
+  type PlannedSession,
+  type InsertPlannedSession,
+  type UpdatePlannedSession,
   type InsertHardwareProfile,
   type UpdateHardwareProfile,
   type UpgradePolicy,
@@ -150,6 +153,7 @@ import {
   tags,
   gameTags,
   hardwareProfiles,
+  plannedSessions,
 } from "./db/tables.js";
 import { randomUUID } from "crypto";
 import { db } from "./db.js";
@@ -412,6 +416,19 @@ export interface IStorage {
     patch: UpdateHardwareProfile
   ): Promise<HardwareProfile | undefined>;
   deleteHardwareProfile(id: string, userId: string): Promise<boolean>;
+
+  // Planned solo gaming sessions shown in the Calendar
+  getPlannedSessions(userId: string, range?: { from?: Date; to?: Date }): Promise<PlannedSession[]>;
+  getPlannedSession(id: string, userId: string): Promise<PlannedSession | undefined>;
+  createPlannedSession(
+    session: InsertPlannedSession & { userId: string }
+  ): Promise<PlannedSession | undefined>;
+  updatePlannedSession(
+    id: string,
+    userId: string,
+    patch: UpdatePlannedSession
+  ): Promise<PlannedSession | undefined>;
+  deletePlannedSession(id: string, userId: string): Promise<boolean>;
 
   // Tag methods (user-defined labels for games)
   getTags(userId: string): Promise<Tag[]>;
@@ -849,6 +866,7 @@ export class MemStorage implements IStorage {
   private collectionGames: Map<string, { id: string; collectionId: string; gameId: string }>;
   private tags: Map<string, Tag>;
   private hardwareProfiles: Map<string, HardwareProfile>;
+  private plannedSessions: Map<string, PlannedSession>;
   private gameTags: Map<string, GameTag>;
   private gameJournalEntries: Map<string, GameJournalEntry>;
   private gameMilestones: Map<string, GameMilestone>;
@@ -892,6 +910,7 @@ export class MemStorage implements IStorage {
     this.collectionGames = new Map();
     this.tags = new Map();
     this.hardwareProfiles = new Map();
+    this.plannedSessions = new Map();
     this.gameTags = new Map();
     this.gameJournalEntries = new Map();
     this.gameMilestones = new Map();
@@ -1491,6 +1510,69 @@ export class MemStorage implements IStorage {
     const profile = this.hardwareProfiles.get(id);
     if (!profile || profile.userId !== userId) return false;
     return this.hardwareProfiles.delete(id);
+  }
+
+  // Planned session methods (in-memory implementation)
+  async getPlannedSessions(
+    userId: string,
+    range?: { from?: Date; to?: Date }
+  ): Promise<PlannedSession[]> {
+    return Array.from(this.plannedSessions.values())
+      .filter(
+        (p) =>
+          p.userId === userId &&
+          (!range?.from || p.startsAt >= range.from) &&
+          (!range?.to || p.startsAt < range.to)
+      )
+      .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  }
+
+  async getPlannedSession(id: string, userId: string): Promise<PlannedSession | undefined> {
+    const session = this.plannedSessions.get(id);
+    return session?.userId === userId ? session : undefined;
+  }
+
+  async createPlannedSession(
+    session: InsertPlannedSession & { userId: string }
+  ): Promise<PlannedSession | undefined> {
+    const game = this.games.get(session.gameId);
+    if (!game || game.userId !== session.userId) return undefined;
+    const id = randomUUID();
+    const now = new Date();
+    const created: PlannedSession = {
+      id,
+      userId: session.userId,
+      gameId: session.gameId,
+      startsAt: session.startsAt,
+      durationMinutes: session.durationMinutes,
+      invitees: session.invitees,
+      notes: session.notes,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.plannedSessions.set(id, created);
+    return created;
+  }
+
+  async updatePlannedSession(
+    id: string,
+    userId: string,
+    patch: UpdatePlannedSession
+  ): Promise<PlannedSession | undefined> {
+    const existing = this.plannedSessions.get(id);
+    if (!existing || existing.userId !== userId) return undefined;
+    const defined = Object.fromEntries(
+      Object.entries(patch).filter(([, value]) => value !== undefined)
+    ) as Partial<PlannedSession>;
+    const updated: PlannedSession = { ...existing, ...defined, id, userId, updatedAt: new Date() };
+    this.plannedSessions.set(id, updated);
+    return updated;
+  }
+
+  async deletePlannedSession(id: string, userId: string): Promise<boolean> {
+    const session = this.plannedSessions.get(id);
+    if (!session || session.userId !== userId) return false;
+    return this.plannedSessions.delete(id);
   }
 
   // Tag methods (SQLite implementation)
@@ -4229,6 +4311,68 @@ export class DatabaseStorage implements IStorage {
     const result = await db
       .delete(hardwareProfiles)
       .where(and(eq(hardwareProfiles.id, id), eq(hardwareProfiles.userId, userId)))
+      .returning();
+    return result.length > 0;
+  }
+
+  // Planned session methods (DatabaseStorage implementation)
+  async getPlannedSessions(
+    userId: string,
+    range?: { from?: Date; to?: Date }
+  ): Promise<PlannedSession[]> {
+    const conditions = [eq(plannedSessions.userId, userId)];
+    if (range?.from) conditions.push(gte(plannedSessions.startsAt, range.from));
+    if (range?.to) conditions.push(lt(plannedSessions.startsAt, range.to));
+    return db
+      .select()
+      .from(plannedSessions)
+      .where(and(...conditions))
+      .orderBy(asc(plannedSessions.startsAt));
+  }
+
+  async getPlannedSession(id: string, userId: string): Promise<PlannedSession | undefined> {
+    const result = await db
+      .select()
+      .from(plannedSessions)
+      .where(and(eq(plannedSessions.id, id), eq(plannedSessions.userId, userId)))
+      .limit(1);
+    return result[0];
+  }
+
+  async createPlannedSession(
+    session: InsertPlannedSession & { userId: string }
+  ): Promise<PlannedSession | undefined> {
+    const game = await db
+      .select({ id: games.id })
+      .from(games)
+      .where(and(eq(games.id, session.gameId), eq(games.userId, session.userId)))
+      .limit(1);
+    if (game.length === 0) return undefined;
+    const now = new Date();
+    const rows = await db
+      .insert(plannedSessions)
+      .values({ ...session, id: randomUUID(), createdAt: now, updatedAt: now })
+      .returning();
+    return firstOrThrow(rows);
+  }
+
+  async updatePlannedSession(
+    id: string,
+    userId: string,
+    patch: UpdatePlannedSession
+  ): Promise<PlannedSession | undefined> {
+    const result = await db
+      .update(plannedSessions)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(and(eq(plannedSessions.id, id), eq(plannedSessions.userId, userId)))
+      .returning();
+    return result[0];
+  }
+
+  async deletePlannedSession(id: string, userId: string): Promise<boolean> {
+    const result = await db
+      .delete(plannedSessions)
+      .where(and(eq(plannedSessions.id, id), eq(plannedSessions.userId, userId)))
       .returning();
     return result.length > 0;
   }

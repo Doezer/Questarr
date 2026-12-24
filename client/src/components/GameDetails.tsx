@@ -103,7 +103,7 @@ import FileCategorySelect from "./FileCategorySelect";
 import InstalledVersionField from "./InstalledVersionField";
 import UpgradePolicyField from "./UpgradePolicyField";
 import GameTagsField from "./GameTagsField";
-import { coverSrc } from "@/lib/cover";
+import { GameCaseCover } from "@/components/GameCaseCover";
 import { getSocket } from "@/lib/socket";
 import { useToast } from "@/hooks/use-toast";
 import { useHiddenMutation } from "@/hooks/use-hidden-mutation";
@@ -1276,13 +1276,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
             )}
             <div className="absolute inset-0 -z-10 bg-gradient-to-t from-card via-card/85 to-card/40" />
             <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-4 gap-y-3 p-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-x-8 sm:p-8">
-              <img
-                src={coverSrc(game.coverUrl)}
-                alt={`${game.title} cover`}
-                className="row-span-2 h-fit w-full rounded-lg object-cover shadow-xl sm:row-span-1"
-                style={{ aspectRatio: "3/4" }}
-                data-testid={`img-cover-${game.id}`}
-              />
+              <GameCaseCover game={game} className="row-span-2 h-auto w-full sm:row-span-1" />
 
               <div className="contents sm:flex sm:min-w-0 sm:flex-col sm:justify-end sm:gap-4">
                 <div className="min-w-0">

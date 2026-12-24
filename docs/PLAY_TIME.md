@@ -65,6 +65,8 @@ The **Statistics** page has a **Play time** section with:
 - your **most played** games, each against its IGDB estimate
 - time by **genre** and **platform**
 - a **heatmap** of play per day (the last 53 weeks at most), with the split by weekday and by time of day
+- a **play time growth** chart (burn-up): cumulative hours over the selected range, per day for up to
+  31 days, per week up to a year, per month beyond that. Empty periods show as flat stretches
 - **session length**: average, median and how many sessions fall in each length band
 - a **range** selector and **Export CSV / JSON** buttons (see below)
 
@@ -78,6 +80,10 @@ because they are about the present. The days are your local days (see below).
 The heatmap, the weekday and time-of-day split and the session-length figures use only sessions with a
 real start and length (timer, manual, Playnite). Estimated Steam and imported sessions count in the totals
 but are left out of those, for the same reason as the longest session.
+
+The growth chart follows the range selector and starts at zero at its start (all time starts at your
+first dated session). It counts timer, manual, Playnite and Steam sync sessions; the hours imported
+without a date (`steam_import`, `playnite_import`) are left out, as they would show up as one false jump.
 
 **Export CSV** and **Export JSON** download the finished sessions of the selected range
 (times in UTC). The CSV columns are `game, source, started_at, ended_at, minutes`; the JSON file is

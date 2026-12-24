@@ -55,6 +55,8 @@ export const TABLE_ORDER = [
   "integrationRequests",
   // References users; nothing references it.
   "hardwareProfiles",
+  // References users and games; nothing references it.
+  "plannedSessions",
   // Reference users / webhookSubscriptions; deliveries come after their subscription.
   "webhookSubscriptions",
   "webhookDeliveries",

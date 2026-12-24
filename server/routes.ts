@@ -41,7 +41,11 @@ import {
   resolveUpgradePolicy,
   OWNED_GAME_STATUSES,
 } from "../shared/schema.js";
-import { isLinkOnlyDownloader, isUsenetDownloaderType } from "../shared/downloader-types.js";
+import {
+  isLinkOnlyDownloader,
+  isTorBoxUsenetId,
+  isUsenetDownloaderType,
+} from "../shared/downloader-types.js";
 import { parseJsonObject } from "../shared/json-object-utils.js";
 import { torznabClient } from "./torznab.js";
 import { newznabClient, type NewznabResult } from "./newznab.js";
@@ -397,6 +401,7 @@ import { backlogRoutes } from "./backlog-routes.js";
 import { questRoutes } from "./quest-routes.js";
 import { default as tagRoutes } from "./tag-routes.js";
 import { default as hardwareProfileRoutes } from "./hardware-profile-routes.js";
+import { default as plannedSessionRoutes } from "./planned-session-routes.js";
 import {
   getContentFilterFlags,
   isContentFiltered,
@@ -406,6 +411,7 @@ import { normalizeInitialReleaseStatus } from "./game-status.js";
 import { quickAddGameByTitle } from "./game-quick-add.js";
 import { importRouter } from "./routes/import.js";
 import { rommRouter } from "./routes/romm.js";
+import { retromRouter } from "./routes/retrom.js";
 import {
   PlatformRelocationError,
   previewPlatformRelocation,
@@ -1511,6 +1517,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use(collectionRoutes);
   app.use(tagRoutes);
   app.use(hardwareProfileRoutes);
+  app.use(plannedSessionRoutes);
 
   // ── Server logs ──────────────────────────────────────────────────────────────
 
@@ -1832,21 +1839,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       // Security check for file paths: canonical (symlink-resolved) and inside the root.
-      let resolvedCertPath: string | undefined = certPath;
-      let resolvedKeyPath: string | undefined = keyPath;
-      if (certPath) {
-        const canonical = await resolveCanonicalWithinFileBrowserRoot(certPath);
-        if (!canonical) {
-          return res.status(403).json({ error: "Access to cert path is not allowed" });
-        }
-        resolvedCertPath = canonical;
+      const resolvedCertPath = certPath
+        ? await resolveCanonicalWithinFileBrowserRoot(certPath)
+        : certPath;
+      if (certPath && !resolvedCertPath) {
+        return res.status(403).json({ error: "Access to cert path is not allowed" });
       }
-      if (keyPath) {
-        const canonical = await resolveCanonicalWithinFileBrowserRoot(keyPath);
-        if (!canonical) {
-          return res.status(403).json({ error: "Access to key path is not allowed" });
-        }
-        resolvedKeyPath = canonical;
+      const resolvedKeyPath = keyPath
+        ? await resolveCanonicalWithinFileBrowserRoot(keyPath)
+        : keyPath;
+      if (keyPath && !resolvedKeyPath) {
+        return res.status(403).json({ error: "Access to key path is not allowed" });
       }
 
       if (enabled) {
@@ -2142,6 +2145,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // already accepted the request) while doubling the per-request auth cost.
   app.use("/api/imports", importRouter);
   app.use("/api/settings/romm", rommRouter);
+  app.use("/api/settings/retrom", retromRouter);
   app.use("/api/import-tasks", importTasksRouter);
   app.use("/api/system/backups", backupsRouter);
   app.use("/api/system/setup-checks", setupChecksRouter);
@@ -5258,7 +5262,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           downloaderId,
           downloadHash: normalizeDownloadHash(downloadHash),
           downloadTitle,
-          downloadType: isUsenetDownloaderType(downloader.type) ? "usenet" : "torrent",
+          downloadType:
+            isUsenetDownloaderType(downloader.type) || isTorBoxUsenetId(downloadHash)
+              ? "usenet"
+              : "torrent",
           status: downloadStatus,
           category,
         })
@@ -5424,7 +5431,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
             downloaderId: item.downloaderId,
             downloadHash: normalizeDownloadHash(item.downloadHash),
             downloadTitle: item.downloadTitle,
-            downloadType: isUsenetDownloaderType(downloader.type) ? "usenet" : "torrent",
+            downloadType:
+              isUsenetDownloaderType(downloader.type) || isTorBoxUsenetId(item.downloadHash)
+                ? "usenet"
+                : "torrent",
             status: downloadStatus,
             category: item.category,
           })

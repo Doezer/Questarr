@@ -917,6 +917,16 @@ export default function DiscoverPage() {
               onToggleHidden={handleToggleHidden}
             />
 
+            <DiscoverQuiz
+              genres={displayGenres}
+              filterGames={filterGames}
+              filterKey={carouselFilterKey}
+              staleTime={DISCOVERY_STALE_TIME}
+              onStatusChange={handleStatusChange}
+              onTrackGame={handleTrackGame}
+              onToggleHidden={handleToggleHidden}
+            />
+
             {/* By Genre Section */}
             <div id="discover-genre" className="space-y-4 scroll-mt-16">
               <div className="flex items-center gap-4">

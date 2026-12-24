@@ -825,7 +825,35 @@ describe("integration API", () => {
           },
         ],
       });
-      expect(res.body).toMatchObject({ updated: 2, unchanged: 1, newUnlocks: 2 });
+      expect(res.body).toMatchObject({ updated: 2, unchanged: 0, newUnlocks: 2 });
+    });
+
+    it("keeps the fullest of conflicting duplicate snapshots and counts it once", async () => {
+      (storage.getUserAchievementProgress as Mock).mockResolvedValue([
+        { gameId: "game-1", provider: "gog", unlocked: 10, total: 49, lastUnlockedAt: null },
+      ]);
+      const res = await post({ games: [{ ...entry, unlocked: 8 }, entry] });
+      expect(res.body).toMatchObject({ updated: 0, unchanged: 1, newUnlocks: 0 });
+      expect(storage.upsertAchievementProgress).not.toHaveBeenCalled();
+    });
+
+    it("still notifies for writes that landed before a later write failed", async () => {
+      (storage.getUserAchievementProgress as Mock).mockResolvedValue([
+        { gameId: "game-1", provider: "gog", unlocked: 8, total: 49, lastUnlockedAt: null },
+      ]);
+      (storage.getUserGames as Mock).mockResolvedValue([
+        game,
+        { id: "game-2", userId: USER.id, title: "Celeste" },
+      ]);
+      (storage.addNotification as Mock).mockResolvedValue({ id: "n1", userId: USER.id });
+      (storage.upsertAchievementProgress as Mock)
+        .mockResolvedValueOnce({})
+        .mockRejectedValueOnce(new Error("fk"));
+      const res = await post({
+        games: [entry, { title: "Celeste", store: "gog", unlocked: 1, total: 5 }],
+      });
+      expect(res.status).toBe(500);
+      expect(storage.addNotification).toHaveBeenCalledTimes(1);
     });
 
     it("reports unknown games and rejects bad payloads", async () => {

@@ -808,6 +808,85 @@ const achievementsSchema = z.object({
     .max(MAX_SYNC_GAMES),
 });
 
+type AchievementEntry = z.infer<typeof achievementsSchema>["games"][number];
+
+// One request per user at a time: the stored totals are read, compared and written as one step, so
+// two Playnite installs cannot both count the same increase.
+const achievementLocks = new Map<string, Promise<unknown>>();
+function withAchievementLock<T>(userId: string, task: () => Promise<T>): Promise<T> {
+  const result = (achievementLocks.get(userId) ?? Promise.resolve()).then(task, task);
+  const tail = result.catch(() => undefined);
+  achievementLocks.set(userId, tail);
+  void tail.then(() => {
+    if (achievementLocks.get(userId) === tail) achievementLocks.delete(userId);
+  });
+  return result;
+}
+
+async function applyAchievements(userId: string, incoming: AchievementEntry[]) {
+  const library = await storage.getUserGames(userId, true);
+  const resolveGame = buildPlayTimeResolver(library);
+  const stored = await storage.getUserAchievementProgress(userId);
+  const previous = new Map(stored.map((r) => [`${r.provider}:${r.gameId}`, r]));
+
+  // One snapshot per game and store: several records for the same game keep the one with the most
+  // unlocked achievements (totals only grow), so conflicting duplicates are not counted twice.
+  const snapshots = new Map<string, { game: Game; entry: AchievementEntry }>();
+  const counts = { updated: 0, unchanged: 0, unmatched: 0, newUnlocks: 0 };
+  for (const entry of incoming) {
+    const game = resolveGame(entry);
+    if (!game) {
+      counts.unmatched += 1;
+      continue;
+    }
+    const key = `${entry.store}:${game.id}`;
+    const kept = snapshots.get(key);
+    if (!kept || entry.unlocked >= kept.entry.unlocked) snapshots.set(key, { game, entry });
+  }
+
+  const unlockedNow: { title: string; added: number }[] = [];
+  const now = new Date();
+  try {
+    for (const [key, { game, entry }] of snapshots) {
+      const before = previous.get(key);
+      const lastUnlockedAt = entry.lastUnlockedAt ?? null;
+      const same =
+        before?.unlocked === entry.unlocked &&
+        before.total === entry.total &&
+        (before.lastUnlockedAt?.getTime() ?? null) === (lastUnlockedAt?.getTime() ?? null) &&
+        (before.rarestName ?? null) === (entry.rarestName ?? null) &&
+        (before.rarestPercent ?? null) === (entry.rarestPercent ?? null);
+      if (same) {
+        counts.unchanged += 1;
+        continue;
+      }
+      await storage.upsertAchievementProgress({
+        gameId: game.id,
+        userId,
+        provider: entry.store,
+        unlocked: entry.unlocked,
+        total: entry.total,
+        rarestName: entry.rarestName ?? null,
+        rarestPercent: entry.rarestPercent ?? null,
+        lastUnlockedAt,
+        syncedAt: now,
+      });
+      counts.updated += 1;
+      if (before && entry.unlocked > before.unlocked) {
+        const added = entry.unlocked - before.unlocked;
+        counts.newUnlocks += added;
+        unlockedNow.push({ title: game.title, added });
+      }
+    }
+  } finally {
+    // Writes that landed before a failure still refresh the views and notify: a retry would see
+    // them as unchanged and never report those unlocks.
+    if (counts.updated > 0) notifyUser("achievementsUpdated", { source: "playnite" }, userId);
+    if (counts.newUnlocks > 0) await notifyUnlocks(userId, unlockedNow, counts.newUnlocks);
+  }
+  return counts;
+}
+
 integrationRouter.post(
   "/achievements",
   requireScope("library:write"),
@@ -821,60 +900,12 @@ integrationRouter.post(
       }
       const { games: incoming } = parsed.data;
       const userId = req.user!.id;
-      const library = await storage.getUserGames(userId, true);
-      const resolveGame = buildPlayTimeResolver(library);
-      const stored = await storage.getUserAchievementProgress(userId);
-      const previous = new Map(stored.map((r) => [`${r.provider}:${r.gameId}`, r]));
-
-      const counts = { updated: 0, unchanged: 0, unmatched: 0, newUnlocks: 0 };
-      const unlockedNow: { title: string; added: number }[] = [];
-      const now = new Date();
-      for (const entry of incoming) {
-        const game = resolveGame(entry);
-        if (!game) {
-          counts.unmatched += 1;
-          continue;
-        }
-        const before = previous.get(`${entry.store}:${game.id}`);
-        const lastUnlockedAt = entry.lastUnlockedAt ?? null;
-        const same =
-          before?.unlocked === entry.unlocked &&
-          before.total === entry.total &&
-          (before.lastUnlockedAt?.getTime() ?? null) === (lastUnlockedAt?.getTime() ?? null) &&
-          (before.rarestName ?? null) === (entry.rarestName ?? null) &&
-          (before.rarestPercent ?? null) === (entry.rarestPercent ?? null);
-        if (same) {
-          counts.unchanged += 1;
-          continue;
-        }
-        const row = {
-          gameId: game.id,
-          userId,
-          provider: entry.store,
-          unlocked: entry.unlocked,
-          total: entry.total,
-          rarestName: entry.rarestName ?? null,
-          rarestPercent: entry.rarestPercent ?? null,
-          lastUnlockedAt,
-          syncedAt: now,
-        };
-        await storage.upsertAchievementProgress(row);
-        // A second entry for the same game in this request compares against what was just stored.
-        previous.set(`${entry.store}:${game.id}`, { id: before?.id ?? "", ...row });
-        counts.updated += 1;
-        if (before && entry.unlocked > before.unlocked) {
-          const added = entry.unlocked - before.unlocked;
-          counts.newUnlocks += added;
-          unlockedNow.push({ title: game.title, added });
-        }
-      }
+      const counts = await withAchievementLock(userId, () => applyAchievements(userId, incoming));
 
       logger.info(
         { userId, received: incoming.length, ...counts },
         "Achievements received through the integration API"
       );
-      if (counts.updated > 0) notifyUser("achievementsUpdated", { source: "playnite" }, userId);
-      if (counts.newUnlocks > 0) await notifyUnlocks(userId, unlockedNow, counts.newUnlocks);
       await recordPlayniteSync(userId, "achievements", { received: incoming.length, ...counts });
       return res.json({ received: incoming.length, ...counts });
     } catch (error) {

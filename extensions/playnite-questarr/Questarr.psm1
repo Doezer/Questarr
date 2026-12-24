@@ -651,7 +651,11 @@ function Get-QuestarrAchievementTotals {
         # SuccessStory stores a locked achievement with no date or the minimum date.
         if ($null -eq $when -or $when.Year -le 1) { continue }
         $unlocked += 1
-        if ($null -eq $lastUnlocked -or $when -gt $lastUnlocked) { $lastUnlocked = $when }
+        # SuccessStory marks an unlock with no known date as 1982 (or earlier): it counts as
+        # unlocked but is never the last unlock.
+        if ($when.Year -gt 1990 -and ($null -eq $lastUnlocked -or $when -gt $lastUnlocked)) {
+            $lastUnlocked = $when
+        }
         $percent = 0.0
         if (-not $item.NoRarety -and
             [double]::TryParse([string]$item.Percent, [Globalization.NumberStyles]::Float,

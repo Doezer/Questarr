@@ -93,6 +93,8 @@ export function PlayniteSyncStatus() {
           <ul className="space-y-2" data-testid="playnite-sync-list">
             {KINDS.map(({ kind, label, summary }) => {
               const entry = data[kind];
+              // An older server has no entry for a kind it does not know.
+              if (!entry) return null;
               return (
                 <li key={kind} className="rounded-md border border-border p-3 text-sm">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3">

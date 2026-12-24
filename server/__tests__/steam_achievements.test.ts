@@ -196,4 +196,21 @@ describe.each(activeTestDialects())("Steam achievements sync (%s)", (dialect) =>
     });
     expect(progress.body.progress[0]).toMatchObject({ gameId, title: "Hades", unlocked: 1 });
   });
+
+  it("counts a game with progress from several providers once, using the fullest row", async () => {
+    fixtures.achievements.mockResolvedValue([entry("a", true, 4), entry("b", false, 9)]);
+    await sync.syncSteamAchievements(userId, { force: true, now: T0 });
+    await ctx.storage.upsertAchievementProgress({
+      gameId,
+      userId,
+      provider: "gog",
+      unlocked: 10,
+      total: 40,
+      syncedAt: T0,
+    });
+    const progress = await request(app).get("/api/achievements/progress").expect(200);
+    expect(progress.body.progress).toHaveLength(1);
+    expect(progress.body.progress[0]).toMatchObject({ provider: "gog", unlocked: 10, total: 40 });
+    expect(progress.body.summary).toMatchObject({ games: 1, unlocked: 10, total: 40 });
+  });
 });

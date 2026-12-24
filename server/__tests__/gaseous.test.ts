@@ -187,10 +187,19 @@ describe("routes", () => {
     expect(res.body.password).toBe("********");
     await request(app)
       .post("/api/settings/gaseous")
-      .send({ password: "********", username: "other@x.io" })
+      .send({ password: "********", username: "admin@x.io", scanAfterImport: false })
       .expect(200);
     expect(store.get("gaseous.password")).toBe("enc:pw");
-    expect(store.get("gaseous.username")).toBe("other@x.io");
+    // The saved password is not carried over to another account.
+    await request(app)
+      .post("/api/settings/gaseous")
+      .send({ password: "********", username: "other@x.io" })
+      .expect(400);
+    await request(app)
+      .post("/api/settings/gaseous/test")
+      .send({ username: "other@x.io" })
+      .expect(400);
+    expect(safeFetchMock).not.toHaveBeenCalled();
   });
 
   it("refuses to send the saved password to a different URL", async () => {

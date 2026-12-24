@@ -177,7 +177,8 @@ async function authed(
   method: "GET" | "POST",
   path: string
 ): Promise<Response> {
-  const key = `${credentials.url}\n${credentials.username}`;
+  // The password is part of the key so a changed or mistyped one is never served a cached session.
+  const key = `${credentials.url}\n${credentials.username}\n${credentials.password ?? ""}`;
   for (let attempt = 0; attempt < 2; attempt++) {
     let session = sessions.get(key);
     if (!session || session.expires < Date.now() || attempt > 0) {

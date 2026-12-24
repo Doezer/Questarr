@@ -5,11 +5,13 @@ import { coverSrc } from "@/lib/cover";
 import { cn } from "@/lib/utils";
 
 interface GameCaseCoverProps {
-  game: Pick<
-    Game,
-    "id" | "title" | "coverUrl" | "summary" | "screenshots" | "gameModes" | "genres" | "platforms"
+  readonly game: Readonly<
+    Pick<
+      Game,
+      "id" | "title" | "coverUrl" | "summary" | "screenshots" | "gameModes" | "genres" | "platforms"
+    >
   >;
-  className?: string;
+  readonly className?: string;
 }
 
 /**
@@ -51,7 +53,7 @@ export function GameCaseCover({ game, className }: GameCaseCoverProps) {
             />
             <div className="pointer-events-none absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-black/50 to-transparent" />
           </div>
-          <div
+          <section
             className={cn(
               faceBase,
               "flex flex-col gap-2 overflow-y-auto border border-border bg-card p-2 pb-10 text-[0.6rem] leading-tight [transform:rotateY(180deg)] sm:p-3 sm:pb-12 sm:text-xs [&>*]:shrink-0"
@@ -61,7 +63,6 @@ export function GameCaseCover({ game, className }: GameCaseCoverProps) {
             // inert keeps the hidden face out of tab order and the accessibility tree
             {...(!flipped ? { inert: true } : {})}
             tabIndex={flipped ? 0 : -1}
-            role="region"
             aria-label={`${game.title} case back`}
           >
             <p className="truncate font-semibold text-foreground">{game.title}</p>
@@ -92,7 +93,7 @@ export function GameCaseCover({ game, className }: GameCaseCoverProps) {
             {platforms.length > 0 && (
               <p className="mt-auto pr-9 text-muted-foreground">{platforms.join(" · ")}</p>
             )}
-          </div>
+          </section>
         </div>
       </div>
       <button

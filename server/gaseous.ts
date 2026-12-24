@@ -1,3 +1,4 @@
+import { readStableConfig } from "./stable-config.js";
 import { storage } from "./storage.js";
 import { logger } from "./logger.js";
 import { safeFetch } from "./ssrf.js";
@@ -49,18 +50,10 @@ const MAX_SESSIONS = 20;
 const SESSION_TTL_MS = 10 * 60 * 1000;
 
 export async function readGaseousSettings(): Promise<GaseousSettings> {
-  // The keys are read one by one, so read until two passes agree: a save that lands in between
-  // must not pair the old URL with the new password.
-  const readAll = () =>
-    Promise.all(Object.values(GASEOUS_CONFIG_KEYS).map((key) => storage.getSystemConfig(key)));
-  let values = await readAll();
-  let stable = false;
-  for (let attempt = 0; attempt < 3 && !stable; attempt++) {
-    const again = await readAll();
-    stable = again.every((value, index) => value === values[index]);
-    values = again;
-  }
-  if (!stable) throw new GaseousError("Gaseous settings changed while being read; try again");
+  const values = await readStableConfig(
+    Object.values(GASEOUS_CONFIG_KEYS),
+    () => new GaseousError("Gaseous settings changed while being read; try again")
+  );
   const [enabled, url, username, password, libraryId, scanAfterImport] = values;
   let plainPassword: string | null = null;
   if (password) {

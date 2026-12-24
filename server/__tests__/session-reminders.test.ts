@@ -89,7 +89,40 @@ describe("checkSessionReminders", () => {
     // A reminder read before a reschedule must not mark the re-armed session as sent.
     const later = new Date(START.getTime() + 3600_000);
     await storage.updatePlannedSession(session!.id, "user-1", { startsAt: later });
-    await storage.markSessionReminderSent(session!.id, new Date(), START);
+    expect(
+      await storage.markSessionReminderSent(session!.id, new Date(), {
+        startsAt: START,
+        reminderMinutes: 60,
+      })
+    ).toBe(false);
     expect((await storage.getPlannedSession(session!.id, "user-1"))?.reminderSentAt).toBeNull();
+  });
+
+  it("does not mark a reminder sent after the lead time changed", async () => {
+    const session = await plan(60);
+    await storage.updatePlannedSession(session!.id, "user-1", { reminderMinutes: 15 });
+    expect(
+      await storage.markSessionReminderSent(session!.id, new Date(), {
+        startsAt: START,
+        reminderMinutes: 60,
+      })
+    ).toBe(false);
+    expect((await storage.getPlannedSession(session!.id, "user-1"))?.reminderSentAt).toBeNull();
+  });
+
+  it("does not send for a session deleted after it was read", async () => {
+    const session = await plan(60);
+    const due = await storage.getDueSessionReminders(minutesBefore(30));
+    await storage.deletePlannedSession(session!.id, "user-1");
+    expect(due).toHaveLength(1);
+    await checkSessionReminders(minutesBefore(30));
+    expect(sent.apprise).toHaveLength(0);
+  });
+
+  it("rethrows so the task is not reported as successful", async () => {
+    await plan(60);
+    const spy = vi.spyOn(storage, "addNotification").mockRejectedValueOnce(new Error("db down"));
+    await expect(checkSessionReminders(minutesBefore(30))).rejects.toThrow("1 session reminder");
+    spy.mockRestore();
   });
 });

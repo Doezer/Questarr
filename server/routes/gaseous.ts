@@ -41,8 +41,9 @@ export const gaseousRouter = createCredentialedSettingsRouter({
       }
     }
     await writeGaseousSettings(values);
+    // The id the form should show: the one just stored.
+    return typeof values.libraryId === "string" ? { libraryId: values.libraryId } : {};
   },
-  afterSave: (saved) => ({ libraryId: saved.libraryId }),
   test: async (credentials) => ({ libraries: await gaseousClient.listLibraries(credentials) }),
 });
 

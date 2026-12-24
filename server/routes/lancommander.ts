@@ -74,7 +74,7 @@ lanCommanderRouter.post("/", async (req, res) => {
     }
     await writeLanCommanderSettings({
       ...rest,
-      ...(password !== undefined && password !== REDACTED ? { password } : {}),
+      ...(!keepsPassword ? { password } : {}),
     });
     return res.json({ success: true });
   } catch (error) {

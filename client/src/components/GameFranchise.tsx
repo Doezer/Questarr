@@ -47,6 +47,8 @@ export type FranchiseKind = "franchise" | "companies";
 interface GameFranchiseProps {
   readonly igdbId: number;
   readonly kind?: FranchiseKind;
+  /** The list is hidden by its parent: withdraw an unconfirmed "Add all missing" prompt. */
+  readonly suspended?: boolean;
 }
 
 export function useGameFranchise(
@@ -67,12 +69,18 @@ export function useGameFranchise(
 }
 
 /** "Same franchise" section: other games of the franchise with per-game and bulk add. */
-export default function GameFranchise({ igdbId, kind = "franchise" }: GameFranchiseProps) {
+export default function GameFranchise({
+  igdbId,
+  kind = "franchise",
+  suspended = false,
+}: GameFranchiseProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { data: groups = [], isLoading } = useGameFranchise(igdbId, kind);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmOpenState, setConfirmOpen] = useState(false);
+  // The prompt is portaled, so hiding the list alone would leave it actionable.
+  const confirmOpen = confirmOpenState && !suspended;
 
   // Leaving the page (or logging out, which unmounts it) must stop a batch that is waiting on
   // the rate limiter, so it can never add games under another account.

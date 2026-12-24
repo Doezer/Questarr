@@ -7,7 +7,7 @@ import {
 } from "./main-release-gate.js";
 import { storage } from "./storage.js";
 import { normalizeDownloadHash } from "./download-hash.js";
-import { igdbClient, IGDB_EARLY_ACCESS_STATUS } from "./igdb.js";
+import { igdbClient, IGDB_EARLY_ACCESS_STATUS, toAgeRatingLabels } from "./igdb.js";
 import { igdbLogger } from "./logger.js";
 import { notifyUser } from "./socket.js";
 import { resolvePrefs } from "./notification-prefs.js";
@@ -1109,6 +1109,16 @@ export async function checkGameUpdates() {
     const newEarlyAccess = igdbGame.status === IGDB_EARLY_ACCESS_STATUS;
     if (game.earlyAccess !== newEarlyAccess) {
       queueUpdate({ earlyAccess: newEarlyAccess });
+    }
+
+    // Keep the PEGI/ESRB labels shown on the case back in sync. IGDB returning no
+    // rating leaves any stored labels untouched rather than clearing them.
+    const ageRatingLabels = toAgeRatingLabels(igdbGame.age_ratings);
+    if (
+      ageRatingLabels.length > 0 &&
+      JSON.stringify(ageRatingLabels) !== JSON.stringify(game.ageRatings ?? null)
+    ) {
+      queueUpdate({ ageRatings: ageRatingLabels });
     }
 
     // Refresh time-to-beat estimates regardless of release-date info; a

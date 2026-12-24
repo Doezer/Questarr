@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { checkGameUpdates } from "../cron.js";
 import { storage } from "../storage.js";
-import { igdbClient } from "../igdb.js";
+import { igdbClient, toAgeRatingLabels } from "../igdb.js";
 import type { Game } from "../../shared/schema.js";
 import type { TimeToBeat } from "../igdb.js";
 
@@ -17,6 +17,7 @@ vi.mock("../storage.js", () => ({
 }));
 
 vi.mock("../igdb.js", () => ({
+  toAgeRatingLabels: vi.fn(() => [] as string[]),
   igdbClient: {
     getGamesByIds: vi.fn(),
     getTimeToBeats: vi.fn().mockResolvedValue(new Map<number, TimeToBeat>()),
@@ -249,6 +250,27 @@ describe("checkGameUpdates", () => {
     expect(batchCalls.length).toBe(1);
     const update = batchCalls[0][0].find((u) => u.id === "game-ea");
     expect(update?.data.earlyAccess).toBe(true);
+  });
+
+  it("should refresh age rating labels and keep stored ones when IGDB has none", async () => {
+    const mockGames: Partial<Game>[] = [
+      { id: "game-ar", title: "Rated", igdbId: 3001, ageRatings: null },
+      { id: "game-keep", title: "Unrated now", igdbId: 3002, ageRatings: ["PEGI 12"] },
+    ];
+    vi.mocked(storage.getAllGames).mockResolvedValue(mockGames as Game[]);
+    vi.mocked(igdbClient.getGamesByIds).mockResolvedValue([
+      { id: 3001, age_ratings: [{ category: 2, rating: 4 }] },
+      { id: 3002 },
+    ] as never);
+    vi.mocked(toAgeRatingLabels).mockImplementation((ratings) =>
+      ratings && ratings.length > 0 ? ["PEGI 16"] : []
+    );
+
+    await checkGameUpdates();
+
+    const updates = vi.mocked(storage.updateGamesBatch).mock.calls[0]![0];
+    expect(updates.find((u) => u.id === "game-ar")?.data.ageRatings).toEqual(["PEGI 16"]);
+    expect(updates.find((u) => u.id === "game-keep")?.data.ageRatings).toBeUndefined();
   });
 
   it("should handle network errors from IGDB gracefully", async () => {

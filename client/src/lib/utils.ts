@@ -68,6 +68,7 @@ export function mapGameToInsertGame(game: Game): InsertGame {
     genres: game.genres,
     themes: game.themes,
     gameModes: game.gameModes,
+    ageRatings: game.ageRatings,
     screenshots: game.screenshots,
     videos: game.videos,
     igdbWebsites: game.igdbWebsites,

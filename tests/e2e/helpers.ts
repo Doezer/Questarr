@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 /**
  * Add a game straight through the API, so journeys that are about what happens
@@ -79,6 +79,16 @@ export async function openSettingsSection(page: Page, title: string): Promise<vo
     await page.goto(path);
   }
   await page.waitForURL((url) => url.pathname === path);
+}
+
+/**
+ * Open one row of the Connections page by its title (for example "Steam"). The page lists each
+ * service as a collapsed row, so a journey has to open the row before it reaches the settings.
+ */
+export async function openConnection(page: Page, title: string): Promise<void> {
+  const row = page.getByRole("button", { name: new RegExp(`^${title}\\b`) });
+  if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
+  await expect(row).toHaveAttribute("aria-expanded", "true");
 }
 
 /** Send a state-changing API request with the double-submit CSRF header the browser client sends. */

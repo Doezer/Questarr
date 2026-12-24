@@ -59,11 +59,29 @@ feedback is the two notifications plus the detail in `extensions.log`.
 
 ## Install
 
+**From a release (recommended):**
+
+1. Download `Questarr_Integration_<version>.pext` from the
+   [latest Questarr release](https://github.com/Doezer/Questarr/releases/latest)
+   (under _Assets_).
+2. Open the file (double-click it) while Playnite is running, or drag it onto the
+   Playnite window, and accept the install. Restart Playnite when it asks.
+
+**By hand:**
+
 1. Copy the `playnite-questarr` folder into your Playnite extensions directory:
    `%APPDATA%\Playnite\Extensions\` (or `Extensions\` next to `Playnite.exe`
    for a portable install).
-2. Restart Playnite. Playnite loads unsigned script extensions but will ask you
-   to confirm the first time.
+2. Restart Playnite.
+
+A folder copied by hand loads without any confirmation prompt: once Playnite has
+restarted, the **Extensions → Questarr** menu should be there. If it is not, see
+[Troubleshooting](#troubleshooting).
+
+Questarr is not in Playnite's add-on browser yet: its add-on database is closed to
+new submissions for now. Each release also carries an installer manifest, and the repository holds
+[`addon-manifest.yaml`](addon-manifest.yaml) (not a release asset), so the extension
+can be submitted when submissions reopen.
 
 ## Connect
 

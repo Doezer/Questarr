@@ -1,0 +1,21 @@
+# Add-on manifest for Playnite's add-on database (JosefNemec/PlayniteAddonDatabase).
+# Submissions are on hold until Playnite's new add-on portal opens; this file is ready for then.
+# The installer manifest it points to is attached to every stable release by release.yml.
+AddonId: Questarr_Integration
+Type: Generic
+Name: Questarr
+Author: Questarr
+ShortDescription: Sync your Playnite library to a self-hosted Questarr server and request games from the couch.
+Description: >-
+  Pushes your Playnite library, play time and completion statuses to your self-hosted Questarr
+  server, and lets you add games to Questarr's wanted list from Playnite's context menu so its
+  automated search and download pipeline picks them up.
+Tags: ["library", "sync", "self-hosted", "playtime"]
+SourceUrl: https://github.com/Doezer/Questarr/tree/main/extensions/playnite-questarr
+InstallerManifestUrl: https://github.com/Doezer/Questarr/releases/latest/download/Questarr_Integration_InstallerManifest.yaml
+Links:
+  Website: https://github.com/Doezer/Questarr
+IconUrl: https://raw.githubusercontent.com/Doezer/Questarr/main/client/public/Questarr.png
+Screenshots:
+  - Thumbnail: https://raw.githubusercontent.com/Doezer/Questarr/main/extensions/playnite-questarr/docs/sync-summary.png
+    Image: https://raw.githubusercontent.com/Doezer/Questarr/main/extensions/playnite-questarr/docs/sync-summary.png

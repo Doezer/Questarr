@@ -13,19 +13,29 @@ export const urlSchema = z
   .refine((value) => value === "" || /^https?:\/\//i.test(value), {
     message: "URL must start with http:// or https://",
   })
-  .refine((value) => value === "" || /^https?:\/\/[^/\s]/i.test(value), {
-    message: "URL must include a host",
-  })
+  .refine(
+    (value) => {
+      if (value === "") return true;
+      try {
+        return new URL(value).hostname !== "";
+      } catch {
+        return false;
+      }
+    },
+    { message: "URL must include a host" }
+  )
   .refine((value) => value === "" || !/[?#]/.test(value), {
     message: "URL must not contain a query string or fragment",
   });
 
 /** Runs saves one at a time so the password check and the write act on the same settings. */
-let saveQueue: Promise<unknown> = Promise.resolve();
-function serialized<T>(task: () => Promise<T>): Promise<T> {
-  const run = saveQueue.then(task, task);
-  saveQueue = run.catch(() => undefined);
-  return run;
+function createSerializer() {
+  let queue: Promise<unknown> = Promise.resolve();
+  return function serialized<T>(task: () => Promise<T>): Promise<T> {
+    const run = queue.then(task, task);
+    queue = run.catch(() => undefined);
+    return run;
+  };
 }
 
 export interface Credentials {
@@ -72,6 +82,7 @@ export function createCredentialedSettingsRouter<
 >(options: Options<Saved, Cand>): Router {
   const { name, read, write } = options;
   const router = Router();
+  const serialized = createSerializer();
 
   router.use((req, res, next) => {
     if (!req.user?.id) return res.status(401).json({ error: "Unauthorized" });

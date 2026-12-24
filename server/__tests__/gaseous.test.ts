@@ -252,6 +252,24 @@ describe("routes", () => {
     expect(store.get("gaseous.libraryId")).toBe("4");
   });
 
+  it("forgets the library id on a URL change even when the form echoes it back", async () => {
+    await configure({ libraryId: "4" });
+    await request(app)
+      .post("/api/settings/gaseous")
+      .send({ url: "http://other.lan:5198", password: "new", libraryId: "4" })
+      .expect(200);
+    expect(store.get("gaseous.libraryId")).toBe("");
+    await request(app)
+      .post("/api/settings/gaseous")
+      .send({ url: "http://third.lan:5198", password: "new", libraryId: "7" })
+      .expect(200);
+    expect(store.get("gaseous.libraryId")).toBe("7");
+  });
+
+  it("rejects a URL with a port but no host", async () => {
+    await request(app).post("/api/settings/gaseous").send({ url: "http://:5198" }).expect(400);
+  });
+
   it("refuses a manual scan while disabled and rejects odd URLs", async () => {
     await configure({ enabled: "false" });
     safeFetchMock.mockClear();

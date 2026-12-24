@@ -75,8 +75,12 @@ export function GaseousSettings() {
   const save = useMutation({
     mutationFn: async (values: GaseousSettingsView) => {
       await apiRequest("POST", "/api/settings/gaseous", values);
+      // The server forgets the library id when the URL changed: pick up what it stored.
+      const res = await apiRequest("GET", "/api/settings/gaseous");
+      return ((await res.json()) as GaseousSettingsView).libraryId;
     },
-    onSuccess: () => {
+    onSuccess: (libraryId) => {
+      setForm((current) => ({ ...current, libraryId }));
       queryClient.invalidateQueries({ queryKey: ["/api/settings/gaseous"] });
       toast({ title: "Gaseous settings saved" });
     },

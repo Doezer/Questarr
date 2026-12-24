@@ -54,12 +54,13 @@ export async function readGaseousSettings(): Promise<GaseousSettings> {
   const readAll = () =>
     Promise.all(Object.values(GASEOUS_CONFIG_KEYS).map((key) => storage.getSystemConfig(key)));
   let values = await readAll();
-  for (let attempt = 0; attempt < 3; attempt++) {
+  let stable = false;
+  for (let attempt = 0; attempt < 3 && !stable; attempt++) {
     const again = await readAll();
-    const stable = again.every((value, index) => value === values[index]);
+    stable = again.every((value, index) => value === values[index]);
     values = again;
-    if (stable) break;
   }
+  if (!stable) throw new GaseousError("Gaseous settings changed while being read; try again");
   const [enabled, url, username, password, libraryId, scanAfterImport] = values;
   let plainPassword: string | null = null;
   if (password) {

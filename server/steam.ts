@@ -300,7 +300,8 @@ export const steamService = {
     }
 
     const schemaData: SteamSchemaResponse = schemaResponse.ok
-      ? ((await schemaResponse.json()) as SteamSchemaResponse)
+      ? // Names and icons only: the achievements already fetched still show without them.
+        ((await schemaResponse.json().catch(() => ({}))) as SteamSchemaResponse)
       : {};
     const schemaByName = new Map(
       (schemaData.game?.availableGameStats?.achievements ?? []).map((entry) => [entry.name, entry])

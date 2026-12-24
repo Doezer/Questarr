@@ -390,5 +390,35 @@ describe("steamService", () => {
       expect(result[0]?.achieved).toBe(false);
       expect(result[0]?.unlockedAt).toBeNull();
     });
+
+    it("keeps the achievements when the schema body cannot be read", async () => {
+      mockFetches({
+        achievements: {
+          ok: true,
+          body: {
+            playerstats: {
+              success: true,
+              achievements: [{ apiname: "ACH_1", achieved: 1, unlocktime: 1700000000 }],
+            },
+          },
+        },
+      });
+      const respond = vi.mocked(safeFetch).getMockImplementation()!;
+      vi.mocked(safeFetch).mockImplementation(async (url, options) =>
+        url.includes("GetSchemaForGame")
+          ? ({
+              ok: true,
+              status: 200,
+              json: async () => {
+                throw new Error("terminated");
+              },
+            } as unknown as Response)
+          : respond(url, options)
+      );
+
+      const result = await steamService.getPlayerAchievements("key", steamId, 207);
+
+      expect(result[0]).toMatchObject({ apiName: "ACH_1", displayName: "ACH_1", achieved: true });
+    });
   });
 });

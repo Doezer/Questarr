@@ -1,10 +1,12 @@
+import { SteamRequestError, type SteamFailure } from "./steam-errors.js";
 import { igdbLogger } from "./logger.js";
 import { safeFetch } from "./ssrf.js";
 import { z } from "zod";
 
 const ownedGamesResponse = z.object({
   response: z.object({
-    game_count: z.number().int().nonnegative(),
+    // Absent only when the account does not share its library.
+    game_count: z.number().int().nonnegative().optional(),
     games: z
       .array(
         z.object({
@@ -156,6 +158,12 @@ async function fetchGlobalAchievementPercentages(appId: number): Promise<Map<str
   return percentages;
 }
 
+function failureForStatus(status: number): SteamFailure | undefined {
+  if (status === 401 || status === 403) return "key_rejected";
+  if (status === 429) return "rate_limited";
+  return status >= 500 ? "unreachable" : undefined;
+}
+
 export const steamService = {
   /** Read the linked account's public owned library through the official Web API. */
   async getOwnedGames(apiKey: string, steamId: string): Promise<SteamOwnedGame[]> {
@@ -207,14 +215,29 @@ export const steamService = {
         { requireHttps: true, signal: AbortSignal.timeout(15_000) }
       );
     } catch {
-      throw new Error("Could not reach Steam. Try again later.");
+      throw new SteamRequestError("unreachable", "Could not reach Steam. Try again later.");
     }
-    if (!response.ok) throw new Error(`Steam owned-library request failed (${response.status}).`);
-    const parsed = ownedGamesResponse.safeParse(await response.json().catch(() => null));
-    if (!parsed.success || (parsed.data.response.game_count > 0 && !parsed.data.response.games)) {
-      throw new Error("Steam library unavailable. Check the API key and make Game details public.");
+    if (!response.ok) {
+      const message = `Steam owned-library request failed (${response.status}).`;
+      const reason = failureForStatus(response.status);
+      throw reason ? new SteamRequestError(reason, message) : new Error(message);
     }
-    return parsed.data.response.games ?? [];
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      // The connection dropped mid-answer, or the answer is not JSON.
+      throw new SteamRequestError("unreachable", "Could not reach Steam. Try again later.");
+    }
+    const unavailable =
+      "Steam library unavailable. Check the API key and make Game details public.";
+    const parsed = ownedGamesResponse.safeParse(body);
+    if (!parsed.success) throw new Error(unavailable);
+    const { game_count: count, games } = parsed.data.response;
+    // A private profile or private Game details answers an empty `response` object.
+    if (count === undefined && !games) throw new SteamRequestError("private", unavailable);
+    if (count === undefined || (count > 0 && !games)) throw new Error(unavailable);
+    return games ?? [];
   },
   validateSteamId(id: string): boolean {
     return /^7656\d{13}$/.test(id);
@@ -243,7 +266,9 @@ export const steamService = {
       safeFetch(schemaUrl, { requireHttps: true }),
       safeFetch(achievementsUrl, { requireHttps: true }),
       fetchGlobalAchievementPercentages(appId).catch(() => new Map<string, number>()),
-    ]);
+    ]).catch(() => {
+      throw new SteamRequestError("unreachable", "Could not reach Steam");
+    });
 
     // Steam returns a non-2xx status (with a { playerstats: { success: false } } body)
     // for a private profile or an app with no stats -- parse the body before deciding
@@ -253,7 +278,11 @@ export const steamService = {
       .json()
       .catch(() => ({}))) as SteamPlayerAchievementsResponse;
     if (!achievementsResponse.ok && achievementsData.playerstats?.success !== false) {
-      throw new Error(`Steam API error: ${achievementsResponse.status}`);
+      const { status } = achievementsResponse;
+      const message = `Steam API error: ${status}`;
+      // A refused player also answers 403, but with a `playerstats` body, so it is not here.
+      const reason = failureForStatus(status);
+      throw reason ? new SteamRequestError(reason, message) : new Error(message);
     }
     if (!achievementsData.playerstats?.success) {
       // No achievements schema for this app, or a private profile — surface as empty
@@ -262,15 +291,17 @@ export const steamService = {
         { steamId, appId, error: achievementsData.playerstats?.error },
         "Steam player achievements unavailable"
       );
-      // Steam words a private profile / Game details differently from an app without stats.
+      // Steam says "not public" for a private profile, and also for a game the account does not
+      // own, so this alone does not prove the profile is private.
       if (throwIfPrivate && /not public|private/i.test(achievementsData.playerstats?.error ?? "")) {
-        throw new Error("Steam achievements are private");
+        throw new SteamRequestError("private", "Steam achievements are private");
       }
       return [];
     }
 
     const schemaData: SteamSchemaResponse = schemaResponse.ok
-      ? ((await schemaResponse.json()) as SteamSchemaResponse)
+      ? // Names and icons only: the achievements already fetched still show without them.
+        ((await schemaResponse.json().catch(() => ({}))) as SteamSchemaResponse)
       : {};
     const schemaByName = new Map(
       (schemaData.game?.availableGameStats?.achievements ?? []).map((entry) => [entry.name, entry])

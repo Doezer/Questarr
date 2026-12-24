@@ -394,6 +394,27 @@ function mergeFranchiseSources(
   return byName;
 }
 
+/** Adds each row's numeric Steam app id to the set of its IGDB game. */
+function collectSteamApps(
+  found: Map<number, Set<number>>,
+  rows: { uid: string; game: number }[]
+): void {
+  for (const { game, uid } of rows) {
+    if (!/^[1-9]\d*$/.test(uid)) continue;
+    found.set(game, (found.get(game) ?? new Set()).add(Number(uid)));
+  }
+}
+
+/** The games that list exactly one Steam app. */
+function onlySteamApps(found: Map<number, Set<number>>): Map<number, number> {
+  const single = new Map<number, number>();
+  for (const [game, appIds] of found) {
+    const [appId] = appIds;
+    if (appIds.size === 1 && appId !== undefined) single.set(game, appId);
+  }
+  return single;
+}
+
 class IGDBClient {
   private accessToken: string | null = null;
   private tokenExpiry: number = 0;
@@ -1325,6 +1346,32 @@ class IGDBClient {
       }
     }
     return idMap;
+  }
+
+  /**
+   * The Steam app of each IGDB game that has exactly one. A game with several (editions, a
+   * separate demo) is left out, since picking one would be a guess. Failures propagate.
+   */
+  async getSteamAppIdsByGameIds(gameIds: number[]): Promise<Map<number, number>> {
+    if (gameIds.length === 0 || !(await this.ensureConfigured())) return new Map();
+
+    const found = new Map<number, Set<number>>();
+    const CHUNK_SIZE = 100;
+    const PAGE_SIZE = 500;
+    for (let i = 0; i < gameIds.length; i += CHUNK_SIZE) {
+      const chunk = gameIds.slice(i, i + CHUNK_SIZE);
+      for (let offset = 0; ; offset += PAGE_SIZE) {
+        const rows = await this.makeRequest<{ uid: string; game: number }[]>(
+          "external_games",
+          `fields game, uid; where game = (${chunk.join(",")}) & external_game_source = 1; sort id asc; limit ${PAGE_SIZE}; offset ${offset};`,
+          24 * 60 * 60 * 1000
+        );
+        collectSteamApps(found, rows);
+        if (rows.length < PAGE_SIZE) break;
+      }
+    }
+
+    return onlySteamApps(found);
   }
 
   /**

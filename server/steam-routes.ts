@@ -1,3 +1,4 @@
+import { SteamRequestError } from "./steam-errors.js";
 import { Router, type Request, type Response } from "express";
 import { storage } from "./storage.js";
 import { steamService } from "./steam.js";
@@ -57,6 +58,22 @@ router.post("/api/steam/wishlist/sync", authenticateToken, async (req, res) => {
   }
 });
 
+async function privateOrNotOwned(
+  steamId: string,
+  steamAppId: number
+): Promise<"private" | "not_owned" | "ownership_unknown"> {
+  try {
+    const library = await steamService.getOwnedGames(config.steam.apiKey!, steamId);
+    return library.some((g) => g.steamAppId === steamAppId) ? "private" : "not_owned";
+  } catch (error) {
+    const reason = error instanceof SteamRequestError ? error.reason : undefined;
+    if (reason === "private") return "private";
+    // Do not log the error: Steam request URLs contain the API key.
+    routesLogger.warn({ reason }, "Could not check whether the game is in the Steam library");
+    return "ownership_unknown";
+  }
+}
+
 // Player achievements for a game, only available when a Steam Web API key is
 // configured server-side, the user has linked a Steam ID, and the game has a
 // known Steam App ID. Any missing piece returns an empty list with a `reason` rather
@@ -99,7 +116,9 @@ router.get(
         // A private profile / "Game details" setting is something the user can fix, so say so
         // instead of showing an empty list.
         if (error instanceof Error && error.message === "Steam achievements are private") {
-          return res.json({ achievements: [], reason: "private" });
+          // Steam answers the same for a game the account does not own.
+          const reason = await privateOrNotOwned(user.steamId64, game.steamAppId);
+          return res.json({ achievements: [], reason });
         }
         throw error;
       }

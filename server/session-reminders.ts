@@ -47,7 +47,7 @@ async function remind(session: PlannedSession, now: Date): Promise<void> {
     }
   }
   // Marked even when the user muted the event, so enabling it later does not replay old sessions.
-  await storage.markSessionReminderSent(session.id, now);
+  await storage.markSessionReminderSent(session.id, now, session.startsAt);
 }
 
 /** Sends the reminder of every planned session whose lead time has been reached. */

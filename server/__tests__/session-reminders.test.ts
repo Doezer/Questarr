@@ -75,4 +75,21 @@ describe("checkSessionReminders", () => {
     });
     expect(await storage.getDueSessionReminders(minutesBefore(-30))).toHaveLength(1);
   });
+
+  it("keeps the reminder sent when only notes change, and ignores a stale mark", async () => {
+    const session = await plan(60);
+    await checkSessionReminders(minutesBefore(30));
+    await storage.updatePlannedSession(session!.id, "user-1", {
+      startsAt: START,
+      reminderMinutes: 60,
+      notes: "Bring snacks",
+    });
+    expect(await storage.getDueSessionReminders(minutesBefore(30))).toHaveLength(0);
+
+    // A reminder read before a reschedule must not mark the re-armed session as sent.
+    const later = new Date(START.getTime() + 3600_000);
+    await storage.updatePlannedSession(session!.id, "user-1", { startsAt: later });
+    await storage.markSessionReminderSent(session!.id, new Date(), START);
+    expect((await storage.getPlannedSession(session!.id, "user-1"))?.reminderSentAt).toBeNull();
+  });
 });

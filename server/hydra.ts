@@ -265,7 +265,9 @@ export async function loadCatalog(
   }
   // A connection test runs its own download: it must report this refresh, not the failure of
   // one a search started earlier
-  const flightKey = options.force ? `${key}#test` : key;
+  // and a download keeps the time budget of the indexer that started it, so only indexers with the
+  // same budget share one
+  const flightKey = `${key}#${getIndexerTimeoutMs(indexer)}${options.force ? "#test" : ""}`;
   let pending = inFlight.get(flightKey);
   if (!pending) {
     const seq = ++downloadSeq;

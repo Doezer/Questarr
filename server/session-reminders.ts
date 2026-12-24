@@ -22,36 +22,42 @@ async function remind(session: PlannedSession, now: Date): Promise<void> {
     reminderMinutes: session.reminderMinutes,
   });
   if (!claimed) return;
-  const [game, settings] = await Promise.all([
-    storage.getGame(session.gameId),
-    storage.getUserSettings(session.userId),
-  ]);
-  const prefs = resolvePrefs(settings).sessionReminder;
-  if (!game || !(prefs.inApp || prefs.apprise)) return;
-  const minutesLeft = Math.max(
-    1,
-    Math.round((session.startsAt.getTime() - now.getTime()) / 60_000)
-  );
-  const withWho = session.invitees.length > 0 ? ` with ${session.invitees.join(", ")}` : "";
-  const content = {
-    type: "info" as const,
-    title: "Game session starting soon",
-    message: `"${game.title}"${withWho} starts in ${formatLead(minutesLeft)}.`,
-    link: "/calendar",
-    userId: session.userId,
-  };
-  if (prefs.inApp) {
-    const notification = await storage.addNotification(content);
-    notifyUser("notification", notification, notification.userId);
-    if (prefs.apprise) void appriseClient.send(notification);
-  } else {
-    // Apprise only: nothing is stored in the app, so the push goes out from a transient copy.
-    void appriseClient.send({
-      ...content,
-      id: `session-${session.id}`,
-      read: false,
-      createdAt: now,
-    } as Notification);
+  try {
+    const [game, settings] = await Promise.all([
+      storage.getGame(session.gameId),
+      storage.getUserSettings(session.userId),
+    ]);
+    const prefs = resolvePrefs(settings).sessionReminder;
+    if (!game || !(prefs.inApp || prefs.apprise)) return;
+    const minutesLeft = Math.max(
+      1,
+      Math.round((session.startsAt.getTime() - now.getTime()) / 60_000)
+    );
+    const withWho = session.invitees.length > 0 ? ` with ${session.invitees.join(", ")}` : "";
+    const content = {
+      type: "info" as const,
+      title: "Game session starting soon",
+      message: `"${game.title}"${withWho} starts in ${formatLead(minutesLeft)}.`,
+      link: "/calendar",
+      userId: session.userId,
+    };
+    if (prefs.inApp) {
+      const notification = await storage.addNotification(content);
+      notifyUser("notification", notification, notification.userId);
+      if (prefs.apprise) void appriseClient.send(notification);
+    } else {
+      // Apprise only: nothing is stored in the app, so the push goes out from a transient copy.
+      void appriseClient.send({
+        ...content,
+        id: `session-${session.id}`,
+        read: false,
+        createdAt: now,
+      } as Notification);
+    }
+  } catch (error) {
+    // Delivery failed after the claim: release it so the next run retries this reminder.
+    await storage.releaseSessionReminder(session.id, now).catch(() => undefined);
+    throw error;
   }
 }
 

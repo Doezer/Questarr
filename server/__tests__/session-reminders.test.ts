@@ -119,10 +119,13 @@ describe("checkSessionReminders", () => {
     expect(sent.apprise).toHaveLength(0);
   });
 
-  it("rethrows so the task is not reported as successful", async () => {
+  it("rethrows and releases the claim so a failed delivery is retried", async () => {
     await plan(60);
     const spy = vi.spyOn(storage, "addNotification").mockRejectedValueOnce(new Error("db down"));
     await expect(checkSessionReminders(minutesBefore(30))).rejects.toThrow("1 session reminder");
     spy.mockRestore();
+    expect(await storage.getDueSessionReminders(minutesBefore(30))).toHaveLength(1);
+    await checkSessionReminders(minutesBefore(29));
+    expect(sent.apprise).toHaveLength(1);
   });
 });

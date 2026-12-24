@@ -777,6 +777,19 @@ export default function SearchPage() {
               <div className="p-8 text-center text-muted-foreground" data-testid="card-no-results">
                 <p className="font-medium text-foreground">No Results Found</p>
                 <p className="text-sm mt-1">{noResultsMessage}</p>
+                {!!hasNextPage && (dateFrom || dateTo || titleFilterActive) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-4"
+                    disabled={isFetchingNextPage}
+                    onClick={() => void fetchNextPage()}
+                    data-testid="button-load-more-results"
+                  >
+                    Load more results
+                  </Button>
+                )}
               </div>
             )}
             {/* Infinite scroll sentinel — always rendered so observer reattaches after filter changes */}

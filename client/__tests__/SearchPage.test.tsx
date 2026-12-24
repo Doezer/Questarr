@@ -591,6 +591,31 @@ describe("SearchPage", () => {
       });
     });
 
+    it("offers a manual load-more when the title filter empties the loaded page", async () => {
+      const items = Array.from({ length: 50 }, (_, i) => ({
+        ...TORRENT_ITEM,
+        guid: `guid-${i}`,
+        title: `Game ${i}`,
+      }));
+      setupApiRequest({ items, total: 100 });
+      renderSearch();
+      typeSearch("game");
+      await waitFor(() => expect(screen.getByTestId("card-torrent-0")).toBeInTheDocument());
+
+      fireEvent.click(screen.getByTestId("button-toggle-filters"));
+      fireEvent.change(screen.getByTestId("input-title-contains"), { target: { value: "nsp" } });
+
+      await waitFor(() => expect(screen.getByTestId("card-no-results")).toBeInTheDocument());
+      fireEvent.click(screen.getByTestId("button-load-more-results"));
+
+      await waitFor(() => {
+        const searchUrls = mockApiRequest.mock.calls
+          .map((c) => c[1] as string)
+          .filter((url) => url.startsWith("/api/search"));
+        expect(searchUrls).toHaveLength(2);
+      });
+    });
+
     it("does not fetch next page when date filter is active and list is empty", async () => {
       // 50 items so getNextPageParam returns a value → hasNextPage = true
       const items = Array.from({ length: 50 }, (_, i) => ({

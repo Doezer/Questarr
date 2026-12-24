@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { checkGameUpdates } from "../cron.js";
 import { storage } from "../storage.js";
 import { igdbClient, toAgeRatingLabels } from "../igdb.js";
+import { notifyUser } from "../socket.js";
 import type { Game } from "../../shared/schema.js";
 import type { TimeToBeat } from "../igdb.js";
 
@@ -270,6 +271,8 @@ describe("checkGameUpdates", () => {
 
     const updates = vi.mocked(storage.updateGamesBatch).mock.calls[0]![0];
     expect(updates.find((u) => u.id === "game-ar")?.data.ageRatings).toEqual(["PEGI 16"]);
+    expect(notifyUser).toHaveBeenCalledWith("gameUpdated", "game-ar", undefined);
+    expect(notifyUser).not.toHaveBeenCalledWith("gameUpdated", "game-keep", undefined);
     expect(updates.find((u) => u.id === "game-keep")?.data.ageRatings).toBeUndefined();
   });
 

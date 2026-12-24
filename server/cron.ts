@@ -1085,6 +1085,7 @@ export async function checkGameUpdates() {
     data: Record<string, unknown>;
     userId: string | null | undefined;
   }> = [];
+  const ageRatingChanged: Game[] = [];
   const gameUpdatePrefsCache = new Map<string, NotificationPreferences>();
   const getGameUpdatePrefs = async (userId: string): Promise<NotificationPreferences> => {
     if (!gameUpdatePrefsCache.has(userId)) {
@@ -1119,6 +1120,7 @@ export async function checkGameUpdates() {
       JSON.stringify(ageRatingLabels) !== JSON.stringify(game.ageRatings ?? null)
     ) {
       queueUpdate({ ageRatings: ageRatingLabels });
+      ageRatingChanged.push(game);
     }
 
     // Refresh time-to-beat estimates regardless of release-date info; a
@@ -1243,6 +1245,8 @@ export async function checkGameUpdates() {
     const batchUpdates = Array.from(updatesMap.entries()).map(([id, data]) => ({ id, data }));
     await storage.updateGamesBatch(batchUpdates);
   }
+  // The new labels are saved: tell open game pages to refetch the case back.
+  for (const game of ageRatingChanged) notifyUser("gameUpdated", game.id, game.userId ?? undefined);
   // Only now: the transitions are saved, so a receiver never sees one that was lost.
   for (const event of pendingWebhookEvents) {
     emitWebhookEvent(event.type, event.data, event.userId);

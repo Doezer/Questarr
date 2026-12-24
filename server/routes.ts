@@ -2664,7 +2664,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       genres: updatedData.genres as string[],
       themes: updatedData.themes as string[],
       gameModes: updatedData.gameModes as string[],
-      ageRatings: updatedData.ageRatings as string[],
+      // An empty list means IGDB has no supported rating: keep what is stored, as the
+      // scheduled Game updates task does, so the two refresh paths cannot fight.
+      ...((updatedData.ageRatings as string[]).length > 0
+        ? { ageRatings: updatedData.ageRatings as string[] }
+        : {}),
       isAdultContent: updatedData.isAdultContent as boolean,
       isAgeRestricted: updatedData.isAgeRestricted as boolean,
       platforms: updatedData.platforms as string[],

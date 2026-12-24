@@ -1,5 +1,5 @@
 import { test, expect, request as playwrightRequest } from "@playwright/test";
-import { seedGame, uniqueId, openSettingsSection } from "./helpers";
+import { seedGame, uniqueId, openSettingsSection, openConnection } from "./helpers";
 
 test.describe("Integration API keys (Playnite)", () => {
   // Inherits authenticated state from 'setup' project
@@ -16,6 +16,7 @@ test.describe("Integration API keys (Playnite)", () => {
 
     await page.goto("/settings");
     await openSettingsSection(page, "Connections");
+    await openConnection(page, "API keys");
     await page.getByLabel("Name", { exact: true }).fill(keyName);
     await page.getByRole("button", { name: "Create key" }).click();
 

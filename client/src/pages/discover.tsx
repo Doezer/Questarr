@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import DiscoverSettingsModal from "@/components/DiscoverSettingsModal";
 import { Link } from "wouter";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -29,6 +30,7 @@ import { ACQUIRED_GAME_STATUSES, type Game, type Config, type UserSettings } fro
 import { type GameStatus } from "@/components/StatusBadge";
 import type { Recommendation } from "@shared/recommendations";
 import { primaryRecommendationReason } from "@/lib/recommendation-reasons";
+import DiscoverQuiz from "@/components/DiscoverQuiz";
 import LinuxFilterSelect from "@/components/LinuxFilterSelect";
 import { matchesLinuxFilter, type LinuxFilterMode } from "@shared/linux-support";
 
@@ -118,6 +120,10 @@ export default function DiscoverPage() {
   const [showSettings, setShowSettings] = useState(false);
   const [hideOwned, setHideOwned] = useLocalStorageState("discoverHideOwned", false);
   const [hideWanted, setHideWanted] = useLocalStorageState("discoverHideWanted", false);
+  // "year": the best games of the current year; "all": the all-time list.
+  const [topMode, setTopMode] = useLocalStorageState<string>("discoverTopMode", "year");
+  const [birthYear, setBirthYear] = useLocalStorageState("discoverBirthYear", 0);
+  const currentYear = new Date().getFullYear();
   const [linuxFilter, setLinuxFilter] = useLocalStorageState<LinuxFilterMode>(
     "discoverLinuxFilter",
     "all"
@@ -551,6 +557,18 @@ export default function DiscoverPage() {
     return filterGames(games);
   }, [filterGames]);
 
+  const fetchTopOfYear = useCallback(async (): Promise<Game[]> => {
+    const response = await apiRequest("GET", `/api/igdb/top-year/${currentYear}?limit=20`);
+    const games = await response.json();
+    return filterGames(games);
+  }, [currentYear, filterGames]);
+
+  const fetchBirthYearGames = useCallback(async (): Promise<Game[]> => {
+    const response = await apiRequest("GET", `/api/igdb/top-year/${birthYear}?limit=20`);
+    const games = await response.json();
+    return filterGames(games);
+  }, [birthYear, filterGames]);
+
   const fetchRecommendedGames = useCallback(async (): Promise<Game[]> => {
     const response = await apiRequest("GET", "/api/games/recommendations?limit=20");
     const games = await response.json();
@@ -686,6 +704,8 @@ export default function DiscoverPage() {
               onHideOwnedChange={setHideOwned}
               hideWanted={hideWanted}
               onHideWantedChange={setHideWanted}
+              birthYear={birthYear}
+              onBirthYearChange={setBirthYear}
             />
 
             {/* Recommended for you: only shown once the library says something about the taste */}
@@ -703,17 +723,65 @@ export default function DiscoverPage() {
               hideWhenEmpty
             />
 
-            {/* Popular Games Section */}
-            <GameCarouselSection
-              title="Popular Games"
-              queryKey={["/api/igdb/popular", ...carouselFilterKey]}
-              queryFn={fetchPopularGames}
-              staleTime={DISCOVERY_STALE_TIME}
-              onStatusChange={handleStatusChange}
-              onTrackGame={handleTrackGame}
-              onToggleHidden={handleToggleHidden}
-              isDiscovery={true}
-            />
+            {/* Top of the year / all time */}
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-end gap-4">
+                <ToggleGroup
+                  type="single"
+                  variant="outline"
+                  size="sm"
+                  value={topMode}
+                  onValueChange={(v) => v && setTopMode(v)}
+                  aria-label="Top games period"
+                >
+                  <ToggleGroupItem value="year" data-testid="top-mode-year">
+                    {currentYear}
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="all" data-testid="top-mode-all">
+                    All time
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              </div>
+              {topMode === "all" ? (
+                <GameCarouselSection
+                  title="Popular Games"
+                  queryKey={["/api/igdb/popular", ...carouselFilterKey]}
+                  queryFn={fetchPopularGames}
+                  staleTime={DISCOVERY_STALE_TIME}
+                  onStatusChange={handleStatusChange}
+                  onTrackGame={handleTrackGame}
+                  onToggleHidden={handleToggleHidden}
+                  isDiscovery={true}
+                />
+              ) : (
+                <GameCarouselSection
+                  title={`Top of ${currentYear}`}
+                  queryKey={["/api/igdb/top-year", currentYear, ...carouselFilterKey]}
+                  queryFn={fetchTopOfYear}
+                  staleTime={DISCOVERY_STALE_TIME}
+                  onStatusChange={handleStatusChange}
+                  onTrackGame={handleTrackGame}
+                  onToggleHidden={handleToggleHidden}
+                  isDiscovery={true}
+                />
+              )}
+            </div>
+
+            {/* From the year the player was born (opt-in via Discovery Settings) */}
+            {birthYear > 0 && (
+              <GameCarouselSection
+                title={`Games from ${birthYear}`}
+                subtitle="The best rated games released the year you were born"
+                queryKey={["/api/igdb/top-year", birthYear, ...carouselFilterKey]}
+                queryFn={fetchBirthYearGames}
+                staleTime={DISCOVERY_STALE_TIME}
+                onStatusChange={handleStatusChange}
+                onTrackGame={handleTrackGame}
+                onToggleHidden={handleToggleHidden}
+                isDiscovery={true}
+                hideWhenEmpty
+              />
+            )}
 
             {/* Recent Releases Section */}
             <GameCarouselSection
@@ -737,6 +805,16 @@ export default function DiscoverPage() {
               onTrackGame={handleTrackGame}
               onToggleHidden={handleToggleHidden}
               isDiscovery={true}
+            />
+
+            <DiscoverQuiz
+              genres={displayGenres}
+              filterGames={filterGames}
+              filterKey={carouselFilterKey}
+              staleTime={DISCOVERY_STALE_TIME}
+              onStatusChange={handleStatusChange}
+              onTrackGame={handleTrackGame}
+              onToggleHidden={handleToggleHidden}
             />
 
             {/* By Genre Section */}

@@ -209,8 +209,9 @@ export function createLibraryJobs<Game extends { title: string }>(cfg: LibraryJo
   async function startJob(
     userId: string,
     gameIds: number[],
-    carried: Pick<Checkpoint, "outcomes" | "recent"> = { outcomes: {}, recent: [] }
+    carriedOver?: Pick<Checkpoint, "outcomes" | "recent">
   ): Promise<LibraryJobView> {
+    const carried = carriedOver ?? { outcomes: {}, recent: [] };
     if (cfg.importing.has(userId)) throw new LibraryBusyError();
     cfg.importing.add(userId);
     try {

@@ -15,6 +15,6 @@ const GOG_IMPORT: LibraryImportConfig = {
   completedKey: "completedIds",
 };
 
-export function GogLibraryImport({ embedded = false }: { embedded?: boolean }) {
+export function GogLibraryImport({ embedded = false }: Readonly<{ embedded?: boolean }>) {
   return <LibraryImportPanel config={GOG_IMPORT} embedded={embedded} />;
 }

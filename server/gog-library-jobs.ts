@@ -1,11 +1,7 @@
 import { getGogOwnedGames } from "./gog-library.js";
 import { GogAuthError } from "./gog.js";
 import { importGogLibraryBatch, gogLibraryImporting } from "./gog-library-import.js";
-import {
-  createLibraryJobs,
-  LibraryBusyError,
-  librarySelectionSchema,
-} from "./library-import-jobs.js";
+import { createLibraryJobs, librarySelectionSchema } from "./library-import-jobs.js";
 
 const jobs = createLibraryJobs({
   keyPrefix: "gog",
@@ -20,7 +16,7 @@ const jobs = createLibraryJobs({
 });
 
 export const gogLibrarySelectionSchema = librarySelectionSchema("productIds");
-export const GogLibraryBusyError = LibraryBusyError;
+export { LibraryBusyError as GogLibraryBusyError } from "./library-import-jobs.js";
 export const getResolvedGogGames = jobs.getResolved;
 export const getGogLibraryJob = jobs.getJob;
 export const startGogLibraryJob = jobs.startJob;

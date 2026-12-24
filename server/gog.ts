@@ -174,6 +174,15 @@ interface ProductsPage {
   products?: { id?: unknown; title?: unknown; isGame?: unknown; isMovie?: unknown }[];
 }
 
+/** A game of the library page, or null for a film, an extra or an entry without id and title. */
+function toProduct(p: NonNullable<ProductsPage["products"]>[number]): GogProduct | null {
+  if (p.isGame === false || p.isMovie === true) return null;
+  if ((typeof p.id !== "number" && typeof p.id !== "string") || typeof p.title !== "string") {
+    return null;
+  }
+  return { id: String(p.id), title: p.title };
+}
+
 /** The games the account owns, with their titles. */
 export async function fetchOwnedProducts(accessToken: string): Promise<GogProduct[]> {
   const products: GogProduct[] = [];
@@ -192,11 +201,8 @@ export async function fetchOwnedProducts(accessToken: string): Promise<GogProduc
       totalPages = Math.max(1, Math.floor(body.totalPages));
     }
     for (const p of body.products) {
-      // Films and other non-game entries of the library are not games.
-      if (p.isGame === false || p.isMovie === true) continue;
-      if ((typeof p.id === "number" || typeof p.id === "string") && typeof p.title === "string") {
-        products.push({ id: String(p.id), title: p.title });
-      }
+      const product = toProduct(p);
+      if (product) products.push(product);
     }
   }
   return products;

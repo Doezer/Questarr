@@ -1,10 +1,6 @@
 import { getItchApiKey, getItchOwnedGames } from "./itch.js";
 import { importItchLibraryBatch, itchLibraryImporting } from "./itch-library-import.js";
-import {
-  createLibraryJobs,
-  LibraryBusyError,
-  librarySelectionSchema,
-} from "./library-import-jobs.js";
+import { createLibraryJobs, librarySelectionSchema } from "./library-import-jobs.js";
 
 const jobs = createLibraryJobs({
   keyPrefix: "itch",
@@ -21,7 +17,7 @@ const jobs = createLibraryJobs({
 });
 
 export const itchLibrarySelectionSchema = librarySelectionSchema("gameIds");
-export const ItchLibraryBusyError = LibraryBusyError;
+export { LibraryBusyError as ItchLibraryBusyError } from "./library-import-jobs.js";
 export const getResolvedItchGames = jobs.getResolved;
 export const getItchLibraryJob = jobs.getJob;
 export const startItchLibraryJob = jobs.startJob;

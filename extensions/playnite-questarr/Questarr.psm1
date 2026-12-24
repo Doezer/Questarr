@@ -778,7 +778,6 @@ function New-QuestarrSyncWork {
         # Achievements: GOG/Epic games SuccessStory holds progress for.
         if (($game.PluginId -eq $gogGuid -or $game.PluginId -eq $epicGuid) -and
             $successStoryDir -and $title.Length -le 500) {
-            $achievementCandidates++
             $achievement = Get-QuestarrAchievementTotals `
                 -Path (Join-Path $successStoryDir "$($game.Id.ToString()).json")
             if ($null -ne $achievement) {
@@ -787,6 +786,7 @@ function New-QuestarrSyncWork {
                 $achievement.store = $platform
                 [void]$achievementEntries.Add($achievement)
             }
+            else { $achievementCandidates++ }
         }
 
         # Play time totals: per store, at least ten minutes recorded.

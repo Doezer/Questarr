@@ -324,4 +324,15 @@ describe("routes", () => {
       .expect(400);
     expect(safeFetchMock).not.toHaveBeenCalled();
   });
+
+  it("refuses a manual reindex while disabled and rejects URLs with a query", async () => {
+    await writeGameVaultSettings({ enabled: false, url: "http://gv.lan:8080" });
+    safeFetchMock.mockClear();
+    await request(app).post("/api/settings/gamevault/reindex").expect(409);
+    expect(safeFetchMock).not.toHaveBeenCalled();
+    await request(app)
+      .post("/api/settings/gamevault")
+      .send({ url: "http://gv.lan/#x" })
+      .expect(400);
+  });
 });

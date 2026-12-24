@@ -17,6 +17,9 @@ const urlSchema = z
   .max(1024)
   .refine((value) => value === "" || /^https?:\/\//i.test(value), {
     message: "URL must start with http:// or https://",
+  })
+  .refine((value) => value === "" || !/[?#]/.test(value), {
+    message: "URL must not contain a query string or fragment",
   });
 
 const folderSchema = z
@@ -129,7 +132,12 @@ gameVaultRouter.post("/test", sensitiveEndpointLimiter, async (req, res) => {
 
 gameVaultRouter.post("/reindex", sensitiveEndpointLimiter, async (_req, res) => {
   try {
-    await gameVaultClient.reindex(await readGameVaultSettings());
+    const settings = await readGameVaultSettings();
+    if (!settings.enabled) {
+      res.status(409).json({ error: "GameVault integration is disabled" });
+      return;
+    }
+    await gameVaultClient.reindex(settings);
     res.json({ success: true });
   } catch (error) {
     logger.warn({ error }, "GameVault reindex failed");

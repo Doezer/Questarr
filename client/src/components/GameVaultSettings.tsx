@@ -44,7 +44,7 @@ async function errorMessage(error: unknown): Promise<string> {
 export function GameVaultSettings() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { data, isLoading, isError, refetch } = useQuery<GameVaultSettingsView>({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery<GameVaultSettingsView>({
     queryKey: ["/api/settings/gamevault"],
   });
   const [form, setForm] = useState<GameVaultSettingsView>(EMPTY);
@@ -53,11 +53,11 @@ export function GameVaultSettings() {
   // Fill the form from the first successful load only: a refetch after a save must not replace
   // what the user has typed since.
   useEffect(() => {
-    if (data && !initialized) {
+    if (data && !initialized && (!isFetching || isError)) {
       setForm({ ...EMPTY, ...data });
       setInitialized(true);
     }
-  }, [data, initialized]);
+  }, [data, initialized, isFetching, isError]);
 
   const fail = (title: string) => async (error: unknown) =>
     toast({ title, description: await errorMessage(error), variant: "destructive" });

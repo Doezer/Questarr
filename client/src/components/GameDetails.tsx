@@ -2195,9 +2195,12 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                     </Button>
                   </div>
                 )}
-                <div hidden={companyError}>
-                  <GameFranchise igdbId={game.igdbId} kind="companies" />
-                </div>
+                {/* Mounted only once data exists, so an initial failure does not re-request it. */}
+                {companyGroups && (
+                  <div hidden={companyError}>
+                    <GameFranchise igdbId={game.igdbId} kind="companies" suspended={companyError} />
+                  </div>
+                )}
               </Section>
             )}
 

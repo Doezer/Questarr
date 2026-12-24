@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { openSettingsSection, patchUserSettings } from "./helpers";
+import { openSettingsSection, patchUserSettings, openSettingsRow } from "./helpers";
 
 test.describe("Automatic upgrades of owned games (1.7.0)", () => {
   test.afterEach(async ({ page }) => {
@@ -14,6 +14,7 @@ test.describe("Automatic upgrades of owned games (1.7.0)", () => {
     await patchUserSettings(page, { autoSearchEnabled: true, upgradePolicy: "notify" });
     await page.goto("/settings");
     await openSettingsSection(page, "Search & Downloads");
+    await openSettingsRow(page, "Auto-search");
 
     const policy = page.locator("#upgrade-policy-default");
     await expect(policy).toContainText("Notify me");
@@ -27,7 +28,9 @@ test.describe("Automatic upgrades of owned games (1.7.0)", () => {
 
     await patchUserSettings(page, { upgradePolicy: "auto" });
     await page.reload();
+    await openSettingsRow(page, "Auto-search");
     await expect(page.locator("#upgrade-policy-default")).toContainText("Download automatically");
+    await openSettingsRow(page, "Download rules");
 
     // The better-scored swap and the best-release rules live in Download Rules.
     await expect(page.getByText("Replace owned releases with better-scored ones")).toBeVisible();

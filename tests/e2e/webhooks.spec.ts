@@ -1,11 +1,12 @@
 import { test, expect } from "@playwright/test";
-import { apiSend, openSettingsSection } from "./helpers";
+import { apiSend, openSettingsSection, openSettingsRow } from "./helpers";
 
 test.describe("Outbound webhooks (1.7.0)", () => {
   test("adds a webhook, shows its secret once and deletes it", async ({ page }) => {
     const name = `e2e-hook-${Date.now()}`;
     await page.goto("/settings/notifications");
     await openSettingsSection(page, "Notifications");
+    await openSettingsRow(page, "Outbound webhooks");
     await expect(page.getByRole("heading", { name: "Outbound Webhooks" })).toBeVisible();
 
     await page.getByRole("button", { name: "Add webhook" }).first().click();
@@ -36,6 +37,7 @@ test.describe("Outbound webhooks (1.7.0)", () => {
     const removed = await apiSend(page, "DELETE", `/api/webhooks/${mine.id}`);
     expect(removed.ok()).toBe(true);
     await page.reload();
+    await openSettingsRow(page, "Outbound webhooks");
     await expect(page.getByText(name, { exact: true })).toHaveCount(0);
   });
 });

@@ -4,21 +4,21 @@ import { ChevronDown } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
-export type ConnectionTone = "ok" | "warn" | "muted";
+export type SettingsRowTone = "ok" | "warn" | "muted";
 
-export interface ConnectionStatus {
+export interface SettingsRowStatus {
   label: string;
-  tone?: ConnectionTone;
+  tone?: SettingsRowTone;
 }
 
-const TONE_CLASSES: Record<ConnectionTone, string> = {
+const TONE_CLASSES: Record<SettingsRowTone, string> = {
   ok: "border-emerald-600/50 text-emerald-700 in-[.dark]:border-emerald-500/50 in-[.dark]:text-emerald-400",
   warn: "border-amber-600/50 text-amber-700 in-[.dark]:border-amber-500/50 in-[.dark]:text-amber-500",
   muted: "text-muted-foreground",
 };
 
 /** A labelled set of connection rows that share one rounded container. */
-export function ConnectionGroup({
+export function SettingsRowGroup({
   title,
   children,
 }: Readonly<{ title: string; children: React.ReactNode }>) {
@@ -38,37 +38,34 @@ export function ConnectionGroup({
   );
 }
 
-export interface ConnectionRowProps {
+export interface SettingsRowProps {
   /** Stable id of the row, used for the toggle button and the panel. */
   id: string;
   icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
   title: React.ReactNode;
   /** One line under the title, e.g. what the service is for. */
   summary?: React.ReactNode;
-  status?: ConnectionStatus;
-  /** Small extras next to the title that are not part of the toggle (e.g. a help popover). */
-  accessory?: React.ReactNode;
+  status?: SettingsRowStatus;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   children: React.ReactNode;
 }
 
 /**
- * One external service on the Connections page: a compact header with its status, and the
+ * One setting group on a settings page: a compact header with its status, and the
  * existing settings cards underneath, shown flat when the row is open. The panel stays mounted
  * while closed so edits that are not saved yet survive opening another row.
  */
-export function ConnectionRow({
+export function SettingsRow({
   id,
   icon: Icon,
   title,
   summary,
   status,
-  accessory,
   open,
   onOpenChange,
   children,
-}: Readonly<ConnectionRowProps>) {
+}: Readonly<SettingsRowProps>) {
   const buttonId = `${id}-toggle`;
   const panelId = `${id}-panel`;
   return (
@@ -105,7 +102,6 @@ export function ConnectionRow({
             aria-hidden="true"
           />
         </button>
-        {accessory}
       </div>
       <div
         id={panelId}
@@ -115,10 +111,11 @@ export function ConnectionRow({
         className={cn(
           "space-y-6 border-t px-4 py-4",
           // The row header replaces each card's frame and title; its description stays.
-          "[&_.shadcn-card]:border-0 [&_.shadcn-card]:bg-transparent [&_.shadcn-card]:shadow-none",
-          "[&_.shadcn-card>[data-card-header]]:p-0 [&_.shadcn-card>[data-card-header]]:pb-4",
-          "[&_.shadcn-card>[data-card-header]>:first-child]:sr-only",
-          "[&_.shadcn-card>div:not([data-card-header])]:p-0"
+          "[&>.shadcn-card]:border-0 [&>.shadcn-card]:bg-transparent [&>.shadcn-card]:shadow-none",
+          "[&>.shadcn-card>[data-card-header]]:p-0 [&>.shadcn-card>[data-card-header]]:pb-4",
+          // Keep a header that holds an action (a button or a switch) in view; only a bare title goes.
+          "[&>.shadcn-card>[data-card-header]>:first-child:not(:has(button,[role=switch],select))]:sr-only",
+          "[&>.shadcn-card>div:not([data-card-header])]:p-0"
         )}
       >
         {children}
@@ -127,12 +124,25 @@ export function ConnectionRow({
   );
 }
 
+export interface OpenSettingsRowOptions {
+  /** Which row holds each anchor, so a link such as `#igdb-config` opens it. */
+  anchors: Readonly<Record<string, string>>;
+  /** False while the page is loading or another page is shown; links are followed once true. */
+  ready: boolean;
+  /** Identifies the page; every row is closed again when it changes. */
+  scope: string;
+}
+
 /**
  * Which row is open. Only one is open at a time. A link such as `#igdb-config` opens the row
  * that holds that anchor and scrolls to it, also when only the hash changes.
  */
-export function useOpenConnection(anchors: Readonly<Record<string, string>>, ready: boolean) {
+export function useOpenSettingsRow({ anchors, ready, scope }: Readonly<OpenSettingsRowOptions>) {
   const [openId, setOpenId] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    setOpenId(null);
+  }, [scope]);
 
   React.useEffect(() => {
     if (!ready) return;
@@ -152,7 +162,7 @@ export function useOpenConnection(anchors: Readonly<Record<string, string>>, rea
     return () => {
       for (const event of events) window.removeEventListener(event, follow);
     };
-  }, [anchors, ready]);
+  }, [anchors, ready, scope]);
 
   return {
     isOpen: (id: string) => openId === id,

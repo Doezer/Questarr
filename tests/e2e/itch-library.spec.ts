@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openSettingsSection, openConnection } from "./helpers";
+import { openSettingsSection, openSettingsRow } from "./helpers";
 import type { ItchLibraryJobView } from "../../shared/itch-library";
 
 test("saves an itch.io key, previews the library and follows the import job", async ({
@@ -44,7 +44,7 @@ test("saves an itch.io key, previews the library and follows the import job", as
   });
   await page.goto("/settings?tab=integrations");
   await openSettingsSection(page, "Connections");
-  await openConnection(page, "Library import");
+  await openSettingsRow(page, "Library import");
   const panel = page.getByRole("region", { name: "Import owned itch.io games" });
   await expect(panel.getByRole("button", { name: "Preview owned games" })).toBeDisabled();
   await panel.getByLabel("itch.io API key").fill("abcdefghijklmnopqrstuvwxyz");

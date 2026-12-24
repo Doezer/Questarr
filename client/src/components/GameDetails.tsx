@@ -91,6 +91,9 @@ import { NexusModsIcon } from "./NexusModsIcon";
 import GameAchievements from "./GameAchievements";
 import GameJournalTab from "./GameJournalTab";
 import GameSoundtrack from "./GameSoundtrack";
+import ServerSoundtrack, { type ServerSoundtrackData } from "./ServerSoundtrack";
+import YouTubeSoundtrack from "./YouTubeSoundtrack";
+import SpotifySoundtrack, { type SpotifySoundtrackData } from "./SpotifySoundtrack";
 import type { SoundtrackTrack } from "@/lib/soundtrack-player";
 import GamePlaytime from "./GamePlaytime";
 import { Library } from "lucide-react";
@@ -119,6 +122,7 @@ import { canFetchHosterLinks } from "@shared/downloader-types";
 import { type XrelGameStatus } from "@shared/xrel-types";
 import StatusBadge from "./StatusBadge";
 import LinuxCompatBadges from "./LinuxCompatBadges";
+import HardwareCheckPanel from "./HardwareCheck";
 import { SyncedStatusNote } from "./SyncedStatusNote";
 import GameVideoCarousel from "./GameVideoCarousel";
 import { apiRequest } from "@/lib/queryClient";
@@ -1085,7 +1089,15 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   const { data: franchiseGroups } = useGameFranchise(game.igdbId);
   const franchiseCount = franchiseGroups?.reduce((n, g) => n + g.games.length, 0) ?? 0;
 
-  const { data: soundtrackData } = useQuery<{ tracks: SoundtrackTrack[] }>({
+  const {
+    data: soundtrackData,
+    isFetched: localScanned,
+    isError: localFailed,
+    isFetching: localFetching,
+    refetch: retryLocal,
+  } = useQuery<{
+    tracks: SoundtrackTrack[];
+  }>({
     queryKey: [`/api/games/${game.id}/soundtrack`, game.libraryPath ?? null],
     // Only once the game has a folder; the key includes it so a later scan triggers a refetch.
     queryFn: async () => {
@@ -1097,6 +1109,76 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
   });
   const soundtrackTracks = soundtrackData?.tracks ?? [];
 
+  // The music server is only asked when the game folder has no soundtrack of its own.
+  const needsServer =
+    isLibraryGame && (!game.libraryPath || (localScanned && soundtrackTracks.length === 0));
+  const {
+    data: serverSoundtrack,
+    isError: serverFailed,
+    isFetched: serverAsked,
+    isFetching: serverFetching,
+    refetch: retryServer,
+  } = useQuery<ServerSoundtrackData>({
+    queryKey: ["music", game.id],
+    queryFn: async () => {
+      const res = await apiRequest("GET", `/api/games/${game.id}/music`);
+      return res.json();
+    },
+    enabled: needsServer,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const fromServer = needsServer && serverSoundtrack?.configured ? serverSoundtrack : null;
+  // Spotify comes last: only when neither the game folder nor the music server has the music.
+  // A server that failed to answer may well have it, so that does not count as "no music".
+  const serverUnavailable = needsServer && serverFailed;
+  // Likewise for a game folder that could not be read.
+  const folderUnread = !!game.libraryPath && (!soundtrackData || localFailed);
+  const needsSpotify =
+    needsServer &&
+    serverAsked &&
+    !serverUnavailable &&
+    !folderUnread &&
+    !serverSoundtrack?.lookupFailed &&
+    !serverSoundtrack?.tracks?.length;
+  const {
+    data: spotifyData,
+    isError: spotifyFailed,
+    refetch: retrySpotify,
+  } = useQuery<SpotifySoundtrackData>({
+    queryKey: ["music", game.id, "spotify"],
+    queryFn: async () => {
+      const res = await apiRequest("GET", `/api/games/${game.id}/spotify`);
+      return res.json();
+    },
+    // Nothing is sent on a cached "nothing there" while either source is being asked again. Only
+    // the request waits: what Spotify already answered stays on screen.
+    enabled: needsSpotify && !localFetching && !serverFetching,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const fromSpotify = needsSpotify && spotifyData?.connected ? spotifyData : null;
+  // Without a connected account the route answers normally, so an error means a real failure.
+  const spotifyUnavailable = needsSpotify && spotifyFailed && !fromSpotify;
+  // A YouTube link is offered under the same rule, beside Spotify: its pick can be the wrong album.
+  // It reads answers, not fetch or error state, so a refetch never unmounts a playing video.
+  const offerYouTube =
+    needsServer &&
+    (!game.libraryPath || !!soundtrackData) &&
+    !!serverSoundtrack &&
+    !serverSoundtrack.lookupFailed &&
+    !serverSoundtrack.tracks?.length;
+  const hasSoundtrack =
+    offerYouTube ||
+    soundtrackTracks.length > 0 ||
+    localFailed ||
+    fromServer !== null ||
+    serverUnavailable ||
+    fromSpotify !== null ||
+    spotifyUnavailable;
+  const soundtrackCount =
+    soundtrackTracks.length || fromServer?.tracks.length || fromSpotify?.tracks.length || 0;
+
   const navItems: SectionNavItem[] = [
     { id: "overview", label: "Overview" },
     ...(isLibraryGame
@@ -1105,9 +1187,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     ...(isLibraryGame ? [{ id: "playtime", label: "Playtime" }] : []),
     ...(hasAchievements ? [{ id: "achievements", label: "Achievements" }] : []),
     ...(isLibraryGame ? [{ id: "journal", label: "Journal" }] : []),
-    ...(soundtrackTracks.length > 0
-      ? [{ id: "soundtrack", label: "Soundtrack", count: soundtrackTracks.length }]
-      : []),
+    ...(hasSoundtrack ? [{ id: "soundtrack", label: "Soundtrack", count: soundtrackCount }] : []),
     {
       id: "media",
       label: "Media",
@@ -1371,6 +1451,8 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                     />
                   </div>
                 )}
+
+                {isLibraryGame && <HardwareCheckPanel game={game} />}
               </div>
             </Section>
 
@@ -1842,19 +1924,78 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
             )}
 
             {/* ── Soundtrack ── */}
-            {soundtrackTracks.length > 0 && (
+            {hasSoundtrack && (
               <Section
                 id="soundtrack"
                 title="Soundtrack"
                 icon={<Music className="h-5 w-5" />}
-                count={soundtrackTracks.length}
+                count={soundtrackCount}
               >
-                <GameSoundtrack
-                  gameId={game.id}
-                  gameTitle={game.title}
-                  coverUrl={game.coverUrl}
-                  tracks={soundtrackTracks}
-                />
+                {localFailed && soundtrackTracks.length === 0 && (
+                  <div role="alert" className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm text-muted-foreground">
+                      Could not read the soundtrack in the game folder.
+                    </p>
+                    <Button variant="outline" size="sm" onClick={() => retryLocal()}>
+                      Retry
+                    </Button>
+                  </div>
+                )}
+                {serverUnavailable ? (
+                  <div role="alert" className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm text-muted-foreground">
+                      Could not load the soundtrack from your music server.
+                    </p>
+                    <Button variant="outline" size="sm" onClick={() => retryServer()}>
+                      Retry
+                    </Button>
+                  </div>
+                ) : fromServer ? (
+                  <ServerSoundtrack
+                    key={game.id}
+                    gameId={game.id}
+                    gameTitle={game.title}
+                    coverUrl={game.coverUrl}
+                    data={fromServer}
+                  />
+                ) : soundtrackTracks.length > 0 ? (
+                  <GameSoundtrack
+                    gameId={game.id}
+                    gameTitle={game.title}
+                    coverUrl={game.coverUrl}
+                    tracks={soundtrackTracks}
+                  />
+                ) : null}
+                {spotifyUnavailable && (
+                  <div role="alert" className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm text-muted-foreground">
+                      Could not load the soundtrack from Spotify.
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={localFetching || serverFetching}
+                      onClick={() => retrySpotify()}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                )}
+                {fromSpotify && (
+                  <div className={fromServer ? "mt-4" : undefined}>
+                    <SpotifySoundtrack
+                      key={game.id}
+                      gameId={game.id}
+                      gameTitle={game.title}
+                      data={fromSpotify}
+                    />
+                  </div>
+                )}
+                {offerYouTube && (
+                  <div className="mt-4 first:mt-0">
+                    <YouTubeSoundtrack key={game.id} gameId={game.id} gameTitle={game.title} />
+                  </div>
+                )}
               </Section>
             )}
 

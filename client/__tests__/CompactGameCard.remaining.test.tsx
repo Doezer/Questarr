@@ -74,6 +74,10 @@ vi.mock("@tanstack/react-query", async (importOriginal) => {
   };
 });
 
+vi.mock("../src/components/HardwareCheck", () => ({
+  HardwareCardBadge: () => null,
+}));
+
 vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({
     toast: mockToast,

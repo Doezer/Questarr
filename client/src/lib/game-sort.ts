@@ -6,7 +6,8 @@ export type LibrarySortOption =
   | "released-asc"
   | "downloadable-desc"
   | "title-asc"
-  | "rating-desc";
+  | "rating-desc"
+  | "hardware-fit";
 
 export const LIBRARY_SORT_OPTIONS: { value: LibrarySortOption; label: string }[] = [
   { value: "added-desc", label: "Recently Added" },
@@ -75,7 +76,17 @@ const compareRecentlyReleased = (
   return compareDates(dateA, dateB, futureA);
 };
 
-export function sortLibraryGames(gameList: Game[], sortBy: LibrarySortOption): Game[] {
+/** Offered only once a hardware profile exists. */
+export const HARDWARE_SORT_OPTION: { value: LibrarySortOption; label: string } = {
+  value: "hardware-fit",
+  label: "Hardware Fit",
+};
+
+export function sortLibraryGames(
+  gameList: Game[],
+  sortBy: LibrarySortOption,
+  hardwareRanks?: ReadonlyMap<string, number> | null
+): Game[] {
   const sorted = [...gameList];
   const now = Date.now();
 
@@ -91,6 +102,11 @@ export function sortLibraryGames(gameList: Game[], sortBy: LibrarySortOption): G
         return compareDates(a.searchResultsAvailableAt, b.searchResultsAvailableAt, false);
       case "rating-desc":
         return compareNumbers(a.userRating, b.userRating, false);
+      case "hardware-fit":
+        return (
+          compareNumbers(hardwareRanks?.get(a.id), hardwareRanks?.get(b.id), true) ||
+          compareDates(a.addedAt, b.addedAt, false)
+        );
       case "title-asc":
         return a.title.localeCompare(b.title);
       default:

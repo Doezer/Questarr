@@ -52,7 +52,7 @@ A video game management application inspired by the -Arr apps (Sonarr, Radarr, P
 
 ## What Questarr does
 
-- **Track your backlog**: status, ratings, notes and a play journal for every game, plus collections, your own tags, [personal screenshots](docs/PERSONAL_SCREENSHOTS.md), [play time](docs/PLAY_TIME.md) with backlog burn-down, [Backlog roulette](docs/BACKLOG_ROULETTE.md) and weekly and monthly quests.
+- **Track your backlog**: status, ratings, notes and a play journal for every game, plus collections, your own tags, [personal screenshots](docs/PERSONAL_SCREENSHOTS.md), [hardware checks](docs/HARDWARE_CHECK.md), [play time](docs/PLAY_TIME.md) with backlog burn-down, [Backlog roulette](docs/BACKLOG_ROULETTE.md) and weekly and monthly quests.
 - **Discover games**: browse IGDB, [RSS feeds](docs/RSS.md) (FitGirl and DODI included) and xREL.to, import your Steam wishlist and [library](docs/STEAM_LIBRARY.md), get [**Recommended for You**](docs/DISCOVER.md) picks, or find games already on disk with [Library Import](docs/LIBRARY_IMPORT.md).
 - **Find and download releases**: search your Torznab/Newznab indexers (or sync them from [Prowlarr](docs/INDEXERS.md)), score releases, auto-search until one appears, send it to your download client, and import the result into your library. Owned games can [upgrade themselves](docs/UPDATES.md) when a newer version is released.
 - **Use debrid services**: [Real-Debrid](docs/REAL-DEBRID.md) and [TorBox](docs/TORBOX.md) work as downloaders, and both accept file-hoster links. [AllDebrid](docs/ALLDEBRID.md) handles file-hoster links only.

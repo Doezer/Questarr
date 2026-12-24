@@ -267,6 +267,48 @@ for what each setting does.
 | GET    | `/api/settings/romm/folder-repair` | JWT                              | —                                                                                                                                                                                                         | `{ proposals: [{ gameId, title, from, to, currentFolder, expectedFolder, destinationExists }] }`: games stored in a RomM platform folder none of their platforms belongs to; 409 if RomM platform folders are off |
 | POST   | `/api/settings/romm/folder-repair` | JWT + `sensitiveEndpointLimiter` | `{ gameIds: string[] }` (1-500, strict). Paths are recomputed server-side; an existing destination is never overwritten                                                                                   | `{ results: [{ gameId, title, moved, to?, error? }] }`; a successful move updates the game path and files and asks RomM to rescan                                                                                 |
 
+## Soundtracks and music server
+
+See [SOUNDTRACK.md](SOUNDTRACK.md). Game routes answer 404 for a game that is not yours.
+
+| Method   | Path                                               | Auth Required                    | Notes                                                                                                                                                                            |
+| -------- | -------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET      | `/api/games/:id/soundtrack`                        | JWT                              | Audio files in the game folder                                                                                                                                                   |
+| GET      | `/api/games/:id/soundtrack/tracks/:trackId/stream` | JWT                              | Streams a file (Range supported)                                                                                                                                                 |
+| GET/POST | `/api/settings/music-server`                       | JWT                              | `{ provider: "subsonic" \| "jellyfin", url, username, secret }`; `secret` reads as `"********"` and must be retyped when the address or type changes; an empty `url` disconnects |
+| POST     | `/api/settings/music-server/test`                  | JWT + `sensitiveEndpointLimiter` | Same body; nothing is saved                                                                                                                                                      |
+| GET      | `/api/games/:id/music`                             | JWT                              | `{ configured, album, tracks, server }` from the music server; `lookupFailed` if the remembered album could not be loaded                                                        |
+| GET      | `/api/games/:id/music/albums?q=`                   | JWT                              | Album search                                                                                                                                                                     |
+| PUT      | `/api/games/:id/music/album`                       | JWT                              | `{ album, server }` to remember a choice, `{ album: null, server }` to forget it; 409 if the server changed                                                                      |
+| GET      | `/api/games/:id/music/tracks/:trackId/stream`      | JWT                              | `?server=` from the track list; relays the server's audio (Range supported)                                                                                                      |
+
+### Radio
+
+| Method | Path         | Auth                     | Description                                                                                                                              |
+| ------ | ------------ | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/radio` | JWT + `radioRateLimiter` | `?status=all\|owned\|playing\|shelved\|completed&genre=`; `{ items, incomplete }`, a shuffled batch of soundtrack tracks from your games |
+
+### Spotify
+
+| Method | Path                               | Auth                             | Description                                                           |
+| ------ | ---------------------------------- | -------------------------------- | --------------------------------------------------------------------- |
+| GET    | `/api/spotify`                     | JWT                              | `{ connected, clientId }` for the signed-in user                      |
+| POST   | `/api/spotify/login`               | JWT + `sensitiveEndpointLimiter` | `{ clientId, redirectUri }`; returns the Spotify authorization `url`  |
+| POST   | `/api/spotify/callback`            | JWT + `sensitiveEndpointLimiter` | `{ code, state }`; finishes the PKCE sign-in started by the same user |
+| DELETE | `/api/spotify`                     | JWT                              | Forgets the account                                                   |
+| GET    | `/api/spotify/token`               | JWT                              | `{ accessToken }` for the Web Playback SDK                            |
+| GET    | `/api/games/:id/spotify`           | JWT                              | `{ connected, album, tracks }`                                        |
+| GET    | `/api/games/:id/spotify/albums?q=` | JWT                              | Album search                                                          |
+| PUT    | `/api/games/:id/spotify/album`     | JWT                              | `{ album }` to remember a choice                                      |
+
+### YouTube link
+
+| Method | Path                     | Auth                             | Description                                                       |
+| ------ | ------------------------ | -------------------------------- | ----------------------------------------------------------------- |
+| GET    | `/api/games/:id/youtube` | JWT                              | `{ link }`: `{ videoId?, playlistId? }` or `null`                 |
+| PUT    | `/api/games/:id/youtube` | JWT + `sensitiveEndpointLimiter` | Body `{ url }`; 400 unless it is a YouTube video or playlist link |
+| DELETE | `/api/games/:id/youtube` | JWT + `sensitiveEndpointLimiter` | Forgets the link                                                  |
+
 ## Indexers
 
 | Method | Path                              | Auth Required                                                                                                                                                                | Request Body                                                                                                                                                                                                                                                                          | Response                                                                                                     |

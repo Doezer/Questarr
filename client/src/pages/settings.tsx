@@ -110,6 +110,8 @@ import {
 } from "@shared/linux-support";
 import PlatformsSettings from "@/components/PlatformsSettings";
 import ImportSettings from "@/components/ImportSettings";
+import { MusicServerSettings } from "@/components/MusicServerSettings";
+import { SpotifySettings } from "@/components/SpotifySettings";
 import { IgdbHelpPopover, IgdbTestConnectionButton } from "@/components/IgdbCredentialsHelper";
 
 interface CertInfo {
@@ -2366,6 +2368,9 @@ export default function SettingsPage() {
 
           {/* API keys for external clients (Playnite extension, scripts) */}
           <ApiKeysCard />
+
+          <MusicServerSettings />
+          <SpotifySettings />
 
           {/* Steam Integration Card */}
           <Card id="steam-config">

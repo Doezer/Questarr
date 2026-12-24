@@ -386,6 +386,10 @@ import {
 import { collectionRoutes } from "./collection-routes.js";
 import { gameJournalRoutes, screenshotDirForGame } from "./game-journal-routes.js";
 import { soundtrackRoutes } from "./soundtrack-routes.js";
+import { radioRoutes } from "./radio-routes.js";
+import { musicServerRoutes } from "./music-server-routes.js";
+import { spotifyRoutes } from "./spotify-routes.js";
+import { youtubeRoutes } from "./youtube-routes.js";
 import { linuxCompatRoutes } from "./linux-compat-routes.js";
 import { systemRequirementsRoutes } from "./system-requirements-routes.js";
 import { playSessionRoutes } from "./play-session-routes.js";
@@ -1380,12 +1384,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // 🛡️ Sentinel: Add security headers with Helmet
   // Configured to allow Vite/React (unsafe-inline/eval) in dev, and IGDB images everywhere
-  const scriptSrc = ["'self'"];
+  // sdk.scdn.co serves Spotify's Web Playback SDK, loaded only once an account is connected.
+  const scriptSrc = ["'self'", "https://sdk.scdn.co"];
   const connectSrc = [
     "'self'",
     "https://raw.githubusercontent.com",
     "https://api.github.com",
     SUPPORT_WORKER_ORIGIN,
+    "https://api.spotify.com",
   ];
 
   if (!appConfig.server.isProduction) {
@@ -1415,10 +1421,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
             "https://steamcdn-a.akamaihd.net",
             "https://cdn.akamai.steamstatic.com",
             "https://shared.cloudflare.steamstatic.com",
+            // Spotify album art, shown with Spotify playback as its terms require
+            "https://i.scdn.co",
           ],
           "connect-src": connectSrc,
           // IGDB trailers play in a privacy-enhanced YouTube embed (loaded only on click)
-          "frame-src": ["'self'", "https://www.youtube-nocookie.com"],
+          "frame-src": ["'self'", "https://www.youtube-nocookie.com", "https://sdk.scdn.co"],
           // Narrower than helmet's defaults (which allow any "https:" origin): fonts and
           // styles are all self-hosted (@fontsource-variable, Tailwind), so there's no
           // third-party font/style CDN to allow for.
@@ -1471,6 +1479,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use(classificationSettingsRoutes);
   app.use(gameJournalRoutes);
   app.use(soundtrackRoutes);
+  app.use(radioRoutes);
+  app.use(musicServerRoutes);
+  app.use(spotifyRoutes);
+  app.use(youtubeRoutes);
   app.use(linuxCompatRoutes);
   app.use(systemRequirementsRoutes);
   app.use(playSessionRoutes);

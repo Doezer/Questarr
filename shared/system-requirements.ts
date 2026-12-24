@@ -17,12 +17,16 @@ export interface RequirementSet {
   notes: string | null;
 }
 
+/** Raised when fetching or parsing changes, so that stored requirements are read again. */
+export const REQUIREMENTS_VERSION = 2;
+
 export interface SystemRequirements {
   /** The Steam app the requirements were fetched for; a game relinked to another app is stale. */
   steamAppId: number;
   minimum: RequirementSet | null;
   recommended: RequirementSet | null;
   source: "steam";
+  version?: number;
 }
 
 const HTML_ENTITIES: Record<string, string> = {
@@ -77,47 +81,39 @@ export function requirementsHtmlToLines(html: string): string[] {
 
 const UNIT_TO_MB: Record<string, number> = { kb: 1 / 1024, mb: 1, gb: 1024, tb: 1024 * 1024 };
 
-/** A number followed by a size unit; the number may not start inside a longer numeric token. */
-const AMOUNT_RE = /(?<![\d.,])(\d[\d.,]*)\s*(tb|gb|mb|kb)\b/gi;
-/** Same amount without the unit boundary, so "4GBVRAM" still reads as 4 GB of VRAM. */
-const VRAM_AMOUNT_RE = /(?<![\d.,])(\d[\d.,]*)\s*(gb|mb)/gi;
-const THOUSANDS_RE = /^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/;
-const PLAIN_NUMBER_RE = /^\d+(?:[.,]\d+)?$/;
-const VRAM_SUFFIX_RE = /^\s*(?:of\s+)?(?:dedicated\s+)?(?:vram|video\s+memory)/i;
-
-/** Megabytes for an amount such as "1,000,000", "1,5" or "8.5" and its unit, or null. */
-function amountToMb(rawNumber: string, unit: string): number | null {
+/** First "<number> <unit>" amount found in a text, in megabytes. */
+export function parseSizeMb(text: string): number | null {
+  // The number may not start inside a longer numeric token, so "1,000,000" is read whole.
+  const match = /(?<![\d.,])(\d+(?:[.,]\d+)*)\s*(?:ssd\s+)?([tgmk]b)\b/i.exec(text);
+  if (!match?.[1] || !match[2]) return null;
   // "1,500" and "1,000,000" use thousands separators; "1,5" is a decimal comma.
-  let digits: string;
-  if (THOUSANDS_RE.test(rawNumber)) digits = rawNumber.replaceAll(",", "");
-  else if (PLAIN_NUMBER_RE.test(rawNumber)) digits = rawNumber.replace(",", ".");
-  else return null;
+  const grouped = /^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(match[1]);
+  // Anything else with several separators ("1.234.567") is not a number we can read.
+  if (!grouped && !/^\d+(?:[.,]\d+)?$/.test(match[1])) return null;
+  const digits = grouped ? match[1].replaceAll(",", "") : match[1].replace(",", ".");
   const amount = Number.parseFloat(digits);
-  const factor = UNIT_TO_MB[unit.toLowerCase()];
+  const factor = UNIT_TO_MB[match[2].toLowerCase()];
   if (!Number.isFinite(amount) || factor === undefined) return null;
   return Math.round(amount * factor);
 }
 
-/** First "<number> <unit>" amount found in a text, in megabytes. */
-export function parseSizeMb(text: string): number | null {
-  for (const match of text.matchAll(AMOUNT_RE)) {
-    if (!match[1] || !match[2]) continue;
-    // A malformed token such as "1.2.3 GB" is skipped, so a later valid amount can still match.
-    const mb = amountToMb(match[1], match[2]);
-    if (mb !== null) return mb;
+/** Dedicated memory mentioned next to a graphics card ("8 GB VRAM", "with 4GB of video memory"). */
+export function parseVramMb(text: string): number | null {
+  for (const match of text.matchAll(/(?<![\d.,])(\d+(?:[.,]\d+)*)\s*([gm]b)\+?/gi)) {
+    const rest = text.slice(match.index + match[0].length);
+    if (/^\s*(?:of\s+)?(?:dedicated\s+)?(?:vram|video\s+memory)/i.test(rest)) {
+      return parseSizeMb(`${match[1]} ${match[2]}`);
+    }
   }
   return null;
 }
 
-/** Dedicated memory mentioned next to a graphics card ("8 GB VRAM", "with 4GB of video memory"). */
-export function parseVramMb(text: string): number | null {
-  for (const match of text.matchAll(VRAM_AMOUNT_RE)) {
-    const unit = match[2]?.toLowerCase();
-    if (!match[1] || (unit !== "gb" && unit !== "mb")) continue;
-    if (VRAM_SUFFIX_RE.test(text.slice(match.index + match[0].length))) {
-      const mb = amountToMb(match[1], unit);
-      if (mb !== null) return mb;
-    }
+/** The amount after its label, as notes often write it: "VRAM 6 GB". */
+function parseNotedVramMb(notes: string): number | null {
+  for (const match of notes.matchAll(/\bvram\b[\s:]*(\d+(?:[.,]\d+)?)\s*([gm]b)\b/gi)) {
+    // Shared memory is not the card's own, which is what vramMb holds.
+    if (/shared\s*$/i.test(notes.slice(0, match.index))) continue;
+    return parseSizeMb(`${match[1]} ${match[2]}`);
   }
   return null;
 }
@@ -171,6 +167,7 @@ export function parseRequirementSet(html: string | undefined | null): Requiremen
     }
     found = true;
   }
+  set.vramMb ??= set.notes === null ? null : parseNotedVramMb(set.notes);
   return found ? set : null;
 }
 
@@ -190,5 +187,6 @@ export function parseSteamPcRequirements(value: unknown, steamAppId: number): Sy
       typeof record.recommended === "string" ? record.recommended : null
     ),
     source: "steam",
+    version: REQUIREMENTS_VERSION,
   };
 }

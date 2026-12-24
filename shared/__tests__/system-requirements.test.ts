@@ -33,10 +33,6 @@ describe("requirementsHtmlToLines hardening", () => {
 });
 
 describe("parseSizeMb", () => {
-  it("skips a malformed amount and reads a later valid one", () => {
-    expect(parseSizeMb("1.2.3 GB or 8 GB")).toBe(8192);
-  });
-
   it("converts units to megabytes", () => {
     expect(parseSizeMb("8 GB RAM")).toBe(8192);
     expect(parseSizeMb("512MB")).toBe(512);
@@ -52,14 +48,24 @@ describe("parseSizeMb", () => {
   });
   it("returns null when there is no size", () => {
     expect(parseSizeMb("lots")).toBeNull();
+    expect(parseSizeMb("1.234.567 MB")).toBeNull();
+    expect(parseSizeMb("1,5,3 GB")).toBeNull();
   });
 });
 
 describe("parseVramMb", () => {
-  it("reads a VRAM label without a separating space", () => {
-    expect(parseVramMb("GTX 960 with 4GBVRAM")).toBe(4096);
+  it("reads a label glued to the unit", () => {
+    expect(parseVramMb("GTX 960 4GBVRAM")).toBe(4096);
+    expect(parseVramMb("4GB+ of VRAM")).toBe(4096);
   });
-
+  it("does not take a longer unit for GB or MB", () => {
+    expect(parseVramMb("4 GBytes of VRAM")).toBeNull();
+    expect(parseVramMb("512 MBit VRAM")).toBeNull();
+  });
+  it("skips shared memory in notes", () => {
+    const notes = "Additional Notes: Shared VRAM 8 GB; dedicated VRAM 2 GB";
+    expect(parseRequirementSet(notes)?.vramMb).toBe(2048);
+  });
   it("reads an explicit VRAM amount only", () => {
     expect(parseVramMb("GTX 960 with 4 GB VRAM")).toBe(4096);
     expect(parseVramMb("RX 580 (8GB of video memory)")).toBe(8192);
@@ -120,6 +126,16 @@ describe("parseSteamPcRequirements", () => {
       minimum: null,
       recommended: null,
       source: "steam",
+      version: 2,
     });
+  });
+  // Wording taken from real Steam store pages.
+  it("reads a size with SSD before the unit and video memory named in the notes", () => {
+    const set = parseRequirementSet(
+      "<ul><li>Storage: 60 SSD GB available space</li><li>Additional Notes: VRAM 6 GB</li></ul>"
+    );
+    expect(set?.diskMb).toBe(61440);
+    expect(set?.vramMb).toBe(6144);
+    expect(parseVramMb("GTX 970 / RX 480 (4GB+ of VRAM)")).toBe(4096);
   });
 });

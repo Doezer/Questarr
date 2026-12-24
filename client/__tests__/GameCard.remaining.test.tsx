@@ -47,6 +47,10 @@ vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: toastMock }),
 }));
 
+vi.mock("../src/components/HardwareCheck", () => ({
+  HardwareCardBadge: () => null,
+}));
+
 vi.mock("@/hooks/use-mobile", () => ({
   useIsMobile: () => mobileState.value,
 }));

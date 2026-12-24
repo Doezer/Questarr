@@ -4065,53 +4065,42 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Other games of the same franchise/collection as an IGDB game
-  app.get(
+  // Other games of the same franchise/collection, or of the same developers and publishers
+  const registerIgdbGameGroupsRoute = (
+    path: string,
+    fetchGroups: (igdbId: number) => Promise<IGDBFranchiseGroup[]>,
+    errorLabel: string
+  ) =>
+    app.get(
+      path,
+      igdbRateLimiter,
+      sanitizeIgdbId,
+      validateRequest,
+      async (req: Request, res: Response) => {
+        try {
+          const igdbId = parseInt((req.params as { id: string }).id);
+          if (isNaN(igdbId)) {
+            return res.status(400).json({ error: "Invalid game ID" });
+          }
+          const visible = await visibleGameGroups(req.user!.id, await fetchGroups(igdbId));
+          // Filtered per user, so the browser must not reuse it after a content filter changes.
+          res.set("Cache-Control", CC_NO_STORE);
+          return res.json(visible);
+        } catch (error) {
+          routesLogger.error({ error }, `error fetching ${errorLabel}`);
+          return res.status(500).json({ error: `Failed to fetch ${errorLabel}` });
+        }
+      }
+    );
+  registerIgdbGameGroupsRoute(
     "/api/igdb/game/:id/franchise",
-    igdbRateLimiter,
-    sanitizeIgdbId,
-    validateRequest,
-    async (req: Request, res: Response) => {
-      try {
-        const { id } = req.params as { id: string };
-        const igdbId = parseInt(id);
-        if (isNaN(igdbId)) {
-          return res.status(400).json({ error: "Invalid game ID" });
-        }
-        const groups = await igdbClient.getGameFranchises(igdbId);
-        const visible = await visibleGameGroups(req.user!.id, groups);
-        // Filtered per user, so the browser must not reuse it after a content filter changes.
-        res.set("Cache-Control", CC_NO_STORE);
-        return res.json(visible);
-      } catch (error) {
-        routesLogger.error({ error }, "error fetching game franchise");
-        return res.status(500).json({ error: "Failed to fetch franchise games" });
-      }
-    }
+    (id) => igdbClient.getGameFranchises(id),
+    "franchise games"
   );
-
-  // Other games of the developers and publishers behind an IGDB game
-  app.get(
+  registerIgdbGameGroupsRoute(
     "/api/igdb/game/:id/companies",
-    igdbRateLimiter,
-    sanitizeIgdbId,
-    validateRequest,
-    async (req: Request, res: Response) => {
-      try {
-        const { id } = req.params as { id: string };
-        const igdbId = parseInt(id);
-        if (isNaN(igdbId)) {
-          return res.status(400).json({ error: "Invalid game ID" });
-        }
-        const groups = await igdbClient.getGamesBySameCompany(igdbId);
-        const visible = await visibleGameGroups(req.user!.id, groups);
-        res.set("Cache-Control", CC_NO_STORE);
-        return res.json(visible);
-      } catch (error) {
-        routesLogger.error({ error }, "error fetching games of the same company");
-        return res.status(500).json({ error: "Failed to fetch games of the same company" });
-      }
-    }
+    (id) => igdbClient.getGamesBySameCompany(id),
+    "games of the same company"
   );
 
   // Get game details by IGDB ID

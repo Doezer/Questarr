@@ -92,6 +92,14 @@ vi.mock("@/components/ui/select", () => ({
   ),
 }));
 
+function renderDiscover() {
+  render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <DiscoverPage />
+    </QueryClientProvider>
+  );
+}
+
 describe("DiscoverPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -263,12 +271,7 @@ describe("DiscoverPage", () => {
   });
 
   it("shows the top of the current year by default and switches to all time", async () => {
-    const queryClient = createTestQueryClient();
-    render(
-      <QueryClientProvider client={queryClient}>
-        <DiscoverPage />
-      </QueryClientProvider>
-    );
+    renderDiscover();
     const year = new Date().getFullYear();
     expect(
       await screen.findByText(`Top of ${year}`, { selector: "[data-testid=carousel-section]" })
@@ -286,12 +289,7 @@ describe("DiscoverPage", () => {
   it("adds a birth year row only when a birth year is set", async () => {
     storedValues.discoverBirthYear = 1990;
     try {
-      const queryClient = createTestQueryClient();
-      render(
-        <QueryClientProvider client={queryClient}>
-          <DiscoverPage />
-        </QueryClientProvider>
-      );
+      renderDiscover();
       expect(await screen.findByText("Games from 1990")).toBeTruthy();
     } finally {
       delete storedValues.discoverBirthYear;

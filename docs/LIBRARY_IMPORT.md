@@ -100,6 +100,17 @@ its connection test. A detection quarantines the download and produces a Securit
 Alert instead of importing it. The extracted folder is scanned too, because ClamAV cannot look inside RAR volumes split across files. A detection moves the extracted folder to quarantine (if the target folder already held the detected file and the new files are clean, they are put back and the import goes to manual review). An incomplete scan completes the import with a warning notification. See [SECRETS.md](SECRETS.md) for archive limits and
 credential handling.
 
+## Retrom integration
+
+[Retrom](https://github.com/JMBeresford/retrom) watches a library root with one folder
+per platform, which is the layout Questarr already imports into. Point Questarr's library
+root at the folder Retrom watches, then use the **Retrom** card in **Settings → Import**.
+
+| Setting                       | What it does                                                                                                                                                    |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connect to Retrom             | Enter the URL of Retrom's service port (5101 by default, not the web client). Retrom has no login, so only use this on a network you trust.                     |
+| Update Retrom after an import | Starts Retrom's library update once an import finishes. A Retrom outage never fails or delays an import. **Update library now** starts the same update by hand. |
+
 ## RomM integration
 
 [RomM](https://romm.app) scans `<library>/roms/<platform>/...` and recognizes a

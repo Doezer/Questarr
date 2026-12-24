@@ -253,6 +253,17 @@ curl -X POST http://localhost:5000/api/imports/naming/preview \
   -d '{"pattern":"{Title} ({Year})"}'
 ```
 
+## Retrom Settings
+
+Mounted under `/api/settings/retrom` (JWT). See [LIBRARY_IMPORT.md](LIBRARY_IMPORT.md#retrom-integration).
+
+| Method | Path                        | Auth                             | Body                                                                          | Response                                          |
+| ------ | --------------------------- | -------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------- |
+| GET    | `/api/settings/retrom`      | JWT                              | —                                                                             | `{ enabled, url, scanAfterImport }`               |
+| POST   | `/api/settings/retrom`      | JWT                              | Partial `{ enabled?, url? (http/https or empty), scanAfterImport? }` (strict) | `{ success: true }`                               |
+| POST   | `/api/settings/retrom/test` | JWT + `sensitiveEndpointLimiter` | `{ url? }` (strict). Never saved                                              | `{ success: true }`; 502 if Retrom is unreachable |
+| POST   | `/api/settings/retrom/scan` | JWT + `sensitiveEndpointLimiter` | —                                                                             | `{ success: true }`; 502 if Retrom refuses        |
+
 ## RomM Settings
 
 Mounted under `/api/settings/romm` (JWT). See [LIBRARY_IMPORT.md](LIBRARY_IMPORT.md#romm-integration)

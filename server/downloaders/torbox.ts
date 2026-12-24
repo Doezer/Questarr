@@ -132,12 +132,15 @@ const NAMED_ERRORS: Record<string, string> = {
 };
 
 /** Reads a response body, or returns null as soon as it exceeds `limit` bytes (stops reading). */
-async function readCapped(response: Response, limit: number): Promise<Buffer | null> {
+async function readCapped(
+  response: Response,
+  limit: number
+): Promise<Uint8Array<ArrayBuffer> | null> {
   if (!response.body) {
-    const whole = Buffer.from(await response.arrayBuffer());
+    const whole = new Uint8Array(await response.arrayBuffer());
     return whole.length > limit ? null : whole;
   }
-  const chunks: Buffer[] = [];
+  const chunks: Uint8Array[] = [];
   let total = 0;
   const reader = response.body.getReader();
   for (;;) {
@@ -148,9 +151,15 @@ async function readCapped(response: Response, limit: number): Promise<Buffer | n
       await reader.cancel().catch(() => undefined);
       return null;
     }
-    chunks.push(Buffer.from(value));
+    chunks.push(value);
   }
-  return Buffer.concat(chunks);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
 const nextRequestSlot = new Map<string, number>();
@@ -684,7 +693,7 @@ export class TorBoxClient implements DownloaderClient {
     const bytes = await readCapped(response, NZB_MAX_BYTES);
     if (!bytes) return { success: false, message: "The NZB is too large" };
     // Only something that looks like an NZB is sent on to TorBox.
-    if (!bytes.subarray(0, 4096).toString("utf8").includes("<nzb")) {
+    if (!new TextDecoder().decode(bytes.subarray(0, 4096)).includes("<nzb")) {
       return { success: false, message: "The indexer did not return a valid NZB file" };
     }
     const fields: Record<string, string> = { as_queued: "false" };

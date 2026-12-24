@@ -491,6 +491,22 @@ describe("TorBoxClient", () => {
       expect(safeFetchMock).not.toHaveBeenCalled();
     });
 
+    it("accepts a UTF-16 NZB with a byte order mark", async () => {
+      const utf16 = Buffer.concat([
+        Buffer.from([0xff, 0xfe]),
+        Buffer.from('<?xml version="1.0"?><nzb></nzb>', "utf16le"),
+      ]);
+      safeFetchMock
+        .mockResolvedValueOnce(new Response(utf16, { status: 200 }))
+        .mockResolvedValueOnce(reply({ usenetdownload_id: 6 }));
+      const result = await new TorBoxClient(createDownloader()).addDownload({
+        url: NZB_URL,
+        title: "Game",
+        downloadType: "usenet",
+      });
+      expect(result).toMatchObject({ success: true, id: "nzb6" });
+    });
+
     it("accepts an NZB with a long XML preamble", async () => {
       const preamble = "<!-- " + "x".repeat(8000) + " -->";
       safeFetchMock

@@ -61,6 +61,13 @@ const LIST_PAGE_SIZE = 1000;
 /** NZB files are small text; anything bigger than this is not one. */
 const NZB_MAX_BYTES = 25 * 1024 * 1024;
 
+/** Decodes an NZB for validation only, honouring a UTF-16 byte order mark. The upload keeps the original bytes. */
+function decodeNzbText(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes);
+  return new TextDecoder().decode(bytes);
+}
+
 /** The parsed URL when its query string embeds an API key or token, otherwise null. */
 function credentialUrl(url: string): URL | null {
   try {
@@ -721,7 +728,7 @@ export class TorBoxClient implements DownloaderClient {
     const bytes = await readCapped(response, NZB_MAX_BYTES);
     if (!bytes) return { success: false, message: "The NZB is too large" };
     // Only something that looks like an NZB is sent on to TorBox.
-    if (!/<nzb[\s>]/i.test(new TextDecoder().decode(bytes))) {
+    if (!/<nzb[\s>]/i.test(decodeNzbText(bytes))) {
       return { success: false, message: "The indexer did not return a valid NZB file" };
     }
     const fields: Record<string, string> = { as_queued: "false" };

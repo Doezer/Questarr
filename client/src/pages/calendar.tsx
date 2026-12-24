@@ -18,12 +18,21 @@ import { cn } from "@/lib/utils";
 import { Link } from "wouter";
 import { apiRequest } from "@/lib/queryClient";
 import GameDownloadDialog from "@/components/GameDownloadDialog";
+import PlannedSessions, {
+  SessionChip,
+  groupSessionsByDate,
+  usePlannedSessions,
+  type PlannedSessionDto,
+} from "@/components/PlannedSessions";
 
 type ViewMode = "year" | "month" | "week";
 
 interface GamesByDate {
   [date: string]: Game[];
 }
+
+type SessionsByDate = Record<string, PlannedSessionDto[]>;
+type TitleById = Map<string, string>;
 
 export function formatDate(date: Date): string {
   const y = date.getFullYear();
@@ -119,6 +128,10 @@ export default function CalendarPage() {
     queryKey: ["/api/games"],
     enabled: !!config?.igdb.configured,
   });
+
+  const plannedSessions = usePlannedSessions();
+  const sessionsByDate = useMemo(() => groupSessionsByDate(plannedSessions), [plannedSessions]);
+  const titleById = useMemo(() => new Map(games.map((g) => [g.id, g.title])), [games]);
 
   // Games with year-only release dates use YYYY-12-31 as a placeholder
   const isYearOnlyDate = (releaseDate: string) => releaseDate.endsWith("-12-31");
@@ -255,13 +268,13 @@ export default function CalendarPage() {
 
       {isLoading ? (
         <div className="text-center py-12 text-muted-foreground">Loading calendar...</div>
-      ) : wantedGames.length === 0 && undatedGames.length === 0 ? (
+      ) : wantedGames.length === 0 && undatedGames.length === 0 && plannedSessions.length === 0 ? (
         <div className="text-center py-12 text-muted-foreground">
           No games in your wishlist. Add games to track their release dates.
         </div>
       ) : (
         <div className="space-y-6">
-          {wantedGames.length > 0 && (
+          {(wantedGames.length > 0 || plannedSessions.length > 0) && (
             <>
               {viewMode === "year" && (
                 <YearView
@@ -275,6 +288,8 @@ export default function CalendarPage() {
                 <MonthView
                   currentDate={currentDate}
                   gamesByDate={gamesByDate}
+                  sessionsByDate={sessionsByDate}
+                  titleById={titleById}
                   onGameClick={handleGameClick}
                   today={today}
                 />
@@ -283,6 +298,8 @@ export default function CalendarPage() {
                 <WeekView
                   currentDate={currentDate}
                   gamesByDate={gamesByDate}
+                  sessionsByDate={sessionsByDate}
+                  titleById={titleById}
                   onGameClick={handleGameClick}
                   today={today}
                 />
@@ -298,6 +315,8 @@ export default function CalendarPage() {
           )}
         </div>
       )}
+
+      <PlannedSessions games={games} />
 
       <GameDownloadDialog
         game={selectedGame}
@@ -396,11 +415,15 @@ function YearView({
 function MonthView({
   currentDate,
   gamesByDate,
+  sessionsByDate,
+  titleById,
   onGameClick,
   today,
 }: {
   currentDate: Date;
   gamesByDate: GamesByDate;
+  sessionsByDate: SessionsByDate;
+  titleById: TitleById;
   onGameClick: (game: Game) => void;
   today: Date;
 }) {
@@ -505,6 +528,14 @@ function MonthView({
                 className="hidden md:block space-y-1"
                 aria-hidden={gamesOnDay.length === 0 ? undefined : true}
               >
+                {(sessionsByDate[dateKey] ?? []).map((session) => (
+                  <SessionChip
+                    key={session.id}
+                    session={session}
+                    title={titleById.get(session.gameId)}
+                    muted={isPast && !isToday}
+                  />
+                ))}
                 {gamesOnDay.map((game) => (
                   <GameBadge
                     key={game.id}
@@ -549,11 +580,15 @@ function MonthView({
 function WeekView({
   currentDate,
   gamesByDate,
+  sessionsByDate,
+  titleById,
   onGameClick,
   today,
 }: {
   currentDate: Date;
   gamesByDate: GamesByDate;
+  sessionsByDate: SessionsByDate;
+  titleById: TitleById;
   onGameClick: (game: Game) => void;
   today: Date;
 }) {
@@ -600,8 +635,16 @@ function WeekView({
               <div className="w-px shrink-0 bg-border" />
               {/* Games column */}
               <div className="flex min-w-0 flex-1 items-center">
-                {gamesOnDay.length > 0 ? (
+                {gamesOnDay.length > 0 || (sessionsByDate[dateKey] ?? []).length > 0 ? (
                   <div className="w-full space-y-2">
+                    {(sessionsByDate[dateKey] ?? []).map((session) => (
+                      <SessionChip
+                        key={session.id}
+                        session={session}
+                        title={titleById.get(session.gameId)}
+                        muted={isPast && !isToday}
+                      />
+                    ))}
                     {gamesOnDay.map((game) => (
                       <GameBadge
                         key={game.id}
@@ -648,6 +691,14 @@ function WeekView({
                 </div>
               </div>
               <div className="space-y-2">
+                {(sessionsByDate[dateKey] ?? []).map((session) => (
+                  <SessionChip
+                    key={session.id}
+                    session={session}
+                    title={titleById.get(session.gameId)}
+                    muted={isPast && !isToday}
+                  />
+                ))}
                 {gamesOnDay.length > 0 ? (
                   gamesOnDay.map((game) => (
                     <GameBadge

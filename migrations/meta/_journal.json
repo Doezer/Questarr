@@ -575,13 +575,6 @@
       "when": 1798095818620,
       "tag": "0080_majestic_monster_badoon",
       "breakpoints": true
-    },
-    {
-      "idx": 81,
-      "version": "6",
-      "when": 1798117683634,
-      "tag": "0081_spotty_goliath",
-      "breakpoints": true
     }
   ]
 }

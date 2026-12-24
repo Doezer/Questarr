@@ -871,7 +871,7 @@ export const plannedSessions = sqliteTable(
     invitees: text("invitees", { mode: "json" }).$type<string[]>().notNull().default([]),
     notes: text("notes"),
     // Minutes before startsAt to send a reminder through the notification channels; null = none.
-    reminderMinutes: integer("reminder_minutes").default(60),
+    reminderMinutes: integer("reminder_minutes"),
     reminderSentAt: integer("reminder_sent_at", { mode: "timestamp_ms" }),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).default(
       sql`(strftime('%s', 'now') * 1000)`

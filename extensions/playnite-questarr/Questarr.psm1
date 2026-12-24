@@ -613,6 +613,64 @@ function Format-QuestarrUtc {
         "yyyy-MM-dd'T'HH:mm:ss.fff'Z'", [Globalization.CultureInfo]::InvariantCulture)
 }
 
+# -- Achievements (SuccessStory data) -----------------------------------------
+
+<#
+    Playnite itself has no achievements. The SuccessStory extension reads the
+    GOG and Epic ones and keeps one JSON file per game in its extension data
+    folder; this reads that file (never GOG or Epic) and returns the totals
+    Questarr stores, or $null when the game has none.
+#>
+function Get-QuestarrAchievementTotals {
+    param(
+        [Parameter(Mandatory)] [string] $Path
+    )
+
+    try {
+        if (-not (Test-Path -LiteralPath $Path)) { return $null }
+        $data = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+    }
+    catch { return $null }
+
+    $items = @($data.Items)
+    if ($items.Count -eq 0 -or $null -eq $items[0] -or $data.IsIgnored -eq $true) { return $null }
+
+    $unlocked = 0
+    $lastUnlocked = $null
+    $rarest = $null
+    foreach ($item in $items) {
+        $when = $null
+        if ($null -ne $item.DateUnlocked) {
+            try {
+                $when = [DateTime]::Parse([string]$item.DateUnlocked,
+                    [Globalization.CultureInfo]::InvariantCulture,
+                    [Globalization.DateTimeStyles]::RoundtripKind)
+            }
+            catch { $when = $null }
+        }
+        # SuccessStory stores a locked achievement with no date or the minimum date.
+        if ($null -eq $when -or $when.Year -le 1) { continue }
+        $unlocked += 1
+        if ($null -eq $lastUnlocked -or $when -gt $lastUnlocked) { $lastUnlocked = $when }
+        $percent = 0.0
+        if (-not $item.NoRarety -and
+            [double]::TryParse([string]$item.Percent, [Globalization.NumberStyles]::Float,
+                [Globalization.CultureInfo]::InvariantCulture, [ref]$percent) -and
+            $percent -gt 0 -and $percent -lt 100 -and
+            ($null -eq $rarest -or $percent -lt $rarest.Percent)) {
+            $rarest = @{ Name = [string]$item.Name; Percent = $percent }
+        }
+    }
+
+    $result = @{ unlocked = $unlocked; total = $items.Count }
+    if ($null -ne $lastUnlocked) { $result.lastUnlockedAt = Format-QuestarrUtc $lastUnlocked }
+    if ($null -ne $rarest -and -not [string]::IsNullOrWhiteSpace($rarest.Name)) {
+        $result.rarestName = $rarest.Name.Trim().Substring(0, [Math]::Min(500, $rarest.Name.Trim().Length))
+        $result.rarestPercent = [Math]::Round($rarest.Percent, 1)
+    }
+    return $result
+}
+
 # -- The pure sync core (runs in any runspace; no ambient state) ---------------
 
 <#
@@ -636,6 +694,12 @@ function New-QuestarrSyncWork {
     $statusEntries = New-Object System.Collections.ArrayList
     $gogTotals = New-Object System.Collections.ArrayList
     $epicTotals = New-Object System.Collections.ArrayList
+    $achievementEntries = New-Object System.Collections.ArrayList
+    $successStoryDir = ""
+    try {
+        $successStoryDir = Join-Path $Api.Paths.ExtensionsDataPath "cebe6d32-8c46-4459-b993-5a5189d60788\SuccessStory"
+    }
+    catch { $successStoryDir = "" }
     $excluded = 0
     $heldTotals = 0
     $recentStops = Read-QuestarrRecentStopsFile -DataDir $DataDir
@@ -706,6 +770,19 @@ function New-QuestarrSyncWork {
             [void]$statusEntries.Add($statusEntry)
         }
 
+        # Achievements: GOG/Epic games SuccessStory holds progress for.
+        if (($game.PluginId -eq $gogGuid -or $game.PluginId -eq $epicGuid) -and
+            $successStoryDir -and $title.Length -le 500) {
+            $achievement = Get-QuestarrAchievementTotals `
+                -Path (Join-Path $successStoryDir "$($game.Id.ToString()).json")
+            if ($null -ne $achievement) {
+                $achievement.title = $title
+                $achievement.externalId = $game.Id.ToString()
+                $achievement.store = $platform
+                [void]$achievementEntries.Add($achievement)
+            }
+        }
+
         # Play time totals: per store, at least ten minutes recorded.
         # The total is captured FIRST, then the hold-back is decided: if the
         # two reads straddle a session landing, the failure direction is an
@@ -751,6 +828,7 @@ function New-QuestarrSyncWork {
         StatusEntries = $statusEntries
         GogTotals     = $gogTotals
         EpicTotals    = $epicTotals
+        AchievementEntries = $achievementEntries
         Excluded      = $excluded
         HeldTotals    = $heldTotals
     }
@@ -1347,6 +1425,7 @@ function Invoke-QuestarrSyncCore {
         SessionsRetained = 0
         Totals          = @{}
         TotalsDeferred  = 0
+        Achievements    = $null
         Excluded        = [int]$Work.Excluded
         HeldTotals      = [int]$Work.HeldTotals
         Errors          = (New-Object System.Collections.ArrayList)
@@ -1585,6 +1664,42 @@ function Invoke-QuestarrSyncCore {
         }
     }
 
+    # Achievement totals do not depend on the play queue: a total counts
+    # unlocked achievements, never play time, so nothing can be counted twice.
+    try {
+        if (@($Work.AchievementEntries).Count -gt 0) {
+            $a = @{ Updated = 0; Unchanged = 0; Unmatched = 0; NewUnlocks = 0 }
+            $report.Achievements = $a
+            $all = @($Work.AchievementEntries)
+            $size = 500
+            for ($offset = 0; $offset -lt $all.Count; $offset += $size) {
+                $take = [Math]::Min($size, $all.Count - $offset)
+                $batch = @($all[$offset..($offset + $take - 1)] | ForEach-Object {
+                    $gid = $gameIds[[string]$_.externalId]
+                    if ($gid) {
+                        $copy = $_.Clone()
+                        $copy.gameId = $gid
+                        $copy
+                    }
+                    else { $_ }
+                })
+                if ($LockToken -and -not (Test-QuestarrSyncOwned -DataDir $DataDir -Token $LockToken)) {
+                    throw "this sync no longer holds the sync lock (a newer run replaced it)"
+                }
+                $response = Invoke-QuestarrApi -Config $Config -Path "/achievements" -Method "Post" -Body @{
+                    games = $batch
+                } -TimeoutSec 300
+                $a.Updated += [int]$response.updated
+                $a.Unchanged += [int]$response.unchanged
+                $a.Unmatched += [int]$response.unmatched
+                $a.NewUnlocks += [int]$response.newUnlocks
+            }
+        }
+    }
+    catch {
+        [void]$report.Errors.Add("achievements: $(Get-QuestarrErrorMessage $_)")
+    }
+
     return [PSCustomObject]$report
 }
 
@@ -1613,6 +1728,10 @@ function Get-QuestarrSyncSummary {
             $hours = [Math]::Round($t.Minutes / 60, 1)
             [void]$parts.Add(("{0} play time: {1} imported ({2} h)" -f $label, $t.Imported, $hours))
         }
+    }
+    if ($null -ne $Report.Achievements) {
+        [void]$parts.Add(("achievements: {0} updated ({1} new unlocks)" -f `
+                $Report.Achievements.Updated, $Report.Achievements.NewUnlocks))
     }
     if ($Report.TotalsDeferred -gt 0) {
         [void]$parts.Add(("GOG/Epic play time deferred for {0} game(s) with a session still queued (or the queue is busy)" -f $Report.TotalsDeferred))

@@ -17,6 +17,7 @@ import {
   type LibraryImportResult,
 } from "../library-import.js";
 import { notifyUser } from "../socket.js";
+import { notifyUnlocks } from "../achievement-sync.js";
 import { recordPlayniteSync, recordPlayniteSyncError } from "../playnite-sync-state.js";
 import {
   decidePlayStatus,
@@ -774,6 +775,107 @@ integrationRouter.post(
       logger.error({ error }, "Integration play time totals failed");
       await recordPlayniteSyncError(req.user!.id, "playTime");
       return res.status(500).json({ error: "Failed to import play time" });
+    }
+  }
+);
+
+// ── Achievement progress of a store library (GOG, Epic) ──────────────────────
+// GOG and Epic have no public achievement API, so the Playnite extension reads the progress
+// Playnite's achievement plugin already holds and sends the totals. Each game keeps one row per
+// store in `game_achievement_progress`, like the other providers. The first total a game receives
+// is a baseline; only a later increase notifies. A game missing from a request keeps its row.
+const ACHIEVEMENT_STORES = ["gog", "epic"] as const;
+const achievementsSchema = z.object({
+  games: z
+    .array(
+      z
+        .object({
+          title: z.string().trim().min(1).max(500),
+          externalId: z.string().trim().max(200).optional(),
+          gameId: z.string().trim().min(1).max(100).optional(),
+          steamAppId: z.number().int().positive().optional(),
+          store: z.enum(ACHIEVEMENT_STORES),
+          unlocked: z.number().int().nonnegative().max(100_000),
+          total: z.number().int().positive().max(100_000),
+          rarestName: z.string().trim().max(500).nullish(),
+          // Share of players (0-100) who unlocked the rarest achievement the user has.
+          rarestPercent: z.number().min(0).max(100).nullish(),
+          lastUnlockedAt: z.coerce.date().nullish(),
+        })
+        .refine((g) => g.unlocked <= g.total, { message: "unlocked exceeds total" })
+    )
+    .min(1)
+    .max(MAX_SYNC_GAMES),
+});
+
+integrationRouter.post(
+  "/achievements",
+  requireScope("library:write"),
+  async (req: Request, res: Response) => {
+    try {
+      const parsed = achievementsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res
+          .status(400)
+          .json({ error: "Invalid achievements payload", issues: parsed.error.issues });
+      }
+      const { games: incoming } = parsed.data;
+      const userId = req.user!.id;
+      const library = await storage.getUserGames(userId, true);
+      const resolveGame = buildPlayTimeResolver(library);
+      const stored = await storage.getUserAchievementProgress(userId);
+      const previous = new Map(stored.map((r) => [`${r.provider}:${r.gameId}`, r]));
+
+      const counts = { updated: 0, unchanged: 0, unmatched: 0, newUnlocks: 0 };
+      const unlockedNow: { title: string; added: number }[] = [];
+      const now = new Date();
+      for (const entry of incoming) {
+        const game = resolveGame(entry);
+        if (!game) {
+          counts.unmatched += 1;
+          continue;
+        }
+        const before = previous.get(`${entry.store}:${game.id}`);
+        const lastUnlockedAt = entry.lastUnlockedAt ?? null;
+        const same =
+          before?.unlocked === entry.unlocked &&
+          before.total === entry.total &&
+          (before.lastUnlockedAt?.getTime() ?? null) === (lastUnlockedAt?.getTime() ?? null);
+        if (same) {
+          counts.unchanged += 1;
+          continue;
+        }
+        await storage.upsertAchievementProgress({
+          gameId: game.id,
+          userId,
+          provider: entry.store,
+          unlocked: entry.unlocked,
+          total: entry.total,
+          rarestName: entry.rarestName ?? null,
+          rarestPercent: entry.rarestPercent ?? null,
+          lastUnlockedAt,
+          syncedAt: now,
+        });
+        counts.updated += 1;
+        if (before && entry.unlocked > before.unlocked) {
+          const added = entry.unlocked - before.unlocked;
+          counts.newUnlocks += added;
+          unlockedNow.push({ title: game.title, added });
+        }
+      }
+
+      logger.info(
+        { userId, received: incoming.length, ...counts },
+        "Achievements received through the integration API"
+      );
+      if (counts.updated > 0) notifyUser("achievementsUpdated", { source: "playnite" }, userId);
+      if (counts.newUnlocks > 0) await notifyUnlocks(userId, unlockedNow, counts.newUnlocks);
+      await recordPlayniteSync(userId, "achievements", { received: incoming.length, ...counts });
+      return res.json({ received: incoming.length, ...counts });
+    } catch (error) {
+      logger.error({ error }, "Integration achievements failed");
+      await recordPlayniteSyncError(req.user!.id, "achievements");
+      return res.status(500).json({ error: "Failed to import achievements" });
     }
   }
 );

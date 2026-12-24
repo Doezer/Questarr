@@ -291,7 +291,7 @@ export async function syncAchievements(
   }
 }
 
-async function notifyUnlocks(
+export async function notifyUnlocks(
   userId: string,
   games: { title: string; added: number }[],
   total: number

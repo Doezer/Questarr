@@ -3,7 +3,7 @@ import { SettingsCard } from "@/components/ui/settings-card";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 
-type SyncKind = "playStatus" | "libraryImport" | "playTime";
+type SyncKind = "playStatus" | "libraryImport" | "playTime" | "achievements";
 
 interface SyncEntry {
   at: string | null;
@@ -51,6 +51,12 @@ const KINDS: { kind: SyncKind; label: string; summary: (c: Record<string, number
     label: "Play time",
     summary: (c) =>
       `${c.imported ?? 0} imported (${Math.round((c.minutesAdded ?? 0) / 6) / 10} h), ${c.unchanged ?? 0} unchanged, ${c.skipped ?? 0} skipped, ${c.unmatched ?? 0} not in Questarr`,
+  },
+  {
+    kind: "achievements",
+    label: "Achievements",
+    summary: (c) =>
+      `${c.updated ?? 0} updated (${c.newUnlocks ?? 0} new unlocks), ${c.unchanged ?? 0} unchanged, ${c.unmatched ?? 0} not in Questarr`,
   },
 ];
 

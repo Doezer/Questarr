@@ -524,6 +524,46 @@ describe("SettingsPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("keeps one Connections row open and keeps unsaved edits of the one that closes", async () => {
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SettingsPage />
+      </QueryClientProvider>
+    );
+
+    await screen.findByText("Settings");
+    openSection("connections");
+
+    const steamRow = await screen.findByRole("button", { name: /^Steam/ });
+    const nexusRow = await screen.findByRole("button", { name: /^Nexus Mods/ });
+    expect(steamRow).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(steamRow);
+    const steamInput = await screen.findByLabelText("Steam ID (64-bit)");
+    fireEvent.change(steamInput, { target: { value: "76561198000000000" } });
+
+    fireEvent.click(nexusRow);
+    expect(nexusRow).toHaveAttribute("aria-expanded", "true");
+    expect(steamRow).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(steamRow);
+    expect(await screen.findByLabelText("Steam ID (64-bit)")).toHaveValue("76561198000000000");
+  });
+
+  it("opens the Connections row that holds the linked anchor", async () => {
+    window.history.replaceState(null, "", "/settings/connections#igdb-config");
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SettingsPage />
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByRole("button", { name: /^IGDB/ })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
+  });
+
   it("switches to the Integrations tab and saves a Steam ID", async () => {
     const { apiRequest } = await import("@/lib/queryClient");
     render(
@@ -535,6 +575,7 @@ describe("SettingsPage", () => {
     await screen.findByText("Settings");
     openSection("connections");
 
+    fireEvent.click(await screen.findByRole("button", { name: /^Steam/ }));
     const steamInput = await screen.findByLabelText("Steam ID (64-bit)");
     fireEvent.change(steamInput, { target: { value: "76561198000000000" } });
     fireEvent.click(screen.getByRole("button", { name: "Save ID" }));

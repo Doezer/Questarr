@@ -171,7 +171,7 @@ export async function fetchGogProfile(accessToken: string): Promise<GogProfile> 
 
 interface ProductsPage {
   totalPages?: unknown;
-  products?: { id?: unknown; title?: unknown }[];
+  products?: { id?: unknown; title?: unknown; isGame?: unknown; isMovie?: unknown }[];
 }
 
 /** The games the account owns, with their titles. */
@@ -192,6 +192,8 @@ export async function fetchOwnedProducts(accessToken: string): Promise<GogProduc
       totalPages = Math.max(1, Math.floor(body.totalPages));
     }
     for (const p of body.products) {
+      // Films and other non-game entries of the library are not games.
+      if (p.isGame === false || p.isMovie === true) continue;
       if ((typeof p.id === "number" || typeof p.id === "string") && typeof p.title === "string") {
         products.push({ id: String(p.id), title: p.title });
       }

@@ -99,6 +99,8 @@ export interface AccountStatus extends AchievementsStatus {
 export interface AccountAchievements {
   provider: AchievementProvider;
   getCredentials(userId: string): Promise<AccountCredentials | null>;
+  /** Keep a rotated secret for the account that was read, unless it changed meanwhile. */
+  replaceSecret(userId: string, read: AccountCredentials, secret: string): Promise<void>;
   getStatus(userId: string): Promise<AccountStatus>;
   saveAccount(userId: string, input: AccountInput): Promise<void>;
   clearAccount(userId: string): Promise<void>;
@@ -238,6 +240,7 @@ export function createAccountAchievements(def: AccountProviderDefinition): Accou
   return {
     provider,
     getCredentials,
+    replaceSecret,
 
     async getStatus(userId) {
       // One view of the account: a removal cannot land between the reads of the three parts.

@@ -13,7 +13,7 @@ const yearOf = (game: IGDBGame) =>
   game.first_release_date ? new Date(game.first_release_date * 1000).getUTCFullYear() : null;
 
 /** One comparable key for the whole title: a "A | B" bundle must not match A alone. */
-const wholeTitleKey = (title: string) =>
+export const wholeTitleKey = (title: string) =>
   title
     .normalize("NFD")
     .replaceAll(/[\u0300-\u036f]/g, "")
@@ -29,7 +29,10 @@ const wholeTitleKey = (title: string) =>
  * candidate out. Among the rest, the one closest in year wins; equally close candidates are
  * ambiguous and none is picked, so a wrong game is never added.
  */
-export function pickIgdbMatch(game: ItchOwnedGame, candidates: IGDBGame[]): IGDBGame | null {
+export function pickIgdbMatch(
+  game: { title: string; year?: number },
+  candidates: IGDBGame[]
+): IGDBGame | null {
   const wanted = wholeTitleKey(game.title);
   const gap = (candidate: IGDBGame) => {
     const year = yearOf(candidate);

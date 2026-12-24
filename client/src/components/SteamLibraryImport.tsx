@@ -15,6 +15,6 @@ const STEAM_IMPORT: LibraryImportConfig = {
   completedKey: "completedAppIds",
 };
 
-export function SteamLibraryImport() {
-  return <LibraryImportPanel config={STEAM_IMPORT} />;
+export function SteamLibraryImport({ embedded = false }: { embedded?: boolean }) {
+  return <LibraryImportPanel config={STEAM_IMPORT} embedded={embedded} />;
 }

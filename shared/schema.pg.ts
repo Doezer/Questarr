@@ -460,6 +460,29 @@ export const hardwareProfiles = pgTable(
   (t) => [index("hardware_profiles_user_idx").on(t.userId)]
 );
 
+export const plannedSessions = pgTable(
+  "planned_sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id, { onDelete: "cascade" }),
+    startsAt: timestampMs("starts_at").notNull(),
+    durationMinutes: integer("duration_minutes").notNull().default(120),
+    invitees: jsonb("invitees").$type<string[]>().notNull().default([]),
+    notes: text("notes"),
+    createdAt: timestampMs("created_at").default(sql`(EXTRACT(EPOCH FROM now()) * 1000)::bigint`),
+    updatedAt: timestampMs("updated_at").default(sql`(EXTRACT(EPOCH FROM now()) * 1000)::bigint`),
+  },
+  (t) => [
+    index("planned_sessions_user_starts_idx").on(t.userId, t.startsAt),
+    index("planned_sessions_game_idx").on(t.gameId),
+  ]
+);
+
 export const gameTags = pgTable(
   "game_tags",
   {

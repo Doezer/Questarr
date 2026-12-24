@@ -572,8 +572,15 @@
     {
       "idx": 80,
       "version": "6",
-      "when": 1798096611107,
-      "tag": "0080_massive_iron_man",
+      "when": 1798095818620,
+      "tag": "0080_majestic_monster_badoon",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "6",
+      "when": 1798121646856,
+      "tag": "0081_mighty_terrax",
       "breakpoints": true
     }
   ]

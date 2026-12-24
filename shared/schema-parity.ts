@@ -305,6 +305,18 @@ export type _InsertHardwareProfiles = Expect<
     typeof pgSchema.hardwareProfiles.$inferInsert
   >
 >;
+export type _SelectPlannedSessions = Expect<
+  Equal<
+    typeof sqliteSchema.plannedSessions.$inferSelect,
+    typeof pgSchema.plannedSessions.$inferSelect
+  >
+>;
+export type _InsertPlannedSessions = Expect<
+  Equal<
+    typeof sqliteSchema.plannedSessions.$inferInsert,
+    typeof pgSchema.plannedSessions.$inferInsert
+  >
+>;
 export type _SelectWebhookSubscriptions = Expect<
   Equal<
     typeof sqliteSchema.webhookSubscriptions.$inferSelect,

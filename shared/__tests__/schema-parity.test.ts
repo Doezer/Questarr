@@ -50,6 +50,7 @@ const EXPECTED_TABLES = [
   "libraryScanIgnored",
   "notifications",
   "pathMappings",
+  "plannedSessions",
   "platformMappings",
   "quests",
   "releaseBlacklist",

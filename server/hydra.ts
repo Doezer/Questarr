@@ -257,7 +257,10 @@ export async function loadCatalog(
     if (cached.entries) return { entries: cached.entries, name: cached.name };
     throw new Error(cached.error ?? "The catalog could not be read");
   }
-  let pending = inFlight.get(key);
+  // A connection test runs its own download: it must report this refresh, not the failure of
+  // one a search started earlier
+  const flightKey = options.force ? `${key}#test` : key;
+  let pending = inFlight.get(flightKey);
   if (!pending) {
     pending = downloadCatalog(indexer)
       .then((state) => {
@@ -280,8 +283,8 @@ export async function loadCatalog(
         remember(key, { at: Date.now(), entries: null, name: undefined, error: message });
         throw error;
       })
-      .finally(() => inFlight.delete(key));
-    inFlight.set(key, pending);
+      .finally(() => inFlight.delete(flightKey));
+    inFlight.set(flightKey, pending);
   }
   // The download is shared by every search waiting for it, so it must not be tied to one of
   // them: a cancelled search just stops waiting

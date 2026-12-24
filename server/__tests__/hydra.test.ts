@@ -272,6 +272,20 @@ describe("hydraClient", () => {
     expect(mocks.safeFetch).toHaveBeenCalledTimes(1);
   });
 
+  it("runs its own download for a connection test instead of joining a search's", async () => {
+    let failSearch: (error: Error) => void = () => {};
+    mocks.safeFetch.mockImplementationOnce(
+      () => new Promise<Response>((_resolve, reject) => (failSearch = reject))
+    );
+    const search = loadCatalog(makeIndexer());
+    reply(catalog);
+    const test = hydraClient.testConnection(makeIndexer());
+    failSearch(new Error("search download failed"));
+    await expect(search).rejects.toThrow("search download failed");
+    await expect(test).resolves.toMatchObject({ success: true });
+    expect(mocks.safeFetch).toHaveBeenCalledTimes(2);
+  });
+
   it("tests a connection by counting the releases", async () => {
     reply(catalog);
     await expect(hydraClient.testConnection(makeIndexer())).resolves.toEqual({

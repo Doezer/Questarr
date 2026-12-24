@@ -185,7 +185,10 @@ async function authed(
     .digest("hex");
   const now = Date.now();
   for (const [k, v] of sessions) if (v.expires < now) sessions.delete(k);
-  if (sessions.size >= MAX_SESSIONS) sessions.clear();
+  if (!sessions.has(key) && sessions.size >= MAX_SESSIONS) {
+    const oldest = sessions.keys().next().value;
+    if (oldest !== undefined) sessions.delete(oldest);
+  }
   let cached = sessions.get(key);
   for (let attempt = 0; attempt < 2; attempt++) {
     const usedCache = cached !== undefined;

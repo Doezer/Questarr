@@ -268,6 +268,36 @@ describe("routes", () => {
     expect(store.get("gaseous.libraryId")).toBe("7");
   });
 
+  it("answers a save from the write itself and never reads settings after it", async () => {
+    await configure({ libraryId: "4" });
+    mockStorage.setSystemConfigBatch.mockImplementationOnce(async (entries) => {
+      for (const { key, value } of entries) store.set(key, value);
+      const failRead = async () => {
+        throw new Error("read after write");
+      };
+      mockStorage.getSystemConfig.mockImplementationOnce(failRead);
+      mockStorage.getSystemConfigs.mockImplementationOnce(failRead);
+    });
+    await request(app)
+      .post("/api/settings/gaseous")
+      .send({ url: "http://other.lan:5198", password: "new", libraryId: "4" })
+      .expect(200)
+      .expect((res) => expect(res.body).toEqual({ success: true, libraryId: "" }));
+    // The follow-up failure injections were never consumed, so nothing read after the write.
+    mockStorage.getSystemConfig
+      .mockReset()
+      .mockImplementation(async (key: string) => store.get(key));
+    mockStorage.getSystemConfigs
+      .mockReset()
+      .mockImplementation(async (keys: string[]) => keys.map((key) => store.get(key)));
+    await request(app)
+      .post("/api/settings/gaseous")
+      .send({ url: "http://other.lan:5198", libraryId: "4" })
+      .expect(200)
+      .expect((res) => expect(res.body.libraryId).toBe("4"));
+    expect(store.get("gaseous.libraryId")).toBe("4");
+  });
+
   it("rejects a URL with a port but no host", async () => {
     await request(app).post("/api/settings/gaseous").send({ url: "http://:5198" }).expect(400);
   });

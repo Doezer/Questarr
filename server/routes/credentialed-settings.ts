@@ -116,12 +116,13 @@ export function createCredentialedSettingsRouter<
               .json({ error: `Enter the ${name} password again for this URL or username` });
           }
         }
-        const extra = await write({
-          ...rest,
-          ...(url !== undefined ? { url } : {}),
-          ...(!keepsPassword ? { password } : {}),
-        });
-        return res.json({ success: true, ...extra });
+        const extra =
+          (await write({
+            ...rest,
+            ...(url !== undefined ? { url } : {}),
+            ...(!keepsPassword ? { password } : {}),
+          })) ?? {};
+        return res.json({ ...extra, success: true });
       });
     } catch (error) {
       if (error instanceof z.ZodError) {

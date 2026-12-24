@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { storage } from "./storage.js";
 import { logger } from "./logger.js";
 import { safeFetch } from "./ssrf.js";
@@ -113,7 +112,7 @@ export interface GaseousLibrary {
 type Credentials = Pick<GaseousSettings, "url" | "username" | "password">;
 
 // Session cookies by server and account; Gaseous rate-limits logins, so one is reused.
-const sessions = new Map<string, { cookie: string; expires: number }>();
+const sessions = new Map<string, { cookie: string; expires: number; password: string }>();
 
 async function request(
   url: string,
@@ -179,10 +178,10 @@ async function authed(
   method: "GET" | "POST",
   path: string
 ): Promise<Response> {
-  // The password is part of the key (hashed) so a changed or mistyped one is never served a cached session.
-  const key = createHash("sha256")
-    .update(`${credentials.url}\n${credentials.username}\n${credentials.password ?? ""}`)
-    .digest("hex");
+  // A session is only reused for the password it was created with, so a changed or mistyped
+  // password is never served a cached session.
+  const key = `${credentials.url}\n${credentials.username}`;
+  const password = credentials.password ?? "";
   const now = Date.now();
   for (const [k, v] of sessions) if (v.expires < now) sessions.delete(k);
   if (!sessions.has(key) && sessions.size >= MAX_SESSIONS) {
@@ -190,11 +189,13 @@ async function authed(
     if (oldest !== undefined) sessions.delete(oldest);
   }
   let cached = sessions.get(key);
+  if (cached && cached.password !== password) cached = undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     const usedCache = cached !== undefined;
     const session = cached ?? {
       cookie: await login(credentials),
       expires: Date.now() + SESSION_TTL_MS,
+      password,
     };
     sessions.set(key, session);
     const response = await request(`${credentials.url}${path}`, { method, cookie: session.cookie });

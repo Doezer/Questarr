@@ -59,6 +59,8 @@ interface CatalogState {
   timeoutMs?: number;
   /** How long a failure is remembered (longer when the catalog asked for a pause). */
   failureTtlMs?: number;
+  /** The catalog answered 429: the pause applies whatever time budget a caller has. */
+  rateLimited?: boolean;
 }
 
 let downloadSeq = 0;
@@ -282,7 +284,7 @@ export async function loadCatalog(
     Date.now() - cached.at <
       (cached.entries ? HYDRA_CACHE_TTL_MS : (cached.failureTtlMs ?? FAILURE_TTL_MS)) &&
     // a failure on a short time budget says nothing about an indexer willing to wait longer
-    (cached.entries || (cached.timeoutMs ?? 0) >= budget);
+    (cached.entries || cached.rateLimited || (cached.timeoutMs ?? 0) >= budget);
   if (cached && fresh) {
     if (cached.entries) return { entries: cached.entries, name: cached.name };
     throw new Error(cached.error ?? "The catalog could not be read");
@@ -320,7 +322,7 @@ export async function loadCatalog(
           // keep serving the last good copy, retry after the failure delay
           const stale = {
             ...current,
-            at: Date.now() - HYDRA_CACHE_TTL_MS + failureTtlMs,
+            at: Date.now() - HYDRA_CACHE_TTL_MS + Math.min(failureTtlMs, HYDRA_CACHE_TTL_MS),
             refreshError: message,
           };
           remember(key, stale);
@@ -333,6 +335,7 @@ export async function loadCatalog(
           error: message,
           timeoutMs: getIndexerTimeoutMs(indexer),
           failureTtlMs,
+          rateLimited: error instanceof IndexerRateLimitedError,
         });
         throw error;
       })

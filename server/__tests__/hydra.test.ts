@@ -278,6 +278,16 @@ describe("hydraClient", () => {
     }
   });
 
+  it("applies a 429 pause to indexers with a longer time budget too", async () => {
+    mocks.safeFetch.mockImplementation(
+      async () => new Response("slow down", { status: 429, headers: { "Retry-After": "900" } })
+    );
+    await expect(loadCatalog(makeIndexer({ timeoutSeconds: 1 }))).rejects.toThrow("429");
+    mocks.safeFetch.mockClear();
+    await expect(loadCatalog(makeIndexer({ timeoutSeconds: 300 }))).rejects.toThrow("429");
+    expect(mocks.safeFetch).not.toHaveBeenCalled();
+  });
+
   it("does not hold a failure on a short time budget against an indexer willing to wait longer", async () => {
     mocks.safeFetch.mockRejectedValueOnce(new Error("Timed out after 1 s"));
     await expect(loadCatalog(makeIndexer({ timeoutSeconds: 1 }))).rejects.toThrow("Timed out");

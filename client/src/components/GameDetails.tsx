@@ -1276,7 +1276,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
             )}
             <div className="absolute inset-0 -z-10 bg-gradient-to-t from-card via-card/85 to-card/40" />
             <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-4 gap-y-3 p-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-x-8 sm:p-8">
-              <GameCaseCover game={game} className="row-span-2 h-fit w-full sm:row-span-1" />
+              <GameCaseCover game={game} className="row-span-2 h-auto w-full sm:row-span-1" />
 
               <div className="contents sm:flex sm:min-w-0 sm:flex-col sm:justify-end sm:gap-4">
                 <div className="min-w-0">

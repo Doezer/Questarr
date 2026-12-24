@@ -4,6 +4,7 @@ import { notifyUser } from "./socket.js";
 import { refreshStaleGames } from "./game-refresh.js";
 import {
   parseSteamPcRequirements,
+  REQUIREMENTS_VERSION,
   type SystemRequirements,
 } from "../shared/system-requirements.js";
 import type { Game } from "../shared/schema.js";
@@ -31,7 +32,7 @@ export async function fetchSteamRequirements(
   steamAppId: number
 ): Promise<SystemRequirements | null> {
   const response = await safeFetch(
-    `https://store.steampowered.com/api/appdetails?appids=${steamAppId}&filters=pc_requirements&l=english`,
+    `https://store.steampowered.com/api/appdetails?appids=${steamAppId}&filters=basic&l=english`,
     { timeoutMs: REQUEST_TIMEOUT_MS, headers: { Accept: "application/json" } }
   );
   if (!response.ok) throw new Error(`Steam responded ${response.status}`);
@@ -44,13 +45,42 @@ export async function fetchSteamRequirements(
   return parseSteamPcRequirements(answer.data?.pc_requirements, steamAppId);
 }
 
-/** Look up and store the requirements of one game. Returns the updated game. */
-export async function refreshGameRequirements(game: Game): Promise<Game | undefined> {
+/** The refresh in progress for each game, so that two never write over each other. */
+const refreshQueue = new Map<string, Promise<unknown>>();
+
+/**
+ * Look up and store the requirements of one game. Returns the updated game. A manual check and a
+ * scheduled one for the same game run one after the other.
+ */
+export function refreshGameRequirements(game: Game): Promise<Game | undefined> {
+  const previous = refreshQueue.get(game.id) ?? Promise.resolve();
+  const run = previous.then(() => storeRequirements(game));
+  const settled: Promise<void> = run.then(release, release);
+  refreshQueue.set(game.id, settled);
+  function release(): void {
+    if (refreshQueue.get(game.id) === settled) refreshQueue.delete(game.id);
+  }
+  return run;
+}
+
+async function storeRequirements(game: Game): Promise<Game | undefined> {
   if (game.steamAppId == null) return game;
   const requirements = await fetchSteamRequirements(game.steamAppId);
+  // Steam no longer answering keeps what was stored, marked as read by this version so that it
+  // waits out the TTL again. Requirements of a previously linked app are dropped.
+  // Read the row rather than trust the caller's copy, which may predate an earlier refresh.
+  const row = requirements ? null : await storage.getGame(game.id);
+  // Deleted while Steam was answering: there is nothing left to write.
+  if (row === undefined) return undefined;
+  const stored = row?.systemRequirements;
+  const kept =
+    stored &&
+    (stored.steamAppId === game.steamAppId
+      ? { ...stored, version: REQUIREMENTS_VERSION }
+      : parseSteamPcRequirements(null, game.steamAppId));
+  const systemRequirements = requirements ?? kept;
   const updated = await storage.updateGame(game.id, {
-    // Keep what was stored when Steam no longer answers for the app.
-    ...(requirements ? { systemRequirements: requirements } : {}),
+    ...(systemRequirements ? { systemRequirements } : {}),
     requirementsCheckedAt: new Date(),
   });
   if (updated?.userId) notifyUser("gameUpdated", updated.id, updated.userId);
@@ -61,9 +91,11 @@ export async function refreshGameRequirements(game: Game): Promise<Game | undefi
 export function refreshStaleRequirements(): Promise<unknown> {
   return refreshStaleGames({
     checkedAt: (game) => game.requirementsCheckedAt,
-    // Requirements fetched for another Steam app than the one now linked are stale at once.
+    // Stale at once: fetched for another Steam app than the one now linked, or by an older version.
     isStale: (game) =>
-      game.systemRequirements != null && game.systemRequirements.steamAppId !== game.steamAppId,
+      game.systemRequirements != null &&
+      (game.systemRequirements.steamAppId !== game.steamAppId ||
+        game.systemRequirements.version !== REQUIREMENTS_VERSION),
     ttlMs: SYSTEM_REQUIREMENTS_TTL_MS,
     batchSize: REFRESH_BATCH_SIZE,
     gapMs: REQUEST_GAP_MS,

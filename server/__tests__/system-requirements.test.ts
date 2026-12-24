@@ -3,12 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const safeFetch = vi.fn();
 const updateGame = vi.fn();
 const getAllGames = vi.fn();
+const getGame = vi.fn();
 
 vi.mock("../ssrf.js", () => ({ safeFetch: (...args: unknown[]) => safeFetch(...args) }));
 vi.mock("../storage.js", () => ({
   storage: {
     updateGame: (...args: unknown[]) => updateGame(...args),
     getAllGames: () => getAllGames(),
+    getGame: (...args: unknown[]) => getGame(...args),
   },
 }));
 vi.mock("../socket.js", () => ({ notifyUser: vi.fn() }));
@@ -32,6 +34,8 @@ beforeEach(() => {
   safeFetch.mockReset();
   updateGame.mockReset();
   getAllGames.mockReset();
+  // The row is there unless a test says otherwise.
+  getGame.mockReset().mockResolvedValue({ id: "g" });
 });
 
 describe("fetchSteamRequirements", () => {
@@ -41,6 +45,8 @@ describe("fetchSteamRequirements", () => {
     expect(result?.minimum?.ramMb).toBe(4096);
     expect(result?.recommended).toBeNull();
     expect(String(safeFetch.mock.calls[0]?.[0])).toContain("appids=7");
+    // Steam answers an empty list to filters=pc_requirements; the field comes with "basic".
+    expect(String(safeFetch.mock.calls[0]?.[0])).toContain("filters=basic&");
   });
   it("returns null when Steam has no data for the app", async () => {
     safeFetch.mockResolvedValue(json({ "7": { success: false } }));
@@ -80,6 +86,69 @@ describe("refreshGameRequirements", () => {
   });
 });
 
+describe("refreshGameRequirements without Steam data", () => {
+  beforeEach(() => safeFetch.mockResolvedValue(json({ "7": { success: false } })));
+  const stored = (steamAppId: number) => ({
+    steamAppId,
+    minimum: { ramMb: 4096 },
+    recommended: null,
+    source: "steam",
+  });
+
+  it("marks kept requirements as current so they wait out the TTL", async () => {
+    const game = { id: "g", steamAppId: 7 } as Game;
+    getGame.mockResolvedValue({ ...game, systemRequirements: stored(7) });
+    await refreshGameRequirements(game);
+    expect(updateGame.mock.calls[0]?.[1].systemRequirements).toEqual({ ...stored(7), version: 2 });
+  });
+  it("drops requirements that belong to a previously linked app", async () => {
+    const game = { id: "g", steamAppId: 7 } as Game;
+    getGame.mockResolvedValue({ ...game, systemRequirements: stored(6) });
+    await refreshGameRequirements(game);
+    expect(updateGame.mock.calls[0]?.[1].systemRequirements).toMatchObject({
+      steamAppId: 7,
+      minimum: null,
+    });
+  });
+});
+
+describe("refresh of a game deleted meanwhile", () => {
+  it("writes nothing", async () => {
+    safeFetch.mockResolvedValue(json({ "7": { success: false } }));
+    getGame.mockResolvedValue(undefined);
+    expect(await refreshGameRequirements({ id: "gone", steamAppId: 7 } as Game)).toBeUndefined();
+    expect(updateGame).not.toHaveBeenCalled();
+  });
+});
+
+describe("overlapping refreshes of one game", () => {
+  it("does not let a check without data undo the one before it", async () => {
+    const game = { id: "g", steamAppId: 7 } as Game;
+    let row: Game = game;
+    getGame.mockImplementation(async () => row);
+    updateGame.mockImplementation(async (_id: string, patch: Partial<Game>) => {
+      row = { ...row, ...patch };
+      return row;
+    });
+    safeFetch
+      .mockResolvedValueOnce(appDetails(7, { minimum: "Memory: 4 GB" }))
+      .mockResolvedValueOnce(json({ "7": { success: false } }));
+    await Promise.all([refreshGameRequirements(game), refreshGameRequirements(game)]);
+    expect(row.systemRequirements?.minimum?.ramMb).toBe(4096);
+  });
+  it("runs the next check even when the one before it fails", async () => {
+    const game = { id: "g", steamAppId: 7 } as Game;
+    updateGame.mockResolvedValue({ id: "g" });
+    safeFetch
+      .mockResolvedValueOnce(new Response("", { status: 429 }))
+      .mockResolvedValueOnce(appDetails(7, { minimum: "Memory: 4 GB" }));
+    const first = refreshGameRequirements(game);
+    const second = refreshGameRequirements(game);
+    await expect(first).rejects.toThrow("429");
+    await expect(second).resolves.toEqual({ id: "g" });
+  });
+});
+
 describe("refreshStaleRequirements", () => {
   it("re-checks a game whose stored requirements belong to another Steam app", async () => {
     vi.useFakeTimers();
@@ -99,6 +168,26 @@ describe("refreshStaleRequirements", () => {
     await run;
     vi.useRealTimers();
     expect(updateGame.mock.calls[0]?.[1].systemRequirements.steamAppId).toBe(8);
+  });
+
+  it("re-reads requirements stored by an older version", async () => {
+    vi.useFakeTimers();
+    getAllGames.mockResolvedValue([
+      {
+        id: "old",
+        userId: "u",
+        steamAppId: 9,
+        requirementsCheckedAt: new Date(),
+        systemRequirements: { steamAppId: 9, minimum: null, recommended: null, source: "steam" },
+      },
+    ]);
+    safeFetch.mockResolvedValue(appDetails(9, { minimum: "Memory: 4 GB" }));
+    updateGame.mockResolvedValue({ id: "old", userId: "u" });
+    const run = refreshStaleRequirements();
+    await vi.runAllTimersAsync();
+    await run;
+    vi.useRealTimers();
+    expect(updateGame.mock.calls[0]?.[1].systemRequirements.version).toBe(2);
   });
 
   it("does nothing when every game is fresh or has no Steam id", async () => {

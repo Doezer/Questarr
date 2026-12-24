@@ -33,7 +33,7 @@ describe.each(activeTestDialects())("soundtrack tags on %s", (dialect) => {
     ({ scanSoundtrack: scan } = await import("../soundtrack.js"));
     ({ withTags } = await import("../soundtrack-tags.js"));
     const { db } = await import("../db.js");
-    const { gameSoundtrackTracks } = await import("../../shared/schema.js");
+    const { gameSoundtrackTracks } = await import("../db/tables.js");
     stored = async () => db.select().from(gameSoundtrackTracks);
     const user = await ctx.storage.registerSetupUser({ username: "alice", passwordHash: "h" });
     const game = await ctx.storage.addGame({ userId: user.id, title: "Hades", status: "owned" });
@@ -96,5 +96,24 @@ describe.each(activeTestDialects())("soundtrack tags on %s", (dialect) => {
     const tracks = await withTags("no-such-game", dir, await scan(dir), { complete: true });
 
     expect(tracks.map((t) => t.title)).toEqual(["a"]);
+  });
+
+  it("does not read through a folder swapped for a link after the listing", async () => {
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), "outside-"));
+    try {
+      await fs.writeFile(path.join(outside, "a.mp3"), taggedMp3({ TIT2: "Outside" }));
+      await fs.mkdir(path.join(dir, "OST"));
+      await fs.writeFile(path.join(dir, "OST", "a.mp3"), taggedMp3({ TIT2: "Inside" }));
+      const tracks = await scan(dir);
+      await fs.rm(path.join(dir, "OST"), { recursive: true });
+      await fs.symlink(outside, path.join(dir, "OST"));
+
+      const result = await withTags(gameId, dir, tracks, { complete: true });
+
+      expect(result.map((t) => t.title)).toEqual(tracks.map((t) => t.title));
+      expect((await stored()).map((row) => row.title)).not.toContain("Outside");
+    } finally {
+      await fs.rm(outside, { recursive: true, force: true });
+    }
   });
 });

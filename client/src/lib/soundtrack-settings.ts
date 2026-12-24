@@ -17,6 +17,9 @@ export function useSoundtrackSettings({ active = true } = {}): SoundtrackSetting
     queryKey: SOUNDTRACK_SETTINGS_KEY,
     queryFn: async () => (await apiRequest("GET", "/api/settings/soundtrack")).json(),
     enabled: active,
+    // The switch may be flipped in another tab or on another device.
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
     retry: false,
   });
   const enabled = !isPending && data?.enabled !== false;

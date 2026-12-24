@@ -1211,6 +1211,21 @@ describe("GameDetails", () => {
       expect(screen.queryByRole("heading", { name: "Soundtrack" })).not.toBeInTheDocument();
     });
 
+    it("sends nothing to Spotify on a cached answer once soundtracks are switched off", async () => {
+      (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(
+        makeFetchMock({ "/api/settings/soundtrack": { enabled: false } })
+      );
+      const queryClient = createQueryClient();
+      queryClient.setQueryData(["music", owned.id], { configured: false, album: null, tracks: [] });
+      render(
+        <QueryClientProvider client={queryClient}>
+          <GameDetails game={owned} onClose={() => {}} />
+        </QueryClientProvider>
+      );
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(asked("/spotify")).toBe(false);
+    });
+
     it("asks Spotify once the music server has nothing", async () => {
       (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(
         makeFetchMock({ "/music": { configured: false, album: null, tracks: [] } })

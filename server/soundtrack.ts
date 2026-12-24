@@ -1,5 +1,6 @@
 import fs from "fs-extra";
 import path from "node:path";
+import { assertWithinRoots } from "./path-security.js";
 
 /** Audio formats a browser's <audio> element can usually play, with their MIME types. */
 export const AUDIO_MIME_TYPES: Record<string, string> = {
@@ -203,4 +204,54 @@ export async function getSoundtrack(gameFolder: string): Promise<SoundtrackTrack
 export function clearSoundtrackCache(): void {
   cache.clear();
   inFlight.clear();
+}
+
+/**
+ * True when the track sits inside the game folder and no part of its path is a link, matching the
+ * discovery policy that skips symlinks even when they stay inside the game folder.
+ */
+export async function isUnlinkedTrackPath(filePath: string, root: string): Promise<boolean> {
+  try {
+    await assertWithinRoots(filePath, [root], "Track is outside the game folder");
+    const [realFile, realRoot] = await Promise.all([fs.realpath(filePath), fs.realpath(root)]);
+    return realFile === path.join(realRoot, path.relative(root, filePath));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Opens a track to read it, or null when it is not a plain file inside the game folder. Read from
+ * the returned descriptor, so the file cannot be swapped for a link between the checks and the read.
+ */
+export async function openTrack(
+  filePath: string,
+  root: string
+): Promise<fs.promises.FileHandle | null> {
+  if (!(await isUnlinkedTrackPath(filePath, root))) return null;
+  let handle: fs.promises.FileHandle;
+  try {
+    // Without following a link in the last path segment.
+    handle = await fs.promises.open(
+      filePath,
+      fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0)
+    );
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP" || code === "EACCES") {
+      return null;
+    }
+    throw error;
+  }
+  let same = false;
+  try {
+    const stat = await handle.stat();
+    // The descriptor must still be the file the checks above looked at.
+    const onDisk = await fs.lstat(filePath).catch(() => null);
+    same =
+      stat.isFile() && !!onDisk?.isFile() && onDisk.ino === stat.ino && onDisk.dev === stat.dev;
+    return same ? handle : null;
+  } finally {
+    if (!same) await handle.close().catch(() => undefined);
+  }
 }

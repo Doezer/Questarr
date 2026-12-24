@@ -64,8 +64,9 @@ embedded in files is not used.
 
 ## Switching it off, and hover preview
 
-**Settings → Soundtracks** has two switches. **Enable soundtrack features** (on by default) hides the
-soundtrack section, the radio and the players, and stops Questarr asking for any music. **Preview a
+**Settings → Soundtracks** has two switches. **Enable soundtrack features** is on by default. Turning
+it off hides the soundtrack section, the radio and the players, and stops Questarr asking for any
+music. **Preview a
 game's music when the mouse rests on its cover** (off by default) plays the game folder's soundtrack
 quietly after a moment; it needs a mouse, so phones and tablets never preview, and browsers only
 allow it once you have clicked somewhere on the page.

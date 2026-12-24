@@ -1,11 +1,25 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import fs from "fs-extra";
 import path from "node:path";
-import { parseFile } from "music-metadata";
+import { parseFromTokenizer } from "music-metadata";
+import { FileTokenizer } from "strtok3";
 import { db } from "./db.js";
-import { gameSoundtrackTracks } from "../shared/schema.js";
+import { gameSoundtrackTracks } from "./db/tables.js";
 import { routesLogger } from "./logger.js";
-import { decodeTrackId, type SoundtrackTrack } from "./soundtrack.js";
+import {
+  decodeTrackId,
+  isUnlinkedTrackPath,
+  openTrack,
+  type SoundtrackTrack,
+} from "./soundtrack.js";
+
+// The compiler reads strtok3's browser types; Node loads the entry that has the file tokenizer.
+declare module "strtok3" {
+  export const FileTokenizer: new (
+    handle: import("node:fs/promises").FileHandle,
+    options: { fileInfo: { path: string; size: number } }
+  ) => import("strtok3").ITokenizer;
+}
 
 /** Files read at once, so a large album does not open hundreds of descriptors. */
 const CONCURRENCY = 8;
@@ -19,9 +33,12 @@ const NO_TAGS: Tags = { title: null, artist: null, album: null, discNo: null, tr
 
 const text = (value: string | undefined) => value?.trim().slice(0, MAX_TAG_LENGTH) || null;
 
-async function readTags(file: string): Promise<Tags> {
+/** Reads from the already checked descriptor, never from the path again. */
+async function readTags(handle: fs.promises.FileHandle, file: string): Promise<Tags> {
   try {
-    const { common } = await parseFile(file, { skipCovers: true, duration: false });
+    const { size } = await handle.stat();
+    const tokenizer = new FileTokenizer(handle, { fileInfo: { path: file, size } });
+    const { common } = await parseFromTokenizer(tokenizer, { skipCovers: true, duration: false });
     return {
       title: text(common.title),
       artist: text(common.artist),
@@ -43,14 +60,23 @@ async function refresh(
   stored: StoredTrack | undefined
 ): Promise<StoredTrack | null> {
   const file = path.join(root, relative);
-  // lstat, as the scan does: a file swapped for a link since then is not read.
+  // The listing may be cached: a file or parent folder swapped for a link since then is not read.
+  if (!(await isUnlinkedTrackPath(file, root))) return null;
   const stat = await fs.lstat(file).catch(() => null);
   if (!stat?.isFile()) return null;
   const modifiedAt = new Date(Math.floor(stat.mtimeMs));
   if (stored && stored.size === stat.size && stored.modifiedAt.getTime() === modifiedAt.getTime()) {
     return stored;
   }
-  const row = { gameId, path: relative, size: stat.size, modifiedAt, ...(await readTags(file)) };
+  const handle = await openTrack(file, root);
+  if (!handle) return null;
+  let tags: Tags;
+  try {
+    tags = await readTags(handle, file);
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+  const row = { gameId, path: relative, size: stat.size, modifiedAt, ...tags };
   await db
     .insert(gameSoundtrackTracks)
     .values(row)

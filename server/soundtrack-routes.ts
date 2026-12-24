@@ -6,8 +6,8 @@ import { storage } from "./storage.js";
 import { authenticateToken } from "./auth.js";
 import { routesLogger } from "./logger.js";
 import { sanitizeGameId, sensitiveEndpointLimiter, validateRequest } from "./middleware.js";
-import { assertWithinRoots, isSensitivePath } from "./path-security.js";
-import { AUDIO_MIME_TYPES, decodeTrackId, getSoundtrack } from "./soundtrack.js";
+import { isSensitivePath } from "./path-security.js";
+import { AUDIO_MIME_TYPES, decodeTrackId, getSoundtrack, openTrack } from "./soundtrack.js";
 import { withTags } from "./soundtrack-tags.js";
 import type { User } from "../shared/schema.js";
 
@@ -116,20 +116,6 @@ router.get(
   }
 );
 
-/**
- * True when the track sits inside the game folder and no part of its path is a link, matching the
- * discovery policy that skips symlinks even when they stay inside the game folder.
- */
-async function isUnlinkedTrackPath(filePath: string, root: string): Promise<boolean> {
-  try {
-    await assertWithinRoots(filePath, [root], "Track is outside the game folder");
-    const [realFile, realRoot] = await Promise.all([fs.realpath(filePath), fs.realpath(root)]);
-    return realFile === path.join(realRoot, path.relative(root, filePath));
-  } catch {
-    return false;
-  }
-}
-
 router.get(
   "/api/games/:id/soundtrack/tracks/:trackId/stream",
   authenticateToken,
@@ -147,38 +133,11 @@ router.get(
 
       const root = path.resolve(folder);
       const filePath = path.resolve(root, relative);
-      if (!(await isUnlinkedTrackPath(filePath, root))) {
-        return res.status(404).json({ error: "Track not found" });
-      }
-      // Open once without following a link in the last path segment, then check and stream that
-      // same descriptor, so the file cannot be swapped for a link between the check and the read.
-      let handle: fs.promises.FileHandle;
-      try {
-        handle = await fs.promises.open(
-          filePath,
-          fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0)
-        );
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP" || code === "EACCES") {
-          return res.status(404).json({ error: "Track not found" });
-        }
-        throw error;
-      }
+      const handle = await openTrack(filePath, root);
+      if (!handle) return res.status(404).json({ error: "Track not found" });
       let streaming = false;
       try {
         const stat = await handle.stat();
-        // The descriptor must still be the file the checks above looked at.
-        const onDisk = await fs.lstat(filePath).catch(() => null);
-        if (
-          !stat.isFile() ||
-          !onDisk?.isFile() ||
-          onDisk.ino !== stat.ino ||
-          onDisk.dev !== stat.dev
-        ) {
-          return res.status(404).json({ error: "Track not found" });
-        }
-
         const range = parseByteRange(req.headers.range, stat.size);
         res.type(mime);
         // Not cacheable: a cached copy would be served without the ownership check above.

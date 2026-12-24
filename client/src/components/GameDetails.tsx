@@ -1156,7 +1156,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     },
     // Nothing is sent on a cached "nothing there" while either source is being asked again. Only
     // the request waits: what Spotify already answered stays on screen.
-    enabled: needsSpotify && !localFetching && !serverFetching,
+    enabled: soundtrackEnabled && needsSpotify && !localFetching && !serverFetching,
     staleTime: 60_000,
     retry: false,
   });

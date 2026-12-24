@@ -83,11 +83,15 @@ steamAchievementsRoutes.get("/api/achievements/progress", authenticateToken, asy
     const games = excludeFilteredContent(allGames, flags);
     const titles = new Map(games.map((g) => [g.id, g.title]));
     // A game can hold progress from several providers (Steam and GOG, say): the card and the totals
-    // use the fullest one (most achievements, then most unlocked) so a game counts once.
+    // use the one with the most unlocked achievements (then the most achievements) so a game counts once.
     const best = new Map<string, (typeof rows)[number]>();
     for (const r of rows) {
       const kept = best.get(r.gameId);
-      if (!kept || r.total > kept.total || (r.total === kept.total && r.unlocked > kept.unlocked)) {
+      if (
+        !kept ||
+        r.unlocked > kept.unlocked ||
+        (r.unlocked === kept.unlocked && r.total > kept.total)
+      ) {
         best.set(r.gameId, r);
       }
     }

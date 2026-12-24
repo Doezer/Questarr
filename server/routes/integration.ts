@@ -841,7 +841,17 @@ async function applyAchievements(userId: string, incoming: AchievementEntry[]) {
     }
     const key = `${entry.store}:${game.id}`;
     const kept = snapshots.get(key);
-    if (!kept || entry.unlocked >= kept.entry.unlocked) snapshots.set(key, { game, entry });
+    // Fullest wins: most unlocked, then largest total, then the newest last unlock.
+    if (
+      !kept ||
+      entry.unlocked > kept.entry.unlocked ||
+      (entry.unlocked === kept.entry.unlocked &&
+        (entry.total > kept.entry.total ||
+          (entry.total === kept.entry.total &&
+            (entry.lastUnlockedAt?.getTime() ?? 0) >= (kept.entry.lastUnlockedAt?.getTime() ?? 0))))
+    ) {
+      snapshots.set(key, { game, entry });
+    }
   }
 
   const unlockedNow: { title: string; added: number }[] = [];
@@ -882,7 +892,14 @@ async function applyAchievements(userId: string, incoming: AchievementEntry[]) {
     // Writes that landed before a failure still refresh the views and notify: a retry would see
     // them as unchanged and never report those unlocks.
     if (counts.updated > 0) notifyUser("achievementsUpdated", { source: "playnite" }, userId);
-    if (counts.newUnlocks > 0) await notifyUnlocks(userId, unlockedNow, counts.newUnlocks);
+    if (counts.newUnlocks > 0) {
+      try {
+        await notifyUnlocks(userId, unlockedNow, counts.newUnlocks);
+      } catch (notifyError) {
+        // Never replaces the import's own result or error.
+        logger.error({ error: notifyError, userId }, "Achievement unlock notification failed");
+      }
+    }
   }
   return counts;
 }

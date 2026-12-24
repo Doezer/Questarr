@@ -394,6 +394,27 @@ function mergeFranchiseSources(
   return byName;
 }
 
+/** Adds each row's numeric Steam app id to the set of its IGDB game. */
+function collectSteamApps(
+  found: Map<number, Set<number>>,
+  rows: { uid: string; game: number }[]
+): void {
+  for (const { game, uid } of rows) {
+    if (!/^[1-9]\d*$/.test(uid)) continue;
+    found.set(game, (found.get(game) ?? new Set()).add(Number(uid)));
+  }
+}
+
+/** The games that list exactly one Steam app. */
+function onlySteamApps(found: Map<number, Set<number>>): Map<number, number> {
+  const single = new Map<number, number>();
+  for (const [game, appIds] of found) {
+    const [appId] = appIds;
+    if (appIds.size === 1 && appId !== undefined) single.set(game, appId);
+  }
+  return single;
+}
+
 class IGDBClient {
   private accessToken: string | null = null;
   private tokenExpiry: number = 0;
@@ -1345,20 +1366,12 @@ class IGDBClient {
           `fields game, uid; where game = (${chunk.join(",")}) & external_game_source = 1; sort id asc; limit ${PAGE_SIZE}; offset ${offset};`,
           24 * 60 * 60 * 1000
         );
-        for (const { game, uid } of rows) {
-          if (!/^[1-9]\d*$/.test(uid)) continue;
-          found.set(game, (found.get(game) ?? new Set()).add(Number(uid)));
-        }
+        collectSteamApps(found, rows);
         if (rows.length < PAGE_SIZE) break;
       }
     }
 
-    const single = new Map<number, number>();
-    for (const [game, appIds] of found) {
-      const [appId] = appIds;
-      if (appIds.size === 1 && appId !== undefined) single.set(game, appId);
-    }
-    return single;
+    return onlySteamApps(found);
   }
 
   /**

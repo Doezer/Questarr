@@ -63,6 +63,8 @@ const FAILURE_MESSAGES: Record<SteamFailure, string> = {
   unreachable: "Could not reach Steam. Try again later.",
 };
 
+const messageFor = (reason: SteamFailure | undefined) => reason && FAILURE_MESSAGES[reason];
+
 export const steamProvider: AchievementProvider = {
   id: "steam",
   label: "Steam",
@@ -98,11 +100,7 @@ export const steamProvider: AchievementProvider = {
     } catch (error) {
       // Do not log the error: Steam request URLs contain the API key.
       const reason = error instanceof SteamRequestError ? error.reason : undefined;
-      return {
-        entries,
-        failed: tracked.length,
-        failureMessage: reason && FAILURE_MESSAGES[reason],
-      };
+      return { entries, failed: tracked.length, failureMessage: messageFor(reason) };
     }
     const reasons = new Set<SteamFailure>();
     for (const game of tracked.filter((g) => owned.has(g.steamAppId!))) {
@@ -125,7 +123,7 @@ export const steamProvider: AchievementProvider = {
       }
     }
     const reason = (Object.keys(FAILURE_MESSAGES) as SteamFailure[]).find((r) => reasons.has(r));
-    return { entries, failed, failureMessage: reason && FAILURE_MESSAGES[reason] };
+    return { entries, failed, failureMessage: messageFor(reason) };
   },
 };
 

@@ -271,6 +271,7 @@ describe("routes", () => {
   it("hides the password, keeps it on the placeholder, and validates input", async () => {
     store.set("gamevault.password", "enc:pw");
     store.set("gamevault.url", "http://gv.lan:8080");
+    store.set("gamevault.username", "root");
     const res = await request(app).get("/api/settings/gamevault").expect(200);
     expect(res.body.password).toBe("********");
     await request(app)
@@ -280,6 +281,12 @@ describe("routes", () => {
     expect(store.get("gamevault.password")).toBe("enc:pw");
     expect(store.get("gamevault.placement")).toBe("copy");
     await request(app).post("/api/settings/gamevault").send({ url: "http://evil:1" }).expect(400);
+    // The saved password is not carried over to another account.
+    await request(app)
+      .post("/api/settings/gamevault")
+      .send({ username: "other", password: "********" })
+      .expect(400);
+    await request(app).post("/api/settings/gamevault/test").send({ username: "other" }).expect(400);
     await request(app)
       .post("/api/settings/gamevault")
       .send({ filesFolder: "relative/x" })

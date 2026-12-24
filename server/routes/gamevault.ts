@@ -70,11 +70,15 @@ gameVaultRouter.post("/", async (req, res) => {
   try {
     const { password, ...rest } = settingsSchema.parse(req.body);
     const keepsPassword = password === undefined || password === REDACTED || password === "";
-    if (keepsPassword && rest.url !== undefined) {
-      // The saved password is only ever sent to the saved URL.
+    if (keepsPassword && (rest.url !== undefined || rest.username !== undefined)) {
+      // The saved password is only ever sent to the saved URL and username.
       const saved = await readGameVaultSettings();
-      if (saved.password && stripTrailingSlashes(rest.url) !== saved.url) {
-        return res.status(400).json({ error: "Enter the GameVault password again for this URL" });
+      const urlChanged = rest.url !== undefined && stripTrailingSlashes(rest.url) !== saved.url;
+      const userChanged = rest.username !== undefined && rest.username !== saved.username;
+      if (saved.password && (urlChanged || userChanged)) {
+        return res
+          .status(400)
+          .json({ error: "Enter the GameVault password again for this URL or username" });
       }
     }
     await writeGameVaultSettings({
@@ -103,12 +107,15 @@ gameVaultRouter.post("/test", sensitiveEndpointLimiter, async (req, res) => {
       candidate.password === REDACTED ||
       candidate.password === "";
     // The saved password is only ever sent to the saved URL.
-    if (reuseSaved && url !== saved.url) {
-      return res.status(400).json({ error: "Enter the GameVault password again for this URL" });
+    const account = candidate.username ?? saved.username;
+    if (reuseSaved && (url !== saved.url || account !== saved.username)) {
+      return res
+        .status(400)
+        .json({ error: "Enter the GameVault password again for this URL or username" });
     }
     const username = await gameVaultClient.testConnection({
       url,
-      username: candidate.username ?? saved.username,
+      username: account,
       password: reuseSaved ? saved.password : (candidate.password ?? null),
     });
     const folder = candidate.filesFolder ?? saved.filesFolder;

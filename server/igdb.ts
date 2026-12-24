@@ -1473,7 +1473,11 @@ class IGDBClient {
    * The best rated games first released in the given calendar year ("top of the year"). Ratings
    * of a young year are thin, so the vote count floor is lower than for the all-time list.
    */
-  async getTopGamesOfYear(year: number, limit: number = 20): Promise<IGDBGame[]> {
+  async getTopGamesOfYear(
+    year: number,
+    limit: number = 20,
+    offset: number = 0
+  ): Promise<IGDBGame[]> {
     if (!(await this.ensureConfigured())) return [];
     if (!Number.isInteger(year) || year < 1970 || year > 2100) return [];
 
@@ -1484,6 +1488,7 @@ class IGDBClient {
       where first_release_date >= ${start} & first_release_date <= ${end} & game_type = (0,8,9,10,11) & cover != null & rating_count > 5;
       sort rating desc;
       limit ${limit};
+      offset ${Math.min(Math.max(0, offset), MAX_OFFSET)};
     `;
     return this.makeRequest<IGDBGame[]>("games", igdbQuery, HOUR_IN_SECONDS * 1000);
   }

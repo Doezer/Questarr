@@ -1214,7 +1214,8 @@ function registerIgdbParamListRoute(
   path: string,
   paramName: string,
   errorLabel: string,
-  fetchGames: (paramValue: string, fetchLimit: number, offset: number) => Promise<IGDBGame[]>
+  fetchGames: (paramValue: string, fetchLimit: number, offset: number) => Promise<IGDBGame[]>,
+  cacheControl: string = CC_IGDB_GAME_LIST_PRIVATE
 ) {
   app.get(path, igdbRateLimiter, async (req, res) => {
     try {
@@ -1231,7 +1232,7 @@ function registerIgdbParamListRoute(
         fetchGames(paramValue, fetchLimit, offset)
       );
 
-      res.set("Cache-Control", CC_IGDB_GAME_LIST_PRIVATE);
+      res.set("Cache-Control", cacheControl);
       return res.json(formattedGames);
     } catch (error) {
       routesLogger.error({ error }, `error fetching games by ${errorLabel}`);
@@ -3957,10 +3958,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     "/api/igdb/top-year/:year",
     "year",
     "top of the year",
-    (year, fetchLimit) => {
+    (year, fetchLimit, offset) => {
       const parsed = /^\d{4}$/.test(year) ? Number.parseInt(year, 10) : NaN;
-      return igdbClient.getTopGamesOfYear(parsed, fetchLimit);
-    }
+      return igdbClient.getTopGamesOfYear(parsed, fetchLimit, offset);
+    },
+    CC_NO_STORE
   );
 
   // Discovery quiz: games matching the answers (genre, theme, mode, era)
@@ -3991,7 +3993,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
           fetchLimit
         )
       );
-      res.set("Cache-Control", CC_IGDB_GAME_LIST_PRIVATE);
+      // Filtered per user, so the browser must not reuse it after a content filter changes.
+      res.set("Cache-Control", CC_NO_STORE);
       return res.json(games);
     } catch (error) {
       routesLogger.error({ error }, "error fetching quiz games");

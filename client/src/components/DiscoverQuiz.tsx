@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/select";
 import GameCarouselSection from "@/components/GameCarouselSection";
 import { apiRequest } from "@/lib/queryClient";
+import { restoredListState, saveListState } from "@/lib/in-app-history";
 import { type Game } from "@shared/schema";
 import { type GameStatus } from "@/components/StatusBadge";
 
@@ -38,6 +39,11 @@ const QUIZ_ERAS = [
   { value: "2000s", label: "The 2000s", since: 2000, until: 2010 },
   { value: "classics", label: "Classics (before 2000)", until: 2000 },
 ] as const;
+
+interface Submission {
+  answers: QuizAnswers;
+  count: number;
+}
 
 interface QuizAnswers {
   genre: string;
@@ -109,16 +115,24 @@ export default function DiscoverQuiz({
   onTrackGame,
   onToggleHidden,
 }: DiscoverQuizProps) {
-  const [answers, setAnswers] = useState<QuizAnswers>(INITIAL_ANSWERS);
-  // The answers the shown results were computed from; null until the quiz is submitted.
-  const [submitted, setSubmitted] = useState<QuizAnswers | null>(null);
+  // Coming back from a game page with Back restores the answers and the shown results.
+  const [restored] = useState(() =>
+    restoredListState<{ answers: QuizAnswers; submitted: Submission | null }>("discover-quiz")
+  );
+  const [answers, setAnswers] = useState<QuizAnswers>(restored?.answers ?? INITIAL_ANSWERS);
+  // The answers the shown results were computed from; null until the quiz is submitted. The
+  // counter makes a repeated submit of the same answers fetch again, e.g. after a failure.
+  const [submitted, setSubmitted] = useState<Submission | null>(restored?.submitted ?? null);
+  useEffect(() => {
+    saveListState("discover-quiz", { answers, submitted });
+  }, [answers, submitted]);
 
   const set = (key: keyof QuizAnswers) => (value: string) =>
     setAnswers((prev) => ({ ...prev, [key]: value }));
 
   const fetchResults = useCallback(async (): Promise<Game[]> => {
     if (!submitted) return [];
-    const response = await apiRequest("GET", quizUrl(submitted));
+    const response = await apiRequest("GET", quizUrl(submitted.answers));
     return filterGames(await response.json());
   }, [submitted, filterGames]);
 
@@ -140,7 +154,7 @@ export default function DiscoverQuiz({
         className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
         onSubmit={(e) => {
           e.preventDefault();
-          setSubmitted(answers);
+          setSubmitted((prev) => ({ answers, count: (prev?.count ?? 0) + 1 }));
         }}
       >
         <Question

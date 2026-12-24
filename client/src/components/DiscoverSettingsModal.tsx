@@ -130,7 +130,7 @@ export default function DiscoverSettingsModal({
             onChange={(e) => {
               const text = e.target.value;
               setBirthYearDraft(text);
-              const year = Number.parseInt(text, 10);
+              const year = Number(text);
               const valid =
                 Number.isInteger(year) &&
                 year >= MIN_BIRTH_YEAR &&

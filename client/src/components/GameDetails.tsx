@@ -1088,8 +1088,17 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
 
   const { data: franchiseGroups } = useGameFranchise(game.igdbId);
   const franchiseCount = franchiseGroups?.reduce((n, g) => n + g.games.length, 0) ?? 0;
-  const { data: companyGroups } = useGameFranchise(game.igdbId, "companies");
-  const companyCount = companyGroups?.reduce((n, g) => n + g.games.length, 0) ?? 0;
+  const {
+    data: companyGroups,
+    isError: companyError,
+    refetch: refetchCompanies,
+  } = useGameFranchise(game.igdbId, "companies");
+  // A game both developed and published by the studio sits in two groups but counts once.
+  const companyCount = useMemo(() => {
+    const ids = new Set<string | number>();
+    for (const g of companyGroups ?? []) for (const x of g.games) ids.add(x.igdbId ?? x.id);
+    return ids.size;
+  }, [companyGroups]);
 
   const {
     data: soundtrackData,
@@ -2162,6 +2171,25 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
             )}
 
             {/* ── Same developer / publisher ── */}
+            {companyError && game.igdbId != null && (
+              <Section
+                id="studio"
+                title="Same developer / publisher"
+                icon={<Library className="h-5 w-5" />}
+              >
+                <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+                  <span>Could not load games from the same studio.</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="min-h-11 sm:min-h-9"
+                    onClick={() => void refetchCompanies()}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              </Section>
+            )}
             {companyCount > 0 && game.igdbId != null && (
               <Section
                 id="studio"

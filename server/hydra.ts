@@ -66,7 +66,10 @@ export function parseHydraSize(value: unknown): number | undefined {
   if (typeof value !== "string") return undefined;
   const match = /^\s*~?\s*([\d.,]+)\s*([kmgt]?i?b)?\s*$/i.exec(value);
   if (!match) return undefined;
-  const amount = Number.parseFloat((match[1] ?? "").replace(",", "."));
+  // "1,024 MB" has a thousands separator, "1,5 GB" a decimal comma
+  const raw = match[1] ?? "";
+  const thousands = raw.includes(".") || /,\d{3}(?!\d)/.test(raw);
+  const amount = Number.parseFloat(thousands ? raw.replaceAll(",", "") : raw.replace(",", "."));
   if (!Number.isFinite(amount) || amount <= 0) return undefined;
   const unit = (match[2] ?? "b").toLowerCase().replace("ib", "b");
   const factor = SIZE_UNITS[unit];
@@ -166,12 +169,11 @@ async function readCapped(response: Response, maxBytes: number): Promise<string>
   return text + decoder.decode();
 }
 
-async function downloadCatalog(indexer: Indexer, signal?: AbortSignal): Promise<CatalogState> {
+async function downloadCatalog(indexer: Indexer): Promise<CatalogState> {
   const response = await safeFetch(indexer.url, {
     headers: { "User-Agent": "Questarr/1.0", Accept: "application/json" },
     timeoutMs: getIndexerTimeoutMs(indexer),
     requireHttps: true,
-    ...(signal ? { signal } : {}),
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   let document: unknown;
@@ -184,6 +186,16 @@ async function downloadCatalog(indexer: Indexer, signal?: AbortSignal): Promise<
   }
   const { name, entries } = parseHydraCatalog(document);
   return { at: Date.now(), entries, name };
+}
+
+function raceAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason ?? new Error("Aborted"));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new Error("Aborted"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
 }
 
 function remember(key: string, state: CatalogState): void {
@@ -213,7 +225,7 @@ export async function loadCatalog(
   }
   let pending = inFlight.get(key);
   if (!pending) {
-    pending = downloadCatalog(indexer, options.signal)
+    pending = downloadCatalog(indexer)
       .then((state) => {
         remember(key, state);
         return state;
@@ -233,7 +245,9 @@ export async function loadCatalog(
       .finally(() => inFlight.delete(key));
     inFlight.set(key, pending);
   }
-  const state = await pending;
+  // The download is shared by every search waiting for it, so it must not be tied to one of
+  // them: a cancelled search just stops waiting
+  const state = await raceAbort(pending, options.signal);
   if (!state.entries) throw new Error(state.error ?? "The catalog could not be read");
   return { entries: state.entries, name: state.name };
 }

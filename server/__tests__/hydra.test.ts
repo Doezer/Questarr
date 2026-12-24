@@ -68,6 +68,8 @@ describe("parseHydraSize", () => {
     expect(parseHydraSize("6.1 GB")).toBe(Math.round(6.1 * 1024 ** 3));
     expect(parseHydraSize("850 MB")).toBe(850 * 1024 ** 2);
     expect(parseHydraSize("1,5 GiB")).toBe(Math.round(1.5 * 1024 ** 3));
+    expect(parseHydraSize("1,024 MB")).toBe(1024 * 1024 ** 2);
+    expect(parseHydraSize("1,024.5 MB")).toBe(Math.round(1024.5 * 1024 ** 2));
     expect(parseHydraSize(2048)).toBe(2048);
   });
 
@@ -217,6 +219,23 @@ describe("hydraClient", () => {
     mocks.safeFetch.mockRejectedValue(new Error("offline"));
     const refreshed = await loadCatalog(makeIndexer(), { force: true });
     expect(refreshed.entries).toHaveLength(2);
+  });
+
+  it("lets a cancelled search stop waiting without failing the others", async () => {
+    let release: (response: Response) => void = () => {};
+    mocks.safeFetch.mockImplementation(
+      () => new Promise<Response>((resolve) => (release = resolve))
+    );
+    const controller = new AbortController();
+    const first = loadCatalog(makeIndexer(), { signal: controller.signal });
+    const second = loadCatalog(makeIndexer());
+    controller.abort(new Error("cancelled"));
+    await expect(first).rejects.toThrow("cancelled");
+    release(new Response(JSON.stringify(catalog)));
+    await expect(second).resolves.toMatchObject({ name: "Test source" });
+    // the cancellation is not remembered as a catalog failure
+    await expect(loadCatalog(makeIndexer())).resolves.toMatchObject({ name: "Test source" });
+    expect(mocks.safeFetch).toHaveBeenCalledTimes(1);
   });
 
   it("tests a connection by counting the releases", async () => {

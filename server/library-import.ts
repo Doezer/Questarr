@@ -125,6 +125,34 @@ export type WatcharrImportEntry = {
 };
 
 /**
+ * Index of what the library already holds, by IGDB id and by title. A title only counts as a
+ * duplicate of an entry that carries an IGDB id when the library game has no id of its own or the
+ * same one.
+ */
+function buildKnownLibraryIndex(library: Array<{ title: string; igdbId?: number | null }>) {
+  const byIgdb = new Set<number>();
+  const titleIds = new Map<string, Set<number | null>>();
+  const noteTitle = (title: string, igdbId: number | null | undefined) => {
+    const key = normalizeTitle(title);
+    if (!key) return;
+    const ids = titleIds.get(key) ?? new Set<number | null>();
+    ids.add(igdbId ?? null);
+    titleIds.set(key, ids);
+  };
+  for (const g of library) {
+    if (g.igdbId != null) byIgdb.add(g.igdbId);
+    noteTitle(g.title, g.igdbId);
+  }
+  const isKnown = (entry: WatcharrImportEntry) => {
+    if (entry.igdbId && byIgdb.has(entry.igdbId)) return true;
+    const ids = titleIds.get(normalizeTitle(entry.title));
+    if (!ids) return false;
+    return !entry.igdbId || ids.has(null) || ids.has(entry.igdbId);
+  };
+  return { byIgdb, noteTitle, isKnown };
+}
+
+/**
  * Adds games from a Watcharr export. A planned game becomes "wanted"; the others are games the
  * user has played, so they are added with the matching status (playing, completed, shelved) and rating. A game
  * Questarr already holds is left exactly as it is. An IGDB id from the export is used directly;
@@ -136,24 +164,7 @@ export async function importWatcharr(
 ): Promise<{ counts: WishlistImportCounts; results: LibraryImportResult[]; failed: number }> {
   return withUserImportLock(userId, async () => {
     const library = await storage.getUserGames(userId, true);
-    const byIgdb = new Set(library.filter((g) => g.igdbId != null).map((g) => g.igdbId!));
-    // IGDB ids behind each title. A title only counts as a duplicate of an entry that carries an
-    // IGDB id when the library game has no id of its own or the same one.
-    const titleIds = new Map<string, Set<number | null>>();
-    const noteTitle = (title: string, igdbId: number | null | undefined) => {
-      const key = normalizeTitle(title);
-      if (!key) return;
-      const ids = titleIds.get(key) ?? new Set<number | null>();
-      ids.add(igdbId ?? null);
-      titleIds.set(key, ids);
-    };
-    for (const g of library) noteTitle(g.title, g.igdbId);
-    const isKnown = (entry: WatcharrImportEntry) => {
-      if (entry.igdbId && byIgdb.has(entry.igdbId)) return true;
-      const ids = titleIds.get(normalizeTitle(entry.title));
-      if (!ids) return false;
-      return !entry.igdbId || ids.has(null) || ids.has(entry.igdbId);
-    };
+    const { byIgdb, noteTitle, isKnown } = buildKnownLibraryIndex(library);
     const counts: WishlistImportCounts = { added: 0, existing: 0, notFound: 0 };
     const results: LibraryImportResult[] = [];
     let failed = 0;

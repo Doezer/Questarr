@@ -81,9 +81,10 @@ export function createCredentialedSettingsRouter<
     try {
       const { password, ...rest } = options.settingsSchema.parse(req.body);
       const keepsPassword = password === undefined || password === REDACTED || password === "";
-      if (keepsPassword && (rest.url !== undefined || rest.username !== undefined)) {
+      const url = rest.url !== undefined ? stripTrailingSlashes(rest.url) : undefined;
+      if (keepsPassword && (url !== undefined || rest.username !== undefined)) {
         const saved = await read();
-        const urlChanged = rest.url !== undefined && stripTrailingSlashes(rest.url) !== saved.url;
+        const urlChanged = url !== undefined && url !== saved.url;
         const userChanged = rest.username !== undefined && rest.username !== saved.username;
         if (saved.password && (urlChanged || userChanged)) {
           return res
@@ -91,7 +92,11 @@ export function createCredentialedSettingsRouter<
             .json({ error: `Enter the ${name} password again for this URL or username` });
         }
       }
-      await write({ ...rest, ...(!keepsPassword ? { password } : {}) });
+      await write({
+        ...rest,
+        ...(url !== undefined ? { url } : {}),
+        ...(!keepsPassword ? { password } : {}),
+      });
       return res.json({ success: true });
     } catch (error) {
       if (error instanceof z.ZodError) {
@@ -129,6 +134,7 @@ export function createCredentialedSettingsRouter<
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.issues.map((i) => i.message).join(", ") });
       }
+      logger.warn({ error }, `${name} connection test failed`);
       return res.status(502).json({
         error: error instanceof Error ? error.message : `Could not reach ${name}`,
       });

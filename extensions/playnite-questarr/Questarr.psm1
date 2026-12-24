@@ -1637,7 +1637,7 @@ function Get-QuestarrSyncDetails {
     if ($Report.LeftOutDropped -gt 0) {
         [void]$lines.Add("... and $($Report.LeftOutDropped) more not listed")
     }
-    return ,$lines
+    return $lines
 }
 
 <#

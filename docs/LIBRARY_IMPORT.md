@@ -103,8 +103,11 @@ credential handling.
 ## Retrom integration
 
 [Retrom](https://github.com/JMBeresford/retrom) watches a library root with one folder
-per platform, which is the layout Questarr already imports into. Point Questarr's library
-root at the folder Retrom watches, then use the **Retrom** card in **Settings → Import**.
+per platform. Questarr's default naming pattern (`{Platform}/{Title} ({Region})`) imports into
+that layout; a pattern without `{Platform}/` puts games straight in the library root, which Retrom
+does not read as platforms. Changing the pattern does not move games that are already imported.
+Point Questarr's library root at the folder Retrom watches, then use the **Retrom** card in
+**Settings → Import**.
 
 | Setting                       | What it does                                                                                                                                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |

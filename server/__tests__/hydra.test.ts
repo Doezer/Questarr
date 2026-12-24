@@ -96,13 +96,8 @@ describe("pickDownloadLink", () => {
     expect(pickDownloadLink(["magnet:?dn=Hades"])).toBeNull();
   });
 
-  it("accepts an HTTPS .torrent file", () => {
-    expect(pickDownloadLink(["https://x.example/a.torrent?id=1"])).toBe(
-      "https://x.example/a.torrent?id=1"
-    );
-  });
-
-  it("refuses hoster links and plain HTTP torrent files", () => {
+  it("refuses direct links, .torrent files included, the downloader would fetch them", () => {
+    expect(pickDownloadLink(["https://x.example/a.torrent?id=1"])).toBeNull();
     expect(pickDownloadLink(["https://x.example/a.rar"])).toBeNull();
     expect(pickDownloadLink(["http://x.example/a.torrent"])).toBeNull();
     expect(pickDownloadLink("magnet:?xt=urn:btih:ABC")).toBeNull();
@@ -285,6 +280,51 @@ describe("hydraClient", () => {
     await expect(loadCatalog(makeIndexer({ timeoutSeconds: 1 }))).rejects.toThrow("429");
     mocks.safeFetch.mockClear();
     await expect(loadCatalog(makeIndexer({ timeoutSeconds: 300 }))).rejects.toThrow("429");
+    expect(mocks.safeFetch).not.toHaveBeenCalled();
+  });
+
+  it("records the pause a failed connection test was given", async () => {
+    mocks.safeFetch.mockImplementation(
+      async () => new Response("slow down", { status: 429, headers: { "Retry-After": "900" } })
+    );
+    await expect(loadCatalog(makeIndexer(), { force: true })).rejects.toThrow("429");
+    mocks.safeFetch.mockClear();
+    await expect(loadCatalog(makeIndexer())).rejects.toThrow("429");
+    expect(mocks.safeFetch).not.toHaveBeenCalled();
+  });
+
+  it("does not let a failure that started earlier shorten an active pause", async () => {
+    let finishSlow: () => void = () => {};
+    mocks.safeFetch
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            finishSlow = () => resolve(new Response("gone", { status: 404 }));
+          })
+      )
+      .mockImplementationOnce(
+        async () => new Response("slow down", { status: 429, headers: { "Retry-After": "900" } })
+      );
+    const slow = loadCatalog(makeIndexer({ timeoutSeconds: 30 }));
+    const paused = loadCatalog(makeIndexer({ timeoutSeconds: 300 }));
+    await expect(paused).rejects.toThrow("429");
+    finishSlow();
+    await expect(slow).rejects.toThrow("404");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 10 * 60 * 1000);
+      mocks.safeFetch.mockClear();
+      await expect(loadCatalog(makeIndexer({ timeoutSeconds: 30 }))).rejects.toThrow();
+      expect(mocks.safeFetch).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not search a disabled catalog", async () => {
+    await expect(
+      hydraClient.search(makeIndexer({ enabled: false }), { query: "hades" })
+    ).rejects.toThrow("disabled");
     expect(mocks.safeFetch).not.toHaveBeenCalled();
   });
 

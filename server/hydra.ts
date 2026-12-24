@@ -61,6 +61,8 @@ interface CatalogState {
   failureTtlMs?: number;
   /** The catalog answered 429: the pause applies whatever time budget a caller has. */
   rateLimited?: boolean;
+  /** Deadline of the longest pause the catalog asked for: a later, shorter failure keeps it. */
+  pauseUntil?: number;
 }
 
 let downloadSeq = 0;
@@ -108,25 +110,20 @@ function isBitTorrentMagnet(uri: string): boolean {
   }
 }
 
-/** The first link a torrent client can take: a magnet URI or an HTTPS .torrent file. */
+/**
+ * The first magnet link of an entry. Direct file links, .torrent files included, are dropped: a
+ * downloader would fetch an address picked by the catalog's publisher.
+ */
 export function pickDownloadLink(uris: unknown): string | null {
   if (!Array.isArray(uris)) return null;
-  const links = uris.filter(
+  const magnet = uris.find(
     (uri): uri is string =>
-      typeof uri === "string" && uri.length > 0 && uri.length <= MAX_URI_LENGTH
+      typeof uri === "string" &&
+      uri.length > 0 &&
+      uri.length <= MAX_URI_LENGTH &&
+      isBitTorrentMagnet(uri)
   );
-  const magnet = links.find(isBitTorrentMagnet);
-  if (magnet) return magnet.trim();
-  // Direct hoster links are not downloadable by a torrent client: only keep .torrent files
-  const torrent = links.find((uri) => {
-    try {
-      const url = new URL(uri.trim());
-      return url.protocol === "https:" && url.pathname.toLowerCase().endsWith(".torrent");
-    } catch {
-      return false;
-    }
-  });
-  return torrent ? torrent.trim() : null;
+  return magnet ? magnet.trim() : null;
 }
 
 function matchTokens(text: string): string[] {
@@ -310,32 +307,41 @@ export async function loadCatalog(
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
         searchLogger.warn({ indexer: indexer.name, error: message }, "Hydra catalog failed");
-        // A failed connection test only reports: it must not evict or replace what searches use
-        if (options.force) throw error;
+        const rateLimited = error instanceof IndexerRateLimitedError;
         // a catalog that asked for a pause is left alone for that long
         const failureTtlMs =
-          error instanceof IndexerRateLimitedError && error.retryAfterMs !== null
+          rateLimited && error.retryAfterMs !== null
             ? Math.min(Math.max(error.retryAfterMs, FAILURE_TTL_MS), RETRY_AFTER_MAX_MS)
             : FAILURE_TTL_MS;
         const current = cache.get(key) ?? cached;
+        const now = Date.now();
+        // a pause already recorded is never shortened by a download that started before it
+        const pauseUntil = Math.max(current?.pauseUntil ?? 0, rateLimited ? now + failureTtlMs : 0);
+        const holdMs = Math.max(failureTtlMs, pauseUntil - now);
+        // A failed connection test only reports: it must not evict or replace what searches use.
+        // It still records a pause the catalog asked for.
+        if (options.force && !rateLimited) throw error;
         if (current?.entries) {
           // keep serving the last good copy, retry after the failure delay
           const stale = {
             ...current,
-            at: Date.now() - HYDRA_CACHE_TTL_MS + Math.min(failureTtlMs, HYDRA_CACHE_TTL_MS),
-            refreshError: message,
+            at: now - HYDRA_CACHE_TTL_MS + Math.min(holdMs, HYDRA_CACHE_TTL_MS),
+            pauseUntil,
+            ...(options.force ? {} : { refreshError: message }),
           };
           remember(key, stale);
+          if (options.force) throw error;
           return stale;
         }
         remember(key, {
-          at: Date.now(),
+          at: now,
           entries: null,
           name: undefined,
           error: message,
           timeoutMs: getIndexerTimeoutMs(indexer),
-          failureTtlMs,
-          rateLimited: error instanceof IndexerRateLimitedError,
+          failureTtlMs: holdMs,
+          rateLimited: pauseUntil > now,
+          pauseUntil,
         });
         throw error;
       })
@@ -404,6 +410,8 @@ export const hydraClient = {
     params: HydraSearchParams,
     signal?: AbortSignal
   ): Promise<{ items: SearchItem[]; total: number }> {
+    // A disabled catalog is not downloaded, whoever asks
+    if (!indexer.enabled) throw new Error("This catalog is disabled");
     const { entries } = await loadCatalog(indexer, signal ? { signal } : {});
     const matches = matchEntries(entries, params.query);
     const offset = params.offset ?? 0;

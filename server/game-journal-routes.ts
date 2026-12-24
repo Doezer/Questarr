@@ -9,6 +9,7 @@ import { storage } from "./storage.js";
 import { authenticateToken } from "./auth.js";
 import { configLoader } from "./config-loader.js";
 import { routesLogger } from "./logger.js";
+import { requireOwnedGame, resolveWithinDir } from "./game-route-helpers.js";
 import {
   sensitiveEndpointLimiter,
   sanitizeGameId,
@@ -64,34 +65,6 @@ const screenshotUpload = multer({
     cb(new Error("Only JPEG, PNG, and WebP images are allowed"));
   },
 });
-
-/**
- * Resolves `filePath` and asserts it stays within `dir` (also resolved), throwing
- * otherwise. `gameId` is already regex-validated as a UUID by `sanitizeGameId` and
- * filenames are always server-generated, so traversal isn't reachable in practice --
- * this is a defense-in-depth guard against every screenshot filesystem operation
- * being built from request-derived path segments.
- */
-function resolveWithinDir(dir: string, filePath: string): string {
-  const resolvedDir = path.resolve(dir);
-  const resolvedPath = path.resolve(filePath);
-  if (resolvedPath !== resolvedDir && !resolvedPath.startsWith(resolvedDir + path.sep)) {
-    throw new Error("Resolved path escapes the screenshots directory");
-  }
-  return resolvedPath;
-}
-
-/** Verifies the game exists and belongs to the requesting user; returns 404 otherwise. */
-async function requireOwnedGame(req: Request, res: Response): Promise<string | null> {
-  const { id } = req.params as { id: string };
-  const user = req.user as User;
-  const game = await storage.getGame(id);
-  if (!game || game.userId !== user.id) {
-    res.status(404).json({ error: "Game not found" });
-    return null;
-  }
-  return id;
-}
 
 // ─── Journal entries (local-only notes) ─────────────────────────────────────
 

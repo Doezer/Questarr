@@ -7,6 +7,7 @@ import { fileTypeFromBuffer } from "file-type";
 import { storage } from "./storage.js";
 import { authenticateToken } from "./auth.js";
 import { routesLogger } from "./logger.js";
+import { requireOwnedGame, resolveWithinDir } from "./game-route-helpers.js";
 import {
   sensitiveEndpointLimiter,
   sanitizeGameId,
@@ -57,26 +58,6 @@ const manualUpload = multer({
     cb(new Error("Only PDF files are allowed"));
   },
 });
-
-function resolveWithinDir(dir: string, filePath: string): string {
-  const resolvedDir = path.resolve(dir);
-  const resolvedPath = path.resolve(filePath);
-  if (resolvedPath !== resolvedDir && !resolvedPath.startsWith(resolvedDir + path.sep)) {
-    throw new Error("Resolved path escapes the manuals directory");
-  }
-  return resolvedPath;
-}
-
-async function requireOwnedGame(req: Request, res: Response): Promise<string | null> {
-  const { id } = req.params as { id: string };
-  const user = req.user as User;
-  const game = await storage.getGame(id);
-  if (!game || game.userId !== user.id) {
-    res.status(404).json({ error: "Game not found" });
-    return null;
-  }
-  return id;
-}
 
 router.get(
   "/api/games/:id/manuals",

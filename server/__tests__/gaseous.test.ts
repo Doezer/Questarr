@@ -8,6 +8,7 @@ const { store, mockStorage, safeFetchMock } = vi.hoisted(() => {
     store,
     mockStorage: {
       getSystemConfig: vi.fn(async (key: string) => store.get(key)),
+      getSystemConfigs: vi.fn(async (keys: string[]) => keys.map((key) => store.get(key))),
       setSystemConfigBatch: vi.fn(async (entries: { key: string; value: string }[]) => {
         for (const { key, value } of entries) store.set(key, value);
       }),
@@ -157,9 +158,9 @@ describe("post-import scan", () => {
   it("does nothing when disabled or switched off", async () => {
     for (const values of [{ enabled: "false" }, { scanAfterImport: "false" }]) {
       await configure(values);
-      mockStorage.getSystemConfig.mockClear();
+      mockStorage.getSystemConfigs.mockClear();
       requestGaseousScanAfterImport();
-      await vi.waitFor(() => expect(mockStorage.getSystemConfig).toHaveBeenCalledTimes(6));
+      await vi.waitFor(() => expect(mockStorage.getSystemConfigs).toHaveBeenCalledTimes(1));
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(safeFetchMock).not.toHaveBeenCalled();
     }

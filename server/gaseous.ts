@@ -1,4 +1,4 @@
-import { readStableConfig } from "./stable-config.js";
+import { readConfigSnapshot } from "./config-snapshot.js";
 import { storage } from "./storage.js";
 import { logger } from "./logger.js";
 import { safeFetch } from "./ssrf.js";
@@ -50,11 +50,9 @@ const MAX_SESSIONS = 20;
 const SESSION_TTL_MS = 10 * 60 * 1000;
 
 export async function readGaseousSettings(): Promise<GaseousSettings> {
-  const values = await readStableConfig(
-    Object.values(GASEOUS_CONFIG_KEYS),
-    () => new GaseousError("Gaseous settings changed while being read; try again")
+  const [enabled, url, username, password, libraryId, scanAfterImport] = await readConfigSnapshot(
+    Object.values(GASEOUS_CONFIG_KEYS)
   );
-  const [enabled, url, username, password, libraryId, scanAfterImport] = values;
   let plainPassword: string | null = null;
   if (password) {
     try {

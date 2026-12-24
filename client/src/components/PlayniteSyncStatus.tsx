@@ -33,7 +33,13 @@ export function syncSourceLabel(source: string): string {
   }
 }
 
-const KINDS: { kind: SyncKind; label: string; summary: (c: Record<string, number>) => string }[] = [
+const KINDS: {
+  kind: SyncKind;
+  label: string;
+  summary: (c: Record<string, number>) => string;
+  /** Shown while nothing was ever received, so "Never succeeded" is not read as a failure. */
+  emptyHint?: string;
+}[] = [
   {
     kind: "playStatus",
     label: "Play status",
@@ -55,6 +61,8 @@ const KINDS: { kind: SyncKind; label: string; summary: (c: Record<string, number
   {
     kind: "achievements",
     label: "Achievements",
+    emptyHint:
+      "Nothing received yet. The extension only sends achievements once the SuccessStory extension holds data for your GOG or Epic games.",
     summary: (c) =>
       `${c.updated ?? 0} updated (${c.newUnlocks ?? 0} new unlocks), ${c.unchanged ?? 0} unchanged, ${c.unmatched ?? 0} not in Questarr`,
   },
@@ -91,7 +99,7 @@ export function PlayniteSyncStatus() {
       {data?.playStatus && (
         <>
           <ul className="space-y-2" data-testid="playnite-sync-list">
-            {KINDS.map(({ kind, label, summary }) => {
+            {KINDS.map(({ kind, label, summary, emptyHint }) => {
               const entry = data[kind];
               // An older server has no entry for a kind it does not know: say so
               // instead of hiding the row, so a missing line is never a mystery.
@@ -120,6 +128,9 @@ export function PlayniteSyncStatus() {
                       {entry.counts.received ?? 0} {entry.counts.received === 1 ? "game" : "games"}{" "}
                       in that request: {summary(entry.counts)}
                     </p>
+                  )}
+                  {!entry.at && !entry.error && emptyHint && (
+                    <p className="mt-1 text-xs text-muted-foreground">{emptyHint}</p>
                   )}
                   {entry.error && (
                     <p role="alert" className="mt-1 text-xs text-destructive">

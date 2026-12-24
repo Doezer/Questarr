@@ -51,11 +51,27 @@ describe("PlayniteSyncStatus", () => {
 
     expect(await screen.findByText(/5 games in that request: 2 updated/)).toBeInTheDocument();
     expect(screen.getAllByText("Never succeeded")).toHaveLength(2);
+    expect(screen.queryByText(/SuccessStory extension holds data/)).toBeNull();
     expect(
       screen.getByText(/4 games in that request: 3 updated \(7 new unlocks\)/)
     ).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("The server could not import.");
     expect(screen.getByTestId("playnite-sync-sources")).toHaveTextContent("Epic 1, Steam 3");
+  });
+
+  it("explains an Achievements row that never received anything", async () => {
+    apiRequest.mockResolvedValue(
+      json({
+        playStatus: { at: null, counts: {}, error: null },
+        libraryImport: { at: null, counts: {}, error: null },
+        playTime: { at: null, counts: {}, error: null },
+        achievements: { at: null, counts: {}, error: null },
+        syncedStatuses: {},
+      })
+    );
+    wrap(<PlayniteSyncStatus />);
+
+    expect(await screen.findByText(/SuccessStory extension holds data/)).toBeInTheDocument();
   });
 
   it("says so when an older server does not report a kind", async () => {

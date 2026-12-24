@@ -1,3 +1,4 @@
+import { SteamAchievementsError } from "./steam-errors.js";
 import { igdbLogger } from "./logger.js";
 import { safeFetch } from "./ssrf.js";
 import { z } from "zod";
@@ -243,7 +244,9 @@ export const steamService = {
       safeFetch(schemaUrl, { requireHttps: true }),
       safeFetch(achievementsUrl, { requireHttps: true }),
       fetchGlobalAchievementPercentages(appId).catch(() => new Map<string, number>()),
-    ]);
+    ]).catch(() => {
+      throw new SteamAchievementsError("unreachable", "Could not reach Steam");
+    });
 
     // Steam returns a non-2xx status (with a { playerstats: { success: false } } body)
     // for a private profile or an app with no stats -- parse the body before deciding
@@ -253,7 +256,15 @@ export const steamService = {
       .json()
       .catch(() => ({}))) as SteamPlayerAchievementsResponse;
     if (!achievementsResponse.ok && achievementsData.playerstats?.success !== false) {
-      throw new Error(`Steam API error: ${achievementsResponse.status}`);
+      const { status } = achievementsResponse;
+      const message = `Steam API error: ${status}`;
+      // A private profile also answers 403, but with a `playerstats` body, so it is not here.
+      if (status === 401 || status === 403) {
+        throw new SteamAchievementsError("key_rejected", message);
+      }
+      if (status === 429) throw new SteamAchievementsError("rate_limited", message);
+      if (status >= 500) throw new SteamAchievementsError("unreachable", message);
+      throw new Error(message);
     }
     if (!achievementsData.playerstats?.success) {
       // No achievements schema for this app, or a private profile — surface as empty
@@ -264,7 +275,7 @@ export const steamService = {
       );
       // Steam words a private profile / Game details differently from an app without stats.
       if (throwIfPrivate && /not public|private/i.test(achievementsData.playerstats?.error ?? "")) {
-        throw new Error("Steam achievements are private");
+        throw new SteamAchievementsError("private", "Steam achievements are private");
       }
       return [];
     }

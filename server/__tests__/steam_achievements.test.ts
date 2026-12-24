@@ -136,6 +136,18 @@ describe.each(activeTestDialects())("Steam achievements sync (%s)", (dialect) =>
     expect(await ctx.storage.getUserAchievementProgress(userId)).toHaveLength(0);
   });
 
+  it.each([
+    ["private", /profile is not public/],
+    ["key_rejected", /rejected the Web API key/],
+    ["rate_limited", /limiting requests/],
+    ["unreachable", /Could not reach Steam/],
+  ] as const)("says why nothing could be read: %s", async (reason, message) => {
+    const { SteamAchievementsError } = await import("../steam-errors.js");
+    fixtures.achievements.mockRejectedValueOnce(new SteamAchievementsError(reason, "x"));
+    await sync.syncSteamAchievements(userId, { force: true, now: T0 });
+    expect((await sync.getSteamAchievementsStatus(userId)).lastError).toMatch(message);
+  });
+
   it("drops the stored progress when the linked Steam account changes", async () => {
     fixtures.achievements.mockResolvedValue([entry("a", true, 1)]);
     await sync.syncSteamAchievements(userId, { now: T0 });

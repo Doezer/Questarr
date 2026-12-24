@@ -1,6 +1,7 @@
 import { storage } from "./storage.js";
 import { config } from "./config.js";
 import { steamService, type SteamAchievement } from "./steam.js";
+import { SteamAchievementsError, type SteamAchievementsFailure } from "./steam-errors.js";
 import {
   AchievementsBusyError,
   AchievementsUnavailableError,
@@ -52,6 +53,15 @@ export function summarizeAchievements(achievements: SteamAchievement[]): Progres
 const isTracked = (game: Game) =>
   game.steamAppId != null && (game.status === "playing" || OWNED_GAME_STATUSES.has(game.status));
 
+/** Listed in the order they are reported when one run hits several. */
+const FAILURE_MESSAGES: Record<SteamAchievementsFailure, string> = {
+  key_rejected: "Steam rejected the Web API key. Check the key.",
+  private:
+    "Your Steam profile is not public. In Steam's privacy settings, set your profile and Game details to public.",
+  rate_limited: "Steam is limiting requests right now. Try again later.",
+  unreachable: "Could not reach Steam. Try again later.",
+};
+
 export const steamProvider: AchievementProvider = {
   id: "steam",
   label: "Steam",
@@ -78,6 +88,7 @@ export const steamProvider: AchievementProvider = {
     const entries: { game: Game; summary: ProgressSummary }[] = [];
     let failed = 0;
     if (!steamId) return { entries, failed };
+    const reasons = new Set<SteamAchievementsFailure>();
     for (const game of games.filter(isTracked)) {
       try {
         const achievements = await steamService.getPlayerAchievements(
@@ -88,12 +99,16 @@ export const steamProvider: AchievementProvider = {
         );
         if (achievements.length === 0) continue; // the game has no achievements
         entries.push({ game, summary: summarizeAchievements(achievements) });
-      } catch {
+      } catch (error) {
         // Do not log the error: Steam request URLs contain the API key.
         failed++;
+        if (error instanceof SteamAchievementsError) reasons.add(error.reason);
       }
     }
-    return { entries, failed };
+    const reason = (Object.keys(FAILURE_MESSAGES) as SteamAchievementsFailure[]).find((r) =>
+      reasons.has(r)
+    );
+    return { entries, failed, failureMessage: reason && FAILURE_MESSAGES[reason] };
   },
 };
 

@@ -326,6 +326,34 @@ describe("steamService", () => {
       );
     });
 
+    it.each([
+      [401, "key_rejected"],
+      [403, "key_rejected"],
+      [429, "rate_limited"],
+      [503, "unreachable"],
+    ])("says why a %i answer failed", async (status, reason) => {
+      vi.mocked(safeFetch).mockResolvedValue({
+        ok: false,
+        status,
+        json: async () => ({}),
+      } as Response);
+
+      await expect(steamService.getPlayerAchievements("key", steamId, 205)).rejects.toMatchObject({
+        reason,
+      });
+      vi.mocked(safeFetch).mockReset();
+    });
+
+    it("says Steam is unreachable when the request itself fails, without the URL", async () => {
+      vi.mocked(safeFetch).mockRejectedValue(new Error("fetch failed: ?key=secret"));
+
+      await expect(steamService.getPlayerAchievements("key", steamId, 206)).rejects.toMatchObject({
+        reason: "unreachable",
+        message: "Could not reach Steam",
+      });
+      vi.mocked(safeFetch).mockReset();
+    });
+
     it("falls back to an empty percentage map when the global percentages request fails", async () => {
       mockFetches({
         achievements: {

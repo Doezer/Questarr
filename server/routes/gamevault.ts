@@ -83,7 +83,7 @@ gameVaultRouter.post("/", async (req, res) => {
     }
     await writeGameVaultSettings({
       ...rest,
-      ...(password !== undefined && password !== REDACTED ? { password } : {}),
+      ...(!keepsPassword ? { password } : {}),
     });
     return res.json({ success: true });
   } catch (error) {

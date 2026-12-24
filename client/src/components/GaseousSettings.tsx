@@ -1,0 +1,225 @@
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Loader2 } from "lucide-react";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { SettingRow } from "@/components/ui/setting-row";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+
+interface GaseousSettingsView {
+  enabled: boolean;
+  url: string;
+  username: string;
+  password: string;
+  libraryId: string;
+  scanAfterImport: boolean;
+}
+
+interface GaseousLibrary {
+  id: number;
+  name: string;
+}
+
+const EMPTY: GaseousSettingsView = {
+  enabled: false,
+  url: "",
+  username: "",
+  password: "",
+  libraryId: "",
+  scanAfterImport: true,
+};
+
+async function errorMessage(error: unknown): Promise<string> {
+  const message = error instanceof Error ? error.message : String(error);
+  // apiRequest throws "<status>: <body>"; the body is JSON with an `error` field.
+  const body = message.replace(/^\d+:\s*/, "");
+  try {
+    const parsed = JSON.parse(body) as { error?: string };
+    return parsed.error ?? body;
+  } catch {
+    return body;
+  }
+}
+
+export function GaseousSettings() {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const { data, isLoading } = useQuery<GaseousSettingsView>({
+    queryKey: ["/api/settings/gaseous"],
+  });
+  const [form, setForm] = useState<GaseousSettingsView>(EMPTY);
+  const [libraries, setLibraries] = useState<GaseousLibrary[] | null>(null);
+
+  useEffect(() => {
+    if (data) setForm({ ...EMPTY, ...data });
+  }, [data]);
+
+  const fail = (title: string) => async (error: unknown) =>
+    toast({ title, description: await errorMessage(error), variant: "destructive" });
+
+  const save = useMutation({
+    mutationFn: async (values: GaseousSettingsView) => {
+      await apiRequest("POST", "/api/settings/gaseous", values);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/settings/gaseous"] });
+      toast({ title: "Gaseous settings saved" });
+    },
+    onError: fail("Could not save Gaseous settings"),
+  });
+
+  const test = useMutation({
+    // Test what is on screen without saving it.
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/settings/gaseous/test", {
+        url: form.url,
+        username: form.username,
+        password: form.password,
+      });
+      return (await res.json()) as { libraries: GaseousLibrary[] };
+    },
+    onSuccess: (result) => {
+      setLibraries(result.libraries);
+      toast({
+        title: "Gaseous reachable",
+        description: `Signed in. Gaseous has ${result.libraries.length} librar${
+          result.libraries.length === 1 ? "y" : "ies"
+        }.`,
+      });
+    },
+    onError: fail("Gaseous connection failed"),
+  });
+
+  const scan = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", "/api/settings/gaseous/scan");
+    },
+    onSuccess: () => toast({ title: "Scan requested", description: "Gaseous is scanning." }),
+    onError: fail("Gaseous scan failed"),
+  });
+
+  if (isLoading) return null;
+
+  const insecure = /^http:\/\//i.test(form.url);
+  const set = <K extends keyof GaseousSettingsView>(key: K, value: GaseousSettingsView[K]) =>
+    setForm((current) => ({ ...current, [key]: value }));
+
+  return (
+    <Card>
+      <CardContent className="pt-6 space-y-5">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+            Gaseous
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Point your library root at a folder{" "}
+            <a
+              href="https://github.com/gaseous-project/gaseous-server"
+              target="_blank"
+              rel="noreferrer"
+              className="underline underline-offset-2"
+            >
+              Gaseous
+            </a>{" "}
+            watches and Questarr asks it to scan once an import has finished. Gaseous has no API
+            tokens, so use a dedicated administrator account without two-factor authentication.
+          </p>
+        </div>
+
+        <SettingRow
+          id="gaseous-enabled"
+          label="Connect to Gaseous"
+          description={<>Needed to trigger a scan after imports.</>}
+          checked={form.enabled}
+          onCheckedChange={(value) => set("enabled", value)}
+        />
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="gaseous-url">Gaseous URL</Label>
+            <Input
+              id="gaseous-url"
+              placeholder="http://gaseous:5198"
+              value={form.url}
+              onChange={(e) => set("url", e.target.value)}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="gaseous-username">Administrator email or username</Label>
+            <Input
+              id="gaseous-username"
+              autoComplete="off"
+              value={form.username}
+              onChange={(e) => set("username", e.target.value)}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="gaseous-password">Password</Label>
+            <Input
+              id="gaseous-password"
+              type="password"
+              autoComplete="off"
+              value={form.password}
+              onChange={(e) => set("password", e.target.value)}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="gaseous-library">Library id (optional)</Label>
+            <Input
+              id="gaseous-library"
+              inputMode="numeric"
+              placeholder="All libraries"
+              value={form.libraryId}
+              onChange={(e) => set("libraryId", e.target.value.replace(/\D/g, ""))}
+            />
+            <p className="text-xs text-muted-foreground">
+              {libraries
+                ? `Libraries: ${libraries.map((l) => `${l.id} ${l.name}`).join(", ") || "none"}.`
+                : "Leave empty to scan every library. Test the connection to list the ids."}
+            </p>
+          </div>
+        </div>
+        {insecure && (
+          <p className="text-xs text-amber-500" role="alert">
+            This URL uses http://, so the password travels unencrypted. Prefer https:// unless
+            Gaseous is on a network you trust.
+          </p>
+        )}
+
+        <SettingRow
+          id="gaseous-scan"
+          label="Scan Gaseous after an import"
+          description={<>A Gaseous outage never fails or delays an import.</>}
+          checked={form.scanAfterImport}
+          onCheckedChange={(value) => set("scanAfterImport", value)}
+        />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={() => save.mutate(form)} disabled={save.isPending}>
+            {save.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
+            Save Gaseous settings
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => test.mutate()}
+            disabled={test.isPending || !form.url || !form.username || !form.password}
+          >
+            {test.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
+            Test connection
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => scan.mutate()}
+            disabled={scan.isPending || !data?.enabled || !data.url || !data.password}
+          >
+            {scan.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
+            Scan now
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}

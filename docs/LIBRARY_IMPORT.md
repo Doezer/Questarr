@@ -116,6 +116,21 @@ you would rather keep, you can instead point Questarr's library root at it.
 | Connect to Retrom             | Enter the URL of Retrom's service port (5101 by default, not the web client). Retrom has no login, so only use this on a network you trust.                     |
 | Update Retrom after an import | Starts Retrom's library update once an import finishes. A Retrom outage never fails or delays an import. **Update library now** starts the same update by hand. |
 
+## Gaseous integration
+
+[Gaseous](https://github.com/gaseous-project/gaseous-server) scans a library folder on
+disk. Point Questarr's library root at a folder Gaseous watches (a Gaseous library path), then
+use the **Gaseous** card in **Settings → Import**. Gaseous has no API tokens and its library API
+needs an administrator session, so Questarr stores the account's password (encrypted) and signs in
+when it needs to. Use a dedicated administrator account without two-factor authentication.
+Gaseous's upload endpoints only attach images and manuals to a game, so imports cannot be
+uploaded to a Gaseous on another host: share the folder instead.
+
+| Setting                      | What it does                                                                                                                                 |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connect to Gaseous           | Enter the Gaseous URL, the administrator login and, optionally, the id of the library to scan (empty scans every library).                   |
+| Scan Gaseous after an import | Starts a Gaseous library scan once an import finishes. A Gaseous outage never fails or delays an import. **Scan now** does the same by hand. |
+
 ## RomM integration
 
 [RomM](https://romm.app) scans `<library>/roms/<platform>/...` and recognizes a

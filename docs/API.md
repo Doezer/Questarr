@@ -253,6 +253,17 @@ curl -X POST http://localhost:5000/api/imports/naming/preview \
   -d '{"pattern":"{Title} ({Year})"}'
 ```
 
+## Gaseous Settings
+
+Mounted under `/api/settings/gaseous` (JWT). See [LIBRARY_IMPORT.md](LIBRARY_IMPORT.md#gaseous-integration).
+
+| Method | Path                         | Auth                             | Body                                                                                                                                            | Response                                                                                                |
+| ------ | ---------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/settings/gaseous`      | JWT                              | —                                                                                                                                               | `{ enabled, url, username, password, libraryId, scanAfterImport }`; `password` is `"********"` when set |
+| POST   | `/api/settings/gaseous`      | JWT                              | Partial `{ enabled?, url?, username?, password?, libraryId? (digits), scanAfterImport? }` (strict). A `"********"` password keeps the saved one | `{ success: true }`; 400 if a saved password exists and the URL changes without a new one               |
+| POST   | `/api/settings/gaseous/test` | JWT + `sensitiveEndpointLimiter` | `{ url?, username?, password? }` (strict). Never saved                                                                                          | `{ success: true, libraries: [{ id, name }] }`; 502 if Gaseous is unreachable or refuses the login      |
+| POST   | `/api/settings/gaseous/scan` | JWT + `sensitiveEndpointLimiter` | —                                                                                                                                               | `{ success: true, libraries }` (number scanned); 502 on failure                                         |
+
 ## Retrom Settings
 
 Mounted under `/api/settings/retrom` (JWT). See [LIBRARY_IMPORT.md](LIBRARY_IMPORT.md#retrom-integration).

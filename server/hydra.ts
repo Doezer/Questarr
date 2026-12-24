@@ -333,6 +333,10 @@ export async function loadCatalog(
           if (options.force) throw error;
           return stale;
         }
+        // an earlier 429 keeps its own entry: a later failure must not replace its message or flag
+        if (!rateLimited && current && !current.entries && (current.pauseUntil ?? 0) > now) {
+          throw error;
+        }
         remember(key, {
           at: now,
           entries: null,

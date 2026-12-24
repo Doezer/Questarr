@@ -314,7 +314,7 @@ describe("hydraClient", () => {
     try {
       vi.setSystemTime(Date.now() + 10 * 60 * 1000);
       mocks.safeFetch.mockClear();
-      await expect(loadCatalog(makeIndexer({ timeoutSeconds: 30 }))).rejects.toThrow();
+      await expect(loadCatalog(makeIndexer({ timeoutSeconds: 30 }))).rejects.toThrow("429");
       expect(mocks.safeFetch).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();

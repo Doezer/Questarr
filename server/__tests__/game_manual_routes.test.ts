@@ -27,6 +27,12 @@ import { registerRoutes } from "../routes.js";
 import { storage } from "../storage.js";
 import { configLoader } from "../config-loader.js";
 import { fileTypeFromBuffer } from "file-type";
+import {
+  downloadManual,
+  ManualNotFoundError,
+  ManualTooLargeError,
+  searchManuals,
+} from "../internet-archive.js";
 import type { Game, GameManual } from "../../shared/schema.js";
 
 vi.mock("../storage.js", () => ({ storage: createStorageMock() }));
@@ -58,6 +64,11 @@ vi.mock("../config.js", () => ({ config: mockConfig }));
 vi.mock("../config-loader.js", () => ({ configLoader: createConfigLoaderMock() }));
 vi.mock("../socket.js", () => createSocketMock());
 vi.mock("file-type", () => ({ fileTypeFromBuffer: vi.fn() }));
+vi.mock("../internet-archive.js", async () => {
+  const actual =
+    await vi.importActual<typeof import("../internet-archive.js")>("../internet-archive.js");
+  return { ...actual, searchManuals: vi.fn(), downloadManual: vi.fn() };
+});
 
 const OWNER_ID = "user-1";
 const gameId = "123e4567-e89b-12d3-a456-426614174000";
@@ -122,6 +133,70 @@ describe("Game manual routes", () => {
     expect(response.status).toBe(200);
     expect(response.body[0].url).toBe(`/api/games/${gameId}/manuals/${manualId}/file`);
     expect(response.body[0]).not.toHaveProperty("filePath");
+  });
+
+  it("searches the Internet Archive with the game title", async () => {
+    vi.mocked(searchManuals).mockResolvedValue([
+      {
+        identifier: "test-game-manual",
+        title: "Test Game manual",
+        pageUrl: "https://archive.org/details/test-game-manual",
+      },
+    ]);
+    const response = await request(app).get(`/api/games/${gameId}/manuals/search`);
+    expect(response.status).toBe(200);
+    expect(searchManuals).toHaveBeenCalledWith("Test Game");
+    expect(response.body.results[0].identifier).toBe("test-game-manual");
+  });
+
+  it("answers 502 when the Internet Archive search fails", async () => {
+    vi.mocked(searchManuals).mockRejectedValue(new Error("down"));
+    const response = await request(app).get(`/api/games/${gameId}/manuals/search`);
+    expect(response.status).toBe(502);
+  });
+
+  it("imports a manual from the Internet Archive", async () => {
+    vi.mocked(downloadManual).mockResolvedValue({ buffer: PDF_BYTES, title: "Test Game manual" });
+    vi.mocked(storage.addGameManual).mockImplementation(async (m) => makeManual({ ...m }));
+    const response = await request(app)
+      .post(`/api/games/${gameId}/manuals/import`)
+      .send({ identifier: "test-game-manual" });
+    expect(response.status).toBe(201);
+    expect(response.body.title).toBe("Test Game manual");
+    expect(response.body).not.toHaveProperty("filePath");
+    const stored = vi.mocked(storage.addGameManual).mock.calls[0]?.[0];
+    await expect(fs.readFile(stored?.filePath ?? "")).resolves.toEqual(PDF_BYTES);
+  });
+
+  it("rejects an import with a bad identifier", async () => {
+    const response = await request(app)
+      .post(`/api/games/${gameId}/manuals/import`)
+      .send({ identifier: "../etc/passwd" });
+    expect(response.status).toBe(400);
+    expect(downloadManual).not.toHaveBeenCalled();
+  });
+
+  it("rejects an imported file that is not a PDF", async () => {
+    vi.mocked(downloadManual).mockResolvedValue({ buffer: FAKE_PDF, title: "x" });
+    vi.mocked(fileTypeFromBuffer).mockResolvedValue(undefined);
+    const response = await request(app)
+      .post(`/api/games/${gameId}/manuals/import`)
+      .send({ identifier: "test-game-manual" });
+    expect(response.status).toBe(422);
+    expect(storage.addGameManual).not.toHaveBeenCalled();
+  });
+
+  it("maps a too large or missing import to 413 and 404", async () => {
+    vi.mocked(downloadManual).mockRejectedValueOnce(new ManualTooLargeError("big"));
+    const tooLarge = await request(app)
+      .post(`/api/games/${gameId}/manuals/import`)
+      .send({ identifier: "big-manual" });
+    expect(tooLarge.status).toBe(413);
+    vi.mocked(downloadManual).mockRejectedValueOnce(new ManualNotFoundError("none"));
+    const missing = await request(app)
+      .post(`/api/games/${gameId}/manuals/import`)
+      .send({ identifier: "no-pdf" });
+    expect(missing.status).toBe(404);
   });
 
   it("uploads a PDF and stores it under the game's manuals folder", async () => {

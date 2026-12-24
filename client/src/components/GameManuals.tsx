@@ -1,11 +1,12 @@
 import { lazy, Suspense, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, Loader2, Trash2, Upload } from "lucide-react";
+import { BookOpen, Loader2, Search, Trash2, Upload } from "lucide-react";
 import { apiFetch, apiRequest, throwIfResNotOk } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 
 const ManualViewer = lazy(() => import("./ManualViewer"));
+const ManualSearchDialog = lazy(() => import("./ManualSearchDialog"));
 
 interface GameManualItem {
   id: string;
@@ -29,6 +30,7 @@ export default function GameManuals({ gameId }: Readonly<{ gameId: string }>) {
   const manuals = manualsQuery.data ?? [];
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [openManual, setOpenManual] = useState<GameManualItem | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
 
   const uploadMutation = useMutation({
     mutationFn: async (file: File) => {
@@ -116,20 +118,31 @@ export default function GameManuals({ gameId }: Readonly<{ gameId: string }>) {
           <BookOpen className="h-4 w-4" />
           Manuals
         </h3>
-        <Button
-          variant="outline"
-          size="sm"
-          className="gap-1.5"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={uploadMutation.isPending}
-        >
-          {uploadMutation.isPending ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Upload className="h-3.5 w-3.5" />
-          )}
-          Upload PDF
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            onClick={() => setSearchOpen(true)}
+          >
+            <Search className="h-3.5 w-3.5" />
+            Find manual
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploadMutation.isPending}
+          >
+            {uploadMutation.isPending ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Upload className="h-3.5 w-3.5" />
+            )}
+            Upload PDF
+          </Button>
+        </div>
         <input
           ref={fileInputRef}
           type="file"
@@ -143,6 +156,11 @@ export default function GameManuals({ gameId }: Readonly<{ gameId: string }>) {
         PDF · up to 40 MB per file · stored on your server.
       </p>
       {renderList()}
+      {searchOpen && (
+        <Suspense fallback={null}>
+          <ManualSearchDialog gameId={gameId} open onOpenChange={setSearchOpen} />
+        </Suspense>
+      )}
       {openManual && (
         <Suspense fallback={null}>
           <ManualViewer

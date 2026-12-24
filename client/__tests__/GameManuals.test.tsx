@@ -33,6 +33,7 @@ interface Manual {
 let manuals: Manual[];
 let failList: boolean;
 let failUpload: boolean;
+let failSearch: boolean;
 let requests: { method: string; url: string }[];
 
 function json(data: unknown, status = 200): Response {
@@ -52,6 +53,7 @@ beforeEach(() => {
   toastSpy.mockClear();
   failList = false;
   failUpload = false;
+  failSearch = false;
   requests = [];
   manuals = [
     {
@@ -72,6 +74,23 @@ beforeEach(() => {
     if (url === URL_MANUALS && method === "POST") {
       if (failUpload) return json({ error: "x" }, 400);
       manuals = [...manuals, { ...manuals[0]!, id: "m2", title: "New" }];
+      return json(manuals[1], 201);
+    }
+    if (url === `${URL_MANUALS}/search` && method === "GET") {
+      return failSearch
+        ? json({ error: "x" }, 502)
+        : json({
+            results: [
+              {
+                identifier: "quest-manual",
+                title: "Quest manual",
+                pageUrl: "https://archive.org/details/quest-manual",
+              },
+            ],
+          });
+    }
+    if (url === `${URL_MANUALS}/import` && method === "POST") {
+      manuals = [...manuals, { ...manuals[0]!, id: "m3", title: "Imported" }];
       return json(manuals[1], 201);
     }
     const item = url.match(/\/manuals\/(.+)$/);
@@ -146,5 +165,29 @@ describe("GameManuals", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete Quest Guide" }));
     await waitFor(() => expect(screen.getByText("No manuals yet.")).toBeInTheDocument());
     expect(requests.some((r) => r.method === "DELETE" && r.url.endsWith("/manuals/m1"))).toBe(true);
+  });
+
+  it("finds a manual on the Internet Archive and adds it", async () => {
+    renderManuals();
+    await screen.findByText("Quest Guide");
+    fireEvent.click(screen.getByRole("button", { name: /Find manual/ }));
+    expect(await screen.findByText("Quest manual")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Quest manual on archive.org" })).toHaveAttribute(
+      "href",
+      "https://archive.org/details/quest-manual"
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add Quest manual" }));
+    expect(await screen.findByText("Imported")).toBeInTheDocument();
+    expect(requests.some((r) => r.method === "POST" && r.url === `${URL_MANUALS}/import`)).toBe(
+      true
+    );
+  });
+
+  it("shows an error when the Internet Archive search fails", async () => {
+    failSearch = true;
+    renderManuals();
+    await screen.findByText("Quest Guide");
+    fireEvent.click(screen.getByRole("button", { name: /Find manual/ }));
+    expect(await screen.findByText("Could not search the Internet Archive.")).toBeInTheDocument();
   });
 });

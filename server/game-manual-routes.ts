@@ -1,4 +1,5 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
+import { body } from "express-validator";
 import multer from "multer";
 import path from "node:path";
 import fs from "node:fs";
@@ -15,7 +16,14 @@ import {
   validateRequest,
 } from "./middleware.js";
 import { screenshotDirForGame } from "./game-journal-routes.js";
-import { updateGameManualSchema, type User } from "../shared/schema.js";
+import {
+  downloadManual,
+  isValidIdentifier,
+  ManualNotFoundError,
+  ManualTooLargeError,
+  searchManuals,
+} from "./internet-archive.js";
+import { updateGameManualSchema, type GameManual, type User } from "../shared/schema.js";
 
 const router = Router();
 
@@ -47,6 +55,28 @@ function titleFromFileName(name: string): string {
     .join("")
     .trim();
   return cleaned.slice(0, 200) || "Manual";
+}
+
+/** Writes a validated PDF into the game's manuals folder and records it. */
+async function saveManualPdf(
+  gameId: string,
+  userId: string,
+  buffer: Buffer,
+  title: string
+): Promise<GameManual> {
+  const dir = manualDirForGame(gameId);
+  await fs.promises.mkdir(dir, { recursive: true });
+  const filePath = resolveWithinDir(dir, path.join(dir, `${randomUUID()}.pdf`));
+  await fs.promises.writeFile(filePath, buffer);
+
+  return storage
+    .addGameManual({ gameId, userId, filePath, title, fileSize: buffer.length })
+    .catch(async (error: unknown) => {
+      await fs.promises.unlink(filePath).catch((cleanupError: unknown) => {
+        routesLogger.warn({ error: cleanupError, filePath }, "Failed to remove orphaned manual");
+      });
+      throw error;
+    });
 }
 
 const manualUpload = multer({
@@ -118,28 +148,7 @@ router.post(
       const rawTitle = typeof req.body.title === "string" ? req.body.title.trim() : "";
       const title = rawTitle.slice(0, 200) || titleFromFileName(req.file.originalname);
 
-      const dir = manualDirForGame(gameId);
-      await fs.promises.mkdir(dir, { recursive: true });
-      const filePath = resolveWithinDir(dir, path.join(dir, `${randomUUID()}.pdf`));
-      await fs.promises.writeFile(filePath, req.file.buffer);
-
-      const manual = await storage
-        .addGameManual({
-          gameId,
-          userId: user.id,
-          filePath,
-          title,
-          fileSize: req.file.buffer.length,
-        })
-        .catch(async (error: unknown) => {
-          await fs.promises.unlink(filePath).catch((cleanupError: unknown) => {
-            routesLogger.warn(
-              { error: cleanupError, filePath },
-              "Failed to remove orphaned manual"
-            );
-          });
-          throw error;
-        });
+      const manual = await saveManualPdf(gameId, user.id, req.file.buffer, title);
 
       const { filePath: _filePath, ...rest } = manual;
       return res
@@ -148,6 +157,67 @@ router.post(
     } catch (error) {
       routesLogger.error({ error }, "Error uploading manual");
       return res.status(500).json({ error: "Failed to upload manual" });
+    }
+  }
+);
+
+router.get(
+  "/api/games/:id/manuals/search",
+  authenticateToken,
+  sensitiveEndpointLimiter,
+  sanitizeGameId,
+  validateRequest,
+  async (req: Request, res: Response) => {
+    try {
+      const gameId = await requireOwnedGame(req, res);
+      if (!gameId) return;
+      const game = await storage.getGame(gameId);
+      if (!game) return res.status(404).json({ error: "Game not found" });
+      return res.json({ results: await searchManuals(game.title) });
+    } catch (error) {
+      routesLogger.error({ error }, "Error searching manuals");
+      return res.status(502).json({ error: "Could not search the Internet Archive" });
+    }
+  }
+);
+
+router.post(
+  "/api/games/:id/manuals/import",
+  authenticateToken,
+  sensitiveEndpointLimiter,
+  sanitizeGameId,
+  body("identifier")
+    .isString()
+    .custom((value: string) => isValidIdentifier(value)),
+  validateRequest,
+  async (req: Request, res: Response) => {
+    try {
+      const gameId = await requireOwnedGame(req, res);
+      if (!gameId) return;
+      const user = req.user as User;
+
+      const { buffer, title } = await downloadManual(req.body.identifier, MAX_MANUAL_BYTES);
+      const detected = await fileTypeFromBuffer(buffer);
+      if (detected?.mime !== "application/pdf" || !looksLikePdf(buffer)) {
+        return res.status(422).json({ error: "The downloaded file is not a valid PDF" });
+      }
+
+      const manual = await saveManualPdf(gameId, user.id, buffer, title);
+      const { filePath: _filePath, ...rest } = manual;
+      return res
+        .status(201)
+        .json({ ...rest, url: `/api/games/${gameId}/manuals/${manual.id}/file` });
+    } catch (error) {
+      if (error instanceof ManualTooLargeError) {
+        return res
+          .status(413)
+          .json({ error: `Manuals can be at most ${MAX_MANUAL_BYTES / 1_000_000} MB` });
+      }
+      if (error instanceof ManualNotFoundError) {
+        return res.status(404).json({ error: error.message });
+      }
+      routesLogger.error({ error }, "Error importing manual");
+      return res.status(502).json({ error: "Could not import the manual" });
     }
   }
 );

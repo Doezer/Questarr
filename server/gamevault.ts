@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { readStableConfig } from "./stable-config.js";
+import { readConfigSnapshot } from "./config-snapshot.js";
 import { storage } from "./storage.js";
 import { logger } from "./logger.js";
 import { safeFetch } from "./ssrf.js";
@@ -57,10 +57,7 @@ const REINDEX_TIMEOUT_MS = 120_000;
 
 export async function readGameVaultSettings(): Promise<GameVaultSettings> {
   const [enabled, url, username, password, filesFolder, placement, syncAfterImport] =
-    await readStableConfig(
-      Object.values(GAMEVAULT_CONFIG_KEYS),
-      () => new GameVaultError("GameVault settings changed while being read; try again")
-    );
+    await readConfigSnapshot(Object.values(GAMEVAULT_CONFIG_KEYS));
   let plainPassword: string | null = null;
   if (password) {
     try {

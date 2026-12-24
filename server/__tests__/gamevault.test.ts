@@ -11,6 +11,7 @@ const { store, mockStorage, safeFetchMock } = vi.hoisted(() => {
     store,
     mockStorage: {
       getSystemConfig: vi.fn(async (key: string) => store.get(key)),
+      getSystemConfigs: vi.fn(async (keys: string[]) => keys.map((key) => store.get(key))),
       setSystemConfigBatch: vi.fn(async (entries: { key: string; value: string }[]) => {
         for (const { key, value } of entries) store.set(key, value);
       }),
@@ -229,7 +230,7 @@ describe("post-import sync", () => {
     configure();
     await write("library/PC/Minecraft/data/level.dat");
     requestGameVaultSyncAfterImport(game());
-    await vi.waitFor(() => expect(mockStorage.getSystemConfig).toHaveBeenCalledTimes(7));
+    await vi.waitFor(() => expect(mockStorage.getSystemConfigs).toHaveBeenCalledTimes(1));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(safeFetchMock).not.toHaveBeenCalled();
     expect(await fs.readdir(files)).toEqual([]);
@@ -240,9 +241,9 @@ describe("post-import sync", () => {
     for (const values of [{ enabled: "false" }, { syncAfterImport: "false" }]) {
       store.clear();
       configure(values);
-      mockStorage.getSystemConfig.mockClear();
+      mockStorage.getSystemConfigs.mockClear();
       requestGameVaultSyncAfterImport(game());
-      await vi.waitFor(() => expect(mockStorage.getSystemConfig).toHaveBeenCalledTimes(7));
+      await vi.waitFor(() => expect(mockStorage.getSystemConfigs).toHaveBeenCalledTimes(1));
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(await fs.readdir(files)).toEqual([]);
     }

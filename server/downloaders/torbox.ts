@@ -60,6 +60,19 @@ const MAX_RATE_LIMIT_RETRIES = 3;
 const LIST_PAGE_SIZE = 1000;
 /** NZB files are small text; anything bigger than this is not one. */
 const NZB_MAX_BYTES = 25 * 1024 * 1024;
+
+/** True when a plain-HTTP URL embeds an API key or token in its query string. */
+function carriesCredentialOverHttp(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:") return false;
+    return [...parsed.searchParams.keys()].some((key) =>
+      /^(api_?key|apikey|key|token|r|passkey|rsskey)$/i.test(key)
+    );
+  } catch {
+    return false;
+  }
+}
 const DDL_POLL_MS = IS_TEST ? 1 : 5_000;
 const HOSTERS_TTL_MS = 60 * 60 * 1000;
 /** Staging folders are TorBox's integer torrent ids, or "ddl" + 32 hex for a link job. */
@@ -684,6 +697,13 @@ export class TorBoxClient implements DownloaderClient {
   /** Sends an NZB to TorBox's usenet endpoint. Questarr fetches it, so TorBox never sees the indexer URL. */
   private async addNzb(request: DownloadRequest): Promise<DownloadResult> {
     const nzbUrl = fixNzbUrlEncoding(request.url);
+    if (carriesCredentialOverHttp(nzbUrl)) {
+      return {
+        success: false,
+        message:
+          "The NZB link carries an API key but is not HTTPS, so Questarr did not fetch it. Use an HTTPS indexer URL.",
+      };
+    }
     const response = await safeFetch(nzbUrl, { timeoutMs: 30_000 });
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);

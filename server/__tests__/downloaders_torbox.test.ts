@@ -481,6 +481,16 @@ describe("TorBoxClient", () => {
       ).rejects.toThrow();
     });
 
+    it("refuses an NZB link that carries an API key over plain HTTP", async () => {
+      const result = await new TorBoxClient(createDownloader()).addDownload({
+        url: "http://indexer.example/get/abc.nzb?apikey=secret",
+        title: "Game",
+        downloadType: "usenet",
+      });
+      expect(result.success).toBe(false);
+      expect(safeFetchMock).not.toHaveBeenCalled();
+    });
+
     it("accepts an NZB with a long XML preamble", async () => {
       const preamble = "<!-- " + "x".repeat(8000) + " -->";
       safeFetchMock

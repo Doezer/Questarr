@@ -353,6 +353,12 @@ export type _InsertGameScreenshots = Expect<
     typeof pgSchema.gameScreenshots.$inferInsert
   >
 >;
+export type _SelectGameManuals = Expect<
+  Equal<typeof sqliteSchema.gameManuals.$inferSelect, typeof pgSchema.gameManuals.$inferSelect>
+>;
+export type _InsertGameManuals = Expect<
+  Equal<typeof sqliteSchema.gameManuals.$inferInsert, typeof pgSchema.gameManuals.$inferInsert>
+>;
 export type _SelectRootFolders = Expect<
   Equal<typeof sqliteSchema.rootFolders.$inferSelect, typeof pgSchema.rootFolders.$inferSelect>
 >;

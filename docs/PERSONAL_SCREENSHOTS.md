@@ -21,4 +21,4 @@ Click a thumbnail to see the full image. **Delete** removes that image. Your scr
 
 ## Where they are stored
 
-The images live in the data folder of your Questarr server. Questarr checks the file size, type and contents of every upload, and only the owner of the game can add or see them. A [backup](BACKUPS.md) includes them when **Include journal screenshots** is on.
+The images live in the data folder of your Questarr server. Questarr checks the file size, type and contents of every upload, and only the owner of the game can add or see them. A [backup](BACKUPS.md) includes them when **Include journal screenshots and manuals** is on.

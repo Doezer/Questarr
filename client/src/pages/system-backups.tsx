@@ -403,10 +403,10 @@ export default function SystemBackupsPage() {
                 id="backup-screenshots"
                 checked={screenshots}
                 onCheckedChange={setScreenshots}
-                aria-label="Include journal screenshots"
+                aria-label="Include journal screenshots and manuals"
               />
               <Label htmlFor="backup-screenshots" className="leading-snug">
-                Include journal screenshots
+                Include journal screenshots and manuals
                 <span className="block text-xs font-normal text-muted-foreground">
                   Can make backups much larger.
                 </span>

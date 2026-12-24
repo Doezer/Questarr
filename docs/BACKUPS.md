@@ -11,7 +11,7 @@ description: "Back up and restore your Questarr library and settings."
 
 - The database: every game, indexer, downloader, setting, history entry and user.
 - `config.yaml` (HTTPS settings), when it exists.
-- The journal screenshots, only if you turn on **Include journal screenshots** (they can be large).
+- The journal screenshots and PDF manuals, only if you turn on **Include journal screenshots and manuals** (they can be large).
 - `manifest.json`: Questarr version, database engine, number of migrations applied, row counts and a SHA-256 checksum of every file.
 
 Certificate and key files under `data/ssl/` are **not** included. A backup made with SQLite uses SQLite's online backup, so it is consistent even while Questarr is running. A Postgres backup is a logical export (one NDJSON file per table) taken in a single read-only snapshot, so no `pg_dump` is needed in the container.

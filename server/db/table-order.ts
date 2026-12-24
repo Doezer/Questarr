@@ -41,6 +41,7 @@ export const TABLE_ORDER = [
   "quests",
   "gameAchievementProgress",
   "gameScreenshots",
+  "gameManuals",
   // References games and gameDownloads, so it goes last.
   "gameFiles",
   // References gameFiles and games; nothing references it.

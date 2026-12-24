@@ -248,6 +248,10 @@ export const sanitizeScreenshotId = [
   param("screenshotId").trim().matches(UUID_PATTERN).withMessage("Invalid screenshot ID format"),
 ];
 
+export const sanitizeManualId = [
+  param("manualId").trim().matches(UUID_PATTERN).withMessage("Invalid manual ID format"),
+];
+
 // Sanitization rules for IGDB ID parameters
 export const sanitizeIgdbId = [
   param("id").trim().isInt({ min: 1 }).withMessage("Invalid IGDB ID").toInt(),

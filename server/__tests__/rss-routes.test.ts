@@ -106,6 +106,7 @@ vi.mock("../middleware.js", () => ({
   sanitizePlaySessionId: [],
   sanitizeMilestoneId: [],
   sanitizeScreenshotId: [],
+  sanitizeManualId: [],
 }));
 
 describe("RSS Routes", () => {

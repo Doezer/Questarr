@@ -385,6 +385,7 @@ import {
 } from "./recommendations-cache.js";
 import { collectionRoutes } from "./collection-routes.js";
 import { gameJournalRoutes, screenshotDirForGame } from "./game-journal-routes.js";
+import { gameManualRoutes } from "./game-manual-routes.js";
 import { soundtrackRoutes } from "./soundtrack-routes.js";
 import { radioRoutes } from "./radio-routes.js";
 import { musicServerRoutes } from "./music-server-routes.js";
@@ -1479,6 +1480,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use(classificationCandidatesRoutes);
   app.use(classificationSettingsRoutes);
   app.use(gameJournalRoutes);
+  app.use(gameManualRoutes);
   app.use(soundtrackRoutes);
   app.use(radioRoutes);
   app.use(musicServerRoutes);

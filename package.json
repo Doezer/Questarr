@@ -111,6 +111,7 @@
     "parse-torrent": "^11.0.24",
     "passport": "^0.7.0",
     "passport-steam": "^1.0.18",
+    "pdfjs-dist": "^5.7.284",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "re2js": "^2.11.0",

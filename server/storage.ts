@@ -86,6 +86,7 @@ import {
   type GameMilestone,
   type InsertGameMilestone,
   type GameScreenshot,
+  type GameManual,
   type Tag,
   type InsertTag,
   type UpdateTag,
@@ -148,6 +149,7 @@ import {
   ddlJobs,
   ddlHosterUsage,
   gameScreenshots,
+  gameManuals,
   classificationCache,
   classificationCandidates,
   tags,
@@ -542,6 +544,22 @@ export interface IStorage {
   ): Promise<GameScreenshot | undefined>;
   deleteGameScreenshot(id: string, userId: string): Promise<GameScreenshot | undefined>;
 
+  getGameManuals(gameId: string, userId: string): Promise<GameManual[]>;
+  addGameManual(manual: {
+    gameId: string;
+    userId: string;
+    filePath: string;
+    title: string;
+    fileSize: number;
+  }): Promise<GameManual>;
+  renameGameManual(
+    id: string,
+    gameId: string,
+    userId: string,
+    title: string
+  ): Promise<GameManual | undefined>;
+  deleteGameManual(id: string, gameId: string, userId: string): Promise<GameManual | undefined>;
+
   // Indexer methods
   getAllIndexers(): Promise<Indexer[]>;
   getIndexer(id: string): Promise<Indexer | undefined>;
@@ -877,6 +895,7 @@ export class MemStorage implements IStorage {
   private ddlJobs = new Map<string, DdlJob>();
   private ddlHosterUsage = new Map<string, number>();
   private gameScreenshots: Map<string, GameScreenshot>;
+  private gameManuals: Map<string, GameManual>;
 
   constructor() {
     this.users = new Map();
@@ -919,6 +938,7 @@ export class MemStorage implements IStorage {
     this.quests = [];
     this.achievementProgress = new Map();
     this.gameScreenshots = new Map();
+    this.gameManuals = new Map();
   }
 
   // System Config methods
@@ -1874,6 +1894,48 @@ export class MemStorage implements IStorage {
     if (screenshot?.userId !== userId) return undefined;
     this.gameScreenshots.delete(id);
     return screenshot;
+  }
+
+  async getGameManuals(gameId: string, userId: string): Promise<GameManual[]> {
+    return Array.from(this.gameManuals.values())
+      .filter((m) => m.gameId === gameId && m.userId === userId)
+      .sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0));
+  }
+
+  async addGameManual(manual: {
+    gameId: string;
+    userId: string;
+    filePath: string;
+    title: string;
+    fileSize: number;
+  }): Promise<GameManual> {
+    const gameManual: GameManual = { id: randomUUID(), ...manual, createdAt: new Date() };
+    this.gameManuals.set(gameManual.id, gameManual);
+    return gameManual;
+  }
+
+  async renameGameManual(
+    id: string,
+    gameId: string,
+    userId: string,
+    title: string
+  ): Promise<GameManual | undefined> {
+    const manual = this.gameManuals.get(id);
+    if (manual?.gameId !== gameId || manual.userId !== userId) return undefined;
+    const updated: GameManual = { ...manual, title };
+    this.gameManuals.set(id, updated);
+    return updated;
+  }
+
+  async deleteGameManual(
+    id: string,
+    gameId: string,
+    userId: string
+  ): Promise<GameManual | undefined> {
+    const manual = this.gameManuals.get(id);
+    if (manual?.gameId !== gameId || manual.userId !== userId) return undefined;
+    this.gameManuals.delete(id);
+    return manual;
   }
 
   async updateGameSearchResultsAvailable(gameId: string, available: boolean): Promise<void> {
@@ -4720,6 +4782,58 @@ export class DatabaseStorage implements IStorage {
     const [deleted] = await db
       .delete(gameScreenshots)
       .where(and(eq(gameScreenshots.id, id), eq(gameScreenshots.userId, userId)))
+      .returning();
+    return deleted || undefined;
+  }
+
+  async getGameManuals(gameId: string, userId: string): Promise<GameManual[]> {
+    return db
+      .select()
+      .from(gameManuals)
+      .where(and(eq(gameManuals.gameId, gameId), eq(gameManuals.userId, userId)))
+      .orderBy(desc(gameManuals.createdAt));
+  }
+
+  async addGameManual(manual: {
+    gameId: string;
+    userId: string;
+    filePath: string;
+    title: string;
+    fileSize: number;
+  }): Promise<GameManual> {
+    const rows = await db
+      .insert(gameManuals)
+      .values({ id: randomUUID(), ...manual })
+      .returning();
+    return firstOrThrow(rows);
+  }
+
+  async renameGameManual(
+    id: string,
+    gameId: string,
+    userId: string,
+    title: string
+  ): Promise<GameManual | undefined> {
+    const [updated] = await db
+      .update(gameManuals)
+      .set({ title })
+      .where(
+        and(eq(gameManuals.id, id), eq(gameManuals.gameId, gameId), eq(gameManuals.userId, userId))
+      )
+      .returning();
+    return updated || undefined;
+  }
+
+  async deleteGameManual(
+    id: string,
+    gameId: string,
+    userId: string
+  ): Promise<GameManual | undefined> {
+    const [deleted] = await db
+      .delete(gameManuals)
+      .where(
+        and(eq(gameManuals.id, id), eq(gameManuals.gameId, gameId), eq(gameManuals.userId, userId))
+      )
       .returning();
     return deleted || undefined;
   }

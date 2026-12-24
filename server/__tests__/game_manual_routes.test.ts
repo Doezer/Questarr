@@ -1,0 +1,216 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import express from "express";
+import request from "supertest";
+import os from "os";
+import path from "path";
+import fs from "fs/promises";
+import {
+  mockConfig,
+  createStorageMock,
+  createIgdbMock,
+  createAuthMock,
+  createDbModuleMock,
+  createLoggerMocks,
+  createRssMock,
+  createTorznabMock,
+  createNewznabMock,
+  createProwlarrMock,
+  createXrelMock,
+  createAppriseMock,
+  createDownloaderManagerMock,
+  createSteamRoutesMock,
+  createSearchMock,
+  createConfigLoaderMock,
+  createSocketMock,
+} from "./fixtures/common-route-mocks.js";
+import { registerRoutes } from "../routes.js";
+import { storage } from "../storage.js";
+import { configLoader } from "../config-loader.js";
+import { fileTypeFromBuffer } from "file-type";
+import type { Game, GameManual } from "../../shared/schema.js";
+
+vi.mock("../storage.js", () => ({ storage: createStorageMock() }));
+vi.mock("../igdb.js", () => ({ igdbClient: createIgdbMock() }));
+vi.mock("../auth.js", () => createAuthMock());
+vi.mock("../db.js", () => createDbModuleMock());
+vi.mock("../logger.js", () => createLoggerMocks());
+vi.mock("../rss.js", () => ({ rssService: createRssMock() }));
+vi.mock("../torznab.js", () => ({ torznabClient: createTorznabMock() }));
+vi.mock("../newznab.js", () => ({ newznabClient: createNewznabMock() }));
+vi.mock("../prowlarr.js", () => ({ prowlarrClient: createProwlarrMock() }));
+vi.mock("../xrel.js", () => createXrelMock());
+vi.mock("../apprise.js", async () => createAppriseMock());
+vi.mock("../downloaders.js", () => ({ DownloaderManager: createDownloaderManagerMock() }));
+vi.mock("../steam-routes.js", () => ({ steamRoutes: createSteamRoutesMock() }));
+vi.mock("../search.js", () => createSearchMock());
+
+vi.mock("../middleware.js", async () => {
+  const actual = await vi.importActual<typeof import("../middleware.js")>("../middleware.js");
+  return {
+    ...actual,
+    sensitiveEndpointLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
+    authRateLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
+    scanRateLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
+  };
+});
+
+vi.mock("../config.js", () => ({ config: mockConfig }));
+vi.mock("../config-loader.js", () => ({ configLoader: createConfigLoaderMock() }));
+vi.mock("../socket.js", () => createSocketMock());
+vi.mock("file-type", () => ({ fileTypeFromBuffer: vi.fn() }));
+
+const OWNER_ID = "user-1";
+const gameId = "123e4567-e89b-12d3-a456-426614174000";
+const manualId = "523e4567-e89b-12d3-a456-426614174000";
+
+const PDF_BYTES = Buffer.from(
+  "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n",
+  "latin1"
+);
+const FAKE_PDF = Buffer.from("this is not a pdf at all, just some text", "utf-8");
+
+function makeGame(overrides: Partial<Game> = {}): Game {
+  return { id: gameId, userId: OWNER_ID, title: "Test Game", ...overrides } as Game;
+}
+
+function makeManual(overrides: Partial<GameManual> = {}): GameManual {
+  return {
+    id: manualId,
+    gameId,
+    userId: OWNER_ID,
+    filePath: "/tmp/x.pdf",
+    title: "Manual",
+    fileSize: 100,
+    createdAt: new Date(),
+    ...overrides,
+  };
+}
+
+describe("Game manual routes", () => {
+  let app: express.Express;
+  let tempRoot: string;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "questarr-manuals-"));
+    vi.mocked(configLoader.getConfigDir).mockReturnValue(tempRoot);
+    app = express();
+    app.set("trust proxy", 1);
+    app.use(express.json());
+    await registerRoutes(app);
+    vi.mocked(storage.getGame).mockResolvedValue(
+      makeGame() as unknown as Awaited<ReturnType<typeof storage.getGame>>
+    );
+    vi.mocked(fileTypeFromBuffer).mockResolvedValue({ ext: "pdf", mime: "application/pdf" });
+  });
+
+  afterEach(async () => {
+    await fs.rm(tempRoot, { recursive: true, force: true });
+  });
+
+  it("returns 404 for a game that belongs to someone else", async () => {
+    vi.mocked(storage.getGame).mockResolvedValue(
+      makeGame({ userId: "other" }) as unknown as Awaited<ReturnType<typeof storage.getGame>>
+    );
+    const response = await request(app).get(`/api/games/${gameId}/manuals`);
+    expect(response.status).toBe(404);
+  });
+
+  it("lists manuals with a file URL and without the disk path", async () => {
+    vi.mocked(storage.getGameManuals).mockResolvedValue([makeManual()]);
+    const response = await request(app).get(`/api/games/${gameId}/manuals`);
+    expect(response.status).toBe(200);
+    expect(response.body[0].url).toBe(`/api/games/${gameId}/manuals/${manualId}/file`);
+    expect(response.body[0]).not.toHaveProperty("filePath");
+  });
+
+  it("uploads a PDF and stores it under the game's manuals folder", async () => {
+    vi.mocked(storage.addGameManual).mockImplementation(async (m) => makeManual({ ...m }));
+    const response = await request(app)
+      .post(`/api/games/${gameId}/manuals`)
+      .attach("file", PDF_BYTES, { filename: "Quest Guide.pdf", contentType: "application/pdf" });
+    expect(response.status).toBe(201);
+    expect(response.body.title).toBe("Quest Guide");
+    expect(response.body).not.toHaveProperty("filePath");
+    const stored = vi.mocked(storage.addGameManual).mock.calls[0]?.[0];
+    expect(stored?.fileSize).toBe(PDF_BYTES.length);
+    expect(stored?.filePath.startsWith(path.join(tempRoot, "screenshots", gameId, "manuals"))).toBe(
+      true
+    );
+    await expect(fs.readFile(stored?.filePath ?? "")).resolves.toEqual(PDF_BYTES);
+  });
+
+  it("rejects a file whose bytes are not a PDF", async () => {
+    const response = await request(app)
+      .post(`/api/games/${gameId}/manuals`)
+      .attach("file", FAKE_PDF, { filename: "x.pdf", contentType: "application/pdf" });
+    expect(response.status).toBe(400);
+    expect(storage.addGameManual).not.toHaveBeenCalled();
+  });
+
+  it("rejects a truncated PDF with no end marker", async () => {
+    const response = await request(app)
+      .post(`/api/games/${gameId}/manuals`)
+      .attach("file", Buffer.from("%PDF-1.4\n" + "x".repeat(100)), {
+        filename: "x.pdf",
+        contentType: "application/pdf",
+      });
+    expect(response.status).toBe(400);
+  });
+
+  it("rejects a declared non-PDF type", async () => {
+    const response = await request(app)
+      .post(`/api/games/${gameId}/manuals`)
+      .attach("file", PDF_BYTES, { filename: "x.png", contentType: "image/png" });
+    expect(response.status).toBe(400);
+  });
+
+  it("serves the file inline as a sandboxed PDF", async () => {
+    const dir = path.join(tempRoot, "screenshots", gameId, "manuals");
+    await fs.mkdir(dir, { recursive: true });
+    const filePath = path.join(dir, "a.pdf");
+    await fs.writeFile(filePath, PDF_BYTES);
+    vi.mocked(storage.getGameManuals).mockResolvedValue([makeManual({ filePath })]);
+    const response = await request(app).get(`/api/games/${gameId}/manuals/${manualId}/file`);
+    expect(response.status).toBe(200);
+    expect(response.headers["content-type"]).toContain("application/pdf");
+    expect(response.headers["content-security-policy"]).toBe("sandbox");
+    expect(response.headers["x-content-type-options"]).toBe("nosniff");
+  });
+
+  it("refuses a stored path that escapes the manuals folder", async () => {
+    vi.mocked(storage.getGameManuals).mockResolvedValue([makeManual({ filePath: "/etc/passwd" })]);
+    const response = await request(app).get(`/api/games/${gameId}/manuals/${manualId}/file`);
+    expect(response.status).toBe(500);
+  });
+
+  it("renames a manual and validates the title", async () => {
+    vi.mocked(storage.renameGameManual).mockResolvedValue(makeManual({ title: "New" }));
+    const ok = await request(app)
+      .patch(`/api/games/${gameId}/manuals/${manualId}`)
+      .send({ title: "New" });
+    expect(ok.status).toBe(200);
+    expect(storage.renameGameManual).toHaveBeenCalledWith(manualId, gameId, OWNER_ID, "New");
+    const bad = await request(app)
+      .patch(`/api/games/${gameId}/manuals/${manualId}`)
+      .send({ title: "  " });
+    expect(bad.status).toBe(400);
+  });
+
+  it("deletes the record and the file", async () => {
+    const dir = path.join(tempRoot, "screenshots", gameId, "manuals");
+    await fs.mkdir(dir, { recursive: true });
+    const filePath = path.join(dir, "a.pdf");
+    await fs.writeFile(filePath, PDF_BYTES);
+    vi.mocked(storage.deleteGameManual).mockResolvedValue(makeManual({ filePath }));
+    const response = await request(app).delete(`/api/games/${gameId}/manuals/${manualId}`);
+    expect(response.status).toBe(204);
+    await expect(fs.access(filePath)).rejects.toThrow();
+  });
+
+  it("returns 404 when deleting an unknown manual", async () => {
+    vi.mocked(storage.deleteGameManual).mockResolvedValue(undefined);
+    const response = await request(app).delete(`/api/games/${gameId}/manuals/${manualId}`);
+    expect(response.status).toBe(404);
+  });
+});

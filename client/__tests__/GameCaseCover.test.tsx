@@ -11,6 +11,7 @@ const base = {
   gameModes: ["Single player"],
   genres: ["RPG"],
   platforms: ["PC"],
+  ageRatings: ["PEGI 16", "ESRB M"],
 };
 
 describe("GameCaseCover", () => {
@@ -23,10 +24,23 @@ describe("GameCaseCover", () => {
     expect(screen.getByRole("button", { name: "Show front of case" })).toBeTruthy();
   });
 
+  it("shows age ratings on the back", () => {
+    render(<GameCaseCover game={base} />);
+    expect(screen.getByText("PEGI 16")).toBeTruthy();
+    expect(screen.getByText("ESRB M")).toBeTruthy();
+  });
+
   it("hides sections without data", () => {
     render(
       <GameCaseCover
-        game={{ ...base, summary: null, screenshots: null, gameModes: null, genres: null }}
+        game={{
+          ...base,
+          summary: null,
+          screenshots: null,
+          gameModes: null,
+          genres: null,
+          ageRatings: null,
+        }}
       />
     );
     expect(screen.queryByText(/Modes:/)).toBeNull();

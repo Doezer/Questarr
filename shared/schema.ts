@@ -268,6 +268,8 @@ export const games = sqliteTable("games", {
   publishers: text("publishers", { mode: "json" }).$type<string[]>(),
   developers: text("developers", { mode: "json" }).$type<string[]>(),
   gameModes: text("game_modes", { mode: "json" }).$type<string[]>(),
+  // Age classification labels from IGDB, e.g. "PEGI 18" or "ESRB M". Null until first synced.
+  ageRatings: text("age_ratings", { mode: "json" }).$type<string[]>(),
   screenshots: text("screenshots", { mode: "json" }).$type<string[]>(),
   // IGDB trailers/gameplay clips: `videoId` is the YouTube video id
   videos: text("videos", { mode: "json" }).$type<Array<{ name: string; videoId: string }>>(),
@@ -957,6 +959,7 @@ export const insertGameSchema = createInsertSchema(games, {
       .nullable()
       .optional(),
   gameModes: () => z.array(z.string().trim().min(1).max(100)).max(50).nullable().optional(),
+  ageRatings: () => z.array(z.string().trim().min(1).max(30)).max(10).nullable().optional(),
   status: (schema) =>
     schema
       .nullable()

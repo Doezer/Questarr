@@ -176,6 +176,7 @@ export function GaseousSettings() {
           description={<>Needed to trigger a scan after imports.</>}
           checked={form.enabled}
           onCheckedChange={(value) => set("enabled", value)}
+          disabled={save.isPending}
         />
 
         <div className="grid gap-4 sm:grid-cols-2">

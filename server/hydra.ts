@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 import type { Indexer } from "@shared/schema";
 import { searchLogger } from "./logger.js";
-import { getIndexerTimeoutMs } from "./search-guard.js";
+import {
+  getIndexerTimeoutMs,
+  IndexerRateLimitedError,
+  parseRetryAfter,
+  RETRY_AFTER_MAX_MS,
+} from "./search-guard.js";
 import { safeFetch } from "./ssrf.js";
 import { normalizeTitleForMatch } from "../shared/title-utils.js";
 import type { SearchItem } from "./search.js";
@@ -50,6 +55,10 @@ interface CatalogState {
   refreshError?: string;
   /** Order in which the download that produced this copy was started. */
   seq?: number;
+  /** Time budget of the download that failed: a failure only holds back an equal or shorter one. */
+  timeoutMs?: number;
+  /** How long a failure is remembered (longer when the catalog asked for a pause). */
+  failureTtlMs?: number;
 }
 
 let downloadSeq = 0;
@@ -170,6 +179,7 @@ export function parseHydraCatalog(document: unknown): {
 async function readCapped(response: Response, maxBytes: number): Promise<string> {
   const declared = Number.parseInt(response.headers.get("content-length") ?? "", 10);
   if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel().catch(() => undefined);
     throw new Error(`The catalog is larger than ${Math.round(maxBytes / 1024 ** 2)} MB`);
   }
   if (!response.body) return "";
@@ -197,7 +207,17 @@ async function downloadCatalog(indexer: Indexer): Promise<CatalogState> {
     // a public file: HTTPS on every hop, but a redirect to a CDN is fine
     httpsOnly: true,
   });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (response.status === 429) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new IndexerRateLimitedError(
+      "HTTP 429: Too Many Requests",
+      parseRetryAfter(response.headers.get("Retry-After"))
+    );
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(`HTTP ${response.status}`);
+  }
   let document: unknown;
   try {
     document = JSON.parse(await readCapped(response, HYDRA_MAX_BYTES));
@@ -255,10 +275,14 @@ export async function loadCatalog(
 ): Promise<{ entries: HydraEntry[]; name: string | undefined }> {
   const key = indexer.url;
   const cached = cache.get(key);
+  const budget = getIndexerTimeoutMs(indexer);
   const fresh =
     cached &&
     !options.force &&
-    Date.now() - cached.at < (cached.entries ? HYDRA_CACHE_TTL_MS : FAILURE_TTL_MS);
+    Date.now() - cached.at <
+      (cached.entries ? HYDRA_CACHE_TTL_MS : (cached.failureTtlMs ?? FAILURE_TTL_MS)) &&
+    // a failure on a short time budget says nothing about an indexer willing to wait longer
+    (cached.entries || (cached.timeoutMs ?? 0) >= budget);
   if (cached && fresh) {
     if (cached.entries) return { entries: cached.entries, name: cached.name };
     throw new Error(cached.error ?? "The catalog could not be read");
@@ -286,18 +310,30 @@ export async function loadCatalog(
         searchLogger.warn({ indexer: indexer.name, error: message }, "Hydra catalog failed");
         // A failed connection test only reports: it must not evict or replace what searches use
         if (options.force) throw error;
+        // a catalog that asked for a pause is left alone for that long
+        const failureTtlMs =
+          error instanceof IndexerRateLimitedError && error.retryAfterMs !== null
+            ? Math.min(Math.max(error.retryAfterMs, FAILURE_TTL_MS), RETRY_AFTER_MAX_MS)
+            : FAILURE_TTL_MS;
         const current = cache.get(key) ?? cached;
         if (current?.entries) {
           // keep serving the last good copy, retry after the failure delay
           const stale = {
             ...current,
-            at: Date.now() - HYDRA_CACHE_TTL_MS + FAILURE_TTL_MS,
+            at: Date.now() - HYDRA_CACHE_TTL_MS + failureTtlMs,
             refreshError: message,
           };
           remember(key, stale);
           return stale;
         }
-        remember(key, { at: Date.now(), entries: null, name: undefined, error: message });
+        remember(key, {
+          at: Date.now(),
+          entries: null,
+          name: undefined,
+          error: message,
+          timeoutMs: getIndexerTimeoutMs(indexer),
+          failureTtlMs,
+        });
         throw error;
       })
       .finally(() => inFlight.delete(flightKey));

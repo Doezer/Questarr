@@ -259,6 +259,34 @@ describe("hydraClient", () => {
     }
   });
 
+  it("keeps a catalog that answered 429 alone for its Retry-After", async () => {
+    mocks.safeFetch.mockImplementation(
+      async () => new Response("slow down", { status: 429, headers: { "Retry-After": "900" } })
+    );
+    await expect(loadCatalog(makeIndexer())).rejects.toMatchObject({
+      name: "IndexerRateLimitedError",
+      retryAfterMs: 900_000,
+    });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 10 * 60 * 1000);
+      mocks.safeFetch.mockClear();
+      await expect(loadCatalog(makeIndexer())).rejects.toThrow("429");
+      expect(mocks.safeFetch).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not hold a failure on a short time budget against an indexer willing to wait longer", async () => {
+    mocks.safeFetch.mockRejectedValueOnce(new Error("Timed out after 1 s"));
+    await expect(loadCatalog(makeIndexer({ timeoutSeconds: 1 }))).rejects.toThrow("Timed out");
+    reply(catalog);
+    await expect(loadCatalog(makeIndexer({ timeoutSeconds: 300 }))).resolves.toMatchObject({
+      entries: expect.any(Array),
+    });
+  });
+
   it("fetches over HTTPS on every hop without pinning the origin", async () => {
     reply(catalog);
     await loadCatalog(makeIndexer());

@@ -1878,6 +1878,12 @@ describe("API Routes - Extended Coverage", () => {
 
     describe("PATCH /api/indexers/:id", () => {
       it("should keep the existing apiKey unchanged when the masked sentinel is sent", async () => {
+        vi.mocked(storage.getIndexer).mockResolvedValue({
+          id: "idx-1",
+          protocol: "torznab",
+          url: "https://indexer.example",
+          apiKey: "fixture-existing-value",
+        } as unknown as Indexer);
         vi.mocked(storage.updateIndexer).mockResolvedValue({
           id: "idx-1",
           name: "Renamed",
@@ -1897,6 +1903,12 @@ describe("API Routes - Extended Coverage", () => {
       });
 
       it("should update the apiKey when a real value is sent", async () => {
+        vi.mocked(storage.getIndexer).mockResolvedValue({
+          id: "idx-1",
+          protocol: "torznab",
+          url: "https://indexer.example",
+          apiKey: "fixture-existing-value",
+        } as unknown as Indexer);
         vi.mocked(storage.updateIndexer).mockResolvedValue({
           id: "idx-1",
           apiKey: "fixture-updated-value",

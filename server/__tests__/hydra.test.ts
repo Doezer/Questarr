@@ -244,6 +244,21 @@ describe("hydraClient", () => {
     await expect(loadCatalog(makeIndexer())).resolves.toMatchObject({ entries: expect.any(Array) });
   });
 
+  it("serves the last good copy when this caller's deadline passes during a longer refresh", async () => {
+    reply(catalog);
+    await loadCatalog(makeIndexer());
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      vi.setSystemTime(Date.now() + 2 * 60 * 60 * 1000);
+      mocks.safeFetch.mockImplementation(() => new Promise<Response>(() => undefined));
+      const waiting = loadCatalog(makeIndexer({ timeoutSeconds: 1 }));
+      await vi.advanceTimersByTimeAsync(1500);
+      await expect(waiting).resolves.toMatchObject({ entries: expect.any(Array) });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("fetches over HTTPS on every hop without pinning the origin", async () => {
     reply(catalog);
     await loadCatalog(makeIndexer());

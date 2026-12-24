@@ -48,7 +48,11 @@ interface CatalogState {
   error?: string;
   /** Set when this is the last good copy kept after a failed refresh. */
   refreshError?: string;
+  /** Order in which the download that produced this copy was started. */
+  seq?: number;
 }
+
+let downloadSeq = 0;
 
 const cache = new Map<string, CatalogState>();
 const inFlight = new Map<string, Promise<CatalogState>>();
@@ -210,6 +214,8 @@ async function downloadCatalog(indexer: Indexer): Promise<CatalogState> {
  * Waits for a download shared with other searches. This caller stops waiting when its own search
  * is cancelled or its own timeout passes; the download itself carries on for the others.
  */
+class WaitTimeoutError extends Error {}
+
 function waitForShared<T>(
   promise: Promise<T>,
   signal: AbortSignal | undefined,
@@ -221,7 +227,7 @@ function waitForShared<T>(
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(signal?.reason ?? new Error("Aborted"));
     const timer = setTimeout(
-      () => reject(new Error(`Timed out after ${Math.round(timeoutMs / 1000)} s`)),
+      () => reject(new WaitTimeoutError(`Timed out after ${Math.round(timeoutMs / 1000)} s`)),
       timeoutMs
     );
     signal?.addEventListener("abort", onAbort, { once: true });
@@ -262,8 +268,13 @@ export async function loadCatalog(
   const flightKey = options.force ? `${key}#test` : key;
   let pending = inFlight.get(flightKey);
   if (!pending) {
+    const seq = ++downloadSeq;
     pending = downloadCatalog(indexer)
-      .then((state) => {
+      .then((downloaded) => {
+        const state = { ...downloaded, seq };
+        // A download that started earlier must not replace a newer copy that finished first
+        const current = cache.get(key);
+        if (current?.entries && (current.seq ?? 0) > seq) return current;
         remember(key, state);
         return state;
       })
@@ -291,7 +302,17 @@ export async function loadCatalog(
   }
   // The download is shared by every search waiting for it, so it must not be tied to one of
   // them: a cancelled search just stops waiting
-  const state = await waitForShared(pending, options.signal, getIndexerTimeoutMs(indexer));
+  let state: CatalogState;
+  try {
+    state = await waitForShared(pending, options.signal, getIndexerTimeoutMs(indexer));
+  } catch (error) {
+    // This caller's own deadline passed while a longer refresh runs: searches keep the old copy
+    const last = cache.get(key) ?? cached;
+    if (error instanceof WaitTimeoutError && !options.force && last?.entries) {
+      return { entries: last.entries, name: last.name };
+    }
+    throw error;
+  }
   if (!state.entries) throw new Error(state.error ?? "The catalog could not be read");
   // A connection test must report a failed refresh, not the copy kept for searches
   if (options.force && state.refreshError) throw new Error(state.refreshError);

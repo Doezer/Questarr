@@ -87,6 +87,9 @@ jobs:
           name: ${{ github.ref_name }}
           body_path: changelog-section.md
           draft: true
+          # A tag with a suffix (-rc1) is a pre-release: it must not become the "latest" release
+          # that the Playnite download and manifest URLs point to.
+          prerelease: ${{ contains(github.ref_name, '-') }}
 
   linux-tarball:
     needs: create-release
@@ -193,6 +196,7 @@ jobs:
           package-manager-cache: false
 
       - name: Build the Playnite extension package and installer manifest
+        id: playnite
         env:
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
@@ -202,17 +206,20 @@ jobs:
           # Release candidates (vX.Y.Z-rc1) match the tag trigger too; only stable tags ship a package.
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Not a stable tag, skipping the Playnite package."
+            echo "stable=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           scripts/playnite/build-pext.sh "${TAG#v}" playnite-assets
           node scripts/playnite/build-installer-manifest.mjs "$TAG" "$REPO" playnite-assets/Questarr_Integration_InstallerManifest.yaml
+          echo "stable=true" >> "$GITHUB_OUTPUT"
 
       - name: Attach the package and manifest to the draft release
+        if: steps.playnite.outputs.stable == 'true'
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ github.ref_name }}
           draft: true
-          fail_on_unmatched_files: false
+          fail_on_unmatched_files: true
           files: |
             playnite-assets/*.pext
             playnite-assets/*.yaml

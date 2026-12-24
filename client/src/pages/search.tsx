@@ -208,6 +208,11 @@ export default function SearchPage() {
     },
   });
 
+  const titleFilterActive = useMemo(
+    () => parseTitleTerms(titleContains).length > 0,
+    [titleContains]
+  );
+
   const allItems = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
 
   const filteredAndSortedItems = useMemo(() => {
@@ -242,7 +247,7 @@ export default function SearchPage() {
         // Don't auto-fetch when an active date filter yields zero visible results —
         // that would spam the backend with rapid consecutive requests until hasNextPage
         // is exhausted (sentinel always visible in an empty list).
-        const filterActive = !!(dateFrom || dateTo || titleContains.trim());
+        const filterActive = !!(dateFrom || dateTo || titleFilterActive);
         const listIsEmpty = filteredAndSortedItems.length === 0;
         if (
           entries[0]?.isIntersecting &&
@@ -264,7 +269,7 @@ export default function SearchPage() {
     filteredAndSortedItems.length,
     dateFrom,
     dateTo,
-    titleContains,
+    titleFilterActive,
   ]);
 
   useEffect(() => {
@@ -502,7 +507,7 @@ export default function SearchPage() {
               data-testid="input-title-contains"
             />
           </div>
-          {!!(dateFrom || dateTo || titleContains) && (
+          {!!(dateFrom || dateTo || titleFilterActive) && (
             <Button
               type="button"
               variant="ghost"
@@ -541,7 +546,7 @@ export default function SearchPage() {
           <div className="flex justify-between items-center mb-4">
             <h2 className="text-base font-semibold" data-testid="text-search-results-count">
               {totalResults} result{totalResults !== 1 ? "s" : ""} found
-              {!!(dateFrom || dateTo || titleContains) &&
+              {!!(dateFrom || dateTo || titleFilterActive) &&
                 filteredAndSortedItems.length !== allItems.length && (
                   <span className="text-muted-foreground font-normal text-sm ml-2">
                     ({filteredAndSortedItems.length} shown with filter)
@@ -764,7 +769,7 @@ export default function SearchPage() {
               <div className="p-8 text-center text-muted-foreground" data-testid="card-no-results">
                 <p className="font-medium text-foreground">No Results Found</p>
                 <p className="text-sm mt-1">
-                  {dateFrom || dateTo || titleContains.trim()
+                  {dateFrom || dateTo || titleFilterActive
                     ? "No releases match the selected filters. Try adjusting them."
                     : "Try adjusting your search terms or check if your indexers are properly configured."}
                 </p>

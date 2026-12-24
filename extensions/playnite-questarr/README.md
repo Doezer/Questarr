@@ -74,9 +74,8 @@ feedback is the two notifications plus the detail in `extensions.log`.
    for a portable install).
 2. Restart Playnite.
 
-Playnite may ask you to confirm this unsigned script extension the first time it
-loads; if it does not, that is fine. Once Playnite has restarted, the
-**Extensions → Questarr** menu should be there. If it is not, see
+A folder copied by hand loads without any confirmation prompt: once Playnite has
+restarted, the **Extensions → Questarr** menu should be there. If it is not, see
 [Troubleshooting](#troubleshooting).
 
 Questarr is not in Playnite's add-on browser yet: its add-on database is closed to

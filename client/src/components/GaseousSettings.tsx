@@ -88,7 +88,12 @@ export function GaseousSettings() {
       queryClient.invalidateQueries({ queryKey: ["/api/settings/gaseous"] });
       toast({ title: "Gaseous settings saved" });
     },
-    onError: fail("Could not save Gaseous settings"),
+    onError: async (error) => {
+      // A failed save may still have changed what is stored: refresh the cache so the
+      // buttons follow the stored state. The form keeps the user's edits.
+      queryClient.invalidateQueries({ queryKey: ["/api/settings/gaseous"] });
+      await fail("Could not save Gaseous settings")(error);
+    },
   });
 
   const test = useMutation({
@@ -257,7 +262,14 @@ export function GaseousSettings() {
           <Button
             variant="outline"
             onClick={() => scan.mutate()}
-            disabled={scan.isPending || !data?.enabled || !data.url || !data.password}
+            disabled={
+              scan.isPending ||
+              isFetching ||
+              !data?.enabled ||
+              data.enabled !== form.enabled ||
+              !data.url ||
+              !data.password
+            }
           >
             {scan.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
             Scan now

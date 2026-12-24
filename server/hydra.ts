@@ -276,9 +276,10 @@ export async function loadCatalog(
         const state = { ...downloaded, seq };
         // A download that started earlier must not replace a newer copy that finished first
         const current = cache.get(key);
-        if (current?.entries && (current.seq ?? 0) > seq) return current;
-        remember(key, state);
-        return state;
+        const newerCopy = current?.entries && (current.seq ?? 0) > seq;
+        if (!newerCopy) remember(key, state);
+        // a connection test reports its own download, whatever the cache holds
+        return newerCopy && !options.force && current ? current : state;
       })
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);

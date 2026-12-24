@@ -138,7 +138,7 @@ export function useOpenConnection(anchors: Readonly<Record<string, string>>, rea
     if (!ready) return;
     const follow = () => {
       const hash = window.location.hash.slice(1);
-      const rowId = hash ? anchors[hash] : undefined;
+      const rowId = hash && Object.hasOwn(anchors, hash) ? anchors[hash] : undefined;
       if (!rowId) return;
       setOpenId(rowId);
       // The panel is hidden until React commits; scroll once it is shown.

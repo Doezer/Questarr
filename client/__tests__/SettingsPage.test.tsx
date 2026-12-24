@@ -550,6 +550,20 @@ describe("SettingsPage", () => {
     expect(await screen.findByLabelText("Steam ID (64-bit)")).toHaveValue("76561198000000000");
   });
 
+  it("ignores a Connections hash that is only an inherited object key", async () => {
+    window.history.replaceState(null, "", "/settings/connections#constructor");
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SettingsPage />
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByRole("button", { name: /^IGDB/ })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+  });
+
   it("opens the Connections row that holds the linked anchor", async () => {
     window.history.replaceState(null, "", "/settings/connections#igdb-config");
     render(

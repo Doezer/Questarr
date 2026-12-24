@@ -575,6 +575,13 @@
       "when": 1798095818620,
       "tag": "0080_majestic_monster_badoon",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "6",
+      "when": 1798149781802,
+      "tag": "0081_curvy_harry_osborn",
+      "breakpoints": true
     }
   ]
 }

@@ -54,12 +54,15 @@ export function GameCaseCover({ game, className }: GameCaseCoverProps) {
           <div
             className={cn(
               faceBase,
-              "flex flex-col gap-2 overflow-y-auto border border-border bg-card p-2 text-[0.6rem] leading-tight [transform:rotateY(180deg)] sm:p-3 sm:text-xs [&>*]:shrink-0"
+              "flex flex-col gap-2 overflow-y-auto border border-border bg-card p-2 pb-10 text-[0.6rem] leading-tight [transform:rotateY(180deg)] sm:p-3 sm:pb-12 sm:text-xs [&>*]:shrink-0"
             )}
             aria-hidden={!flipped}
             data-testid={`case-back-${game.id}`}
             // inert keeps the hidden face out of tab order and the accessibility tree
             {...(!flipped ? { inert: true } : {})}
+            tabIndex={flipped ? 0 : -1}
+            role="region"
+            aria-label={`${game.title} case back`}
           >
             <p className="truncate font-semibold text-foreground">{game.title}</p>
             {summary && <p className="line-clamp-6 text-muted-foreground">{summary}</p>}

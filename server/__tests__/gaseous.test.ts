@@ -257,7 +257,8 @@ describe("routes", () => {
     await request(app)
       .post("/api/settings/gaseous")
       .send({ url: "http://other.lan:5198", password: "new", libraryId: "4" })
-      .expect(200);
+      .expect(200)
+      .expect((res) => expect(res.body.libraryId).toBe(""));
     expect(store.get("gaseous.libraryId")).toBe("");
     await request(app)
       .post("/api/settings/gaseous")

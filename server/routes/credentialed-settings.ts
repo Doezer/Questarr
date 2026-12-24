@@ -63,6 +63,8 @@ interface Options<Saved extends SavedSettings, Cand extends Candidate> {
   testSchema: z.ZodType<Cand>;
   read: () => Promise<Saved>;
   write: (values: Record<string, unknown>) => Promise<void>;
+  /** Values the server settled on while saving; merged into the save answer. */
+  afterSave?: (saved: Saved) => Record<string, unknown>;
   /** Tests the connection; the returned object is merged into the JSON answer. */
   test: (
     credentials: Credentials,
@@ -120,7 +122,8 @@ export function createCredentialedSettingsRouter<
           ...(url !== undefined ? { url } : {}),
           ...(!keepsPassword ? { password } : {}),
         });
-        return res.json({ success: true });
+        const extra = options.afterSave ? options.afterSave(await read()) : {};
+        return res.json({ success: true, ...extra });
       });
     } catch (error) {
       if (error instanceof z.ZodError) {

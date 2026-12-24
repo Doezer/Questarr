@@ -42,6 +42,7 @@ export const gaseousRouter = createCredentialedSettingsRouter({
     }
     await writeGaseousSettings(values);
   },
+  afterSave: (saved) => ({ libraryId: saved.libraryId }),
   test: async (credentials) => ({ libraries: await gaseousClient.listLibraries(credentials) }),
 });
 

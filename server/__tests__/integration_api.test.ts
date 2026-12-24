@@ -403,6 +403,85 @@ describe("integration API", () => {
     });
   });
 
+  describe("storing the Steam app id Playnite sends", () => {
+    const game = (id: string, title: string, steamAppId: number | null = null) => ({
+      id,
+      userId: USER.id,
+      title,
+      status: "owned",
+      igdbId: null,
+      steamAppId,
+    });
+    const sync = (games: object[]) =>
+      withKey(request(app).post("/api/integration/library/sync")).send({ games });
+
+    beforeEach(() => {
+      (storage.linkSteamAppId as Mock).mockImplementation(async (id: string) => ({ id }));
+    });
+
+    it("links a matched game that has none, once", async () => {
+      (storage.getUserGames as Mock).mockResolvedValue([game("g1", "Celeste")]);
+
+      await sync([
+        { title: "Celeste", steamAppId: 504230 },
+        { title: "Celeste", steamAppId: 999 },
+      ]);
+
+      expect((storage.linkSteamAppId as Mock).mock.calls).toEqual([["g1", null, 504230]]);
+      expect(notifyUser).toHaveBeenCalledWith("gameUpdated", "g1", USER.id);
+    });
+
+    it("keeps an id the game has, and never gives one id to two games", async () => {
+      (storage.getUserGames as Mock).mockResolvedValue([
+        game("g1", "Celeste", 1),
+        game("g2", "Hades"),
+      ]);
+
+      await sync([
+        { title: "Celeste", steamAppId: 2 },
+        { title: "Hades", steamAppId: 1 },
+      ]);
+
+      expect(storage.linkSteamAppId).not.toHaveBeenCalled();
+    });
+
+    it("links nothing when several games share the title", async () => {
+      (storage.getUserGames as Mock).mockResolvedValue([
+        game("g1", "Resident Evil 4"),
+        game("g2", "Resident Evil 4"),
+      ]);
+
+      await sync([{ title: "Resident Evil 4", steamAppId: 2050650 }]);
+
+      expect(storage.linkSteamAppId).not.toHaveBeenCalled();
+    });
+
+    it("links existing and newly added games on library import", async () => {
+      const { igdbClient } = await import("../igdb.js");
+      (igdbClient.searchGames as Mock).mockResolvedValue([{ id: 1 }]);
+      (igdbClient.formatGameData as Mock).mockReturnValue({ title: "Hades", igdbId: 113112 });
+      (storage.getUserGames as Mock).mockResolvedValue([game("g1", "Celeste")]);
+      (storage.addGame as Mock).mockImplementation(async (added: object) => ({
+        ...added,
+        id: "new-game",
+      }));
+      (storage.getGame as Mock).mockResolvedValue({ ...game("new-game", "Hades"), igdbId: 113112 });
+
+      const res = await withKey(request(app).post("/api/integration/library/import")).send({
+        games: [
+          { title: "Celeste", steamAppId: 504230 },
+          { title: "Hades", steamAppId: 1145360 },
+        ],
+      });
+
+      expect(res.body).toMatchObject({ added: 1, existing: 1 });
+      expect((storage.linkSteamAppId as Mock).mock.calls).toEqual([
+        ["g1", null, 504230],
+        ["new-game", 113112, 1145360],
+      ]);
+    });
+  });
+
   describe("POST /api/integration/library/sync", () => {
     const library = [
       {

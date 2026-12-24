@@ -23,4 +23,11 @@ describe.each(activeTestDialects())("linkSteamAppId (%s)", (dialect) => {
     expect(await ctx.storage.linkSteamAppId(id, 7, 20)).toBeUndefined();
     expect(await ctx.storage.getGame(id)).toMatchObject({ steamAppId: 10 });
   });
+
+  it("links a game without an IGDB id when none is expected", async () => {
+    const [user] = await ctx.storage.getAllUsers();
+    const { id } = await ctx.storage.addGame({ userId: user!.id, title: "Indie", status: "owned" });
+    expect(await ctx.storage.linkSteamAppId(id, 7, 30)).toBeUndefined();
+    expect(await ctx.storage.linkSteamAppId(id, null, 30)).toMatchObject({ steamAppId: 30 });
+  });
 });

@@ -8,6 +8,7 @@ import { seerrngRouter } from "./seerrng.js";
 import { routesLogger as logger } from "../logger.js";
 import { normalizeTitle } from "../../shared/title-utils.js";
 import { quickAddGameByTitle } from "../game-quick-add.js";
+import { createSteamAppIdLinker } from "../playnite-steam-link.js";
 import {
   buildKnownLibrary,
   importLibraryEntry,
@@ -203,6 +204,7 @@ integrationRouter.post(
       const library = await storage.getUserGames(userId, true);
 
       const findMatch = buildLibraryMatcher(library);
+      const linkSteamAppId = createSteamAppIdLinker(library, userId);
 
       const matched: Array<{
         externalId?: string | undefined;
@@ -220,6 +222,7 @@ integrationRouter.post(
           unmatched.push({ externalId: entry.externalId, title: entry.title });
           continue;
         }
+        await linkSteamAppId(match, entry.steamAppId);
 
         let status = match.status;
         if (markInstalledAsOwned && entry.installed && match.status === "wanted") {
@@ -815,6 +818,8 @@ integrationRouter.post(
       const { counts, results } = await withUserImportLock(userId, async () => {
         const library = await storage.getUserGames(userId, true);
         const known = buildKnownLibrary(library);
+        const findMatch = buildLibraryMatcher(library);
+        const linkSteamAppId = createSteamAppIdLinker(library, userId);
         const counts = { added: 0, existing: 0, notFound: 0 };
         const results: LibraryImportResult[] = [];
         for (const entry of incoming) {
@@ -822,6 +827,13 @@ integrationRouter.post(
           if (outcome.result === "added") counts.added += 1;
           else if (outcome.result === "existing") counts.existing += 1;
           else counts.notFound += 1;
+          if (entry.steamAppId && outcome.result !== "not_found") {
+            const game = outcome.gameId
+              ? (library.find((g) => g.id === outcome.gameId) ??
+                (await storage.getGame(outcome.gameId)))
+              : findMatch(entry);
+            await linkSteamAppId(game, entry.steamAppId);
+          }
           results.push({ externalId: entry.externalId, title: entry.title, ...outcome });
         }
         return { counts, results };

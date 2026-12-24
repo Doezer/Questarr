@@ -34,10 +34,14 @@ With **Fetch files to this server** on, TorBox can also fetch file-hoster links.
 
 With several debrid downloaders enabled, each link goes to the first one (by downloader priority) that supports its host, and the dialog shows which provider will take each link. A link no provider supports goes to the first one, which reports its own error. A link that fails during the download is not retried with another provider. Folder links and DLC, CCF and RSDF containers need Real-Debrid.
 
+## Usenet (NZB)
+
+A TorBox downloader also takes NZBs, so a usenet release picked from search or a game's download dialog can go to TorBox as well as to SABnzbd or NZBGet. Questarr downloads the NZB itself and uploads it, so TorBox never sees your indexer URL or API key. The release's archive password is passed along. Usenet downloads are tracked as `nzb<id>` and then follow the same flow as torrents: TorBox fetches them, the files are copied to the staging path (or exposed as a link in link-only mode), and the normal import takes over. This needs a TorBox plan with usenet access; if your plan has none, torrents keep working and usenet adds fail with TorBox's own message.
+
 ## Good to know
 
 - Magnet links and `.torrent` URLs both work. If TorBox would only queue a torrent (active download limit), Questarr reports the add as failed instead of waiting.
 - Only torrents Questarr added are tracked. Other torrents in your TorBox account are left alone.
-- Pause and resume are not available, and neither are Usenet downloads through TorBox.
+- Pause and resume are not available.
 - With a local copy, a failed copy is retried with a growing delay and shows an error after five attempts.
 - With a local copy and "auto delete" on, a successful import removes the torrent from TorBox and deletes the staged copy (Copy and Move transfer modes only, not Hardlink). Otherwise the staged folder stays until you choose **Remove & Delete Files** on the download.

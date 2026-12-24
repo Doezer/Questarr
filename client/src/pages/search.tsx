@@ -16,7 +16,7 @@ import {
   UnsupportedReleasesNotice,
   UNSUPPORTED_RELEASE_TITLE,
 } from "@/components/SearchResultNotices";
-import { isTorrentDownloaderType, isUsenetDownloaderType } from "@shared/downloader-types";
+import { isTorrentDownloaderType, isUsenetCapableDownloaderType } from "@shared/downloader-types";
 import { cleanReleaseName } from "@shared/title-utils";
 import {
   Search,
@@ -362,7 +362,7 @@ export default function SearchPage() {
   const handleDownload = (download: DownloadItem) => {
     const isUsenet = isUsenetItem(download);
     const compatibleDownloaders = downloaders.filter((d) =>
-      isUsenet ? isUsenetDownloaderType(d.type) : isTorrentDownloaderType(d.type)
+      isUsenet ? isUsenetCapableDownloaderType(d.type) : isTorrentDownloaderType(d.type)
     );
 
     if (compatibleDownloaders.length === 0) {
@@ -394,7 +394,7 @@ export default function SearchPage() {
   const filteredDownloaders = selectedDownload
     ? downloaders.filter((d) =>
         isUsenetItem(selectedDownload)
-          ? isUsenetDownloaderType(d.type)
+          ? isUsenetCapableDownloaderType(d.type)
           : isTorrentDownloaderType(d.type)
       )
     : downloaders;

@@ -213,6 +213,14 @@ export default function SearchPage() {
     [titleContains]
   );
 
+  const noResultsMessage = useMemo(() => {
+    if (titleFilterActive) return "No releases match the selected filters. Try adjusting them.";
+    if (dateFrom || dateTo) {
+      return "No releases match the selected date range. Try adjusting the filter.";
+    }
+    return "Try adjusting your search terms or check if your indexers are properly configured.";
+  }, [titleFilterActive, dateFrom, dateTo]);
+
   const allItems = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
 
   const filteredAndSortedItems = useMemo(() => {
@@ -768,11 +776,7 @@ export default function SearchPage() {
             ) : (
               <div className="p-8 text-center text-muted-foreground" data-testid="card-no-results">
                 <p className="font-medium text-foreground">No Results Found</p>
-                <p className="text-sm mt-1">
-                  {dateFrom || dateTo || titleFilterActive
-                    ? "No releases match the selected filters. Try adjusting them."
-                    : "Try adjusting your search terms or check if your indexers are properly configured."}
-                </p>
+                <p className="text-sm mt-1">{noResultsMessage}</p>
               </div>
             )}
             {/* Infinite scroll sentinel — always rendered so observer reattaches after filter changes */}

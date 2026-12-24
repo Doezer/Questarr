@@ -116,9 +116,14 @@ export default function DiscoverQuiz({
   onToggleHidden,
 }: DiscoverQuizProps) {
   // Coming back from a game page with Back restores the answers and the shown results.
-  const [restored] = useState(() =>
-    restoredListState<{ answers: QuizAnswers; submitted: Submission | null }>("discover-quiz")
-  );
+  const [restored] = useState(() => {
+    const saved = restoredListState<{ answers: QuizAnswers; submitted: Submission | null }>(
+      "discover-quiz"
+    );
+    // Entries saved by an older shape are ignored rather than crashing quizUrl.
+    const valid = !!saved?.answers && (saved.submitted == null || !!saved.submitted.answers);
+    return valid ? saved : undefined;
+  });
   const [answers, setAnswers] = useState<QuizAnswers>(restored?.answers ?? INITIAL_ANSWERS);
   // The answers the shown results were computed from; null until the quiz is submitted. The
   // counter makes a repeated submit of the same answers fetch again, e.g. after a failure.

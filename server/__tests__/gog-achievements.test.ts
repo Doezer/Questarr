@@ -38,8 +38,13 @@ const json = (body: unknown, status = 200) => ({
   json: async () => body,
 });
 
-type Item = { date_unlocked: string | null };
-const item = (unlockedAt: string | null): Item => ({ date_unlocked: unlockedAt });
+type Item = { name: string; rarity: number; date_unlocked: string | null };
+/** GOG writes unlock dates like 2015-05-27T20:31:42+0000. */
+const item = (unlockedAt: string | null, rarity = 30, name = "Achievement"): Item => ({
+  name,
+  rarity,
+  date_unlocked: unlockedAt,
+});
 
 interface GogWorld {
   /** Achievements by product id; a missing id answers 404 (no achievements). */
@@ -119,13 +124,15 @@ describe("GOG sign-in address", () => {
 });
 
 describe("GOG matching", () => {
-  it("matches the title on a PC copy only", async () => {
-    const { matchGogGame } = await import("../gog.js");
-    const products = [{ id: "1", title: "The Witcher 3: Wild Hunt", unlocked: 0 }];
+  it("matches every owned copy of the title on a PC copy only", async () => {
+    const { matchGogGames } = await import("../gog.js");
+    const original = { id: "1", title: "The Witcher 3: Wild Hunt" };
+    const remaster = { id: "2", title: "The Witcher 3: Wild Hunt" };
+    const other = { id: "3", title: "Gwent" };
     const pc = { title: "The Witcher 3: Wild Hunt", platforms: ["PC (Microsoft Windows)"] };
-    expect(matchGogGame(pc, products)).toBe(products[0]);
-    expect(matchGogGame({ ...pc, platforms: ["PlayStation 5"] }, products)).toBeNull();
-    expect(matchGogGame({ ...pc, title: "Other" }, products)).toBeNull();
+    expect(matchGogGames(pc, [original, remaster, other])).toEqual([original, remaster]);
+    expect(matchGogGames({ ...pc, platforms: ["PlayStation 5"] }, [original])).toEqual([]);
+    expect(matchGogGames({ ...pc, title: "Other" }, [original])).toEqual([]);
   });
 });
 
@@ -189,7 +196,12 @@ describe.each(activeTestDialects())("GOG achievements sync (%s)", (dialect) => {
       { id: 333, title: "Not in the library" },
     ];
     world.achievements = {
-      "111": [item("2026-12-01T10:00:00Z"), item(null), item(null), item("2026-12-05T09:00:00Z")],
+      "111": [
+        item("2026-12-01T10:00:00+0000", 30, "Common one"),
+        item(null, 1),
+        item(null),
+        item("2026-12-05T09:00:00+0000", 4.5, "Rare one"),
+      ],
     };
     await gog.gogAccount.clearAccount(userId);
   });
@@ -202,7 +214,15 @@ describe.each(activeTestDialects())("GOG achievements sync (%s)", (dialect) => {
     });
     const rows = await ctx.storage.getUserAchievementProgress(userId);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ gameId, provider: "gog", unlocked: 2, total: 4 });
+    expect(rows[0]).toMatchObject({
+      gameId,
+      provider: "gog",
+      unlocked: 2,
+      total: 4,
+      rarestName: "Rare one",
+      rarestPercent: 4.5,
+    });
+    expect(rows[0]!.lastUnlockedAt).toEqual(new Date("2026-12-05T09:00:00Z"));
     expect(rows.some((r) => r.gameId === noAchievementsId)).toBe(false);
     expect(await ctx.storage.getNotifications(userId)).toHaveLength(0);
 
@@ -217,6 +237,21 @@ describe.each(activeTestDialects())("GOG achievements sync (%s)", (dialect) => {
       newUnlocks: 1,
     });
     expect(fixtures.notify).toHaveBeenCalledWith("achievementsUpdated", { source: "gog" }, userId);
+  });
+
+  it("keeps the edition with the most progress when the title is owned twice", async () => {
+    world.products.push({ id: 444, title: "Gwent" });
+    world.achievements["444"] = [
+      item("2026-12-01T10:00:00+0000"),
+      item(null),
+      item(null),
+      item(null),
+    ];
+    await connect();
+    await gog.gogAccount.sync(userId, { now: T0 });
+    const rows = await ctx.storage.getUserAchievementProgress(userId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ gameId, unlocked: 2, total: 4 });
   });
 
   it("keeps the new refresh token GOG hands out, so the next run can sign in", async () => {

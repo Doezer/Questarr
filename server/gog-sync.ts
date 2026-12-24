@@ -6,10 +6,11 @@ import {
   fetchGogProfile,
   fetchOwnedProducts,
   GogAuthError,
-  matchGogGame,
+  matchGogGames,
   readGogProgress,
   refreshTokens,
 } from "./gog.js";
+import type { GogAchievementSummary } from "./gog.js";
 import type { ProgressSummary } from "./achievement-sync.js";
 import type { Game } from "../shared/schema.js";
 
@@ -32,6 +33,12 @@ export const gogCredentialsSchema = z
   })
   .strict()
   .refine((value) => value.login === undefined || extractLoginCode(value.login) !== null);
+
+/** The edition with the most progress wins; then the larger one. */
+function isFuller(a: GogAchievementSummary, b: GogAchievementSummary | null): boolean {
+  if (!b) return true;
+  return a.unlocked !== b.unlocked ? a.unlocked > b.unlocked : a.total > b.total;
+}
 
 const account = createAccountAchievements({
   id: GOG_PROVIDER_ID,
@@ -62,35 +69,41 @@ const account = createAccountAchievements({
     const userId = accountId ?? tokens.userId;
     const products = await fetchOwnedProducts(tokens.accessToken);
 
-    const matches: { gameId: string; product: (typeof products)[number] }[] = [];
+    const candidates = new Map<string, string[]>();
     const dropped: string[] = [];
     for (const game of tracked) {
-      const product = matchGogGame(game, products);
-      if (product) matches.push({ gameId: game.id, product });
+      const found = matchGogGames(game, products).map((p) => p.id);
+      if (found.length > 0) candidates.set(game.id, found);
       else dropped.push(game.id);
     }
 
-    const { progress } = await readGogProgress(tokens.accessToken, userId, matches);
-    const byId = new Map(tracked.map((g) => [g.id, g]));
+    const productIds = [...new Set([...candidates.values()].flat())];
+    const progress = await readGogProgress(tokens.accessToken, userId, productIds);
     const entries: { game: Game; summary: ProgressSummary }[] = [];
-    for (const { gameId } of matches) {
-      // Not in the map: the read failed or was left for a later run, so the stored row stays.
-      if (!progress.has(gameId)) continue;
-      const found = progress.get(gameId);
-      const game = byId.get(gameId);
-      if (!game) continue;
-      if (!found) {
-        dropped.push(gameId);
+    for (const game of tracked) {
+      const ids = candidates.get(game.id);
+      if (!ids) continue;
+      // A product that could not be read or was left for a later run is not in the map: when
+      // none of the game's products was read, the stored row stays.
+      const read = ids.filter((id) => progress.has(id));
+      if (read.length === 0) continue;
+      let best: GogAchievementSummary | null = null;
+      for (const id of read) {
+        const found = progress.get(id);
+        if (found && isFuller(found, best)) best = found;
+      }
+      if (!best) {
+        dropped.push(game.id);
         continue;
       }
       entries.push({
         game,
         summary: {
-          unlocked: found.unlocked,
-          total: found.total,
-          rarestName: null,
-          rarestPercent: null,
-          lastUnlockedAt: found.lastUnlockedAt,
+          unlocked: best.unlocked,
+          total: best.total,
+          rarestName: best.rarestName,
+          rarestPercent: best.rarestPercent,
+          lastUnlockedAt: best.lastUnlockedAt,
         },
       });
     }

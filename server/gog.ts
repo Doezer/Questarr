@@ -1,5 +1,5 @@
 import { safeFetch } from "./ssrf.js";
-import { matchByTitleAndPlatform, squash } from "./achievement-matching.js";
+import { libraryPlatforms, squash, titleKeys } from "./achievement-matching.js";
 
 /**
  * GOG achievements, read with the user's own GOG sign-in. GOG has no public achievements API:
@@ -56,14 +56,15 @@ export interface GogProfile {
 export interface GogProduct {
   id: string;
   title: string;
-  /** Not known before the achievements are read; lets the shared matcher rank candidates. */
-  unlocked: number;
 }
 
 export interface GogAchievementSummary {
   unlocked: number;
   total: number;
   lastUnlockedAt: Date | null;
+  /** The unlocked achievement the fewest players have, when GOG sends rarities. */
+  rarestName: string | null;
+  rarestPercent: number | null;
 }
 
 async function request(url: string, init: RequestInit = {}): Promise<Response> {
@@ -187,7 +188,7 @@ export async function fetchOwnedProducts(accessToken: string): Promise<GogProduc
     }
     for (const p of body.products) {
       if ((typeof p.id === "number" || typeof p.id === "string") && typeof p.title === "string") {
-        products.push({ id: String(p.id), title: p.title, unlocked: 0 });
+        products.push({ id: String(p.id), title: p.title });
       }
     }
   }
@@ -195,12 +196,13 @@ export async function fetchOwnedProducts(accessToken: string): Promise<GogProduc
 }
 
 interface AchievementsBody {
-  items?: { date_unlocked?: unknown }[];
+  items?: { date_unlocked?: unknown; name?: unknown; rarity?: unknown }[];
 }
 
 /**
  * The progress of one game, or null when the game has no achievements. An unlock date GOG sends
- * as null means locked; a date that does not parse is reported as unreadable.
+ * as null means locked (unlocked ones look like "2015-05-27T20:31:42+0000"); a date that does not
+ * parse is reported as unreadable. `rarity` is the percent of players who unlocked it.
  */
 export async function fetchGogAchievements(
   accessToken: string,
@@ -218,6 +220,8 @@ export async function fetchGogAchievements(
   if (body.items.length === 0) return null;
   let unlocked = 0;
   let last: Date | null = null;
+  let rarestName: string | null = null;
+  let rarestPercent: number | null = null;
   for (const item of body.items) {
     const value = item.date_unlocked;
     if (value === null || value === undefined || value === "") continue;
@@ -227,47 +231,66 @@ export async function fetchGogAchievements(
     }
     unlocked++;
     if (!last || date > last) last = date;
+    const rarity = item.rarity;
+    if (
+      typeof rarity === "number" &&
+      Number.isFinite(rarity) &&
+      typeof item.name === "string" &&
+      item.name &&
+      (rarestPercent === null || rarity < rarestPercent)
+    ) {
+      rarestPercent = Math.round(rarity * 10) / 10;
+      rarestName = item.name;
+    }
   }
-  return { unlocked, total: body.items.length, lastUnlockedAt: last };
+  return {
+    unlocked,
+    total: body.items.length,
+    lastUnlockedAt: last,
+    rarestName,
+    rarestPercent,
+  };
 }
 
 /** GOG sells PC games: a library copy on a PC platform is the copy the account owns. */
 const PC_PLATFORMS = new Set(["pcmicrosoftwindows", "windows", "pc", "linux", "mac", "macos"]);
 
-export function gogPlatformMatches(_product: GogProduct, platforms: string[]): boolean {
+export function gogPlatformMatches(platforms: string[]): boolean {
   return platforms.some((p) => PC_PLATFORMS.has(squash(p)));
 }
 
-/** The owned GOG game that is the same title as the library game, or null. */
-export function matchGogGame(
+/**
+ * Every owned GOG game with the same title as the library game, when its copy is on a PC platform.
+ * An account can own one title twice (a remaster and the original under one name), so the caller
+ * reads them all and keeps the one with the most progress.
+ */
+export function matchGogGames(
   game: { title: string; platforms: string[] | null; targetPlatformName?: string | null },
   products: GogProduct[]
-): GogProduct | null {
-  return matchByTitleAndPlatform(game, products, gogPlatformMatches);
+): GogProduct[] {
+  if (!gogPlatformMatches(libraryPlatforms(game))) return [];
+  const wanted = new Set(titleKeys(game.title));
+  return products.filter((p) => titleKeys(p.title).some((key) => wanted.has(key)));
 }
 
 /**
- * Read the progress of the matched games: one request per game, at most MAX_ACHIEVEMENT_REQUESTS
- * per run. A game GOG cannot read counts as failed and never stops the others.
+ * Read the progress of every product in `productIds`: one request each, at most
+ * MAX_ACHIEVEMENT_REQUESTS per run. A product GOG cannot read is left out and never stops the
+ * others; a refused token stops the run.
  */
 export async function readGogProgress(
   accessToken: string,
   userId: string,
-  matches: { gameId: string; product: GogProduct }[]
-): Promise<{
-  progress: Map<string, GogAchievementSummary | null>;
-  failed: number;
-}> {
+  productIds: string[]
+): Promise<Map<string, GogAchievementSummary | null>> {
   const progress = new Map<string, GogAchievementSummary | null>();
-  let failed = 0;
-  for (const { gameId, product } of matches.slice(0, MAX_ACHIEVEMENT_REQUESTS)) {
+  for (const id of productIds.slice(0, MAX_ACHIEVEMENT_REQUESTS)) {
     try {
-      progress.set(gameId, await fetchGogAchievements(accessToken, userId, product.id));
+      progress.set(id, await fetchGogAchievements(accessToken, userId, id));
     } catch (error) {
       // The token expired or was revoked: every other game would fail the same way.
       if (error instanceof GogAuthError) throw error;
-      failed++;
     }
   }
-  return { progress, failed };
+  return progress;
 }

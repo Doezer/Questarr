@@ -58,6 +58,7 @@ export const {
   tags,
   gameTags,
   hardwareProfiles,
+  plannedSessions,
   userSettings,
   users,
   webhookDeliveries,

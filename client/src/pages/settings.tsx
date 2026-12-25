@@ -2100,7 +2100,15 @@ export default function SettingsPage() {
               open={rows.isOpen("scoring-review")}
               onOpenChange={rows.setOpen("scoring-review")}
             >
-              <ClassificationReviewSettings />
+              <ClassificationReviewSettings
+                emptyState={
+                  <p className="px-4 py-3 text-sm text-muted-foreground">
+                    Nothing to review yet. Turn on &quot;Collect uncertain releases&quot; in Release
+                    classification above and releases the classifier is unsure about will show up
+                    here.
+                  </p>
+                }
+              />
             </SettingsRow>
           </SettingsRowGroup>
         </SettingsPanel>
@@ -2112,6 +2120,11 @@ export default function SettingsPage() {
               icon={Bell}
               title="Apprise push notifications"
               summary="Send alerts to phones and chat apps"
+              status={
+                appriseSettings?.configured
+                  ? { label: "Connected", tone: "ok" }
+                  : { label: "Not configured" }
+              }
               open={rows.isOpen("notify-apprise")}
               onOpenChange={rows.setOpen("notify-apprise")}
             >
@@ -2124,16 +2137,6 @@ export default function SettingsPage() {
                         Apprise Push Notifications
                       </CardTitle>
                     </div>
-                    {appriseSettings?.configured ? (
-                      <Badge
-                        variant="default"
-                        className="bg-emerald-500/20 text-emerald-800 in-[.dark]:text-emerald-400 border-emerald-500/30"
-                      >
-                        Connected
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline">Not configured</Badge>
-                    )}
                   </div>
                   <CardDescription>
                     Forward notifications through a self-hosted{" "}

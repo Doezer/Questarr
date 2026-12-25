@@ -140,6 +140,15 @@ describe("GameManuals", () => {
     expect(opener).toHaveFocus();
   });
 
+  it("lists the generated booklet first and opens it", async () => {
+    renderManuals();
+    const row = (await screen.findByText("Game booklet")).closest("button") as HTMLElement;
+    expect(screen.getByText("Generated")).toBeInTheDocument();
+    fireEvent.click(row);
+    // The booklet endpoint is not stubbed here, so the viewer opens on its error state.
+    expect(await screen.findByText("Could not build the booklet.")).toBeInTheDocument();
+  });
+
   it("shows an empty state", async () => {
     manuals = [];
     renderManuals();

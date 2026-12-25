@@ -1,0 +1,276 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { BookViewer, type BookPageBox } from "@/components/BookViewer";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { apiRequest } from "@/lib/queryClient";
+import { MAX_GAME_NOTE_LENGTH } from "@shared/schema";
+
+export interface BookletData {
+  title: string;
+  coverUrl: string | null;
+  storyline: string | null;
+  summary: string | null;
+  screenshots: string[];
+  notes: string;
+}
+
+type BookletPage =
+  | { kind: "cover" }
+  | { kind: "contents" }
+  | { kind: "story" }
+  | { kind: "screenshots"; urls: string[]; first: number }
+  | { kind: "notes" };
+
+const SCREENSHOTS_PER_PAGE = 2;
+
+/** The pages of a booklet, in reading order. A section without data gets no page. */
+export function buildBookletPages(data: BookletData): BookletPage[] {
+  const pages: BookletPage[] = [{ kind: "cover" }];
+  if (data.storyline || data.summary) pages.push({ kind: "story" });
+  for (let i = 0; i < data.screenshots.length; i += SCREENSHOTS_PER_PAGE) {
+    pages.push({
+      kind: "screenshots",
+      urls: data.screenshots.slice(i, i + SCREENSHOTS_PER_PAGE),
+      first: i + 1,
+    });
+  }
+  pages.push({ kind: "notes" });
+  // A table of contents only helps once there is something to look up.
+  if (pages.length >= 4) pages.splice(1, 0, { kind: "contents" });
+  return pages;
+}
+
+const SECTION_NAMES: Record<BookletPage["kind"], string> = {
+  cover: "Cover",
+  contents: "Contents",
+  story: "The story",
+  screenshots: "Screenshots",
+  notes: "Player notes",
+};
+
+/** The paper every page is printed on: 3:4, as wide as allowed but never taller than the stage. */
+function PageSheet({
+  box,
+  label,
+  children,
+}: Readonly<{ box: BookPageBox; label: string; children: ReactNode }>) {
+  const width = Math.floor(
+    box.maxHeight ? Math.min(box.width, (box.maxHeight * 3) / 4) : box.width
+  );
+  return (
+    <section
+      aria-label={label}
+      className="flex flex-col overflow-auto rounded-sm border border-border bg-card p-4 shadow-lg"
+      style={{ width, height: Math.floor((width * 4) / 3) }}
+    >
+      {children}
+    </section>
+  );
+}
+
+const SAVE_DELAY_MS = 1500;
+
+/** The player's own notes. Saves a moment after typing stops, and when the page is left. */
+function NotesPage({ gameId, initial }: Readonly<{ gameId: string; initial: string }>) {
+  const [value, setValue] = useState(initial);
+  const [status, setStatus] = useState<"saved" | "saving" | "error">("saved");
+  const latest = useRef(initial);
+  const savedValue = useRef(initial);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const save = useCallback(async () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const body = latest.current;
+    if (body === savedValue.current) return;
+    setStatus("saving");
+    try {
+      await apiRequest("PUT", `/api/games/${gameId}/booklet/notes`, { body });
+      savedValue.current = body;
+      setStatus(latest.current === body ? "saved" : "saving");
+    } catch {
+      setStatus("error");
+    }
+  }, [gameId]);
+
+  // Leaving the page (turning it, or closing the book) saves what was typed.
+  useEffect(() => () => void save(), [save]);
+
+  const onChange = (next: string) => {
+    latest.current = next;
+    setValue(next);
+    setStatus("saving");
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => void save(), SAVE_DELAY_MS);
+  };
+
+  const nearLimit = value.length >= MAX_GAME_NOTE_LENGTH * 0.9;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <Label htmlFor={`booklet-notes-${gameId}`} className="font-serif text-lg">
+        Player notes
+      </Label>
+      <Textarea
+        id={`booklet-notes-${gameId}`}
+        value={value}
+        maxLength={MAX_GAME_NOTE_LENGTH}
+        spellCheck
+        placeholder="Codes, tips, where you left off…"
+        className="min-h-0 flex-1 resize-none"
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={() => void save()}
+      />
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span>Only you can see these notes.</span>
+        <output aria-live="polite" className="flex items-center gap-2">
+          {nearLimit &&
+            `${value.length.toLocaleString()} / ${MAX_GAME_NOTE_LENGTH.toLocaleString()}`}
+          {status === "saved" && "Saved"}
+          {status === "saving" && "Saving…"}
+          {status === "error" && (
+            <>
+              Not saved.
+              <Button variant="link" size="sm" className="h-auto p-0" onClick={() => void save()}>
+                Retry
+              </Button>
+            </>
+          )}
+        </output>
+      </div>
+    </div>
+  );
+}
+
+function StoryPage({ data }: Readonly<{ data: BookletData }>) {
+  return (
+    <div className="space-y-3 text-sm leading-relaxed">
+      <h3 className="font-serif text-lg">The story</h3>
+      {data.storyline && <p className="whitespace-pre-line">{data.storyline}</p>}
+      {data.summary && (
+        <>
+          {data.storyline && <h4 className="font-serif text-base">About</h4>}
+          <p className="whitespace-pre-line">{data.summary}</p>
+        </>
+      )}
+      <p className="text-xs text-muted-foreground">Data from IGDB</p>
+    </div>
+  );
+}
+
+function PageBody({
+  page,
+  pages,
+  data,
+  gameId,
+}: Readonly<{
+  page: BookletPage;
+  pages: BookletPage[];
+  data: BookletData;
+  gameId: string;
+}>) {
+  switch (page.kind) {
+    case "cover":
+      return (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+          {data.coverUrl && (
+            <img
+              src={data.coverUrl}
+              alt={`${data.title} cover`}
+              className="max-h-[60%] rounded-sm shadow-md"
+            />
+          )}
+          <h3 className="font-serif text-xl">{data.title}</h3>
+          <p className="text-xs text-muted-foreground">Generated by Questarr</p>
+        </div>
+      );
+    case "contents":
+      return (
+        <div className="space-y-2">
+          <h3 className="font-serif text-lg">Contents</h3>
+          <ol className="space-y-1 text-sm">
+            {pages.map((p, i) =>
+              p.kind === "cover" || p.kind === "contents" ? null : (
+                <li key={`${p.kind}-${i + 1}`} className="flex justify-between gap-2">
+                  <span>{SECTION_NAMES[p.kind]}</span>
+                  <span className="text-muted-foreground">{i + 1}</span>
+                </li>
+              )
+            )}
+          </ol>
+        </div>
+      );
+    case "story":
+      return <StoryPage data={data} />;
+    case "screenshots":
+      return (
+        <div className="flex flex-1 flex-col gap-3">
+          <h3 className="font-serif text-lg">Screenshots</h3>
+          {page.urls.map((url, i) => (
+            <img
+              key={url}
+              src={url}
+              alt={`${data.title} screenshot ${page.first + i}`}
+              loading="lazy"
+              className="aspect-video w-full rounded-sm object-cover"
+            />
+          ))}
+        </div>
+      );
+    case "notes":
+      return <NotesPage gameId={gameId} initial={data.notes} />;
+  }
+}
+
+interface BookletViewerProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly gameId: string;
+  readonly title: string;
+  readonly onCloseAutoFocus?: (event: Event) => void;
+}
+
+/** A booklet built from what Questarr knows about the game, plus the player's own notes. */
+export default function BookletViewer({
+  open,
+  onOpenChange,
+  gameId,
+  title,
+  onCloseAutoFocus,
+}: BookletViewerProps) {
+  const query = useQuery<BookletData>({
+    queryKey: [`/api/games/${gameId}/booklet`],
+    enabled: open,
+    // Notes are edited inside the book; a refetch must not overwrite what is being typed.
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  const data = query.data;
+  const pages = useMemo(() => (data ? buildBookletPages(data) : []), [data]);
+
+  return (
+    <BookViewer
+      open={open}
+      onOpenChange={onOpenChange}
+      title={`${title} booklet`}
+      pageCount={pages.length}
+      loading={query.isPending}
+      error={query.isError}
+      loadingText="Building your booklet…"
+      errorText="Could not build the booklet."
+      resetKey={gameId}
+      onCloseAutoFocus={onCloseAutoFocus}
+      renderPage={(n, box) => {
+        const page = pages[n - 1];
+        if (!data || !page) return null;
+        return (
+          <PageSheet box={box} label={`Page ${n}, ${SECTION_NAMES[page.kind]}`}>
+            <PageBody page={page} pages={pages} data={data} gameId={gameId} />
+          </PageSheet>
+        );
+      }}
+    />
+  );
+}

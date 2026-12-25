@@ -6,6 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 
 const ManualViewer = lazy(() => import("./ManualViewer"));
+const BookletViewer = lazy(() => import("./BookletViewer"));
 const ManualSearchDialog = lazy(() => import("./ManualSearchDialog"));
 
 interface GameManualItem {
@@ -22,7 +23,10 @@ export function formatManualSize(bytes: number): string {
 }
 
 /** PDF manuals for a game: upload, list, delete and read them in a booklet viewer. */
-export default function GameManuals({ gameId }: Readonly<{ gameId: string }>) {
+export default function GameManuals({
+  gameId,
+  gameTitle = "Game",
+}: Readonly<{ gameId: string; gameTitle?: string }>) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const queryKey = [`/api/games/${gameId}/manuals`];
@@ -31,6 +35,7 @@ export default function GameManuals({ gameId }: Readonly<{ gameId: string }>) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [openManual, setOpenManual] = useState<GameManualItem | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [bookletOpen, setBookletOpen] = useState(false);
   // The dialogs are mounted on demand, so Radix has no trigger to return focus to.
   const openerRef = useRef<HTMLElement | null>(null);
   const returnFocus = (event: Event) => {
@@ -167,7 +172,32 @@ export default function GameManuals({ gameId }: Readonly<{ gameId: string }>) {
       <p className="mb-3 text-xs text-muted-foreground">
         PDF · up to 40 MB per file · stored on your server.
       </p>
+      <button
+        type="button"
+        className="mb-2 flex min-h-11 w-full items-center gap-2 rounded-md border border-border p-2 text-left"
+        onClick={(event) => {
+          openerRef.current = event.currentTarget;
+          setBookletOpen(true);
+        }}
+      >
+        <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">Game booklet</span>
+        <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+          Generated
+        </span>
+      </button>
       {renderList()}
+      {bookletOpen && (
+        <Suspense fallback={null}>
+          <BookletViewer
+            open
+            onOpenChange={(open) => !open && setBookletOpen(false)}
+            gameId={gameId}
+            title={gameTitle}
+            onCloseAutoFocus={returnFocus}
+          />
+        </Suspense>
+      )}
       {searchOpen && (
         <Suspense fallback={null}>
           <ManualSearchDialog

@@ -640,6 +640,26 @@ export const gameAchievementProgress = sqliteTable(
   ]
 );
 
+// Audio files found in a game's folder, with their embedded tags, so a file is only read again when
+// its size or modification time changes.
+export const gameSoundtrackTracks = sqliteTable(
+  "game_soundtrack_tracks",
+  {
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id, { onDelete: "cascade" }),
+    path: text("path").notNull(), // relative to the game folder
+    size: integer("size").notNull(),
+    modifiedAt: integer("modified_at", { mode: "timestamp_ms" }).notNull(),
+    title: text("title"),
+    artist: text("artist"),
+    album: text("album"),
+    discNo: integer("disc_no"),
+    trackNo: integer("track_no"),
+  },
+  (t) => [uniqueIndex("game_soundtrack_tracks_game_path_idx").on(t.gameId, t.path)]
+);
+
 // Direct-download (DDL) jobs: a list of file-hoster links a debrid downloader fetches into local
 // staging. Progress lives on disk and in memory; this row only keeps what a restart needs to
 // resume (the links and the archive password).
@@ -1387,17 +1407,42 @@ export const updateGameScreenshotSchema = z.object({
 export const updateGameManualSchema = z.object({
   title: z.string().trim().min(1).max(200),
 });
+/**
+ * What makes an indexer's protocol, URL and key inconsistent, if anything: a Hydra catalog is a
+ * public file that must be served over HTTPS, every other protocol needs an API key. Used by
+ * the create schema and by the update route on the merged record.
+ */
+export function indexerProtocolProblem(indexer: {
+  protocol?: string | null | undefined;
+  url?: string | null | undefined;
+  apiKey?: string | null | undefined;
+}): { path: ["url"] | ["apiKey"]; message: string } | null {
+  if (indexer.protocol === "hydra") {
+    return /^https:\/\//i.test((indexer.url ?? "").trim())
+      ? null
+      : { path: ["url"], message: "A Hydra catalog must be served over HTTPS" };
+  }
+  return (indexer.apiKey ?? "").trim()
+    ? null
+    : { path: ["apiKey"], message: "API key is required" };
+}
 
 export const insertIndexerSchema = createInsertSchema(indexers, {
   name: (schema) => schema.trim().min(1, "Name is required"),
   url: (schema) => schema.trim().min(1, "URL is required"),
-  apiKey: (schema) => schema.trim().min(1, "API key is required"),
+  // A Hydra catalog is a public file: only the other protocols need a key (checked below)
+  apiKey: (schema) => schema.trim().default(""),
   timeoutSeconds: (schema) => schema.int().min(1).max(300),
-}).omit({
-  id: true,
-  createdAt: true,
-  updatedAt: true,
-});
+})
+  .omit({
+    id: true,
+    createdAt: true,
+    updatedAt: true,
+  })
+  .superRefine((indexer, ctx) => {
+    const problem = indexerProtocolProblem(indexer);
+    if (problem) ctx.addIssue({ code: "custom", ...problem });
+  });
 
 // Trim helper for nullable/optional string fields in Zod schemas.
 const trimIfString = <T>(v: T): T => (typeof v === "string" ? (v.trim() as T) : v);

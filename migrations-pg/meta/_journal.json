@@ -334,8 +334,15 @@
     {
       "idx": 47,
       "version": "7",
-      "when": 1798172913601,
-      "tag": "0047_many_crystal",
+      "when": 1798173062645,
+      "tag": "0047_giant_tag",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798179768197,
+      "tag": "0048_naive_firelord",
       "breakpoints": true
     }
   ]

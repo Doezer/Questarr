@@ -1896,6 +1896,12 @@ describe("API Routes - Extended Coverage", () => {
 
     describe("PATCH /api/indexers/:id", () => {
       it("should keep the existing apiKey unchanged when the masked sentinel is sent", async () => {
+        vi.mocked(storage.getIndexer).mockResolvedValue({
+          id: "idx-1",
+          protocol: "torznab",
+          url: "https://indexer.example",
+          apiKey: "fixture-existing-value",
+        } as unknown as Indexer);
         vi.mocked(storage.updateIndexer).mockResolvedValue({
           id: "idx-1",
           name: "Renamed",
@@ -1915,6 +1921,12 @@ describe("API Routes - Extended Coverage", () => {
       });
 
       it("should update the apiKey when a real value is sent", async () => {
+        vi.mocked(storage.getIndexer).mockResolvedValue({
+          id: "idx-1",
+          protocol: "torznab",
+          url: "https://indexer.example",
+          apiKey: "fixture-existing-value",
+        } as unknown as Indexer);
         vi.mocked(storage.updateIndexer).mockResolvedValue({
           id: "idx-1",
           apiKey: "fixture-updated-value",
@@ -1929,6 +1941,44 @@ describe("API Routes - Extended Coverage", () => {
           "idx-1",
           expect.objectContaining({ apiKey: "fixture-updated-value" })
         );
+      });
+    });
+
+    describe("PATCH /api/indexers/:id protocol rules", () => {
+      it("refuses to turn an HTTP indexer into a Hydra catalog", async () => {
+        vi.mocked(storage.getIndexer).mockResolvedValue({
+          id: "idx-1",
+          protocol: "torznab",
+          url: "http://indexer.example/api",
+          apiKey: "fixture-key",
+        } as unknown as Indexer);
+        vi.mocked(storage.updateIndexer).mockClear();
+
+        const response = await request(app)
+          .patch("/api/indexers/idx-1")
+          .send({ protocol: "hydra" });
+
+        expect(response.status).toBe(400);
+        expect(response.body.error).toBe("A Hydra catalog must be served over HTTPS");
+        expect(storage.updateIndexer).not.toHaveBeenCalled();
+      });
+
+      it("refuses to turn a keyless Hydra catalog into a Torznab indexer", async () => {
+        vi.mocked(storage.getIndexer).mockResolvedValue({
+          id: "idx-1",
+          protocol: "hydra",
+          url: "https://catalog.example/a.json",
+          apiKey: "",
+        } as unknown as Indexer);
+        vi.mocked(storage.updateIndexer).mockClear();
+
+        const response = await request(app)
+          .patch("/api/indexers/idx-1")
+          .send({ protocol: "torznab" });
+
+        expect(response.status).toBe(400);
+        expect(response.body.error).toBe("API key is required");
+        expect(storage.updateIndexer).not.toHaveBeenCalled();
       });
     });
 

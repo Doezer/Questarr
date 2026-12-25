@@ -18,6 +18,7 @@ import {
   updateGameFinishBySchema,
   updateGameInstalledVersionSchema,
   updateGameTargetPlatformSchema,
+  indexerProtocolProblem,
   insertIndexerSchema,
   insertDownloaderSchema,
   insertNotificationSchema,
@@ -49,6 +50,7 @@ import {
 import { parseJsonObject } from "../shared/json-object-utils.js";
 import { torznabClient } from "./torznab.js";
 import { newznabClient, type NewznabResult } from "./newznab.js";
+import { catalogMatchesCategories, hydraClient } from "./hydra.js";
 import { rssService } from "./rss.js";
 import { DownloaderManager } from "./downloaders.js";
 import { cancelStagingJobs, setStagingBlocked } from "./downloaders/debrid-staging.js";
@@ -1116,6 +1118,15 @@ async function handleAggregatedIndexerSearch(req: Request, res: Response) {
  */
 function isUsenetProtocol(protocol: string): boolean {
   return protocol === "newznab" || protocol === "g4u";
+}
+
+/** The client that tests an indexer and lists its categories, by protocol. */
+function indexerClientFor(protocol: string): {
+  testConnection(indexer: Indexer): Promise<{ success: boolean; message: string }>;
+  getCategories(indexer: Indexer): Promise<{ id: string; name: string }[]>;
+} {
+  if (protocol === "hydra") return hydraClient;
+  return isUsenetProtocol(protocol) ? newznabClient : torznabClient;
 }
 
 function validatePaginationParams(query: { limit?: string; offset?: string }): {
@@ -4257,6 +4268,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
           delete updates.apiKey;
         }
 
+        const existing = await storage.getIndexer(id);
+        if (!existing) {
+          return res.status(404).json({ error: "Indexer not found" });
+        }
+        // A change of protocol, URL or key must leave a record the create route would accept:
+        // a Hydra catalog on an HTTP URL, or a keyed protocol left without its key
+        if ("protocol" in updates || "url" in updates || "apiKey" in updates) {
+          const problem = indexerProtocolProblem({ ...existing, ...updates });
+          if (problem) {
+            return res.status(400).json({ error: problem.message });
+          }
+        }
+
         const indexer = await storage.updateIndexer(id, updates);
         if (!indexer) {
           return res.status(404).json({ error: "Indexer not found" });
@@ -4539,8 +4563,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         timeoutSeconds,
       } = req.body;
 
-      if (!url || !apiKey) {
-        return res.status(400).json({ error: "URL and API key are required" });
+      const needsApiKey = protocol !== "hydra";
+      if (!url || (needsApiKey && !apiKey)) {
+        return res
+          .status(400)
+          .json({ error: needsApiKey ? "URL and API key are required" : "URL is required" });
       }
 
       if (!(await isSafeUrl(url))) {
@@ -4554,7 +4581,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         id: "test",
         name: name || "Test Connection",
         url,
-        apiKey,
+        apiKey: apiKey || "",
         protocol: resolvedProtocol,
         enabled: enabled ?? true,
         priority: priority ?? 1,
@@ -4572,7 +4599,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         updatedAt: new Date(),
       };
 
-      const client = isUsenetProtocol(resolvedProtocol) ? newznabClient : torznabClient;
+      const client = indexerClientFor(resolvedProtocol);
       const result = await client.testConnection(tempIndexer);
       return res.json(result);
     } catch (error) {
@@ -4593,7 +4620,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Indexer not found" });
       }
 
-      const testClient = isUsenetProtocol(indexer.protocol) ? newznabClient : torznabClient;
+      const testClient = indexerClientFor(indexer.protocol);
       const result = await testClient.testConnection(indexer);
       return res.json(result);
     } catch (error) {
@@ -4614,7 +4641,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Indexer not found" });
       }
 
-      const categoriesClient = isUsenetProtocol(indexer.protocol) ? newznabClient : torznabClient;
+      const categoriesClient = indexerClientFor(indexer.protocol);
       const categories = await categoriesClient.getCategories(indexer);
       return res.json(categories);
     } catch (error) {
@@ -4653,7 +4680,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
         // Through the guard so a 429 from this endpoint starts (and respects) the indexer's cooldown.
         const results = await guardedIndexerSearch<
-          NewznabResult[] | Awaited<ReturnType<typeof torznabClient.searchGames>>
+          | NewznabResult[]
+          | Awaited<ReturnType<typeof torznabClient.searchGames>>
+          | Awaited<ReturnType<typeof hydraClient.search>>
         >(
           indexer.id,
           JSON.stringify([
@@ -4663,10 +4692,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
             searchParams.offset,
           ]),
           {},
-          (signal) =>
-            isUsenetProtocol(indexer.protocol)
+          (signal) => {
+            if (indexer.protocol === "hydra") {
+              // a console-only filter has nothing to find in a catalog of PC games
+              return catalogMatchesCategories(searchParams.category)
+                ? hydraClient.search(indexer, searchParams, signal)
+                : Promise.resolve({ items: [], total: 0 });
+            }
+            return isUsenetProtocol(indexer.protocol)
               ? newznabClient.search(indexer, searchParams, signal)
-              : torznabClient.searchGames(indexer, searchParams, signal)
+              : torznabClient.searchGames(indexer, searchParams, signal);
+          }
         );
         return res.json(results);
       } catch (error) {

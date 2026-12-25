@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a837757d-734b-49d9-96bd-d02716cc6154",
+  "id": "cb5529c5-4e53-4d6a-b51f-0b3b5593dccb",
   "prevId": "c713ed61-07f1-4e80-9fbd-03b4662ca1ea",
   "tables": {
     "ai_auto_download_holds": {
@@ -47,10 +47,7 @@
       "indexes": {
         "ai_auto_download_holds_game_title_idx": {
           "name": "ai_auto_download_holds_game_title_idx",
-          "columns": [
-            "game_id",
-            "release_title"
-          ],
+          "columns": ["game_id", "release_title"],
           "isUnique": true
         }
       },
@@ -59,12 +56,8 @@
           "name": "ai_auto_download_holds_game_id_games_id_fk",
           "tableFrom": "ai_auto_download_holds",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -145,16 +138,12 @@
       "indexes": {
         "api_keys_key_hash_idx": {
           "name": "api_keys_key_hash_idx",
-          "columns": [
-            "key_hash"
-          ],
+          "columns": ["key_hash"],
           "isUnique": true
         },
         "api_keys_user_id_idx": {
           "name": "api_keys_user_id_idx",
-          "columns": [
-            "user_id"
-          ],
+          "columns": ["user_id"],
           "isUnique": false
         }
       },
@@ -163,12 +152,8 @@
           "name": "api_keys_user_id_users_id_fk",
           "tableFrom": "api_keys",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -212,9 +197,7 @@
       "indexes": {
         "classification_cache_stored_at_idx": {
           "name": "classification_cache_stored_at_idx",
-          "columns": [
-            "stored_at"
-          ],
+          "columns": ["stored_at"],
           "isUnique": false
         }
       },
@@ -367,9 +350,7 @@
       "indexes": {
         "classification_candidates_dedupe_idx": {
           "name": "classification_candidates_dedupe_idx",
-          "columns": [
-            "dedupe_key"
-          ],
+          "columns": ["dedupe_key"],
           "isUnique": true
         }
       },
@@ -414,10 +395,7 @@
       "indexes": {
         "collection_games_collection_game_idx": {
           "name": "collection_games_collection_game_idx",
-          "columns": [
-            "collection_id",
-            "game_id"
-          ],
+          "columns": ["collection_id", "game_id"],
           "isUnique": true
         }
       },
@@ -426,12 +404,8 @@
           "name": "collection_games_collection_id_collections_id_fk",
           "tableFrom": "collection_games",
           "tableTo": "collections",
-          "columnsFrom": [
-            "collection_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["collection_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -439,12 +413,8 @@
           "name": "collection_games_game_id_games_id_fk",
           "tableFrom": "collection_games",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -511,9 +481,7 @@
       "indexes": {
         "collections_user_idx": {
           "name": "collections_user_idx",
-          "columns": [
-            "user_id"
-          ],
+          "columns": ["user_id"],
           "isUnique": false
         }
       },
@@ -522,12 +490,8 @@
           "name": "collections_user_id_users_id_fk",
           "tableFrom": "collections",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -620,9 +584,7 @@
       "indexes": {
         "custom_formats_user_idx": {
           "name": "custom_formats_user_idx",
-          "columns": [
-            "user_id"
-          ],
+          "columns": ["user_id"],
           "isUnique": false
         }
       },
@@ -631,12 +593,8 @@
           "name": "custom_formats_user_id_users_id_fk",
           "tableFrom": "custom_formats",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -688,9 +646,7 @@
       "indexes": {
         "ddl_hoster_usage_downloader_idx": {
           "name": "ddl_hoster_usage_downloader_idx",
-          "columns": [
-            "downloader_id"
-          ],
+          "columns": ["downloader_id"],
           "isUnique": false
         }
       },
@@ -699,12 +655,8 @@
           "name": "ddl_hoster_usage_downloader_id_downloaders_id_fk",
           "tableFrom": "ddl_hoster_usage",
           "tableTo": "downloaders",
-          "columnsFrom": [
-            "downloader_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["downloader_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -770,9 +722,7 @@
       "indexes": {
         "ddl_jobs_downloader_idx": {
           "name": "ddl_jobs_downloader_idx",
-          "columns": [
-            "downloader_id"
-          ],
+          "columns": ["downloader_id"],
           "isUnique": false
         }
       },
@@ -781,12 +731,8 @@
           "name": "ddl_jobs_downloader_id_downloaders_id_fk",
           "tableFrom": "ddl_jobs",
           "tableTo": "downloaders",
-          "columnsFrom": [
-            "downloader_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["downloader_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -794,12 +740,8 @@
           "name": "ddl_jobs_game_id_games_id_fk",
           "tableFrom": "ddl_jobs",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -879,10 +821,7 @@
       "indexes": {
         "download_events_user_created_idx": {
           "name": "download_events_user_created_idx",
-          "columns": [
-            "user_id",
-            "created_at"
-          ],
+          "columns": ["user_id", "created_at"],
           "isUnique": false
         }
       },
@@ -891,12 +830,8 @@
           "name": "download_events_user_id_users_id_fk",
           "tableFrom": "download_events",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -904,12 +839,8 @@
           "name": "download_events_game_id_games_id_fk",
           "tableFrom": "download_events",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1163,9 +1094,7 @@
       "indexes": {
         "file_integrity_game_id_idx": {
           "name": "file_integrity_game_id_idx",
-          "columns": [
-            "game_id"
-          ],
+          "columns": ["game_id"],
           "isUnique": false
         }
       },
@@ -1174,12 +1103,8 @@
           "name": "file_integrity_game_file_id_game_files_id_fk",
           "tableFrom": "file_integrity",
           "tableTo": "game_files",
-          "columnsFrom": [
-            "game_file_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_file_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1187,12 +1112,8 @@
           "name": "file_integrity_game_id_games_id_fk",
           "tableFrom": "file_integrity",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1281,18 +1202,12 @@
       "indexes": {
         "game_achievement_progress_unique_idx": {
           "name": "game_achievement_progress_unique_idx",
-          "columns": [
-            "game_id",
-            "user_id",
-            "provider"
-          ],
+          "columns": ["game_id", "user_id", "provider"],
           "isUnique": true
         },
         "game_achievement_progress_user_idx": {
           "name": "game_achievement_progress_user_idx",
-          "columns": [
-            "user_id"
-          ],
+          "columns": ["user_id"],
           "isUnique": false
         }
       },
@@ -1301,12 +1216,8 @@
           "name": "game_achievement_progress_game_id_games_id_fk",
           "tableFrom": "game_achievement_progress",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1314,12 +1225,8 @@
           "name": "game_achievement_progress_user_id_users_id_fk",
           "tableFrom": "game_achievement_progress",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1422,10 +1329,7 @@
       "indexes": {
         "game_downloads_downloader_hash_idx": {
           "name": "game_downloads_downloader_hash_idx",
-          "columns": [
-            "downloader_id",
-            "download_hash"
-          ],
+          "columns": ["downloader_id", "download_hash"],
           "isUnique": true
         }
       },
@@ -1434,12 +1338,8 @@
           "name": "game_downloads_game_id_games_id_fk",
           "tableFrom": "game_downloads",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1447,12 +1347,8 @@
           "name": "game_downloads_downloader_id_downloaders_id_fk",
           "tableFrom": "game_downloads",
           "tableTo": "downloaders",
-          "columnsFrom": [
-            "downloader_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["downloader_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1540,16 +1436,12 @@
       "indexes": {
         "game_files_game_id_idx": {
           "name": "game_files_game_id_idx",
-          "columns": [
-            "game_id"
-          ],
+          "columns": ["game_id"],
           "isUnique": false
         },
         "game_files_download_id_idx": {
           "name": "game_files_download_id_idx",
-          "columns": [
-            "download_id"
-          ],
+          "columns": ["download_id"],
           "isUnique": false
         }
       },
@@ -1558,12 +1450,8 @@
           "name": "game_files_game_id_games_id_fk",
           "tableFrom": "game_files",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1571,12 +1459,8 @@
           "name": "game_files_download_id_game_downloads_id_fk",
           "tableFrom": "game_files",
           "tableTo": "game_downloads",
-          "columnsFrom": [
-            "download_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["download_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1628,10 +1512,7 @@
       "indexes": {
         "game_journal_entries_game_user_idx": {
           "name": "game_journal_entries_game_user_idx",
-          "columns": [
-            "game_id",
-            "user_id"
-          ],
+          "columns": ["game_id", "user_id"],
           "isUnique": false
         }
       },
@@ -1640,12 +1521,8 @@
           "name": "game_journal_entries_game_id_games_id_fk",
           "tableFrom": "game_journal_entries",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1653,108 +1530,8 @@
           "name": "game_journal_entries_user_id_users_id_fk",
           "tableFrom": "game_journal_entries",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "game_manuals": {
-      "name": "game_manuals",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "game_id": {
-          "name": "game_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "file_path": {
-          "name": "file_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "file_size": {
-          "name": "file_size",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false,
-          "default": "(strftime('%s', 'now') * 1000)"
-        }
-      },
-      "indexes": {
-        "game_manuals_game_user_idx": {
-          "name": "game_manuals_game_user_idx",
-          "columns": [
-            "game_id",
-            "user_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "game_manuals_game_id_games_id_fk": {
-          "name": "game_manuals_game_id_games_id_fk",
-          "tableFrom": "game_manuals",
-          "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "game_manuals_user_id_users_id_fk": {
-          "name": "game_manuals_user_id_users_id_fk",
-          "tableFrom": "game_manuals",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1813,10 +1590,7 @@
       "indexes": {
         "game_milestones_game_user_idx": {
           "name": "game_milestones_game_user_idx",
-          "columns": [
-            "game_id",
-            "user_id"
-          ],
+          "columns": ["game_id", "user_id"],
           "isUnique": false
         }
       },
@@ -1825,12 +1599,8 @@
           "name": "game_milestones_game_id_games_id_fk",
           "tableFrom": "game_milestones",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1838,12 +1608,8 @@
           "name": "game_milestones_user_id_users_id_fk",
           "tableFrom": "game_milestones",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1910,25 +1676,17 @@
       "indexes": {
         "game_play_sessions_game_user_idx": {
           "name": "game_play_sessions_game_user_idx",
-          "columns": [
-            "game_id",
-            "user_id"
-          ],
+          "columns": ["game_id", "user_id"],
           "isUnique": false
         },
         "game_play_sessions_user_started_idx": {
           "name": "game_play_sessions_user_started_idx",
-          "columns": [
-            "user_id",
-            "started_at"
-          ],
+          "columns": ["user_id", "started_at"],
           "isUnique": false
         },
         "game_play_sessions_one_running_idx": {
           "name": "game_play_sessions_one_running_idx",
-          "columns": [
-            "user_id"
-          ],
+          "columns": ["user_id"],
           "isUnique": true,
           "where": "\"game_play_sessions\".\"ended_at\" is null"
         }
@@ -1938,12 +1696,8 @@
           "name": "game_play_sessions_game_id_games_id_fk",
           "tableFrom": "game_play_sessions",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1951,12 +1705,8 @@
           "name": "game_play_sessions_user_id_users_id_fk",
           "tableFrom": "game_play_sessions",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2015,10 +1765,7 @@
       "indexes": {
         "game_screenshots_game_user_idx": {
           "name": "game_screenshots_game_user_idx",
-          "columns": [
-            "game_id",
-            "user_id"
-          ],
+          "columns": ["game_id", "user_id"],
           "isUnique": false
         }
       },
@@ -2027,12 +1774,8 @@
           "name": "game_screenshots_game_id_games_id_fk",
           "tableFrom": "game_screenshots",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -2040,12 +1783,97 @@
           "name": "game_screenshots_user_id_users_id_fk",
           "tableFrom": "game_screenshots",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "game_soundtrack_tracks": {
+      "name": "game_soundtrack_tracks",
+      "columns": {
+        "game_id": {
+          "name": "game_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "size": {
+          "name": "size",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "modified_at": {
+          "name": "modified_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "artist": {
+          "name": "artist",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "album": {
+          "name": "album",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "disc_no": {
+          "name": "disc_no",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "track_no": {
+          "name": "track_no",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "game_soundtrack_tracks_game_path_idx": {
+          "name": "game_soundtrack_tracks_game_path_idx",
+          "columns": ["game_id", "path"],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "game_soundtrack_tracks_game_id_games_id_fk": {
+          "name": "game_soundtrack_tracks_game_id_games_id_fk",
+          "tableFrom": "game_soundtrack_tracks",
+          "tableTo": "games",
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2097,17 +1925,12 @@
       "indexes": {
         "game_status_events_game_idx": {
           "name": "game_status_events_game_idx",
-          "columns": [
-            "game_id"
-          ],
+          "columns": ["game_id"],
           "isUnique": false
         },
         "game_status_events_user_created_idx": {
           "name": "game_status_events_user_created_idx",
-          "columns": [
-            "user_id",
-            "created_at"
-          ],
+          "columns": ["user_id", "created_at"],
           "isUnique": false
         }
       },
@@ -2116,12 +1939,8 @@
           "name": "game_status_events_game_id_games_id_fk",
           "tableFrom": "game_status_events",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -2129,12 +1948,8 @@
           "name": "game_status_events_user_id_users_id_fk",
           "tableFrom": "game_status_events",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2179,10 +1994,7 @@
       "indexes": {
         "game_tags_game_tag_idx": {
           "name": "game_tags_game_tag_idx",
-          "columns": [
-            "game_id",
-            "tag_id"
-          ],
+          "columns": ["game_id", "tag_id"],
           "isUnique": true
         }
       },
@@ -2191,12 +2003,8 @@
           "name": "game_tags_game_id_games_id_fk",
           "tableFrom": "game_tags",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -2204,12 +2012,8 @@
           "name": "game_tags_tag_id_tags_id_fk",
           "tableFrom": "game_tags",
           "tableTo": "tags",
-          "columnsFrom": [
-            "tag_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["tag_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2603,12 +2407,8 @@
           "name": "games_user_id_users_id_fk",
           "tableFrom": "games",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2726,9 +2526,7 @@
       "indexes": {
         "hardware_profiles_user_idx": {
           "name": "hardware_profiles_user_idx",
-          "columns": [
-            "user_id"
-          ],
+          "columns": ["user_id"],
           "isUnique": false
         }
       },
@@ -2737,12 +2535,8 @@
           "name": "hardware_profiles_user_id_users_id_fk",
           "tableFrom": "hardware_profiles",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2815,9 +2609,7 @@
       "indexes": {
         "import_task_items_task_id_idx": {
           "name": "import_task_items_task_id_idx",
-          "columns": [
-            "task_id"
-          ],
+          "columns": ["task_id"],
           "isUnique": false
         }
       },
@@ -2826,12 +2618,8 @@
           "name": "import_task_items_task_id_import_tasks_id_fk",
           "tableFrom": "import_task_items",
           "tableTo": "import_tasks",
-          "columnsFrom": [
-            "task_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["task_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2947,12 +2735,8 @@
           "name": "import_tasks_user_id_users_id_fk",
           "tableFrom": "import_tasks",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3187,27 +2971,17 @@
       "indexes": {
         "integration_requests_user_provider_external_idx": {
           "name": "integration_requests_user_provider_external_idx",
-          "columns": [
-            "user_id",
-            "provider",
-            "external_request_id"
-          ],
+          "columns": ["user_id", "provider", "external_request_id"],
           "isUnique": true
         },
         "integration_requests_game_id_idx": {
           "name": "integration_requests_game_id_idx",
-          "columns": [
-            "game_id"
-          ],
+          "columns": ["game_id"],
           "isUnique": false
         },
         "integration_requests_live_game_idx": {
           "name": "integration_requests_live_game_idx",
-          "columns": [
-            "user_id",
-            "provider",
-            "game_id"
-          ],
+          "columns": ["user_id", "provider", "game_id"],
           "isUnique": true,
           "where": "\"integration_requests\".\"game_id\" is not null and \"integration_requests\".\"status\" <> 'cancelled'"
         }
@@ -3217,12 +2991,8 @@
           "name": "integration_requests_user_id_users_id_fk",
           "tableFrom": "integration_requests",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -3230,12 +3000,8 @@
           "name": "integration_requests_game_id_games_id_fk",
           "tableFrom": "integration_requests",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -3280,10 +3046,7 @@
       "indexes": {
         "library_scan_ignored_root_name_idx": {
           "name": "library_scan_ignored_root_name_idx",
-          "columns": [
-            "root_folder_id",
-            "folder_name"
-          ],
+          "columns": ["root_folder_id", "folder_name"],
           "isUnique": true
         }
       },
@@ -3292,12 +3055,8 @@
           "name": "library_scan_ignored_root_folder_id_root_folders_id_fk",
           "tableFrom": "library_scan_ignored",
           "tableTo": "root_folders",
-          "columnsFrom": [
-            "root_folder_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["root_folder_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3374,12 +3133,8 @@
           "name": "notifications_user_id_users_id_fk",
           "tableFrom": "notifications",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3514,17 +3269,12 @@
       "indexes": {
         "planned_sessions_user_starts_idx": {
           "name": "planned_sessions_user_starts_idx",
-          "columns": [
-            "user_id",
-            "starts_at"
-          ],
+          "columns": ["user_id", "starts_at"],
           "isUnique": false
         },
         "planned_sessions_game_idx": {
           "name": "planned_sessions_game_idx",
-          "columns": [
-            "game_id"
-          ],
+          "columns": ["game_id"],
           "isUnique": false
         }
       },
@@ -3533,12 +3283,8 @@
           "name": "planned_sessions_user_id_users_id_fk",
           "tableFrom": "planned_sessions",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -3546,12 +3292,8 @@
           "name": "planned_sessions_game_id_games_id_fk",
           "tableFrom": "planned_sessions",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3678,20 +3420,12 @@
       "indexes": {
         "quests_user_period_kind_idx": {
           "name": "quests_user_period_kind_idx",
-          "columns": [
-            "user_id",
-            "period",
-            "period_start",
-            "kind"
-          ],
+          "columns": ["user_id", "period", "period_start", "kind"],
           "isUnique": true
         },
         "quests_user_start_idx": {
           "name": "quests_user_start_idx",
-          "columns": [
-            "user_id",
-            "period_start"
-          ],
+          "columns": ["user_id", "period_start"],
           "isUnique": false
         }
       },
@@ -3700,12 +3434,8 @@
           "name": "quests_user_id_users_id_fk",
           "tableFrom": "quests",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -3713,12 +3443,8 @@
           "name": "quests_game_id_games_id_fk",
           "tableFrom": "quests",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -3770,10 +3496,7 @@
       "indexes": {
         "release_blacklist_game_title_idx": {
           "name": "release_blacklist_game_title_idx",
-          "columns": [
-            "game_id",
-            "release_title"
-          ],
+          "columns": ["game_id", "release_title"],
           "isUnique": true
         }
       },
@@ -3782,12 +3505,8 @@
           "name": "release_blacklist_game_id_games_id_fk",
           "tableFrom": "release_blacklist",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3896,9 +3615,7 @@
       "indexes": {
         "release_profiles_user_id_unique": {
           "name": "release_profiles_user_id_unique",
-          "columns": [
-            "user_id"
-          ],
+          "columns": ["user_id"],
           "isUnique": true
         }
       },
@@ -3907,12 +3624,8 @@
           "name": "release_profiles_user_id_users_id_fk",
           "tableFrom": "release_profiles",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -4001,9 +3714,7 @@
       "indexes": {
         "root_folders_path_unique": {
           "name": "root_folders_path_unique",
-          "columns": [
-            "path"
-          ],
+          "columns": ["path"],
           "isUnique": true
         }
       },
@@ -4114,12 +3825,8 @@
           "name": "rss_feed_items_feed_id_rss_feeds_id_fk",
           "tableFrom": "rss_feed_items",
           "tableTo": "rss_feeds",
-          "columnsFrom": [
-            "feed_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["feed_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -4311,9 +4018,7 @@
       "indexes": {
         "tags_user_idx": {
           "name": "tags_user_idx",
-          "columns": [
-            "user_id"
-          ],
+          "columns": ["user_id"],
           "isUnique": false
         }
       },
@@ -4322,12 +4027,8 @@
           "name": "tags_user_id_users_id_fk",
           "tableFrom": "tags",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -4686,9 +4387,7 @@
       "indexes": {
         "user_settings_user_id_unique": {
           "name": "user_settings_user_id_unique",
-          "columns": [
-            "user_id"
-          ],
+          "columns": ["user_id"],
           "isUnique": true
         }
       },
@@ -4697,12 +4396,8 @@
           "name": "user_settings_user_id_users_id_fk",
           "tableFrom": "user_settings",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -4746,9 +4441,7 @@
       "indexes": {
         "users_username_unique": {
           "name": "users_username_unique",
-          "columns": [
-            "username"
-          ],
+          "columns": ["username"],
           "isUnique": true
         }
       },
@@ -4829,10 +4522,7 @@
       "indexes": {
         "webhook_deliveries_sub_created_idx": {
           "name": "webhook_deliveries_sub_created_idx",
-          "columns": [
-            "subscription_id",
-            "created_at"
-          ],
+          "columns": ["subscription_id", "created_at"],
           "isUnique": false
         }
       },
@@ -4841,12 +4531,8 @@
           "name": "webhook_deliveries_subscription_id_webhook_subscriptions_id_fk",
           "tableFrom": "webhook_deliveries",
           "tableTo": "webhook_subscriptions",
-          "columnsFrom": [
-            "subscription_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["subscription_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -4929,9 +4615,7 @@
       "indexes": {
         "webhook_subscriptions_user_id_idx": {
           "name": "webhook_subscriptions_user_id_idx",
-          "columns": [
-            "user_id"
-          ],
+          "columns": ["user_id"],
           "isUnique": false
         }
       },
@@ -4940,12 +4624,8 @@
           "name": "webhook_subscriptions_user_id_users_id_fk",
           "tableFrom": "webhook_subscriptions",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -4993,12 +4673,8 @@
           "name": "xrel_notified_releases_game_id_games_id_fk",
           "tableFrom": "xrel_notified_releases",
           "tableTo": "games",
-          "columnsFrom": [
-            "game_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["game_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }

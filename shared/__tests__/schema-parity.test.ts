@@ -39,6 +39,7 @@ const EXPECTED_TABLES = [
   "gameMilestones",
   "gamePlaySessions",
   "gameScreenshots",
+  "gameSoundtrackTracks",
   "gameStatusEvents",
   "gameTags",
   "games",

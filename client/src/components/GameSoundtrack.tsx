@@ -15,6 +15,10 @@ interface GameSoundtrackProps {
   readonly server?: string | undefined;
 }
 
+/** Artist and album from the file's tags, or else the folder it sits in. */
+const details = (track: SoundtrackTrack) =>
+  [track.artist, track.album].filter(Boolean).join(" · ") || track.folder;
+
 /** Track list for a game's soundtrack, from its folder or from the music server. */
 export default function GameSoundtrack({
   gameId,
@@ -67,8 +71,8 @@ export default function GameSoundtrack({
                 <p className={`truncate text-sm ${isCurrent ? "font-semibold text-primary" : ""}`}>
                   {track.title}
                 </p>
-                {track.folder ? (
-                  <p className="truncate text-xs text-muted-foreground">{track.folder}</p>
+                {details(track) ? (
+                  <p className="truncate text-xs text-muted-foreground">{details(track)}</p>
                 ) : null}
               </div>
               <span className="text-xs uppercase text-muted-foreground">{track.format}</span>

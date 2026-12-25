@@ -93,6 +93,7 @@ import GameJournalTab from "./GameJournalTab";
 import GameSoundtrack from "./GameSoundtrack";
 import ServerSoundtrack, { type ServerSoundtrackData } from "./ServerSoundtrack";
 import YouTubeSoundtrack from "./YouTubeSoundtrack";
+import { useSoundtrackSettings } from "@/lib/soundtrack-settings";
 import SpotifySoundtrack, { type SpotifySoundtrackData } from "./SpotifySoundtrack";
 import type { SoundtrackTrack } from "@/lib/soundtrack-player";
 import GamePlaytime from "./GamePlaytime";
@@ -1101,6 +1102,8 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     return ids.size;
   }, [companyGroups]);
 
+  // Switched off, nothing below asks for any music.
+  const { enabled: soundtrackEnabled } = useSoundtrackSettings();
   const {
     data: soundtrackData,
     isFetched: localScanned,
@@ -1116,7 +1119,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
       const res = await apiRequest("GET", `/api/games/${game.id}/soundtrack`);
       return res.json();
     },
-    enabled: isLibraryGame && !!game.libraryPath,
+    enabled: soundtrackEnabled && isLibraryGame && !!game.libraryPath,
     staleTime: 60_000,
   });
   const soundtrackTracks = soundtrackData?.tracks ?? [];
@@ -1136,7 +1139,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
       const res = await apiRequest("GET", `/api/games/${game.id}/music`);
       return res.json();
     },
-    enabled: needsServer,
+    enabled: soundtrackEnabled && needsServer,
     staleTime: 60_000,
     retry: false,
   });
@@ -1165,7 +1168,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     },
     // Nothing is sent on a cached "nothing there" while either source is being asked again. Only
     // the request waits: what Spotify already answered stays on screen.
-    enabled: needsSpotify && !localFetching && !serverFetching,
+    enabled: soundtrackEnabled && needsSpotify && !localFetching && !serverFetching,
     staleTime: 60_000,
     retry: false,
   });
@@ -1181,13 +1184,14 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     !serverSoundtrack.lookupFailed &&
     !serverSoundtrack.tracks?.length;
   const hasSoundtrack =
-    offerYouTube ||
-    soundtrackTracks.length > 0 ||
-    localFailed ||
-    fromServer !== null ||
-    serverUnavailable ||
-    fromSpotify !== null ||
-    spotifyUnavailable;
+    soundtrackEnabled &&
+    (offerYouTube ||
+      soundtrackTracks.length > 0 ||
+      localFailed ||
+      fromServer !== null ||
+      serverUnavailable ||
+      fromSpotify !== null ||
+      spotifyUnavailable);
   const soundtrackCount =
     soundtrackTracks.length || fromServer?.tracks.length || fromSpotify?.tracks.length || 0;
 

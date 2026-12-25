@@ -10,6 +10,7 @@ import { config } from "./config.js";
 import type { SearchPriority } from "./search-guard.js";
 import { buildSearchCacheKey, getCachedSearch, setCachedSearch } from "./search-cache.js";
 import { isFitGirlSearchEnabled, searchFitGirl } from "./fitgirl.js";
+import { catalogMatchesCategories, hydraClient } from "./hydra.js";
 import { classifyRelease, legacyType, PROVIDER_MAX_ITEMS } from "./classification/hold.js";
 
 // Cap how many top results get AI-enriched per search so an optional, user-supplied
@@ -193,8 +194,11 @@ async function runIndexerSearch(
   enabledIndexers: Awaited<ReturnType<typeof storage.getEnabledIndexers>>
 ): Promise<AggregatedSearchResults> {
   const torznabIndexers = enabledIndexers.filter(
-    (i) => i.protocol !== "newznab" && i.protocol !== "g4u"
+    (i) => i.protocol !== "newznab" && i.protocol !== "g4u" && i.protocol !== "hydra"
   );
+  const hydraIndexers = catalogMatchesCategories(options.category)
+    ? enabledIndexers.filter((i) => i.protocol === "hydra")
+    : [];
   const newznabIndexers = enabledIndexers.filter((i) => i.protocol === "newznab");
   // g4u.to uses the Newznab protocol but requires Scene-style dot-separated queries
   const g4uIndexers = enabledIndexers.filter((i) => i.protocol === "g4u");
@@ -258,6 +262,19 @@ async function runIndexerSearch(
     promises.push(makeNewznabPromise(g4uIndexers, g4uSearchParams, "g4u"));
   }
 
+  if (hydraIndexers.length > 0 && options.query) {
+    promises.push(
+      hydraClient
+        .searchMultiple(hydraIndexers, searchParams, options.signal)
+        .then((res) => ({ type: "hydra" as const, ...res }))
+        .catch((err: unknown) => {
+          const message = err instanceof Error ? err.message : String(err);
+          searchLogger.error({ error: message }, "hydra client failed");
+          return { type: "hydra" as const, items: [], total: 0, errors: [message] };
+        })
+    );
+  }
+
   const results = await Promise.all(promises);
 
   const combinedItems: SearchItem[] = [];
@@ -311,6 +328,10 @@ async function runIndexerSearch(
       combinedItems.push(...items);
       totalCount += result.results.total || 0;
       if (result.errors) combinedErrors.push(...result.errors);
+    } else if (result.type === "hydra") {
+      combinedItems.push(...result.items);
+      totalCount += result.total;
+      combinedErrors.push(...result.errors);
     } else if (result.type === "newznab") {
       const items = result.results.items.map(
         (item) =>

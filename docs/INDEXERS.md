@@ -1,11 +1,23 @@
 # Indexers and Prowlarr
 
-Open **Indexers** to add a Torznab, Newznab, or G4U indexer, or choose
+Open **Indexers** to add a Torznab, Newznab, G4U, or Hydra catalog indexer, or choose
 **Sync from Prowlarr** to import indexers from your existing Prowlarr instance.
 
 ## FitGirl search
 
 FitGirl is a built-in search source next to your indexers. PC or unfiltered searches on the first page also query FitGirl's own site and return its repacks with their magnet link, tagged `[FitGirl Repack]` so release scoring trusts them. It works with no indexer configured, results are cached for an hour, and an unreachable site shows up in the search errors without failing the search. Set `FITGIRL_SEARCH=false` to turn it off.
+
+## Hydra catalogs
+
+A Hydra catalog is a public JSON file that lists releases with their magnet links, in the source format of the Hydra launcher. Choose the **Hydra catalog** protocol and enter the HTTPS address of the file; no API key is needed. Questarr ships no catalog and suggests none: you choose the sources you trust, and what a catalog lists is the responsibility of whoever publishes it and whoever adds it.
+
+- The file is downloaded through the SSRF-protected fetch, must be served over HTTPS, and is limited to 50 MB and to the indexer's timeout (30 s unless you set one).
+- It is kept in memory for an hour and searched locally, so a search costs no request while the copy is fresh. If a refresh fails, the last good copy keeps being used.
+- A search matches releases whose title holds every word of the query (case, accents and punctuation are ignored). Results are PC releases and go through release scoring like any other result.
+- Only entries with a magnet link are used. Direct links, `.torrent` files and file-hoster links are ignored, so Questarr never submits a direct download URL taken from the catalog. A magnet link can still list trackers, which the downloader contacts as for any magnet.
+- **Test** downloads the file and reports how many releases it lists, also for a disabled catalog, so you can check a source before turning it on. A disabled catalog is never searched. The Diagnostics page runs the same check on enabled catalogs.
+
+Expected format: `{ "name": "...", "downloads": [{ "title": "...", "uris": ["magnet:?xt=..."], "uploadDate": "2026-01-02T00:00:00.000Z", "fileSize": "6.1 GB" }] }`.
 
 ## Sync from Prowlarr
 

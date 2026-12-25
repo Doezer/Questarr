@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { setAudioBusy } from "@/lib/hover-preview";
 import { apiRequest } from "@/lib/queryClient";
 import { apiErrorMessage } from "@/lib/api-error";
 import { useSoundtrackPlayer } from "@/lib/soundtrack-player";
@@ -138,6 +139,7 @@ export function SpotifyPlayerProvider({ children }: Readonly<{ children: ReactNo
   const abortRef = useRef<AbortController | null>(null);
   const [current, setCurrent] = useState<SpotifyNowPlaying | null>(null);
   const [playing, setPlaying] = useState(false);
+  useEffect(() => setAudioBusy("spotify", playing), [playing]);
   const [ready, setReady] = useState(() => !!window.Spotify);
 
   const fail = useCallback(

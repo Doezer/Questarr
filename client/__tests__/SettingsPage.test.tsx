@@ -596,6 +596,27 @@ describe("SettingsPage", () => {
     );
   });
 
+  it("scrolls to the row itself when the linked card is not rendered", async () => {
+    const original = HTMLElement.prototype.scrollIntoView;
+    const scrollIntoView = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    window.history.replaceState(null, "", "/settings/release-scoring#classification-review");
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SettingsPage />
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByRole("button", { name: /^Classification review/ })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+    const target = scrollIntoView.mock.contexts.at(-1) as HTMLElement;
+    expect(target.id).toBe("scoring-review");
+    HTMLElement.prototype.scrollIntoView = original;
+  });
+
   it("opens the Connections row that holds the linked anchor", async () => {
     window.history.replaceState(null, "", "/settings/connections#igdb-config");
     render(

@@ -152,8 +152,12 @@ export function useOpenSettingsRow({ anchors, ready, scope }: Readonly<OpenSetti
       if (!rowId) return;
       setOpenId(rowId);
       // The panel is hidden until React commits; scroll once it is shown.
+      // Fall back to the row itself when the anchor element is not rendered (for example a card
+      // that hides itself while it has nothing to show).
       requestAnimationFrame(() =>
-        document.getElementById(hash)?.scrollIntoView({ block: "start" })
+        (document.getElementById(hash) ?? document.getElementById(rowId))?.scrollIntoView({
+          block: "start",
+        })
       );
     };
     follow();

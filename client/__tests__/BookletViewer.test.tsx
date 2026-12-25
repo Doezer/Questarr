@@ -197,4 +197,23 @@ describe("BookletViewer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
     expect(await screen.findByLabelText("Player notes")).toHaveValue("Saved text");
   });
+
+  it("keeps edits made while an earlier page's save is still pending", async () => {
+    let release = () => {};
+    gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    renderBooklet();
+    const first = await goToNotes();
+    fireEvent.change(first, { target: { value: "one" } });
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    await waitFor(() => expect(started).toEqual(["one"]));
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    const again = await screen.findByLabelText("Player notes");
+    fireEvent.change(again, { target: { value: "one two" } });
+    release();
+    fireEvent.blur(again);
+    await waitFor(() => expect(saves).toEqual(["one", "one two"]));
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+  });
 });

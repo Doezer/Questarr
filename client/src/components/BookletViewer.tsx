@@ -79,6 +79,8 @@ interface NotesStore {
   confirmed: string | undefined;
   /** Text typed but not confirmed saved. */
   unsaved: string | null;
+  /** What the notes field currently holds, shared by every visit to the notes page. */
+  latest: string | undefined;
   /** Saves run through this chain, so an older request can never land after a newer one. */
   queue: Promise<void>;
 }
@@ -100,8 +102,7 @@ function NotesPage({
   const [status, setStatus] = useState<"saved" | "saving" | "error">(
     store.unsaved === null ? "saved" : "error"
   );
-  const latest = useRef(start);
-  const savedValue = useRef(confirmed);
+  store.latest ??= start;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(true);
 
@@ -109,28 +110,27 @@ function NotesPage({
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     store.queue = store.queue.then(async () => {
-      const body = latest.current;
-      if (body === savedValue.current) {
+      const body = store.latest ?? "";
+      if (body === (store.confirmed ?? initial)) {
         // Typed and then removed again: nothing to send, and nothing left unsaved.
-        if (latest.current === body) store.unsaved = null;
+        if (store.latest === body) store.unsaved = null;
         if (mounted.current) setStatus("saved");
         return;
       }
       if (mounted.current) setStatus("saving");
       try {
         await apiRequest("PUT", `/api/games/${gameId}/booklet/notes`, { body });
-        savedValue.current = body;
         store.confirmed = body;
-        if (latest.current === body) store.unsaved = null;
-        if (mounted.current) setStatus(latest.current === body ? "saved" : "saving");
+        if (store.latest === body) store.unsaved = null;
+        if (mounted.current) setStatus(store.latest === body ? "saved" : "saving");
       } catch {
-        store.unsaved = latest.current;
+        store.unsaved = store.latest ?? null;
         if (mounted.current) setStatus("error");
         else toast({ description: "Your notes could not be saved", variant: "destructive" });
       }
     });
     return store.queue;
-  }, [gameId, store]);
+  }, [gameId, initial, store]);
 
   // Leaving the page (turning it, or closing the book) saves what was typed.
   useEffect(() => {
@@ -142,7 +142,7 @@ function NotesPage({
   }, [save]);
 
   const onChange = (next: string) => {
-    latest.current = next;
+    store.latest = next;
     store.unsaved = next;
     setValue(next);
     setStatus("saving");
@@ -289,6 +289,7 @@ export default function BookletViewer({
   const notesStore = useRef<NotesStore>({
     confirmed: undefined,
     unsaved: null,
+    latest: undefined,
     queue: Promise.resolve(),
   }).current;
   const query = useQuery<BookletData>({

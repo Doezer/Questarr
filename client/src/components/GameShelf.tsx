@@ -7,8 +7,14 @@ import { useGameDetailsLink } from "@/hooks/use-game-details-link";
 /** Narrowest case we are willing to draw, in px (including the gap between cases). */
 const MIN_CASE_WIDTH = 120;
 const DEFAULT_PER_ROW = 4;
-/** Cases are 3:4, plus the shelf board underneath. */
-const ROW_EXTRA_HEIGHT = 28;
+/** The shelf board under the cases: `mt-1` (4px) plus `h-3` (12px). */
+const ROW_EXTRA_HEIGHT = 16;
+/** Horizontal padding of a shelf (`px-3` on both sides). */
+const ROW_PADDING = 24;
+/** Gap between cases: `gap-3`, or `gap-4` from the `sm` breakpoint (640px). */
+const CASE_GAP = 12;
+const CASE_GAP_SM = 16;
+const SM_BREAKPOINT = 640;
 const INITIAL_VISIBLE_SHELVES = 3;
 const OFFSCREEN_MARGIN = "600px 0px";
 
@@ -31,6 +37,15 @@ export function chunkIntoShelves<T>(items: readonly T[], perRow: number): T[][] 
   const rows: T[][] = [];
   for (let i = 0; i < items.length; i += size) rows.push(items.slice(i, i + size));
   return rows;
+}
+
+/** The nearest ancestor that scrolls, so shelves are measured against it and not the page. */
+function findScrollParent(node: HTMLElement): HTMLElement | null {
+  for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+    const { overflowY } = getComputedStyle(parent);
+    if (overflowY === "auto" || overflowY === "scroll") return parent;
+  }
+  return null;
 }
 
 const ShelfCase = memo(function ShelfCase({ game }: { readonly game: Game }) {
@@ -95,6 +110,8 @@ const ShelfRow = memo(function ShelfRow({
   const [visible, setVisible] = useState(
     initiallyVisible || typeof IntersectionObserver === "undefined"
   );
+  // What the observer last reported, so a row that held focus can hide once focus leaves.
+  const intersecting = useRef(true);
 
   useEffect(() => {
     const node = ref.current;
@@ -102,11 +119,16 @@ const ShelfRow = memo(function ShelfRow({
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (!entry) return;
+        intersecting.current = entry.isIntersecting;
+        // Unmounting the focused case would drop keyboard focus to the page.
+        if (!entry.isIntersecting && node.contains(document.activeElement)) return;
         if (!entry.isIntersecting && node.offsetHeight > 0)
           measured.current = { height: node.offsetHeight, estimate: estimatedHeight };
         setVisible(entry.isIntersecting);
       },
-      { rootMargin: OFFSCREEN_MARGIN }
+      // The Library scrolls inside its own container, which clips the rows before the viewport
+      // does: use it as the root so the overscan margin reaches the shelves below the fold.
+      { root: findScrollParent(node), rootMargin: OFFSCREEN_MARGIN }
     );
     observer.observe(node);
     return () => observer.disconnect();
@@ -121,6 +143,15 @@ const ShelfRow = memo(function ShelfRow({
       style={visible ? undefined : { height: spacerHeight }}
       data-testid="shelf-row"
       data-mounted={visible}
+      onBlur={(event) => {
+        const next = event.relatedTarget;
+        if (intersecting.current || (next instanceof Node && event.currentTarget.contains(next)))
+          return;
+        const node = ref.current;
+        if (node && node.offsetHeight > 0)
+          measured.current = { height: node.offsetHeight, estimate: estimatedHeight };
+        setVisible(false);
+      }}
     >
       {visible && (
         <>
@@ -164,7 +195,9 @@ export default function GameShelf({ games, columns = 6, isFetching = false }: Ga
   const perRow = casesPerShelf(width, columns);
   const shelves = useMemo(() => chunkIntoShelves(games, perRow), [games, perRow]);
   const estimatedHeight = useMemo(() => {
-    const caseWidth = width > 0 ? (width - 24) / perRow : 150;
+    const gap =
+      typeof window !== "undefined" && window.innerWidth >= SM_BREAKPOINT ? CASE_GAP_SM : CASE_GAP;
+    const caseWidth = width > 0 ? (width - ROW_PADDING - gap * (perRow - 1)) / perRow : 150;
     return Math.round((caseWidth * 4) / 3 + ROW_EXTRA_HEIGHT);
   }, [width, perRow]);
 

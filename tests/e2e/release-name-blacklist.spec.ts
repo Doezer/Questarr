@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { patchUserSettings, uniqueId, openSettingsSection } from "./helpers";
+import { patchUserSettings, uniqueId, openSettingsSection, openSettingsRow } from "./helpers";
 
 test.describe("Release name blacklist journey", () => {
   test.describe.configure({ mode: "serial" });
@@ -15,6 +15,7 @@ test.describe("Release name blacklist journey", () => {
     try {
       await page.goto("/settings");
       await openSettingsSection(page, "Search & Downloads");
+      await openSettingsRow(page, "Release name blacklist");
 
       const blacklistInput = page.getByLabel("Blacklisted Terms");
       await blacklistInput.fill(term.toLowerCase());

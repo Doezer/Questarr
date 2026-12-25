@@ -82,10 +82,10 @@ export async function openSettingsSection(page: Page, title: string): Promise<vo
 }
 
 /**
- * Open one row of the Connections page by its title (for example "Steam"). The page lists each
- * service as a collapsed row, so a journey has to open the row before it reaches the settings.
+ * Open one row of a settings page by its title (for example "Steam"). Pages list each
+ * setting group as a collapsed row, so a journey has to open the row before it reaches the settings.
  */
-export async function openConnection(page: Page, title: string): Promise<void> {
+export async function openSettingsRow(page: Page, title: string): Promise<void> {
   const row = page.getByRole("button", { name: new RegExp(`^${title}\\b`) });
   if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
   await expect(row).toHaveAttribute("aria-expanded", "true");

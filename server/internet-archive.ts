@@ -31,7 +31,8 @@ export function searchWords(title: string): string[] {
 export async function searchManuals(title: string, limit = 10): Promise<ManualSearchResult[]> {
   const words = searchWords(title);
   if (words.length === 0) return [];
-  const query = `title:(${words.join(" AND ")}) AND title:(manual OR manuals) AND mediatype:texts`;
+  // Each word is quoted so that a title such as "Not A Hero" is not read as query operators.
+  const query = `title:(${words.map((w) => `"${w}"`).join(" AND ")}) AND title:(manual OR manuals) AND mediatype:texts`;
   const params = new URLSearchParams({ q: query, output: "json", rows: String(limit) });
   params.append("fl[]", "identifier");
   params.append("fl[]", "title");
@@ -62,15 +63,24 @@ interface ItemFile {
   size?: unknown;
 }
 
-/** Picks the PDF to import from an item's file list: a text PDF if there is one, within the limit. */
-export function pickPdf(files: ItemFile[], maxBytes: number): string | null {
-  const candidates = files
+function pdfCandidates(files: ItemFile[]) {
+  return files
     .filter((f): f is ItemFile & { name: string } => typeof f.name === "string")
     .filter((f) => f.name.toLowerCase().endsWith(".pdf") && !f.name.includes("/"))
-    .map((f) => ({ name: f.name, format: String(f.format ?? ""), size: Number(f.size) || 0 }))
-    .filter((f) => f.size === 0 || f.size <= maxBytes);
+    .map((f) => ({ name: f.name, format: String(f.format ?? ""), size: Number(f.size) || 0 }));
+}
+
+/** Picks the PDF to import from an item's file list: a text PDF if there is one, within the limit. */
+export function pickPdf(files: ItemFile[], maxBytes: number): string | null {
+  const candidates = pdfCandidates(files).filter((f) => f.size === 0 || f.size <= maxBytes);
   const preferred = candidates.find((f) => f.format === "Text PDF") ?? candidates[0];
   return preferred?.name ?? null;
+}
+
+/** True when the item has PDFs but every one of them is above the limit. */
+export function onlyOversizedPdfs(files: ItemFile[], maxBytes: number): boolean {
+  const candidates = pdfCandidates(files);
+  return candidates.length > 0 && candidates.every((f) => f.size > maxBytes);
 }
 
 export class ManualTooLargeError extends Error {}
@@ -92,7 +102,11 @@ export async function downloadManual(
     metadata?: { title?: unknown };
   };
   const fileName = pickPdf(meta.files ?? [], maxBytes);
-  if (!fileName) throw new ManualNotFoundError("This item has no usable PDF");
+  if (!fileName) {
+    if (onlyOversizedPdfs(meta.files ?? [], maxBytes))
+      throw new ManualTooLargeError("The manual is too large");
+    throw new ManualNotFoundError("This item has no usable PDF");
+  }
   const title = typeof meta.metadata?.title === "string" ? meta.metadata.title : identifier;
 
   const res = await safeFetch(

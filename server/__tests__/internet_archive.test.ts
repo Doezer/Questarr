@@ -50,7 +50,7 @@ describe("internet-archive", () => {
     expect(results[1]?.title).toBe("no-title");
     const url = String(vi.mocked(safeFetch).mock.calls[0]?.[0]);
     expect(url.startsWith("https://archive.org/advancedsearch.php?")).toBe(true);
-    expect(decodeURIComponent(url.replaceAll("+", " "))).toContain("title:(The AND Witcher)");
+    expect(decodeURIComponent(url.replaceAll("+", " "))).toContain('title:("The" AND "Witcher")');
   });
 
   it("does not call the network for an empty title and fails on a bad status", async () => {
@@ -106,6 +106,28 @@ describe("internet-archive", () => {
       .mockResolvedValueOnce(json({ files: [{ name: "m.pdf" }] }))
       .mockResolvedValueOnce(new Response("y".repeat(2000), { status: 200 }));
     await expect(downloadManual("big2", 1000)).rejects.toBeInstanceOf(ManualTooLargeError);
+  });
+
+  it("reports an item whose PDFs are all above the limit as too large, not as missing", async () => {
+    vi.mocked(safeFetch).mockResolvedValue(
+      json({
+        files: [
+          { name: "m.pdf", size: "5000" },
+          { name: "n.pdf", size: "6000" },
+        ],
+      })
+    );
+    await expect(downloadManual("huge", 1000)).rejects.toBeInstanceOf(ManualTooLargeError);
+    // A smaller PDF in the same item is still picked.
+    expect(
+      pickPdf(
+        [
+          { name: "m.pdf", size: "5000" },
+          { name: "n.pdf", size: "100" },
+        ],
+        1000
+      )
+    ).toBe("n.pdf");
   });
 
   it("reports items without a PDF or with a bad identifier as not found", async () => {

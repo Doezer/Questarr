@@ -165,7 +165,10 @@ describe("Game manual routes", () => {
     expect(response.body.title).toBe("Test Game manual");
     expect(response.body).not.toHaveProperty("filePath");
     const stored = vi.mocked(storage.addGameManual).mock.calls[0]?.[0];
-    await expect(fs.readFile(stored?.filePath ?? "")).resolves.toEqual(PDF_BYTES);
+    expect(stored?.filePath).toMatch(/^[0-9a-f-]+\.pdf$/);
+    await expect(
+      fs.readFile(path.join(tempRoot, "screenshots", gameId, "manuals", stored?.filePath ?? ""))
+    ).resolves.toEqual(PDF_BYTES);
   });
 
   it("rejects an import with a bad identifier", async () => {
@@ -209,10 +212,11 @@ describe("Game manual routes", () => {
     expect(response.body).not.toHaveProperty("filePath");
     const stored = vi.mocked(storage.addGameManual).mock.calls[0]?.[0];
     expect(stored?.fileSize).toBe(PDF_BYTES.length);
-    expect(stored?.filePath.startsWith(path.join(tempRoot, "screenshots", gameId, "manuals"))).toBe(
-      true
-    );
-    await expect(fs.readFile(stored?.filePath ?? "")).resolves.toEqual(PDF_BYTES);
+    // Only the file name is stored, so a restore under another config directory still resolves.
+    expect(stored?.filePath).toMatch(/^[0-9a-f-]+\.pdf$/);
+    await expect(
+      fs.readFile(path.join(tempRoot, "screenshots", gameId, "manuals", stored?.filePath ?? ""))
+    ).resolves.toEqual(PDF_BYTES);
   });
 
   it("rejects a file whose bytes are not a PDF", async () => {
@@ -245,7 +249,7 @@ describe("Game manual routes", () => {
     await fs.mkdir(dir, { recursive: true });
     const filePath = path.join(dir, "a.pdf");
     await fs.writeFile(filePath, PDF_BYTES);
-    vi.mocked(storage.getGameManuals).mockResolvedValue([makeManual({ filePath })]);
+    vi.mocked(storage.getGameManuals).mockResolvedValue([makeManual({ filePath: "a.pdf" })]);
     const response = await request(app).get(`/api/games/${gameId}/manuals/${manualId}/file`);
     expect(response.status).toBe(200);
     expect(response.headers["content-type"]).toContain("application/pdf");
@@ -254,7 +258,9 @@ describe("Game manual routes", () => {
   });
 
   it("refuses a stored path that escapes the manuals folder", async () => {
-    vi.mocked(storage.getGameManuals).mockResolvedValue([makeManual({ filePath: "/etc/passwd" })]);
+    vi.mocked(storage.getGameManuals).mockResolvedValue([
+      makeManual({ filePath: "../../../../etc/passwd" }),
+    ]);
     const response = await request(app).get(`/api/games/${gameId}/manuals/${manualId}/file`);
     expect(response.status).toBe(500);
   });
@@ -277,15 +283,46 @@ describe("Game manual routes", () => {
     await fs.mkdir(dir, { recursive: true });
     const filePath = path.join(dir, "a.pdf");
     await fs.writeFile(filePath, PDF_BYTES);
-    vi.mocked(storage.deleteGameManual).mockResolvedValue(makeManual({ filePath }));
+    vi.mocked(storage.getGameManuals).mockResolvedValue([makeManual({ filePath: "a.pdf" })]);
+    vi.mocked(storage.deleteGameManual).mockResolvedValue(makeManual({ filePath: "a.pdf" }));
     const response = await request(app).delete(`/api/games/${gameId}/manuals/${manualId}`);
     expect(response.status).toBe(204);
     await expect(fs.access(filePath)).rejects.toThrow();
+    expect(storage.deleteGameManual).toHaveBeenCalledWith(manualId, gameId, OWNER_ID);
+  });
+
+  it("deletes the record when the file is already gone", async () => {
+    vi.mocked(storage.getGameManuals).mockResolvedValue([makeManual({ filePath: "gone.pdf" })]);
+    vi.mocked(storage.deleteGameManual).mockResolvedValue(makeManual({ filePath: "gone.pdf" }));
+    const response = await request(app).delete(`/api/games/${gameId}/manuals/${manualId}`);
+    expect(response.status).toBe(204);
+    expect(storage.deleteGameManual).toHaveBeenCalled();
+  });
+
+  it("keeps the record when the file cannot be removed, so the delete can be retried", async () => {
+    // A directory at the file's path makes unlink fail with something other than ENOENT.
+    const dir = path.join(tempRoot, "screenshots", gameId, "manuals", "stuck.pdf");
+    await fs.mkdir(dir, { recursive: true });
+    vi.mocked(storage.getGameManuals).mockResolvedValue([makeManual({ filePath: "stuck.pdf" })]);
+    const response = await request(app).delete(`/api/games/${gameId}/manuals/${manualId}`);
+    expect(response.status).toBe(500);
+    expect(storage.deleteGameManual).not.toHaveBeenCalled();
   });
 
   it("returns 404 when deleting an unknown manual", async () => {
-    vi.mocked(storage.deleteGameManual).mockResolvedValue(undefined);
+    vi.mocked(storage.getGameManuals).mockResolvedValue([]);
     const response = await request(app).delete(`/api/games/${gameId}/manuals/${manualId}`);
     expect(response.status).toBe(404);
+    expect(storage.deleteGameManual).not.toHaveBeenCalled();
+  });
+
+  it("removes the stored file when recording the upload fails", async () => {
+    vi.mocked(storage.addGameManual).mockRejectedValue(new Error("db down"));
+    const response = await request(app)
+      .post(`/api/games/${gameId}/manuals`)
+      .attach("file", PDF_BYTES, { filename: "Quest Guide.pdf", contentType: "application/pdf" });
+    expect(response.status).toBe(500);
+    const dir = path.join(tempRoot, "screenshots", gameId, "manuals");
+    await expect(fs.readdir(dir)).resolves.toEqual([]);
   });
 });

@@ -6,6 +6,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { withBasePath } from "@/lib/app-path";
 
 /** pdf.js is large, so it is only fetched when a manual is opened. */
 async function loadPdfjs() {
@@ -49,12 +50,20 @@ function PdfPage({
   maxWidth,
 }: Readonly<{ pdf: PDFDocumentProxy; pageNumber: number; maxWidth: number }>) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     let task: { cancel: () => void; promise: Promise<unknown> } | undefined;
+    setFailed(false);
     void (async () => {
-      const page = await pdf.getPage(pageNumber);
+      let page;
+      try {
+        page = await pdf.getPage(pageNumber);
+      } catch {
+        if (!cancelled) setFailed(true);
+        return;
+      }
       const canvas = canvasRef.current;
       if (cancelled || !canvas) return;
       const base = page.getViewport({ scale: 1 });
@@ -72,6 +81,18 @@ function PdfPage({
       task?.cancel();
     };
   }, [pdf, pageNumber, maxWidth]);
+
+  if (failed) {
+    return (
+      <div
+        role="alert"
+        className="flex aspect-[3/4] items-center justify-center rounded-sm bg-white/10 p-4 text-center text-sm text-muted-foreground"
+        style={{ width: maxWidth }}
+      >
+        Page {pageNumber} could not be loaded.
+      </div>
+    );
+  }
 
   return (
     <canvas
@@ -114,7 +135,9 @@ export default function ManualViewer({ open, onOpenChange, title, url }: ManualV
         const data = new Uint8Array(await res.arrayBuffer());
         const pdfjs = await loadPdfjs();
         if (cancelled) return;
-        task = pdfjs.getDocument({ data });
+        // The decoder modules for JPEG 2000 / JBIG2 images are served next to the app.
+        const wasmUrl = new URL(withBasePath("/pdfjs-wasm/"), globalThis.location.href).href;
+        task = pdfjs.getDocument({ data, wasmUrl });
         const loaded = await task.promise;
         if (cancelled) {
           void task.destroy();

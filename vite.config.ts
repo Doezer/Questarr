@@ -1,8 +1,8 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 const { version } = JSON.parse(
   readFileSync(path.resolve(import.meta.dirname, "package.json"), "utf-8")
@@ -15,9 +15,46 @@ function resolveBase(value: string | undefined): string {
 }
 const base = resolveBase(configuredBase);
 
+/**
+ * pdf.js decodes JPEG 2000, JBIG2 and colour-managed images with small wasm modules (and JS
+ * fallbacks) that it loads from a base URL. Serve them at /pdfjs-wasm/ in dev and ship them in the
+ * build, so scanned manuals render their images.
+ */
+const PDFJS_WASM_ROUTE = "pdfjs-wasm";
+const pdfjsWasmDir = path.resolve(import.meta.dirname, "node_modules", "pdfjs-dist", "wasm");
+function pdfjsWasmFiles(): string[] {
+  return readdirSync(pdfjsWasmDir).filter((f) => /\.(wasm|js)$/.test(f));
+}
+function pdfjsWasmAssets(): Plugin {
+  return {
+    name: "questarr-pdfjs-wasm",
+    generateBundle() {
+      for (const file of pdfjsWasmFiles()) {
+        this.emitFile({
+          type: "asset",
+          fileName: `${PDFJS_WASM_ROUTE}/${file}`,
+          source: readFileSync(path.join(pdfjsWasmDir, file)),
+        });
+      }
+    },
+    configureServer(server) {
+      const files = new Set(pdfjsWasmFiles());
+      server.middlewares.use(`/${PDFJS_WASM_ROUTE}/`, (req, res, next) => {
+        const name = decodeURIComponent((req.url ?? "").split("?")[0]?.replace(/^\//, "") ?? "");
+        if (!files.has(name)) return next();
+        res.setHeader(
+          "Content-Type",
+          name.endsWith(".wasm") ? "application/wasm" : "text/javascript"
+        );
+        res.end(readFileSync(path.join(pdfjsWasmDir, name)));
+      });
+    },
+  };
+}
+
 export default defineConfig({
   base,
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), pdfjsWasmAssets()],
   define: {
     "globalThis.__APP_VERSION__": JSON.stringify(version),
   },

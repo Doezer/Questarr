@@ -66,17 +66,33 @@ async function saveManualPdf(
 ): Promise<GameManual> {
   const dir = manualDirForGame(gameId);
   await fs.promises.mkdir(dir, { recursive: true });
-  const filePath = resolveWithinDir(dir, path.join(dir, `${randomUUID()}.pdf`));
-  await fs.promises.writeFile(filePath, buffer);
-
-  return storage
-    .addGameManual({ gameId, userId, filePath, title, fileSize: buffer.length })
-    .catch(async (error: unknown) => {
-      await fs.promises.unlink(filePath).catch((cleanupError: unknown) => {
-        routesLogger.warn({ error: cleanupError, filePath }, "Failed to remove orphaned manual");
-      });
-      throw error;
+  // Only the file name is stored, so the library keeps working when a backup is restored under a
+  // different configuration directory.
+  const fileName = `${randomUUID()}.pdf`;
+  const filePath = resolveWithinDir(dir, path.join(dir, fileName));
+  try {
+    await fs.promises.writeFile(filePath, buffer);
+    return await storage.addGameManual({
+      gameId,
+      userId,
+      filePath: fileName,
+      title,
+      fileSize: buffer.length,
     });
+  } catch (error) {
+    // A failed write can leave a partial file, and a failed insert leaves an unrecorded one.
+    await fs.promises.unlink(filePath).catch((cleanupError: unknown) => {
+      if ((cleanupError as NodeJS.ErrnoException).code !== "ENOENT")
+        routesLogger.warn({ error: cleanupError, filePath }, "Failed to remove orphaned manual");
+    });
+    throw error;
+  }
+}
+
+/** The stored file name of a manual, resolved inside the game's manuals folder. */
+function manualFilePath(gameId: string, storedName: string): string {
+  const dir = manualDirForGame(gameId);
+  return resolveWithinDir(dir, path.join(dir, storedName));
 }
 
 const manualUpload = multer({
@@ -237,7 +253,7 @@ router.get(
       const manual = manuals.find((m) => m.id === req.params.manualId);
       if (!manual) return res.status(404).json({ error: "Manual not found" });
 
-      const filePath = resolveWithinDir(manualDirForGame(gameId), manual.filePath);
+      const filePath = manualFilePath(gameId, manual.filePath);
       // Served as a PDF only, never sniffed into something else, and sandboxed in case the file
       // is opened directly in a tab.
       return res.sendFile(
@@ -305,20 +321,18 @@ router.delete(
       const gameId = await requireOwnedGame(req, res);
       if (!gameId) return;
       const user = req.user as User;
-      const deleted = await storage.deleteGameManual(
-        req.params.manualId as string,
-        gameId,
-        user.id
-      );
-      if (!deleted) return res.status(404).json({ error: "Manual not found" });
+      const manuals = await storage.getGameManuals(gameId, user.id);
+      const manual = manuals.find((m) => m.id === req.params.manualId);
+      if (!manual) return res.status(404).json({ error: "Manual not found" });
 
+      // The file goes first, so a failed removal leaves the entry in place and the delete can be
+      // retried. A file that is already gone counts as removed.
       try {
-        await fs.promises.unlink(resolveWithinDir(manualDirForGame(gameId), deleted.filePath));
+        await fs.promises.unlink(manualFilePath(gameId, manual.filePath));
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-          routesLogger.warn({ error, manualId: deleted.id }, "Failed to delete manual file");
-        }
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
+      await storage.deleteGameManual(manual.id, gameId, user.id);
       return res.status(204).send();
     } catch (error) {
       routesLogger.error({ error }, "Error deleting manual");

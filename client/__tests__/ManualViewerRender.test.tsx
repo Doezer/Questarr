@@ -11,12 +11,13 @@ const getPage = vi.fn(async () => ({
   render: renderPage,
 }));
 
+const getDocument = vi.fn((_options: { data: Uint8Array; wasmUrl?: string }) => ({
+  promise: Promise.resolve({ numPages: 5, getPage }),
+  destroy,
+}));
 vi.mock("pdfjs-dist", () => ({
   GlobalWorkerOptions: {},
-  getDocument: () => ({
-    promise: Promise.resolve({ numPages: 5, getPage }),
-    destroy,
-  }),
+  getDocument: (options: { data: Uint8Array; wasmUrl?: string }) => getDocument(options),
 }));
 vi.mock("pdfjs-dist/build/pdf.worker.min.mjs?url", () => ({ default: "worker.js" }));
 
@@ -48,6 +49,19 @@ beforeEach(() => {
 });
 
 describe("ManualViewer", () => {
+  it("tells pdf.js where to load the image decoders from", async () => {
+    render(<ManualViewer open onOpenChange={() => {}} title="Guide" url="/m/file" />);
+    await screen.findByText("Page 1 of 5");
+    const options = getDocument.mock.calls[0]?.[0];
+    expect(options?.wasmUrl).toMatch(/\/pdfjs-wasm\/$/);
+  });
+
+  it("shows a page-level message when a page cannot be retrieved", async () => {
+    getPage.mockRejectedValueOnce(new Error("bad page"));
+    render(<ManualViewer open onOpenChange={() => {}} title="Guide" url="/m/file" />);
+    expect(await screen.findByText("Page 1 could not be loaded.")).toBeInTheDocument();
+  });
+
   it("opens on the cover and turns pages with the buttons", async () => {
     render(<ManualViewer open onOpenChange={() => {}} title="Guide" url="/m/file" />);
     expect(await screen.findByText("Page 1 of 5")).toBeInTheDocument();

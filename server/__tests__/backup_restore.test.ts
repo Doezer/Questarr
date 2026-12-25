@@ -216,7 +216,7 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
     }
   });
 
-  it("leaves media folders parked by a game deletion out of the backup", async () => {
+  it("keeps media folders parked by a game deletion in the backup", async () => {
     await seed();
     const shots = path.join(process.env.TEST_CONFIG_DIR!, "screenshots");
     const parked = `${"a".repeat(8)}-aaaa-aaaa-aaaa-${"a".repeat(12)}.deleting-${"b".repeat(8)}-bbbb-bbbb-bbbb-${"b".repeat(12)}`;
@@ -229,7 +229,7 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
     const created = await svc.createBackup("manual");
     const entries = created.manifest.files.map((f) => f.path);
     expect(entries).toContain("screenshots/g1/a.png");
-    expect(entries.some((e) => e.includes(".deleting-"))).toBe(false);
+    expect(entries.some((e) => e.includes(".deleting-"))).toBe(true);
   });
 
   it("refuses a backup from a newer Questarr and a tampered one", async () => {

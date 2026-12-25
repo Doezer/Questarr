@@ -274,7 +274,8 @@ export default function AutoDownloadRulesSettings({
               placeholder="0"
             />
             <p className="text-xs text-muted-foreground">
-              Only show torrents with at least this many seeders (0 = no minimum)
+              Only show torrents with at least this many seeders (0 = no minimum). Results from
+              sources that don't report seeders (e.g. FitGirl, Hydra) are always shown.
             </p>
           </div>
 

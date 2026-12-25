@@ -544,7 +544,10 @@ export class TorznabClient {
           torznabItem.size = parseInt(value);
           break;
         case "seeders":
-          torznabItem.seeders = parseInt(value);
+          {
+            const seeders = Number.parseInt(value, 10);
+            if (Number.isFinite(seeders)) torznabItem.seeders = seeders;
+          }
           break;
         case "grabs": {
           const grabs = Number.parseInt(value, 10);

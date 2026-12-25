@@ -367,7 +367,7 @@ export function rankAutoDownloadCandidates(
 }
 
 function releaseHealth(item: SearchItem): number {
-  return item.downloadType === "usenet" ? (item.grabs ?? 0) : (item.seeders ?? 0);
+  return item.downloadType === "usenet" ? (item.grabs ?? 0) : (item.seeders ?? -1);
 }
 
 // Exported for unit testing of the sort/filter/category logic in isolation.
@@ -379,8 +379,14 @@ export function categorizeSearchItems(
   const sortedItems = items
     // Usenet releases have no seeders, so the seeder floor only applies to
     // torrents (same rule as the manual download dialog); their health signal
-    // for sorting is the grab count instead.
-    .filter((item) => item.downloadType === "usenet" || (item.seeders ?? 0) >= rules.minSeeders)
+    // for sorting is the grab count instead. A torrent whose source reports no
+    // seeder count at all (FitGirl, Hydra) is unknown, not zero, so it passes.
+    .filter(
+      (item) =>
+        item.downloadType === "usenet" ||
+        item.seeders === undefined ||
+        item.seeders >= rules.minSeeders
+    )
     .sort((a, b) => {
       // Release scoring decides first; the user's sort order only breaks ties.
       if (a.evaluation && b.evaluation && a.evaluation.score !== b.evaluation.score) {

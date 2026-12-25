@@ -320,6 +320,13 @@ See [SOUNDTRACK.md](SOUNDTRACK.md). Game routes answer 404 for a game that is no
 | PUT    | `/api/games/:id/youtube` | JWT + `sensitiveEndpointLimiter` | Body `{ url }`; 400 unless it is a YouTube video or playlist link |
 | DELETE | `/api/games/:id/youtube` | JWT + `sensitiveEndpointLimiter` | Forgets the link                                                  |
 
+### Soundtrack settings
+
+| Method | Path                       | Auth                             | Description                                                           |
+| ------ | -------------------------- | -------------------------------- | --------------------------------------------------------------------- |
+| GET    | `/api/settings/soundtrack` | JWT                              | `{ enabled, hoverPreview }`                                           |
+| PUT    | `/api/settings/soundtrack` | JWT + `sensitiveEndpointLimiter` | Body: either or both of those booleans; answers with the saved values |
+
 ## Indexers
 
 | Method | Path                              | Auth Required                                                                                                                                                                | Request Body                                                                                                                                                                                                                                                                          | Response                                                                                                     |

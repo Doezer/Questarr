@@ -35,6 +35,7 @@ import {
   Bell,
   Monitor,
   Radio,
+  Music,
   Sparkles,
   FlaskConical,
   Archive,
@@ -119,6 +120,7 @@ import {
 import PlatformsSettings from "@/components/PlatformsSettings";
 import ImportSettings from "@/components/ImportSettings";
 import { MusicServerSettings } from "@/components/MusicServerSettings";
+import { SoundtrackSettingsCard } from "@/components/SoundtrackSettingsCard";
 import { SpotifySettings } from "@/components/SpotifySettings";
 import { IgdbHelpPopover, IgdbTestConnectionButton } from "@/components/IgdbCredentialsHelper";
 
@@ -292,6 +294,7 @@ const ROW_ANCHORS: Readonly<Record<string, string>> = {
   "steam-playtime": "connection-steam",
   "achievements-config": "connection-achievements",
   "playnite-sync": "connection-playnite",
+  "soundtrack-settings": "connection-soundtracks",
   "music-server-config": "connection-music",
   "spotify-config": "connection-spotify",
   "api-keys": "connection-api-keys",
@@ -3179,6 +3182,16 @@ export default function SettingsPage() {
           </SettingsRowGroup>
 
           <SettingsRowGroup title="Media">
+            <SettingsRow
+              id="connection-soundtracks"
+              icon={Music}
+              title="Soundtracks"
+              summary="Turn music on or off, and preview it on hover"
+              open={rows.isOpen("connection-soundtracks")}
+              onOpenChange={rows.setOpen("connection-soundtracks")}
+            >
+              <SoundtrackSettingsCard />
+            </SettingsRow>
             <SettingsRow
               id="connection-music"
               icon={Radio}

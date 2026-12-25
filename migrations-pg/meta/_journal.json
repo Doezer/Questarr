@@ -330,6 +330,13 @@
       "when": 1798161904236,
       "tag": "0046_steep_jubilee",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798173062645,
+      "tag": "0047_giant_tag",
+      "breakpoints": true
     }
   ]
 }

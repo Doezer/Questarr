@@ -11,6 +11,8 @@ import SoundtrackMiniPlayer from "@/components/SoundtrackMiniPlayer";
 import SpotifyMiniPlayer from "@/components/SpotifyMiniPlayer";
 import { SpotifyPlayerProvider, useSpotifyPlayer } from "@/lib/spotify-player";
 import { SoundtrackPlayerProvider, useSoundtrackPlayer } from "@/lib/soundtrack-player";
+import { useSoundtrackSettings } from "@/lib/soundtrack-settings";
+import { setHoverPreviewAllowed } from "@/lib/hover-preview";
 import SetupWizardPrompt from "@/components/SetupWizardPrompt";
 import { getPageTitle } from "@/components/navigation-items";
 import { useBackgroundNotifications } from "@/hooks/use-background-notifications";
@@ -181,7 +183,7 @@ function AppContent() {
   return <Router />;
 }
 
-/** Stops the soundtrack player when the signed-in account goes away or changes. */
+/** Stops the players when the account changes or soundtrack features are switched off. */
 function SoundtrackSessionGuard() {
   const { user } = useAuth();
   const { close } = useSoundtrackPlayer();
@@ -195,6 +197,21 @@ function SoundtrackSessionGuard() {
     }
     lastUserId.current = userId;
   }, [userId, close, closeSpotify]);
+
+  const settings = useSoundtrackSettings({ active: !!userId });
+  // Off only once the answer says so, not while it is loading.
+  const switchedOff = !!userId && !settings.enabled;
+  const wasOn = useRef(false);
+  useEffect(() => {
+    if (switchedOff && wasOn.current) {
+      close();
+      closeSpotify();
+    }
+    wasOn.current = !switchedOff;
+  }, [switchedOff, close, closeSpotify]);
+  useEffect(() => {
+    setHoverPreviewAllowed(!!userId && settings.hoverPreview);
+  }, [userId, settings.hoverPreview]);
   return null;
 }
 

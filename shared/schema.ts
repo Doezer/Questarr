@@ -640,6 +640,26 @@ export const gameAchievementProgress = sqliteTable(
   ]
 );
 
+// Audio files found in a game's folder, with their embedded tags, so a file is only read again when
+// its size or modification time changes.
+export const gameSoundtrackTracks = sqliteTable(
+  "game_soundtrack_tracks",
+  {
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id, { onDelete: "cascade" }),
+    path: text("path").notNull(), // relative to the game folder
+    size: integer("size").notNull(),
+    modifiedAt: integer("modified_at", { mode: "timestamp_ms" }).notNull(),
+    title: text("title"),
+    artist: text("artist"),
+    album: text("album"),
+    discNo: integer("disc_no"),
+    trackNo: integer("track_no"),
+  },
+  (t) => [uniqueIndex("game_soundtrack_tracks_game_path_idx").on(t.gameId, t.path)]
+);
+
 // Direct-download (DDL) jobs: a list of file-hoster links a debrid downloader fetches into local
 // staging. Progress lives on disk and in memory; this row only keeps what a restart needs to
 // resume (the links and the archive password).

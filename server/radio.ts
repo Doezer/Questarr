@@ -1,5 +1,6 @@
 import { getSoundtrack, musicOnly, type SoundtrackTrack } from "./soundtrack.js";
 import { readableGameFolder } from "./soundtrack-routes.js";
+import { withTags } from "./soundtrack-tags.js";
 import {
   createMusicProvider,
   isConfigured,
@@ -37,15 +38,19 @@ export function shuffle<T>(items: readonly T[], random: () => number = Math.rand
   return copy;
 }
 
-async function localTracks(game: Game, userId: string): Promise<SoundtrackTrack[]> {
+async function localTracks(
+  game: Game,
+  userId: string
+): Promise<{ folder: string; tracks: SoundtrackTrack[] }> {
+  const nothing = { folder: "", tracks: [] };
   try {
     const access = await readableGameFolder(game, userId);
-    if (typeof access === "string") return [];
-    return musicOnly(await getSoundtrack(access.folder));
+    if (typeof access === "string") return nothing;
+    return { folder: access.folder, tracks: musicOnly(await getSoundtrack(access.folder)) };
   } catch (error) {
     // One unreadable folder must not silence the radio.
     routesLogger.warn({ error, gameId: game.id }, "Radio skipped a game folder");
-    return [];
+    return nothing;
   }
 }
 
@@ -157,13 +162,16 @@ export async function radioBatch(games: readonly Game[], userId: string) {
   const items: RadioItem[] = [];
   for (const game of shuffle(games).slice(0, MAX_GAMES_TRIED)) {
     if (items.length >= BATCH_SIZE) break;
-    const local = await localTracks(game, userId);
-    const found =
-      local.length > 0
-        ? shuffle(local)
-            .slice(0, TRACKS_PER_GAME)
-            .map((track) => toItem(game, track))
-        : await server.lookup(game);
+    const { folder, tracks } = await localTracks(game, userId);
+    let found: RadioItem[];
+    if (tracks.length > 0) {
+      // Tags are read only for the few tracks picked, not for every album tried.
+      const picked = shuffle(tracks).slice(0, TRACKS_PER_GAME);
+      const tagged = await withTags(game.id, folder, picked, { complete: false });
+      found = tagged.map((track) => toItem(game, track));
+    } else {
+      found = await server.lookup(game);
+    }
     items.push(...found.slice(0, BATCH_SIZE - items.length));
   }
   return { items: shuffle(items), incomplete: server.state.incomplete };

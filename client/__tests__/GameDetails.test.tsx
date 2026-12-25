@@ -1201,6 +1201,31 @@ describe("GameDetails", () => {
         String(url).endsWith(path)
       );
 
+    it("asks for no music once soundtracks are switched off", async () => {
+      (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(
+        makeFetchMock({ "/api/settings/soundtrack": { enabled: false } })
+      );
+      renderComponent(owned);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(asked("/music")).toBe(false);
+      expect(screen.queryByRole("heading", { name: "Soundtrack" })).not.toBeInTheDocument();
+    });
+
+    it("sends nothing to Spotify on a cached answer once soundtracks are switched off", async () => {
+      (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(
+        makeFetchMock({ "/api/settings/soundtrack": { enabled: false } })
+      );
+      const queryClient = createQueryClient();
+      queryClient.setQueryData(["music", owned.id], { configured: false, album: null, tracks: [] });
+      render(
+        <QueryClientProvider client={queryClient}>
+          <GameDetails game={owned} onClose={() => {}} />
+        </QueryClientProvider>
+      );
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(asked("/spotify")).toBe(false);
+    });
+
     it("asks Spotify once the music server has nothing", async () => {
       (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(
         makeFetchMock({ "/music": { configured: false, album: null, tracks: [] } })
@@ -1213,7 +1238,7 @@ describe("GameDetails", () => {
     it("keeps the title from Spotify when the game folder cannot be read", async () => {
       const routes = makeFetchMock({ "/music": { configured: false, album: null, tracks: [] } });
       (global.fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) =>
-        String(url).endsWith("/soundtrack")
+        /\/games\/[^/]+\/soundtrack$/.test(String(url))
           ? Promise.resolve(new Response('{"error":"unreadable"}', { status: 500 }))
           : routes(url)
       );

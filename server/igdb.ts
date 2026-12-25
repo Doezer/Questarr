@@ -78,10 +78,11 @@ const ESRB_LABELS: Record<number, string> = {
 export function toAgeRatingLabels(ratings: IGDBGame["age_ratings"]): string[] {
   const labels: string[] = [];
   for (const r of ratings ?? []) {
-    const label =
-      r.category === 2 ? PEGI_LABELS[r.rating] : r.category === 1 ? ESRB_LABELS[r.rating] : null;
+    if (r.category !== 1 && r.category !== 2) continue;
+    const isPegi = r.category === 2;
+    const label = isPegi ? PEGI_LABELS[r.rating] : ESRB_LABELS[r.rating];
     if (!label) continue;
-    const full = `${r.category === 2 ? "PEGI" : "ESRB"} ${label}`;
+    const full = `${isPegi ? "PEGI" : "ESRB"} ${label}`;
     if (!labels.includes(full)) labels.push(full);
   }
   return labels;
@@ -1712,7 +1713,7 @@ class IGDBClient {
 
     // ⚡ Bolt: Sort conditions alphabetically to ensure a consistent cache key
     // regardless of the original order of genres.
-    const genreCondition = genreConditions.sort((a, b) => a.localeCompare(b)).join(" | ");
+    const genreCondition = genreConditions.toSorted((a, b) => a.localeCompare(b)).join(" | ");
     const excludeCondition = excludeIds.length > 0 ? ` & id != (${excludeIds.join(",")})` : "";
 
     const igdbQuery = `
@@ -1766,7 +1767,7 @@ class IGDBClient {
 
     // ⚡ Bolt: Sort conditions alphabetically to ensure a consistent cache key
     // regardless of the original order of platforms.
-    const platformCondition = platformConditions.sort((a, b) => a.localeCompare(b)).join(" | ");
+    const platformCondition = platformConditions.toSorted((a, b) => a.localeCompare(b)).join(" | ");
     const excludeCondition = excludeIds.length > 0 ? ` & id != (${excludeIds.join(",")})` : "";
 
     const igdbQuery = `

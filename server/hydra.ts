@@ -85,7 +85,7 @@ export function parseHydraSize(value: unknown): number | undefined {
   }
   // A real size is a few characters: refuse anything longer before the regex runs
   if (typeof value !== "string" || value.length > MAX_SIZE_TEXT_LENGTH) return undefined;
-  const match = /^\s*~?\s*([\d.,]+)\s*([kmgt]?i?b)?\s*$/i.exec(value.trim());
+  const match = /^~?\s*([\d.,]+)\s*([kmgt]?i?b)?$/i.exec(value.trim());
   if (!match) return undefined;
   // "1,024 MB" has a thousands separator, "1,5 GB" a decimal comma
   const raw = match[1] ?? "";

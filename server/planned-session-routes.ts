@@ -24,13 +24,14 @@ const sanitizeIdParam = [
 
 // Accepts "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm[:ss[.sss]]" with an optional zone, and rejects
 // impossible calendar dates (2026-02-30) that Date would silently roll over.
-const RANGE_BOUND =
-  /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})?)?$/;
+const RANGE_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:T(.+))?$/;
+const RANGE_TIME = /^\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})?$/;
 
 export function isValidRangeBound(value: string): boolean {
-  const match = RANGE_BOUND.exec(value);
+  const match = RANGE_DATE.exec(value);
   if (!match) return false;
-  const [, year, month, day] = match;
+  const [, year, month, day, time] = match;
+  if (time !== undefined && !RANGE_TIME.test(time)) return false;
   const probe = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
   const calendarOk =
     probe.getUTCFullYear() === Number(year) &&

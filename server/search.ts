@@ -189,6 +189,76 @@ function mergeFitGirl(
   return { ...results, items, total: results.total + fitgirlItems.length };
 }
 
+type TorznabItem = Awaited<
+  ReturnType<typeof torznabClient.searchMultipleIndexers>
+>["results"]["items"][number];
+type NewznabItem = Awaited<
+  ReturnType<typeof newznabClient.searchMultipleIndexers>
+>["results"]["items"][number];
+
+/**
+ * Best-effort comments URL for a Torznab item that does not provide one. The '/details/{guid}'
+ * pattern is a heuristic that works for many popular indexers but not all; indexers should
+ * ideally supply the comments field themselves.
+ */
+function resolveCommentsUrl(item: TorznabItem): string | undefined {
+  if (item.comments || !item.indexerUrl || !item.guid) return item.comments;
+  try {
+    const baseUrl = new URL(item.indexerUrl);
+    const guid = item.guid.split("/").pop() || item.guid;
+    return `${baseUrl.protocol}//${baseUrl.host}/details/${guid}`;
+  } catch (error) {
+    // If URL construction fails, log the error for debugging but continue
+    searchLogger.warn(
+      { error, indexerUrl: item.indexerUrl, guid: item.guid },
+      "Failed to construct comments URL from indexer URL and GUID"
+    );
+    return item.comments;
+  }
+}
+
+function torznabItemToSearchItem(item: TorznabItem): SearchItem {
+  return {
+    title: item.title,
+    link: item.link,
+    pubDate: item.pubDate,
+    size: item.size,
+    indexerId: item.indexerId || "unknown",
+    indexerName: item.indexerName || "unknown",
+    indexerUrl: item.indexerUrl,
+    category: item.category ? item.category.split(",") : [],
+    guid: item.guid || item.link,
+    // A usenet indexer added as Torznab still hands out .nzb files: trust the link
+    downloadType: item.isNzb ? ("usenet" as const) : ("torrent" as const),
+    seeders: item.seeders,
+    leechers: item.leechers,
+    grabs: item.grabs,
+    downloadVolumeFactor: item.downloadVolumeFactor,
+    uploadVolumeFactor: item.uploadVolumeFactor,
+    group: parseReleaseMetadata(item.title).group,
+    comments: resolveCommentsUrl(item),
+  } as SearchItem;
+}
+
+function newznabItemToSearchItem(item: NewznabItem): SearchItem {
+  return {
+    title: item.title,
+    link: item.link,
+    pubDate: item.publishDate,
+    size: item.size,
+    indexerId: item.indexerId,
+    indexerName: item.indexerName,
+    category: item.category,
+    guid: item.guid,
+    downloadType: "usenet" as const,
+    grabs: item.grabs,
+    age: item.age,
+    files: item.files,
+    poster: item.poster,
+    group: item.group,
+  } as SearchItem;
+}
+
 async function runIndexerSearch(
   options: AggregatedSearchOptions,
   enabledIndexers: Awaited<ReturnType<typeof storage.getEnabledIndexers>>
@@ -283,48 +353,7 @@ async function runIndexerSearch(
 
   for (const result of results) {
     if (result.type === "torznab") {
-      const items = result.results.items.map((item) => {
-        // Construct comments URL if not provided by the indexer.
-        // This is a best-effort fallback based on common torrent indexer URL patterns.
-        // Indexers should ideally provide the comments field directly in their Torznab responses
-        // for more reliable links to the torrent page. The '/details/{guid}' pattern is a heuristic
-        // that works for many popular indexers but may not work for all.
-        let comments = item.comments;
-        if (!comments && item.indexerUrl && item.guid) {
-          try {
-            const baseUrl = new URL(item.indexerUrl);
-            const guid = item.guid.split("/").pop() || item.guid;
-            comments = `${baseUrl.protocol}//${baseUrl.host}/details/${guid}`;
-          } catch (error) {
-            // If URL construction fails, log the error for debugging but continue
-            searchLogger.warn(
-              { error, indexerUrl: item.indexerUrl, guid: item.guid },
-              "Failed to construct comments URL from indexer URL and GUID"
-            );
-          }
-        }
-
-        return {
-          title: item.title,
-          link: item.link,
-          pubDate: item.pubDate,
-          size: item.size,
-          indexerId: item.indexerId || "unknown",
-          indexerName: item.indexerName || "unknown",
-          indexerUrl: item.indexerUrl,
-          category: item.category ? item.category.split(",") : [],
-          guid: item.guid || item.link,
-          // A usenet indexer added as Torznab still hands out .nzb files: trust the link
-          downloadType: item.isNzb ? ("usenet" as const) : ("torrent" as const),
-          seeders: item.seeders,
-          leechers: item.leechers,
-          grabs: item.grabs,
-          downloadVolumeFactor: item.downloadVolumeFactor,
-          uploadVolumeFactor: item.uploadVolumeFactor,
-          group: parseReleaseMetadata(item.title).group,
-          comments,
-        } as SearchItem;
-      });
+      const items = result.results.items.map(torznabItemToSearchItem);
       combinedItems.push(...items);
       totalCount += result.results.total || 0;
       if (result.errors) combinedErrors.push(...result.errors);
@@ -333,25 +362,7 @@ async function runIndexerSearch(
       totalCount += result.total;
       combinedErrors.push(...result.errors);
     } else if (result.type === "newznab") {
-      const items = result.results.items.map(
-        (item) =>
-          ({
-            title: item.title,
-            link: item.link,
-            pubDate: item.publishDate,
-            size: item.size,
-            indexerId: item.indexerId,
-            indexerName: item.indexerName,
-            category: item.category,
-            guid: item.guid,
-            downloadType: "usenet" as const,
-            grabs: item.grabs,
-            age: item.age,
-            files: item.files,
-            poster: item.poster,
-            group: item.group,
-          }) as SearchItem
-      );
+      const items = result.results.items.map(newznabItemToSearchItem);
       combinedItems.push(...items);
       totalCount += result.results.total || 0;
       if (result.errors) {

@@ -28,6 +28,10 @@ export function searchWords(title: string): string[] {
  * Looks for manuals of a game on the Internet Archive. Only the game title leaves the server.
  * Results are user uploads, so the caller shows them in a list to pick from.
  */
+// archive.org is a public host: never let a redirect reach a private address, and never accept a
+// plaintext hop. requireHttps is not used because it also refuses the storage-host redirect.
+const IA_FETCH_OPTIONS = { allowPrivate: false, httpsOnly: true } as const;
+
 export async function searchManuals(title: string, limit = 10): Promise<ManualSearchResult[]> {
   const words = searchWords(title);
   if (words.length === 0) return [];
@@ -39,6 +43,7 @@ export async function searchManuals(title: string, limit = 10): Promise<ManualSe
   const res = await safeFetch(`${IA_ORIGIN}/advancedsearch.php?${params.toString()}`, {
     headers: { Accept: "application/json" },
     timeoutMs: REQUEST_TIMEOUT_MS,
+    ...IA_FETCH_OPTIONS,
   });
   if (!res.ok) throw new Error(`Internet Archive search failed with status ${res.status}`);
   const body = (await res.json()) as {
@@ -95,6 +100,7 @@ export async function downloadManual(
   const metaRes = await safeFetch(`${IA_ORIGIN}/metadata/${identifier}`, {
     headers: { Accept: "application/json" },
     timeoutMs: REQUEST_TIMEOUT_MS,
+    ...IA_FETCH_OPTIONS,
   });
   if (!metaRes.ok) throw new ManualNotFoundError(`Metadata request failed (${metaRes.status})`);
   const meta = (await metaRes.json()) as {
@@ -113,6 +119,7 @@ export async function downloadManual(
     `${IA_ORIGIN}/download/${identifier}/${encodeURIComponent(fileName)}`,
     {
       timeoutMs: DOWNLOAD_TIMEOUT_MS,
+      ...IA_FETCH_OPTIONS,
     }
   );
   if (!res.ok || !res.body) throw new ManualNotFoundError(`Download failed (${res.status})`);

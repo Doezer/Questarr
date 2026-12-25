@@ -246,6 +246,27 @@ describe("safeFetch", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("httpsOnly follows a redirect to another HTTPS origin but refuses a plaintext hop", async () => {
+    mockDnsResolvesOnce();
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { location: "https://ia800.us.archive.org/f" } })
+    );
+    mockDnsResolvesOnce();
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("ok"));
+    const ok = await safeFetch("https://example.com/d", { httpsOnly: true });
+    expect(await ok.text()).toBe("ok");
+
+    vi.mocked(fetch).mockClear();
+    mockDnsResolvesOnce();
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { location: "http://plain.example.com/f" } })
+    );
+    await expect(safeFetch("https://example.com/d", { httpsOnly: true })).rejects.toThrow(
+      "non-HTTPS"
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("should refuse to follow a same-scheme redirect to a different origin with requireHttps", async () => {
     mockDnsResolvesOnce();
     vi.mocked(fetch).mockResolvedValueOnce(

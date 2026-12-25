@@ -3307,20 +3307,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
           }
         }
 
+        // Journal screenshots and manuals aren't part of the library/download files handled
+        // above. Remove their directory BEFORE the game row so that a failed removal answers
+        // 500 and can be retried; once the row is gone nothing could retry the cleanup.
+        await fs.promises.rm(screenshotDirForGame(id), { recursive: true, force: true });
+
         const success = await storage.removeGame(id);
 
         if (!success) {
           return res.status(404).json({ error: "Game not found" });
         }
-
-        // Journal screenshots aren't part of the library/download files handled
-        // above -- clean up their directory separately so they don't linger on
-        // disk after the game (and its DB rows, via ON DELETE cascade) is gone.
-        await fs.promises
-          .rm(screenshotDirForGame(id), { recursive: true, force: true })
-          .catch((error) => {
-            routesLogger.warn({ error, gameId: id }, "Failed to remove screenshot directory");
-          });
 
         return res.status(200).json({ success: true, fileDeletion });
       } catch (error) {

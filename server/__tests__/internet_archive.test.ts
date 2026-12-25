@@ -90,6 +90,8 @@ describe("internet-archive", () => {
     // archive.org answers downloads with a redirect to a storage host on another origin.
     for (const call of vi.mocked(safeFetch).mock.calls) {
       expect(call[1]).not.toHaveProperty("requireHttps");
+      // Public network only, and no plaintext hop, but cross-origin redirects stay allowed.
+      expect(call[1]).toMatchObject({ allowPrivate: false, httpsOnly: true });
     }
   });
 

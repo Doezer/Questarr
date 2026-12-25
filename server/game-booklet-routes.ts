@@ -1,0 +1,83 @@
+import { Router, type Request, type Response } from "express";
+import { storage } from "./storage.js";
+import { authenticateToken } from "./auth.js";
+import { igdbClient } from "./igdb.js";
+import { routesLogger } from "./logger.js";
+import { requireOwnedGame } from "./game-route-helpers.js";
+import { sensitiveEndpointLimiter, sanitizeGameId, validateRequest } from "./middleware.js";
+import { updateGameNoteSchema, type User } from "../shared/schema.js";
+
+const router = Router();
+
+/**
+ * Everything the generated booklet is built from, in one response. The story text comes from
+ * IGDB when the game has an IGDB id; IGDB being down only leaves the story out.
+ */
+router.get(
+  "/api/games/:id/booklet",
+  authenticateToken,
+  sanitizeGameId,
+  validateRequest,
+  async (req: Request, res: Response) => {
+    try {
+      const gameId = await requireOwnedGame(req, res);
+      if (!gameId) return;
+      const user = req.user as User;
+      const game = await storage.getGame(gameId);
+      if (!game) return res.status(404).json({ error: "Game not found" });
+
+      let story: { storyline?: string; summary?: string } = {};
+      if (game.igdbId) {
+        try {
+          story = await igdbClient.getGameStory(game.igdbId);
+        } catch (error) {
+          routesLogger.warn({ error, gameId }, "Could not load the story text for the booklet");
+        }
+      }
+      // Fall back to the summary we stored when the game was added.
+      const summary = story.summary ?? game.summary ?? undefined;
+      const note = await storage.getGameNote(gameId, user.id);
+
+      return res.json({
+        title: game.title,
+        coverUrl: game.coverUrl ?? null,
+        storyline: story.storyline ?? null,
+        summary: summary ?? null,
+        screenshots: game.screenshots ?? [],
+        notes: note?.body ?? "",
+      });
+    } catch (error) {
+      routesLogger.error({ error }, "Error building the booklet");
+      return res.status(500).json({ error: "Could not build the booklet" });
+    }
+  }
+);
+
+router.put(
+  "/api/games/:id/booklet/notes",
+  authenticateToken,
+  sensitiveEndpointLimiter,
+  sanitizeGameId,
+  validateRequest,
+  async (req: Request, res: Response) => {
+    try {
+      const gameId = await requireOwnedGame(req, res);
+      if (!gameId) return;
+      const parsed = updateGameNoteSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Notes can be at most 10,000 characters" });
+      }
+      // Plain text only: drop control characters but keep tabs and line breaks.
+      // eslint-disable-next-line no-control-regex
+      const body = parsed.data.body.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
+      const user = req.user as User;
+      const saved = await storage.saveGameNote(gameId, user.id, body);
+      return res.json({ notes: saved.body, updatedAt: saved.updatedAt });
+    } catch (error) {
+      routesLogger.error({ error }, "Error saving the booklet notes");
+      return res.status(500).json({ error: "Could not save the notes" });
+    }
+  }
+);
+
+export { router as gameBookletRoutes };

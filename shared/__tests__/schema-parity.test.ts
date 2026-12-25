@@ -37,6 +37,7 @@ const EXPECTED_TABLES = [
   "gameJournalEntries",
   "gameManuals",
   "gameMilestones",
+  "gameNotes",
   "gamePlaySessions",
   "gameScreenshots",
   "gameSoundtrackTracks",

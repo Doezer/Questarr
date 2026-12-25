@@ -109,6 +109,8 @@ export function createStorageMock() {
     addGameManual: vi.fn(),
     renameGameManual: vi.fn(),
     deleteGameManual: vi.fn(),
+    getGameNote: vi.fn().mockResolvedValue(undefined),
+    saveGameNote: vi.fn(),
     updateGameSearchResultsAvailable: vi.fn().mockResolvedValue(undefined),
     updateUserPassword: vi.fn(),
     updateGamesBatch: vi.fn(),
@@ -219,6 +221,7 @@ export function createIgdbMock() {
     getGenres: vi.fn().mockResolvedValue([]),
     getPlatforms: vi.fn().mockResolvedValue([]),
     getGameById: vi.fn(),
+    getGameStory: vi.fn().mockResolvedValue({}),
     getGameFranchises: vi.fn().mockResolvedValue([]),
     contentFlags: vi.fn((game) => ({
       isAdultContent: game.isAdultContent === true,

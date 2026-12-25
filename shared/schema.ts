@@ -822,6 +822,26 @@ export const gameManuals = sqliteTable(
   (t) => [index("game_manuals_game_user_idx").on(t.gameId, t.userId)]
 );
 
+// A user's own notes for a game, shown as the last page of the generated booklet. One row per
+// user and game; the text is plain.
+export const gameNotes = sqliteTable(
+  "game_notes",
+  {
+    id: text("id").primaryKey(),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).default(
+      sql`(strftime('%s', 'now') * 1000)`
+    ),
+  },
+  (t) => [uniqueIndex("game_notes_game_user_idx").on(t.gameId, t.userId)]
+);
+
 // Tracks releases the TypeSafe AI auto-download check flagged for human review, so a
 // later cron cycle can't silently auto-download one before anyone looked. Distinct from
 // releaseBlacklist: a held release must stay visible in manual per-game search so the
@@ -1869,6 +1889,14 @@ export type InsertGameMilestone = (typeof insertGameMilestoneSchema)["_output"];
 
 export type GameScreenshot = typeof gameScreenshots.$inferSelect;
 export type GameManual = typeof gameManuals.$inferSelect;
+export type GameNote = typeof gameNotes.$inferSelect;
+
+/** Longest player note we keep per game. */
+export const MAX_GAME_NOTE_LENGTH = 10_000;
+
+export const updateGameNoteSchema = z.object({
+  body: z.string().max(MAX_GAME_NOTE_LENGTH),
+});
 
 export type XrelNotifiedRelease = typeof xrelNotifiedReleases.$inferSelect;
 export type InsertXrelNotifiedRelease = (typeof insertXrelNotifiedReleaseSchema)["_output"];

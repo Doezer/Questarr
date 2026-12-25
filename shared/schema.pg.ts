@@ -744,6 +744,22 @@ export const gameManuals = pgTable(
   (t) => [index("game_manuals_game_user_idx").on(t.gameId, t.userId)]
 );
 
+export const gameNotes = pgTable(
+  "game_notes",
+  {
+    id: text("id").primaryKey(),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    updatedAt: timestampMs("updated_at").default(sql`(EXTRACT(EPOCH FROM now()) * 1000)::bigint`),
+  },
+  (t) => [uniqueIndex("game_notes_game_user_idx").on(t.gameId, t.userId)]
+);
+
 export const gameScreenshots = pgTable(
   "game_screenshots",
   {

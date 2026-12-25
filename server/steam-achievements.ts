@@ -1,6 +1,7 @@
 import { storage } from "./storage.js";
 import { config } from "./config.js";
 import { steamService, type SteamAchievement } from "./steam.js";
+import { SteamRequestError, type SteamFailure } from "./steam-errors.js";
 import {
   AchievementsBusyError,
   AchievementsUnavailableError,
@@ -19,9 +20,10 @@ import { OWNED_GAME_STATUSES, type Game } from "../shared/schema.js";
 /**
  * Steam provider of the achievement sync (see `achievement-sync.ts` for the shared rules).
  *
- * For every game with a Steam app id that is owned or being played, it reads the user's
- * achievements from Steam and summarizes them: unlocked / total and the rarest unlock. A game
- * Steam cannot read (no achievements, private Game details) is skipped.
+ * For every game with a Steam app id that is owned or being played, and that is in the user's
+ * Steam library, it reads the user's achievements from Steam and summarizes them: unlocked / total
+ * and the rarest unlock. A Steam app id does not mean the copy is on Steam (it may be a GOG or
+ * Epic one), and Steam answers "Profile is not public" for a game the account does not own.
  */
 
 export const STEAM_ACHIEVEMENTS_MIN_GAP_MS = ACHIEVEMENTS_MIN_GAP_MS;
@@ -52,6 +54,17 @@ export function summarizeAchievements(achievements: SteamAchievement[]): Progres
 const isTracked = (game: Game) =>
   game.steamAppId != null && (game.status === "playing" || OWNED_GAME_STATUSES.has(game.status));
 
+/** Listed in the order they are reported when one run hits several. */
+const FAILURE_MESSAGES: Record<SteamFailure, string> = {
+  key_rejected: "Steam rejected the Web API key. Check the key.",
+  private:
+    "Your Steam profile is not public. In Steam's privacy settings, set your profile and Game details to public.",
+  rate_limited: "Steam is limiting requests right now. Try again later.",
+  unreachable: "Could not reach Steam. Try again later.",
+};
+
+const messageFor = (reason: SteamFailure | undefined) => reason && FAILURE_MESSAGES[reason];
+
 export const steamProvider: AchievementProvider = {
   id: "steam",
   label: "Steam",
@@ -78,7 +91,19 @@ export const steamProvider: AchievementProvider = {
     const entries: { game: Game; summary: ProgressSummary }[] = [];
     let failed = 0;
     if (!steamId) return { entries, failed };
-    for (const game of games.filter(isTracked)) {
+    const tracked = games.filter(isTracked);
+    if (tracked.length === 0) return { entries, failed };
+    let owned: Set<number>;
+    try {
+      const library = await steamService.getOwnedGames(config.steam.apiKey!, steamId);
+      owned = new Set(library.map((g) => g.steamAppId));
+    } catch (error) {
+      // Do not log the error: Steam request URLs contain the API key.
+      const reason = error instanceof SteamRequestError ? error.reason : undefined;
+      return { entries, failed: tracked.length, failureMessage: messageFor(reason) };
+    }
+    const reasons = new Set<SteamFailure>();
+    for (const game of tracked.filter((g) => owned.has(g.steamAppId!))) {
       try {
         const achievements = await steamService.getPlayerAchievements(
           config.steam.apiKey!,
@@ -88,12 +113,17 @@ export const steamProvider: AchievementProvider = {
         );
         if (achievements.length === 0) continue; // the game has no achievements
         entries.push({ game, summary: summarizeAchievements(achievements) });
-      } catch {
+      } catch (error) {
         // Do not log the error: Steam request URLs contain the API key.
         failed++;
+        // The library was readable, so one game's "not public" says nothing about the profile.
+        if (error instanceof SteamRequestError && error.reason !== "private") {
+          reasons.add(error.reason);
+        }
       }
     }
-    return { entries, failed };
+    const reason = (Object.keys(FAILURE_MESSAGES) as SteamFailure[]).find((r) => reasons.has(r));
+    return { entries, failed, failureMessage: messageFor(reason) };
   },
 };
 

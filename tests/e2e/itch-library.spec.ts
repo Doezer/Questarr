@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openSettingsSection } from "./helpers";
+import { openSettingsSection, openSettingsRow } from "./helpers";
 import type { ItchLibraryJobView } from "../../shared/itch-library";
 
 test("saves an itch.io key, previews the library and follows the import job", async ({
@@ -44,6 +44,7 @@ test("saves an itch.io key, previews the library and follows the import job", as
   });
   await page.goto("/settings?tab=integrations");
   await openSettingsSection(page, "Connections");
+  await openSettingsRow(page, "Library import");
   await page
     .getByRole("tablist", { name: "Library import sources" })
     .getByRole("tab", { name: "itch.io", exact: true })

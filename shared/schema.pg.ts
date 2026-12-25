@@ -179,6 +179,7 @@ export const games = pgTable("games", {
   developers: jsonb("developers").$type<string[]>(),
   screenshots: jsonb("screenshots").$type<string[]>(),
   gameModes: jsonb("game_modes").$type<string[]>(),
+  ageRatings: jsonb("age_ratings").$type<string[]>(),
   videos: jsonb("videos").$type<Array<{ name: string; videoId: string }>>(),
   source: text("source").default("manual"), // "manual" | "steam" | "api" | "gog" | "epic" | "itch"
   statusSyncSource: text("status_sync_source"),
@@ -458,6 +459,31 @@ export const hardwareProfiles = pgTable(
     updatedAt: timestampMs("updated_at").default(sql`(EXTRACT(EPOCH FROM now()) * 1000)::bigint`),
   },
   (t) => [index("hardware_profiles_user_idx").on(t.userId)]
+);
+
+export const plannedSessions = pgTable(
+  "planned_sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id, { onDelete: "cascade" }),
+    startsAt: timestampMs("starts_at").notNull(),
+    durationMinutes: integer("duration_minutes").notNull().default(120),
+    invitees: jsonb("invitees").$type<string[]>().notNull().default([]),
+    notes: text("notes"),
+    reminderMinutes: integer("reminder_minutes"),
+    reminderSentAt: timestampMs("reminder_sent_at"),
+    createdAt: timestampMs("created_at").default(sql`(EXTRACT(EPOCH FROM now()) * 1000)::bigint`),
+    updatedAt: timestampMs("updated_at").default(sql`(EXTRACT(EPOCH FROM now()) * 1000)::bigint`),
+  },
+  (t) => [
+    index("planned_sessions_user_starts_idx").on(t.userId, t.startsAt),
+    index("planned_sessions_game_idx").on(t.gameId),
+  ]
 );
 
 export const gameTags = pgTable(

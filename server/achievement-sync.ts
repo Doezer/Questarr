@@ -34,6 +34,8 @@ export interface ProviderCollectResult {
   entries: { game: Game; summary: ProgressSummary }[];
   /** Games the provider could not read. A failure on one game never stops the others. */
   failed: number;
+  /** Replaces the provider's `failureMessage` when the cause is known. */
+  failureMessage?: string | undefined;
   /**
    * Games the provider read successfully and found no progress for (for example a game whose
    * target platform changed). Their stored rows are removed.
@@ -234,7 +236,8 @@ export async function syncAchievements(
       stored.filter((r) => r.provider === provider.id).map((r) => [r.gameId, r])
     );
 
-    const { entries, failed, dropped: dropIds } = await provider.collect(userId, games);
+    const collected = await provider.collect(userId, games);
+    const { entries, failed, dropped: dropIds } = collected;
 
     // The account changed during the run: these counts belong to the old account.
     const sameAccount = (await provider.identity(userId)) === startIdentity;
@@ -279,7 +282,10 @@ export async function syncAchievements(
         lastSyncAt: now.getTime(),
         lastGamesSynced: gamesSynced,
         lastNewUnlocks: unlockedNow.reduce((sum, g) => sum + g.added, 0),
-        lastError: failed > 0 && gamesSynced === 0 ? provider.failureMessage : null,
+        lastError:
+          failed > 0 && gamesSynced === 0
+            ? (collected.failureMessage ?? provider.failureMessage)
+            : null,
       });
     });
     const newUnlocks = unlockedNow.reduce((sum, g) => sum + g.added, 0);

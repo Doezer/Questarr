@@ -268,6 +268,8 @@ export const games = sqliteTable("games", {
   publishers: text("publishers", { mode: "json" }).$type<string[]>(),
   developers: text("developers", { mode: "json" }).$type<string[]>(),
   gameModes: text("game_modes", { mode: "json" }).$type<string[]>(),
+  // Age classification labels from IGDB, e.g. "PEGI 18" or "ESRB M". Null until first synced.
+  ageRatings: text("age_ratings", { mode: "json" }).$type<string[]>(),
   screenshots: text("screenshots", { mode: "json" }).$type<string[]>(),
   // IGDB trailers/gameplay clips: `videoId` is the YouTube video id
   videos: text("videos", { mode: "json" }).$type<Array<{ name: string; videoId: string }>>(),
@@ -854,6 +856,38 @@ export const tags = sqliteTable(
   (t) => [index("tags_user_idx").on(t.userId)]
 );
 
+// A solo-organizer gaming session planned on a game; shown in the Calendar and exportable as .ics.
+// Invitees are free-text names: Questarr is single-tenant, nobody else has an account.
+export const plannedSessions = sqliteTable(
+  "planned_sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id, { onDelete: "cascade" }),
+    startsAt: integer("starts_at", { mode: "timestamp_ms" }).notNull(),
+    durationMinutes: integer("duration_minutes").notNull().default(120),
+    invitees: text("invitees", { mode: "json" }).$type<string[]>().notNull().default([]),
+    notes: text("notes"),
+    // Minutes before startsAt to send a reminder through the notification channels; null = none.
+    reminderMinutes: integer("reminder_minutes"),
+    reminderSentAt: integer("reminder_sent_at", { mode: "timestamp_ms" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).default(
+      sql`(strftime('%s', 'now') * 1000)`
+    ),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).default(
+      sql`(strftime('%s', 'now') * 1000)`
+    ),
+  },
+  (t) => [
+    index("planned_sessions_user_starts_idx").on(t.userId, t.startsAt),
+    index("planned_sessions_game_idx").on(t.gameId),
+  ]
+);
+
 export const hardwareProfiles = sqliteTable(
   "hardware_profiles",
   {
@@ -928,6 +962,7 @@ export const insertGameSchema = createInsertSchema(games, {
       .nullable()
       .optional(),
   gameModes: () => z.array(z.string().trim().min(1).max(100)).max(50).nullable().optional(),
+  ageRatings: () => z.array(z.string().trim().min(1).max(30)).max(10).nullable().optional(),
   status: (schema) =>
     schema
       .nullable()
@@ -1200,6 +1235,23 @@ export const insertTagSchema = createInsertSchema(tags, {
 });
 
 export const updateTagSchema = insertTagSchema.partial();
+
+export const insertPlannedSessionSchema = z.object({
+  gameId: z.string().uuid(),
+  startsAt: z.string().datetime({ offset: true }).pipe(z.coerce.date()),
+  durationMinutes: z.number().int().min(5).max(1440).default(120),
+  invitees: z.array(z.string().trim().min(1).max(100)).max(20).default([]),
+  notes: z.string().trim().max(2000).nullable().default(null),
+  reminderMinutes: z.number().int().min(5).max(10080).nullable().default(60),
+});
+
+export const updatePlannedSessionSchema = z.object({
+  startsAt: z.string().datetime({ offset: true }).pipe(z.coerce.date()).optional(),
+  durationMinutes: z.number().int().min(5).max(1440).optional(),
+  invitees: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
+  notes: z.string().trim().max(2000).nullable().optional(),
+  reminderMinutes: z.number().int().min(5).max(10080).nullable().optional(),
+});
 
 export const insertHardwareProfileSchema = createInsertSchema(hardwareProfiles, {
   name: (schema) => schema.trim().min(1, "Profile name cannot be empty").max(100),
@@ -1716,6 +1768,10 @@ export type Tag = typeof tags.$inferSelect;
 export type InsertTag = z.infer<typeof insertTagSchema>;
 export type UpdateTag = z.infer<typeof updateTagSchema>;
 
+export type PlannedSession = typeof plannedSessions.$inferSelect;
+export type InsertPlannedSession = z.infer<typeof insertPlannedSessionSchema>;
+export type UpdatePlannedSession = z.infer<typeof updatePlannedSessionSchema>;
+
 export type HardwareProfile = typeof hardwareProfiles.$inferSelect;
 export type InsertHardwareProfile = z.infer<typeof insertHardwareProfileSchema>;
 export type UpdateHardwareProfile = z.infer<typeof updateHardwareProfileSchema>;
@@ -1765,7 +1821,8 @@ export type NotificationEvent =
   | "achievementUnlocked"
   | "errorDetected"
   | "securityAlert"
-  | "libraryIntegrity";
+  | "libraryIntegrity"
+  | "sessionReminder";
 
 export type NotificationPreferences = Record<
   NotificationEvent,
@@ -1795,6 +1852,8 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   errorDetected: { inApp: true, apprise: false },
   securityAlert: { inApp: true, apprise: true },
   libraryIntegrity: { inApp: true, apprise: true },
+  // Apprise is opt-in: reminders disclose the game, invitees and time to an external service.
+  sessionReminder: { inApp: true, apprise: false },
 };
 
 export interface DownloadSummary {

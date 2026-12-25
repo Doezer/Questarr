@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { seedGame, uniqueId, openSettingsSection } from "./helpers";
+import { seedGame, uniqueId, openSettingsSection, openSettingsRow } from "./helpers";
 import type { SteamLibraryJobView } from "../../shared/steam-library";
 
 // The itch.io import card shares the page and uses the same button labels.
@@ -40,6 +40,7 @@ test("imports 1,000 games with one action and restores background progress after
   });
   await page.goto("/settings?tab=integrations");
   await openSettingsSection(page, "Connections");
+  await openSettingsRow(page, "Library import");
   await steamPanel(page).getByRole("button", { name: "Preview owned games" }).click();
   const panel = page.getByRole("region", { name: "Import owned Steam games" });
   await expect(panel.getByText("1,000 games in Steam · 1,000 selected")).toBeVisible();
@@ -63,6 +64,7 @@ test("imports 1,000 games with one action and restores background progress after
   expect(posts).toHaveLength(1);
   expect(posts[0]?.appIds).toHaveLength(1000);
   await page.reload();
+  await openSettingsRow(page, "Library import");
   await expect(steamPanel(page).getByText("Processed 50 of 1,000 games")).toBeVisible();
   await expect(
     steamPanel(page).getByRole("button", { name: "Preview owned games" })
@@ -98,6 +100,7 @@ test("shows a failed preview and lets the user retry", async ({ page }) => {
   });
   await page.goto("/settings?tab=integrations");
   await openSettingsSection(page, "Connections");
+  await openSettingsRow(page, "Library import");
   await steamPanel(page).getByRole("button", { name: "Preview owned games" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Steam is unavailable" })).toBeVisible();
   await steamPanel(page).getByRole("button", { name: "Preview owned games" }).click();

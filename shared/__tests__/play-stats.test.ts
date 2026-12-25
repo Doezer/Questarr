@@ -333,3 +333,74 @@ describe("isValidDateString and sessionsInRange", () => {
     expect(kept).toHaveLength(1);
   });
 });
+
+describe("computePlayStats burn-up", () => {
+  it("accumulates per day for a short range, including empty days", () => {
+    const stats = computePlayStats(
+      [session("a", "2026-11-02T10:00:00Z", 30), session("a", "2026-11-04T10:00:00Z", 60)],
+      games,
+      NOW,
+      0,
+      { from: "2026-11-02", to: "2026-11-05" }
+    );
+    expect(stats.burnUp.bucket).toBe("day");
+    expect(stats.burnUp.points.map((p) => [p.start, p.minutes, p.cumulativeMinutes])).toEqual([
+      ["2026-11-02", 30, 30],
+      ["2026-11-03", 0, 30],
+      ["2026-11-04", 60, 90],
+      ["2026-11-05", 0, 90],
+    ]);
+  });
+
+  it("uses weeks for a year and months for longer ranges", () => {
+    const sessions = [
+      session("a", "2026-01-05T10:00:00Z", 60),
+      session("a", "2026-11-03T10:00:00Z", 60),
+    ];
+    const year = computePlayStats(sessions, games, NOW, 0, {
+      from: "2026-01-01",
+      to: "2026-11-05",
+    });
+    expect(year.burnUp.bucket).toBe("week");
+    expect(year.burnUp.points[0]?.start).toBe("2025-12-29");
+    expect(year.burnUp.points.at(-1)).toMatchObject({
+      start: "2026-11-02",
+      cumulativeMinutes: 120,
+    });
+    const all = computePlayStats(
+      [session("a", "2024-01-15T10:00:00Z", 60), ...sessions],
+      games,
+      NOW
+    );
+    expect(all.burnUp.bucket).toBe("month");
+    expect(all.burnUp.points[0]).toMatchObject({ start: "2024-01-01", minutes: 60 });
+    expect(all.burnUp.points.at(-1)).toMatchObject({ start: "2026-11-01", cumulativeMinutes: 180 });
+  });
+
+  it("counts Steam estimates but leaves undated imports out", () => {
+    const stats = computePlayStats(
+      [
+        { ...session("a", "2026-11-03T08:00:00Z", 600), source: "steam_import" },
+        { ...session("a", "2026-11-03T08:00:00Z", 500), source: "playnite_import" },
+        { ...session("a", "2026-11-04T08:00:00Z", 45), source: "steam" },
+      ],
+      games,
+      NOW,
+      0,
+      { from: "2026-11-03", to: "2026-11-04" }
+    );
+    expect(stats.burnUp.points.map((p) => p.cumulativeMinutes)).toEqual([0, 45]);
+  });
+
+  it("is empty without dated play, ignores running timers and buckets in the viewer's zone", () => {
+    const running = { ...session("a", "2026-11-03T10:00:00Z", 30), endedAt: null };
+    expect(computePlayStats([running], games, NOW).burnUp.points).toEqual([]);
+    const late = computePlayStats(
+      [session("a", "2026-11-03T23:30:00Z", 30)],
+      games,
+      NOW,
+      "Asia/Tokyo"
+    );
+    expect(late.burnUp.points[0]?.start).toBe("2026-11-04");
+  });
+});

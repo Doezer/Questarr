@@ -309,6 +309,27 @@
       "when": 1797930239988,
       "tag": "0043_hard_ben_grimm",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798095819130,
+      "tag": "0044_classy_husk",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798117727895,
+      "tag": "0045_demonic_thaddeus_ross",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798161904236,
+      "tag": "0046_steep_jubilee",
+      "breakpoints": true
     }
   ]
 }

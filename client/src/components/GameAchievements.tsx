@@ -19,7 +19,13 @@ interface SteamAchievement {
   globalPercent: number | null;
 }
 
-type MissingReason = "not_configured" | "no_steam_app_id" | "no_steam_id" | "private";
+type MissingReason =
+  | "not_configured"
+  | "no_steam_app_id"
+  | "no_steam_id"
+  | "private"
+  | "not_owned"
+  | "ownership_unknown";
 
 interface AchievementsResponse {
   achievements: SteamAchievement[];
@@ -40,6 +46,9 @@ const REASON_TEXT: Record<MissingReason, string> = {
   no_steam_id: "Save your Steam ID in Settings to see your achievements here.",
   private:
     "Steam did not share your achievements. Set your Steam profile's Game details to public, then reload.",
+  not_owned: "This game is not in your Steam library, so there are no achievements to show.",
+  ownership_unknown:
+    "Steam did not share achievements for this game, and your Steam library could not be checked. Try again later.",
 };
 
 function formatUnlockDate(timestamp: number | null): string | null {

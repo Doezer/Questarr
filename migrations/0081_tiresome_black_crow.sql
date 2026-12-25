@@ -1,0 +1,1 @@
+ALTER TABLE `games` ADD `age_ratings` text;

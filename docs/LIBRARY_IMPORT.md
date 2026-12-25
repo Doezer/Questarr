@@ -100,6 +100,22 @@ its connection test. A detection quarantines the download and produces a Securit
 Alert instead of importing it. The extracted folder is scanned too, because ClamAV cannot look inside RAR volumes split across files. A detection moves the extracted folder to quarantine (if the target folder already held the detected file and the new files are clean, they are put back and the import goes to manual review). An incomplete scan completes the import with a warning notification. See [SECRETS.md](SECRETS.md) for archive limits and
 credential handling.
 
+## Retrom integration
+
+[Retrom](https://github.com/JMBeresford/retrom) watches a library root with one folder
+per platform. Questarr's default naming pattern (`{Platform}/{Title} ({Region})`) imports into
+that layout; a pattern without `{Platform}/` puts games straight in the library root, which Retrom
+does not read as platforms. Changing the pattern does not move games that are already imported.
+Questarr's library stays where it is. Add that folder (the library root, or the platform folders
+inside it) to Retrom as a content directory, mounting it into Retrom's container if Retrom runs in
+Docker, then use the **Retrom** card in **Settings → Import**. If you already have a Retrom folder
+you would rather keep, you can instead point Questarr's library root at it.
+
+| Setting                       | What it does                                                                                                                                                    |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connect to Retrom             | Enter the URL of Retrom's service port (5101 by default, not the web client). Retrom has no login, so only use this on a network you trust.                     |
+| Update Retrom after an import | Starts Retrom's library update once an import finishes. A Retrom outage never fails or delays an import. **Update library now** starts the same update by hand. |
+
 ## RomM integration
 
 [RomM](https://romm.app) scans `<library>/roms/<platform>/...` and recognizes a

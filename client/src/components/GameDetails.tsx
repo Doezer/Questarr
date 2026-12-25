@@ -103,7 +103,7 @@ import FileCategorySelect from "./FileCategorySelect";
 import InstalledVersionField from "./InstalledVersionField";
 import UpgradePolicyField from "./UpgradePolicyField";
 import GameTagsField from "./GameTagsField";
-import { coverSrc } from "@/lib/cover";
+import { GameCaseCover } from "@/components/GameCaseCover";
 import { getSocket } from "@/lib/socket";
 import { useToast } from "@/hooks/use-toast";
 import { useHiddenMutation } from "@/hooks/use-hidden-mutation";
@@ -1088,6 +1088,17 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
 
   const { data: franchiseGroups } = useGameFranchise(game.igdbId);
   const franchiseCount = franchiseGroups?.reduce((n, g) => n + g.games.length, 0) ?? 0;
+  const {
+    data: companyGroups,
+    isError: companyError,
+    refetch: refetchCompanies,
+  } = useGameFranchise(game.igdbId, "companies");
+  // A game both developed and published by the studio sits in two groups but counts once.
+  const companyCount = useMemo(() => {
+    const ids = new Set<string | number>();
+    for (const g of companyGroups ?? []) for (const x of g.games) ids.add(x.igdbId ?? x.id);
+    return ids.size;
+  }, [companyGroups]);
 
   const {
     data: soundtrackData,
@@ -1195,6 +1206,9 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     },
     ...(hasExpansions ? [{ id: "dlc", label: "DLC", count: game.expansions?.length ?? 0 }] : []),
     ...(franchiseCount > 0 ? [{ id: "franchise", label: "Franchise", count: franchiseCount }] : []),
+    ...(companyError || companyCount > 0
+      ? [{ id: "studio", label: "Same studio", count: companyError ? undefined : companyCount }]
+      : []),
     ...(nexusDomain ? [{ id: "mods", label: "Mods" }] : []),
     ...(isLibraryGame ? [{ id: "files", label: "Files" }] : []),
     { id: "details", label: "Details & links" },
@@ -1276,13 +1290,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
             )}
             <div className="absolute inset-0 -z-10 bg-gradient-to-t from-card via-card/85 to-card/40" />
             <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-4 gap-y-3 p-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-x-8 sm:p-8">
-              <img
-                src={coverSrc(game.coverUrl)}
-                alt={`${game.title} cover`}
-                className="row-span-2 h-fit w-full rounded-lg object-cover shadow-xl sm:row-span-1"
-                style={{ aspectRatio: "3/4" }}
-                data-testid={`img-cover-${game.id}`}
-              />
+              <GameCaseCover game={game} className="row-span-2 h-auto w-full sm:row-span-1" />
 
               <div className="contents sm:flex sm:min-w-0 sm:flex-col sm:justify-end sm:gap-4">
                 <div className="min-w-0">
@@ -2155,6 +2163,38 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                 count={franchiseCount}
               >
                 <GameFranchise igdbId={game.igdbId} />
+              </Section>
+            )}
+
+            {/* ── Same developer / publisher ── */}
+            {/* A failed refresh hides the cached list, without unmounting it so a running
+                "Add all missing" batch survives, so stale filtered games are not shown. */}
+            {(companyError || companyCount > 0) && game.igdbId != null && (
+              <Section
+                id="studio"
+                title="Same developer / publisher"
+                icon={<Library className="h-5 w-5" />}
+                count={companyError ? undefined : companyCount}
+              >
+                {companyError && (
+                  <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+                    <span>Could not load games from the same studio.</span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="min-h-11 sm:min-h-9"
+                      onClick={() => void refetchCompanies()}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                )}
+                {/* Mounted only once data exists, so an initial failure does not re-request it. */}
+                {companyGroups && (
+                  <div hidden={companyError}>
+                    <GameFranchise igdbId={game.igdbId} kind="companies" suspended={companyError} />
+                  </div>
+                )}
               </Section>
             )}
 

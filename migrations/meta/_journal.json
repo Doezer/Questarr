@@ -568,6 +568,27 @@
       "when": 1797929525321,
       "tag": "0079_amusing_morlocks",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "6",
+      "when": 1798095818620,
+      "tag": "0080_majestic_monster_badoon",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "6",
+      "when": 1798117727054,
+      "tag": "0081_tiresome_black_crow",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "6",
+      "when": 1798161903263,
+      "tag": "0082_glorious_avengers",
+      "breakpoints": true
     }
   ]
 }

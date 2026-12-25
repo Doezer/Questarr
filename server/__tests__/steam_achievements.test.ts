@@ -5,6 +5,7 @@ import { activeTestDialects, setupTestDb, type TestDb } from "./helpers/db-harne
 
 const fixtures = vi.hoisted(() => ({
   achievements: vi.fn(),
+  owned: vi.fn(),
   notify: vi.fn(),
   steam: { isConfigured: true, apiKey: "test-key" as string | undefined },
   user: { id: "", steamId64: "76561198000000000" as string | null },
@@ -23,7 +24,7 @@ vi.mock("../config.js", () => ({ config: { steam: fixtures.steam } }));
 vi.mock("../socket.js", () => ({ notifyUser: fixtures.notify }));
 vi.mock("../apprise.js", () => ({ appriseClient: { send: vi.fn() } }));
 vi.mock("../steam.js", () => ({
-  steamService: { getPlayerAchievements: fixtures.achievements },
+  steamService: { getPlayerAchievements: fixtures.achievements, getOwnedGames: fixtures.owned },
 }));
 
 const T0 = new Date("2026-11-22T10:00:00Z");
@@ -67,6 +68,7 @@ describe.each(activeTestDialects())("Steam achievements sync (%s)", (dialect) =>
     vi.clearAllMocks();
     fixtures.user.id = userId;
     fixtures.steam.isConfigured = true;
+    fixtures.owned.mockResolvedValue([1145360, 504230].map((steamAppId) => ({ steamAppId })));
     for (const game of await ctx.storage.getUserGames(userId, true)) {
       await ctx.storage.removeGame(game.id);
     }
@@ -134,6 +136,34 @@ describe.each(activeTestDialects())("Steam achievements sync (%s)", (dialect) =>
     });
     expect((await sync.getSteamAchievementsStatus(userId)).lastError).toMatch(/Steam achievements/);
     expect(await ctx.storage.getUserAchievementProgress(userId)).toHaveLength(0);
+  });
+
+  it("skips a game that is not in the Steam library, without an error", async () => {
+    fixtures.owned.mockResolvedValue([]);
+    await sync.syncSteamAchievements(userId, { force: true, now: T0 });
+    expect(fixtures.achievements).not.toHaveBeenCalled();
+    expect((await sync.getSteamAchievementsStatus(userId)).lastError).toBeNull();
+  });
+
+  it("does not call the profile private when an owned game says so", async () => {
+    const { SteamRequestError } = await import("../steam-errors.js");
+    fixtures.achievements.mockRejectedValueOnce(new SteamRequestError("private", "x"));
+    await sync.syncSteamAchievements(userId, { force: true, now: T0 });
+    expect((await sync.getSteamAchievementsStatus(userId)).lastError).toMatch(
+      /Could not read your Steam achievements/
+    );
+  });
+
+  it.each([
+    ["private", /profile is not public/],
+    ["key_rejected", /rejected the Web API key/],
+    ["rate_limited", /limiting requests/],
+    ["unreachable", /Could not reach Steam/],
+  ] as const)("says why nothing could be read: %s", async (reason, message) => {
+    const { SteamRequestError } = await import("../steam-errors.js");
+    fixtures.owned.mockRejectedValueOnce(new SteamRequestError(reason, "x"));
+    await sync.syncSteamAchievements(userId, { force: true, now: T0 });
+    expect((await sync.getSteamAchievementsStatus(userId)).lastError).toMatch(message);
   });
 
   it("drops the stored progress when the linked Steam account changes", async () => {

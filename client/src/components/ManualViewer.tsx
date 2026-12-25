@@ -95,25 +95,26 @@ function PdfPage({
     };
   }, [pdf, pageNumber, maxWidth, maxHeight]);
 
-  if (failed) {
-    return (
-      <div
-        role="alert"
-        className="flex aspect-[3/4] items-center justify-center rounded-sm bg-white/10 p-4 text-center text-sm text-muted-foreground"
-        style={{ width: maxWidth }}
-      >
-        Page {pageNumber} could not be loaded.
-      </div>
-    );
-  }
-
+  // The canvas stays mounted even when a page failed, so a retry (another size or page) still has
+  // something to draw on.
   return (
-    <canvas
-      ref={canvasRef}
-      className="rounded-sm bg-white shadow-lg"
-      role="img"
-      aria-label={`Page ${pageNumber}`}
-    />
+    <>
+      {failed && (
+        <div
+          role="alert"
+          className="flex aspect-[3/4] items-center justify-center rounded-sm bg-white/10 p-4 text-center text-sm text-muted-foreground"
+          style={{ width: maxWidth }}
+        >
+          Page {pageNumber} could not be loaded.
+        </div>
+      )}
+      <canvas
+        ref={canvasRef}
+        className={failed ? "hidden" : "rounded-sm bg-white shadow-lg"}
+        role="img"
+        aria-label={`Page ${pageNumber}`}
+      />
+    </>
   );
 }
 

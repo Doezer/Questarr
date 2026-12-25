@@ -345,14 +345,17 @@ router.delete(
       const manual = manuals.find((m) => m.id === req.params.manualId);
       if (!manual) return res.status(404).json({ error: "Manual not found" });
 
-      // The file goes first, so a failed removal leaves the entry in place and the delete can be
-      // retried. A file that is already gone counts as removed.
-      try {
-        await fs.promises.unlink(manualFilePath(gameId, manual.filePath));
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      }
-      await storage.deleteGameManual(manual.id, gameId, user.id);
+      // The row goes first, under the game's media lock: a failed row delete then leaves both the
+      // entry and its PDF intact, and a leftover file after a successful delete is only logged.
+      await withGameMediaLock(gameId, async () => {
+        await storage.deleteGameManual(manual.id, gameId, user.id);
+        await fs.promises
+          .unlink(manualFilePath(gameId, manual.filePath))
+          .catch((error: unknown) => {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+              routesLogger.warn({ error, manualId: manual.id }, "Failed to delete manual file");
+          });
+      });
       return res.status(204).send();
     } catch (error) {
       routesLogger.error({ error }, "Error deleting manual");

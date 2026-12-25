@@ -417,13 +417,18 @@ router.delete(
       if (!owned.some((s) => s.id === screenshotId)) {
         return res.status(404).json({ error: "Screenshot not found" });
       }
-      const deleted = await storage.deleteGameScreenshot(screenshotId, user.id);
-      if (!deleted) return res.status(404).json({ error: "Screenshot not found" });
-
-      const filePath = resolveWithinDir(screenshotDirForGame(gameId), deleted.filePath);
-      await fs.promises.unlink(filePath).catch((error) => {
-        routesLogger.warn({ error, filePath }, "Failed to delete screenshot file");
+      // Under the game's media lock, so it can't interleave with a game deletion that has moved
+      // the media folder aside (which could otherwise restore a file whose row is gone).
+      const found = await withGameMediaLock(gameId, async () => {
+        const deleted = await storage.deleteGameScreenshot(screenshotId, user.id);
+        if (!deleted) return false;
+        const filePath = resolveWithinDir(screenshotDirForGame(gameId), deleted.filePath);
+        await fs.promises.unlink(filePath).catch((error) => {
+          routesLogger.warn({ error, filePath }, "Failed to delete screenshot file");
+        });
+        return true;
       });
+      if (!found) return res.status(404).json({ error: "Screenshot not found" });
 
       return res.status(204).send();
     } catch (error) {

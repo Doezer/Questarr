@@ -14,8 +14,8 @@ A Hydra catalog is a public JSON file that lists releases with their magnet link
 - The file is downloaded through the SSRF-protected fetch, must be served over HTTPS, and is limited to 50 MB and to the indexer's timeout (30 s unless you set one).
 - It is kept in memory for an hour and searched locally, so a search costs no request while the copy is fresh. If a refresh fails, the last good copy keeps being used.
 - A search matches releases whose title holds every word of the query (case, accents and punctuation are ignored). Results are PC releases and go through release scoring like any other result.
-- Only entries with a magnet link are used. Direct links, `.torrent` files and file-hoster links are ignored, so the downloader never fetches an address chosen by the catalog's publisher.
-- **Test** downloads the file and reports how many releases it lists. The Diagnostics page runs the same check.
+- Only entries with a magnet link are used. Direct links, `.torrent` files and file-hoster links are ignored, so Questarr never submits a direct download URL taken from the catalog. A magnet link can still list trackers, which the downloader contacts as for any magnet.
+- **Test** downloads the file and reports how many releases it lists, also for a disabled catalog, so you can check a source before turning it on. A disabled catalog is never searched. The Diagnostics page runs the same check on enabled catalogs.
 
 Expected format: `{ "name": "...", "downloads": [{ "title": "...", "uris": ["magnet:?xt=..."], "uploadDate": "2026-01-02T00:00:00.000Z", "fileSize": "6.1 GB" }] }`.
 

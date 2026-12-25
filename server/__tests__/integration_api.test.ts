@@ -22,6 +22,7 @@ import {
   createSocketMock,
 } from "./fixtures/common-route-mocks.js";
 import { notifyUser } from "../socket.js";
+import { routesLogger } from "../logger.js";
 
 // Like the auth-boundary suite, this one deliberately does NOT mock ../auth.js:
 // the whole point is to prove that a real API key authenticates against the
@@ -896,6 +897,28 @@ describe("integration API", () => {
       const reasons = res.body.results.map((r: { reason?: string }) => r.reason);
       expect(reasons).toEqual([undefined, "manual_status", "wanted", undefined, "unknown_status"]);
       expect(notifyUser).toHaveBeenCalledWith("gameUpdated", "g-owned", USER.id);
+    });
+
+    it("logs which games were left alone and why", async () => {
+      await post({
+        games: [
+          { title: "hades", status: "Beaten" },
+          { title: "Celeste", status: "Completed" },
+          { title: "Hollow Knight", status: "Playing" },
+          { title: "Unknown Game", status: "Playing" },
+        ],
+      });
+      const entry = (routesLogger.info as Mock).mock.calls.find(
+        ([, message]) => message === "Play status received through the integration API"
+      );
+      expect(entry?.[0]).toMatchObject({
+        leftOut: [
+          { title: "Celeste", result: "skipped", reason: "manual_status" },
+          { title: "Hollow Knight", result: "skipped", reason: "wanted" },
+          { title: "Unknown Game", result: "unmatched" },
+        ],
+        leftOutTruncated: 0,
+      });
     });
 
     it("promotes a wanted game only when asked", async () => {

@@ -486,6 +486,25 @@ const playStatusSchema = z.object({
   promoteWanted: z.boolean().optional().default(false),
 });
 
+/** Most games named in one log line; a larger sync still logs every count. */
+const MAX_LOGGED_LEFT_OUT = 100;
+
+/**
+ * The games a sync did not act on, with the reason, so the log can say why a game kept its state
+ * instead of only counting them ("3 skipped"). Updated, imported and unchanged games are left out.
+ */
+function summarizeLeftOut(
+  results: Array<{ title: string; result: string; reason?: string | undefined }>
+) {
+  const leftOut = results
+    .filter((r) => r.result === "skipped" || r.result === "unmatched" || r.result === "not_found")
+    .map((r) => ({ title: r.title, result: r.result, ...(r.reason ? { reason: r.reason } : {}) }));
+  return {
+    leftOut: leftOut.slice(0, MAX_LOGGED_LEFT_OUT),
+    leftOutTruncated: Math.max(0, leftOut.length - MAX_LOGGED_LEFT_OUT),
+  };
+}
+
 type PlayStatusResult = {
   externalId?: string | undefined;
   title: string;
@@ -593,7 +612,7 @@ integrationRouter.post(
       }
 
       logger.info(
-        { userId, received: incoming.length, ...counts },
+        { userId, received: incoming.length, ...counts, ...summarizeLeftOut(results) },
         "Play status received through the integration API"
       );
       await recordPlayniteSync(userId, "playStatus", { received: incoming.length, ...counts });
@@ -756,6 +775,7 @@ integrationRouter.post(
           skipped,
           unmatched,
           minutesAdded,
+          ...summarizeLeftOut(results),
         },
         "Play time totals received through the integration API"
       );
@@ -865,7 +885,7 @@ integrationRouter.post(
       });
 
       logger.info(
-        { userId, received: incoming.length, ...counts },
+        { ...summarizeLeftOut(results), userId, received: incoming.length, ...counts },
         "Library import received through the integration API"
       );
       await recordPlayniteSync(userId, "libraryImport", { received: incoming.length, ...counts });

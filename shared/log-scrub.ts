@@ -126,7 +126,7 @@ const WINDOWS_USERS_SEGMENT = String.raw`\Users`;
  */
 export function scrubPii(text: string): string {
   return redactSecretText(
-    scrubUsernames(scrubEmailAddresses(text))
+    scrubUsernames(scrubEmailAddresses(stripLibraryDetails(text)))
       .replace(JWT_RE, "[jwt]") // before email — JWTs contain dots
       .replace(IPV4_MAPPED_RE, (match, v4: string) =>
         isIpv4(v4) ? `[ip:${classifyIpv4(v4)}]` : match
@@ -258,6 +258,50 @@ function isLikelyEmail(candidate: string): boolean {
       !label.endsWith("-") &&
       /^[A-Za-z0-9-]+$/.test(label)
   );
+}
+
+/**
+ * Playnite sync logs list the games it left alone (`leftOut`: titles and reasons). That is the
+ * person's own library activity, useful in the local log but not something to send to support,
+ * so the field is dropped from any line that carries it. A line that is not JSON keeps its
+ * other text and loses the list.
+ */
+const LEFT_OUT_KEY = '"leftOut"';
+const LEFT_OUT_TRUNCATED_KEY = "leftOutTruncated";
+
+/** Removes the fields at any depth, so a line that nests them is cleaned too. */
+function dropLeftOut(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(dropLeftOut);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, inner] of Object.entries(value)) {
+      if (key === "leftOut" || key === LEFT_OUT_TRUNCATED_KEY) continue;
+      out[key] = dropLeftOut(inner);
+    }
+    return out;
+  }
+  return value;
+}
+
+export function stripLibraryDetails(text: string): string {
+  if (!text.includes(LEFT_OUT_KEY)) return text;
+  return text
+    .split("\n")
+    .map((line) => {
+      if (!line.includes(LEFT_OUT_KEY)) return line;
+      try {
+        const parsed: unknown = JSON.parse(line);
+        if (parsed && typeof parsed === "object") return JSON.stringify(dropLeftOut(parsed));
+      } catch {
+        // Not a JSON line: cut from the key to the end of the line below.
+      }
+      // A title can hold "]" or ",", so no closing bracket is trusted: everything after the key
+      // goes, and the count field with it.
+      return line
+        .replace(/"leftOut"\s*:.*$/, '"leftOut":"[removed]"')
+        .replace(/"leftOutTruncated"\s*:\s*\d+,?/g, "");
+    })
+    .join("\n");
 }
 
 /**

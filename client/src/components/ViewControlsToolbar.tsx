@@ -1,12 +1,15 @@
 import React from "react";
-import { LayoutGrid, List, Rows2, Rows3 } from "lucide-react";
+import { LayoutGrid, Library, List, Rows2, Rows3 } from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Button } from "@/components/ui/button";
+import type { LibraryViewMode } from "@/hooks/use-view-controls";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface ViewControlsToolbarProps {
-  viewMode: "grid" | "list";
-  onViewModeChange: (mode: "grid" | "list") => void;
+  viewMode: LibraryViewMode;
+  onViewModeChange: (mode: LibraryViewMode) => void;
+  /** Offers the shelf (cases standing on shelves). Only the library has it. */
+  showShelf?: boolean;
   listDensity: "comfortable" | "compact";
   onListDensityChange: (density: "comfortable" | "compact") => void;
 }
@@ -14,6 +17,7 @@ interface ViewControlsToolbarProps {
 export default function ViewControlsToolbar({
   viewMode,
   onViewModeChange,
+  showShelf = false,
   listDensity,
   onListDensityChange,
 }: ViewControlsToolbarProps) {
@@ -46,7 +50,7 @@ export default function ViewControlsToolbar({
       <ToggleGroup
         type="single"
         value={viewMode}
-        onValueChange={(value) => value && onViewModeChange(value as "grid" | "list")}
+        onValueChange={(value) => value && onViewModeChange(value as LibraryViewMode)}
       >
         <ToggleGroupItem value="grid" aria-label="Grid View">
           <LayoutGrid className="h-4 w-4" />
@@ -54,6 +58,11 @@ export default function ViewControlsToolbar({
         <ToggleGroupItem value="list" aria-label="List View">
           <List className="h-4 w-4" />
         </ToggleGroupItem>
+        {showShelf && (
+          <ToggleGroupItem value="shelf" aria-label="Shelf View">
+            <Library className="h-4 w-4" />
+          </ToggleGroupItem>
+        )}
       </ToggleGroup>
     </>
   );

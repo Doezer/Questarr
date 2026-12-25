@@ -13,9 +13,12 @@ vi.mock("../storage.js", async () => {
 });
 
 import { storage } from "../storage.js";
-import { checkSessionReminders } from "../session-reminders.js";
+import { checkSessionReminders as runReminders } from "../session-reminders.js";
 
 const START = new Date("2027-01-10T19:00:00.000Z");
+// Scan at a fixed instant with a clock frozen on it, so the tests do not depend on today's date.
+const checkSessionReminders = (now: Date, clock: () => Date = () => now) =>
+  runReminders(now, clock);
 const minutesBefore = (m: number) => new Date(START.getTime() - m * 60_000);
 
 describe("checkSessionReminders", () => {

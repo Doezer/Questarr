@@ -113,15 +113,13 @@ async function walk(
 
 /** Handles one directory entry of the walk: descends into folders, records audio files. */
 async function visitEntry(
-  root: string,
+  ctx: { root: string; onlySoundtrackFolders: boolean; limit: number; state: WalkState },
   dir: string,
   entry: fs.Dirent,
   depth: number,
-  inSoundtrackFolder: boolean,
-  onlySoundtrackFolders: boolean,
-  limit: number,
-  state: WalkState
+  inSoundtrackFolder: boolean
 ): Promise<void> {
+  const { root, onlySoundtrackFolders, limit, state } = ctx;
   if (entry.isSymbolicLink()) return;
   const full = path.join(dir, entry.name);
   if (entry.isDirectory()) {

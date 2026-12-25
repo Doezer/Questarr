@@ -1408,6 +1408,7 @@ function Invoke-QuestarrSyncCore {
                     $cachedTitle = $skip[$id]
                     if ($null -eq $cachedTitle -or $cachedTitle -eq $source.title) {
                         $report.NotMatched += 1
+                        Add-QuestarrLeftOut -Report $report -Section "library import" -Results @(@{ result = "not_found"; title = $source.title })
                         continue
                     }
                 }

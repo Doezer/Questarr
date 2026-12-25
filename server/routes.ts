@@ -41,7 +41,11 @@ import {
   resolveUpgradePolicy,
   OWNED_GAME_STATUSES,
 } from "../shared/schema.js";
-import { isLinkOnlyDownloader, isUsenetDownloaderType } from "../shared/downloader-types.js";
+import {
+  isLinkOnlyDownloader,
+  isTorBoxUsenetId,
+  isUsenetDownloaderType,
+} from "../shared/downloader-types.js";
 import { parseJsonObject } from "../shared/json-object-utils.js";
 import { torznabClient } from "./torznab.js";
 import { newznabClient, type NewznabResult } from "./newznab.js";
@@ -5258,7 +5262,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           downloaderId,
           downloadHash: normalizeDownloadHash(downloadHash),
           downloadTitle,
-          downloadType: isUsenetDownloaderType(downloader.type) ? "usenet" : "torrent",
+          downloadType:
+            isUsenetDownloaderType(downloader.type) || isTorBoxUsenetId(downloadHash)
+              ? "usenet"
+              : "torrent",
           status: downloadStatus,
           category,
         })
@@ -5424,7 +5431,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
             downloaderId: item.downloaderId,
             downloadHash: normalizeDownloadHash(item.downloadHash),
             downloadTitle: item.downloadTitle,
-            downloadType: isUsenetDownloaderType(downloader.type) ? "usenet" : "torrent",
+            downloadType:
+              isUsenetDownloaderType(downloader.type) || isTorBoxUsenetId(item.downloadHash)
+                ? "usenet"
+                : "torrent",
             status: downloadStatus,
             category: item.category,
           })

@@ -654,6 +654,20 @@ describe("IGDBClient - Batch Operations", () => {
     }
   });
 
+  it("gives a Steam app id only to games that have exactly one", async () => {
+    fetchMock.mockResolvedValueOnce(authResponse).mockResolvedValueOnce({
+      ok: true,
+      json: async () => [
+        { uid: "10", game: 1 },
+        { uid: "20", game: 2 },
+        { uid: "21", game: 2 },
+        { uid: "not-a-number", game: 3 },
+      ],
+    });
+    const { igdbClient } = await import("../igdb.js");
+    expect(await igdbClient.getSteamAppIdsByGameIds([1, 2, 3])).toEqual(new Map([[1, 10]]));
+  });
+
   it("should batch steam app ID lookups correctly", async () => {
     const successResponse1 = {
       ok: true,

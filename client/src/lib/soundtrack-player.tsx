@@ -11,6 +11,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { withBasePath } from "@/lib/app-path";
 import { apiFetch, getBearerToken } from "@/lib/queryClient";
+import { setAudioBusy } from "@/lib/hover-preview";
 
 export interface SoundtrackTrack {
   id: string;
@@ -18,6 +19,8 @@ export interface SoundtrackTrack {
   folder: string;
   format: string;
   size: number;
+  artist?: string;
+  album?: string;
 }
 
 export type SoundtrackSource = "local" | "server";
@@ -118,6 +121,7 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
   /** Counts the choices of what to play, closing included. */
   const choiceRef = useRef(0);
   useEffect(() => () => clearTimeout(retryTimerRef.current), []);
+  useEffect(() => setAudioBusy("local", playing), [playing]);
 
   const current = queue[index] ?? null;
 
@@ -196,7 +200,8 @@ export function SoundtrackPlayerProvider({ children }: Readonly<{ children: Reac
     }
     navigator.mediaSession.metadata = new MediaMetadata({
       title: current.track.title,
-      artist: current.gameTitle,
+      artist: current.track.artist ?? current.gameTitle,
+      album: current.track.album ?? current.gameTitle,
       ...(current.coverUrl ? { artwork: [{ src: current.coverUrl }] } : {}),
     });
     navigator.mediaSession.setActionHandler("previoustrack", previous);

@@ -1349,6 +1349,8 @@ function Invoke-QuestarrSyncCore {
         TotalsDeferred  = 0
         Excluded        = [int]$Work.Excluded
         HeldTotals      = [int]$Work.HeldTotals
+        LeftOut         = (New-Object System.Collections.ArrayList)
+        LeftOutDropped  = 0
         Errors          = (New-Object System.Collections.ArrayList)
     }
 
@@ -1406,6 +1408,7 @@ function Invoke-QuestarrSyncCore {
                     $cachedTitle = $skip[$id]
                     if ($null -eq $cachedTitle -or $cachedTitle -eq $source.title) {
                         $report.NotMatched += 1
+                        Add-QuestarrLeftOut -Report $report -Section "library import" -Results @(@{ result = "not_found"; title = $source.title })
                         continue
                     }
                 }
@@ -1426,6 +1429,7 @@ function Invoke-QuestarrSyncCore {
                     $report.NewlyAdded += [int]$response.added
                     $report.ImportExisting += [int]$response.existing
                     $report.NotMatched += [int]$response.notFound
+                    Add-QuestarrLeftOut -Report $report -Section "library import" -Results $response.results
                     foreach ($r in @($response.results)) {
                         if ($r.externalId -and $r.gameId) {
                             $gameIds[[string]$r.externalId] = [string]$r.gameId
@@ -1512,6 +1516,7 @@ function Invoke-QuestarrSyncCore {
                 $report.Unchanged += [int]$response.unchanged
                 $report.StatusSkipped += [int]$response.skipped
                 $report.StatusUnmatched += [int]$response.unmatched
+                Add-QuestarrLeftOut -Report $report -Section "play status" -Results $response.results
             }
         }
     }
@@ -1576,6 +1581,7 @@ function Invoke-QuestarrSyncCore {
                         $t.Skipped += [int]$response.skipped
                         $t.Unmatched += [int]$response.unmatched
                         $t.Minutes += [int]$response.minutesAdded
+                        Add-QuestarrLeftOut -Report $report -Section "$($store.label) play time" -Results $response.results
                     }
                 }
             }
@@ -1586,6 +1592,53 @@ function Invoke-QuestarrSyncCore {
     }
 
     return [PSCustomObject]$report
+}
+
+<#
+    Remembers a game the server did not act on, with the server's reason, so
+    the log can say which games were left alone and why. The notification only
+    carries counts. Capped: a sync of thousands of games must not flood the log.
+#>
+function Add-QuestarrLeftOut {
+    param(
+        [Parameter(Mandatory)] $Report,
+        [Parameter(Mandatory)] [string] $Section,
+        $Results
+    )
+
+    foreach ($result in @($Results)) {
+        $outcome = [string]$result.result
+        if ($outcome -notin @("skipped", "unmatched", "not_found")) { continue }
+        if ($Report.LeftOut.Count -ge 200) {
+            $Report.LeftOutDropped += 1
+            continue
+        }
+        $why = switch ([string]$result.reason) {
+            "manual_status"  { "status set by hand in Questarr" }
+            "downloading"    { "still downloading in Questarr" }
+            "wanted"         { "still wanted in Questarr" }
+            "unknown_status" { "Playnite completion status Questarr does not know" }
+            "timer_running"  { "play timer running in Questarr" }
+            ""               { if ($outcome -eq "skipped") { "skipped" } else { "not in Questarr" } }
+            default          { [string]$result.reason }
+        }
+        if ($outcome -eq "not_found") { $why = "no IGDB match" }
+        [void]$Report.LeftOut.Add(("{0}: {1} - {2}" -f $Section, [string]$result.title, $why))
+    }
+}
+
+<#
+    One line per game the sync left alone (see Add-QuestarrLeftOut), for the log.
+#>
+function Get-QuestarrSyncDetails {
+    param([Parameter(Mandatory)] $Report)
+
+    $lines = New-Object System.Collections.ArrayList
+    foreach ($line in $Report.LeftOut) { [void]$lines.Add([string]$line) }
+    if ($Report.LeftOutDropped -gt 0) {
+        [void]$lines.Add("... and $($Report.LeftOutDropped) more not listed")
+    }
+    return $lines
 }
 
 <#
@@ -1719,6 +1772,7 @@ try {
     `$report = Invoke-QuestarrSyncCore -Work `$work -LockToken `$Token
     `$summary = Get-QuestarrSyncSummary -Report `$report
     `$Logger.Info("Questarr: background sync done: " + `$summary)
+    foreach (`$detail in @(Get-QuestarrSyncDetails -Report `$report)) { `$Logger.Info("Questarr: left alone - " + `$detail) }
     try {
         `$Api.Notifications.Remove('questarr-sync-running') | Out-Null
         `$msg = New-Object -TypeName Playnite.SDK.NotificationMessage -ArgumentList @('questarr-sync-done', ('Questarr sync: ' + `$summary), [Playnite.SDK.NotificationType]::Info)

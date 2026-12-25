@@ -95,6 +95,12 @@ function openSection(slug: string) {
   });
 }
 
+/** Open one collapsed row of a settings page, the way a tap does. */
+async function openRow(name: RegExp) {
+  const row = await screen.findByRole("button", { name });
+  if (row.getAttribute("aria-expanded") !== "true") fireEvent.click(row);
+}
+
 describe("SettingsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -229,6 +235,7 @@ describe("SettingsPage", () => {
     );
 
     await screen.findByText("Settings");
+    await openRow(/^Library filtering/);
 
     const hideShelvedToggle = await screen.findByLabelText("Hide shelved games by default");
     expect(hideShelvedToggle).toBeChecked();
@@ -312,12 +319,16 @@ describe("SettingsPage", () => {
       vi.mocked(apiRequest).mockImplementation(((method: string) =>
         method === "PATCH" ? new Promise(() => {}) : Promise.resolve(respond)) as never);
       renderPage();
+      await openRow(/^Library filtering/);
       fireEvent.click(await screen.findByLabelText("Hide shelved games by default"));
       fireEvent.click(screen.getByRole("button", { name: /save library filtering/i }));
 
       await screen.findByRole("button", { name: /saving/i });
       expect(screen.getAllByRole("button", { name: /saving/i })).toHaveLength(1);
-      expect(screen.getByRole("button", { name: /save content filtering/i })).toBeInTheDocument();
+      // Its row is collapsed (one row is open at a time), so the button is hidden, not absent.
+      expect(
+        screen.getByRole("button", { name: /save content filtering/i, hidden: true })
+      ).toBeInTheDocument();
     });
 
     it("warns before the tab is closed only while edits are pending", async () => {
@@ -355,6 +366,7 @@ describe("SettingsPage", () => {
         return baseFetch(input, init);
       }) as typeof fetch;
       renderPage();
+      await openRow(/^Library filtering/);
       const toggle = await screen.findByLabelText("Hide shelved games by default");
       fireEvent.click(toggle);
       fireEvent.click(screen.getByRole("button", { name: /save library filtering/i }));
@@ -380,6 +392,7 @@ describe("SettingsPage", () => {
       vi.mocked(apiRequest).mockImplementation(((method: string) =>
         method === "PATCH" ? new Promise(() => {}) : Promise.resolve(respond)) as never);
       renderPage();
+      await openRow(/^Library filtering/);
       const toggle = await screen.findByLabelText("Hide shelved games by default");
       fireEvent.click(toggle);
       fireEvent.click(screen.getByRole("button", { name: /save library filtering/i }));
@@ -402,6 +415,7 @@ describe("SettingsPage", () => {
 
     await screen.findByText("Settings");
     openSection("search-downloads");
+    await openRow(/^Auto-search/);
 
     await screen.findByLabelText("Enable Auto-Search");
     fireEvent.click(screen.getByRole("button", { name: /save auto-search/i }));
@@ -524,6 +538,99 @@ describe("SettingsPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("keeps one Connections row open and keeps unsaved edits of the one that closes", async () => {
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SettingsPage />
+      </QueryClientProvider>
+    );
+
+    await screen.findByText("Settings");
+    openSection("connections");
+
+    const steamRow = await screen.findByRole("button", { name: /^Steam/ });
+    const nexusRow = await screen.findByRole("button", { name: /^Nexus Mods/ });
+    expect(steamRow).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(steamRow);
+    const steamInput = await screen.findByLabelText("Steam ID (64-bit)");
+    fireEvent.change(steamInput, { target: { value: "76561198000000000" } });
+
+    fireEvent.click(nexusRow);
+    expect(nexusRow).toHaveAttribute("aria-expanded", "true");
+    expect(steamRow).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(steamRow);
+    expect(await screen.findByLabelText("Steam ID (64-bit)")).toHaveValue("76561198000000000");
+  });
+
+  it("ignores a Connections hash that is only an inherited object key", async () => {
+    window.history.replaceState(null, "", "/settings/connections#constructor");
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SettingsPage />
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByRole("button", { name: /^IGDB/ })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+  });
+
+  it("opens the row of another settings page that holds the linked anchor", async () => {
+    window.history.replaceState(null, "", "/settings/general#tags-config");
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SettingsPage />
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByRole("button", { name: /^Tags/ })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
+    expect(screen.getByRole("button", { name: /^Theme/ })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+  });
+
+  it("scrolls to the row itself when the linked card is not rendered", async () => {
+    const original = HTMLElement.prototype.scrollIntoView;
+    const scrollIntoView = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    window.history.replaceState(null, "", "/settings/release-scoring#classification-review");
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SettingsPage />
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByRole("button", { name: /^Classification review/ })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+    const target = scrollIntoView.mock.contexts.at(-1) as HTMLElement;
+    expect(target.id).toBe("scoring-review");
+    HTMLElement.prototype.scrollIntoView = original;
+  });
+
+  it("opens the Connections row that holds the linked anchor", async () => {
+    window.history.replaceState(null, "", "/settings/connections#igdb-config");
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SettingsPage />
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByRole("button", { name: /^IGDB/ })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
+  });
+
   it("switches to the Integrations tab and saves a Steam ID", async () => {
     const { apiRequest } = await import("@/lib/queryClient");
     render(
@@ -535,6 +642,7 @@ describe("SettingsPage", () => {
     await screen.findByText("Settings");
     openSection("connections");
 
+    fireEvent.click(await screen.findByRole("button", { name: /^Steam/ }));
     const steamInput = await screen.findByLabelText("Steam ID (64-bit)");
     fireEvent.change(steamInput, { target: { value: "76561198000000000" } });
     fireEvent.click(screen.getByRole("button", { name: "Save ID" }));
@@ -555,6 +663,7 @@ describe("SettingsPage", () => {
 
     await screen.findByText("Settings");
     openSection("notifications");
+    await openRow(/^Apprise/);
 
     expect(await screen.findByLabelText(/API URL/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Config Key/)).toBeInTheDocument();
@@ -579,6 +688,7 @@ describe("SettingsPage", () => {
 
     await screen.findByText("Settings");
     openSection("notifications");
+    await openRow(/^Apprise/);
 
     const saveButton = await screen.findByRole("button", { name: "Save" });
     expect(saveButton).toBeDisabled();
@@ -669,6 +779,7 @@ describe("SettingsPage", () => {
 
     await screen.findByText("Settings");
     openSection("search-downloads");
+    await openRow(/^Release name blacklist/);
 
     expect(await screen.findByText("Space Quest")).toBeInTheDocument();
     const releaseTitle = screen.getByText("Space.Quest-GROUP");

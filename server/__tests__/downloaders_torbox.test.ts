@@ -88,7 +88,7 @@ beforeEach(async () => {
   safeFetchMock.mockReset();
   getDownloadingMock.mockReset();
   getDownloadingMock.mockResolvedValue(
-    ["7", "8", "9"].map((downloadHash) => ({ downloaderId: "tb-1", downloadHash }))
+    ["7", "8", "9", "nzb5"].map((downloadHash) => ({ downloaderId: "tb-1", downloadHash }))
   );
   stagingRoot = await fs.mkdtemp(path.join(os.tmpdir(), "tb-staging-"));
 });
@@ -397,11 +397,224 @@ describe("TorBoxClient", () => {
   });
 
   it("lists every torrent of the account", async () => {
-    safeFetchMock.mockResolvedValueOnce(reply([torrent(), torrent({ id: 8, name: "Other" })]));
+    safeFetchMock
+      .mockResolvedValueOnce(reply([torrent(), torrent({ id: 8, name: "Other" })]))
+      .mockResolvedValueOnce(reply([]));
     const all = await new TorBoxClient(createDownloader()).getAllDownloads();
     expect(all.map((d) => d.id)).toEqual(["7", "8"]);
     const url = new URL(safeFetchMock.mock.calls[0]?.[0] as string);
     expect(url.pathname).toBe("/v1/api/torrents/mylist");
+  });
+
+  describe("usenet", () => {
+    const NZB_URL = "https://indexer.example/get/abc.nzb";
+
+    it("uploads an NZB it fetched itself and prefixes the id", async () => {
+      safeFetchMock
+        .mockResolvedValueOnce(new Response('<?xml version="1.0"?><nzb></nzb>', { status: 200 }))
+        .mockResolvedValueOnce(reply({ usenetdownload_id: 5 }));
+      const result = await new TorBoxClient(createDownloader()).addDownload({
+        url: NZB_URL,
+        title: "Game",
+        downloadType: "usenet",
+        password: "pw",
+      });
+      expect(result).toMatchObject({ success: true, id: "nzb5" });
+      const [url, init] = safeFetchMock.mock.calls[1] as [string, RequestInit];
+      expect(url).toBe("https://api.torbox.app/v1/api/usenet/createusenetdownload");
+      const body = init.body as FormData;
+      expect(body.get("name")).toBe("Game");
+      expect(body.get("password")).toBe("pw");
+      expect(body.get("file")).toBeInstanceOf(Blob);
+      expect(body.get("link")).toBeNull();
+    });
+
+    it("reports a queued NZB as not started and a failed fetch", async () => {
+      safeFetchMock
+        .mockResolvedValueOnce(new Response('<?xml version="1.0"?><nzb></nzb>', { status: 200 }))
+        .mockResolvedValueOnce(reply({ queued_id: 9 }));
+      const queued = await new TorBoxClient(createDownloader()).addDownload({
+        url: NZB_URL,
+        title: "Game",
+        downloadType: "usenet",
+      });
+      expect(queued.success).toBe(false);
+
+      safeFetchMock.mockResolvedValueOnce(new Response("no", { status: 404 }));
+      const missing = await new TorBoxClient(createDownloader()).addDownload({
+        url: NZB_URL,
+        title: "Game",
+        downloadType: "usenet",
+      });
+      expect(missing.success).toBe(false);
+    });
+
+    it("refuses a response that is not an NZB", async () => {
+      safeFetchMock.mockResolvedValueOnce(new Response("<html>login</html>", { status: 200 }));
+      const result = await new TorBoxClient(createDownloader()).addDownload({
+        url: NZB_URL,
+        title: "Game",
+        downloadType: "usenet",
+      });
+      expect(result.success).toBe(false);
+      expect(safeFetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops reading an oversized NZB", async () => {
+      const big = new Response("<nzb>" + "x".repeat(26 * 1024 * 1024), { status: 200 });
+      safeFetchMock.mockResolvedValueOnce(big);
+      const result = await new TorBoxClient(createDownloader()).addDownload({
+        url: NZB_URL,
+        title: "Game",
+        downloadType: "usenet",
+      });
+      expect(result).toMatchObject({ success: false, message: "The NZB is too large" });
+      expect(safeFetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the usenet refusal visible when usenet downloads are tracked", async () => {
+      safeFetchMock
+        .mockResolvedValueOnce(reply([torrent()]))
+        .mockResolvedValueOnce(failure("PLAN_RESTRICTED_FEATURE", "no usenet", 403));
+      await expect(
+        new TorBoxClient(createDownloader()).getAllDownloads({ throwOnError: true })
+      ).rejects.toThrow();
+    });
+
+    it("refuses an NZB link that carries an API key over plain HTTP", async () => {
+      const result = await new TorBoxClient(createDownloader()).addDownload({
+        url: "http://indexer.example/get/abc.nzb?apikey=secret",
+        title: "Game",
+        downloadType: "usenet",
+      });
+      expect(result.success).toBe(false);
+      expect(safeFetchMock).not.toHaveBeenCalled();
+    });
+
+    it("accepts a UTF-16 NZB with a byte order mark", async () => {
+      const utf16 = Buffer.concat([
+        Buffer.from([0xff, 0xfe]),
+        Buffer.from('<?xml version="1.0"?><nzb></nzb>', "utf16le"),
+      ]);
+      safeFetchMock
+        .mockResolvedValueOnce(new Response(utf16, { status: 200 }))
+        .mockResolvedValueOnce(reply({ usenetdownload_id: 6 }));
+      const result = await new TorBoxClient(createDownloader()).addDownload({
+        url: NZB_URL,
+        title: "Game",
+        downloadType: "usenet",
+      });
+      expect(result).toMatchObject({ success: true, id: "nzb6" });
+    });
+
+    it("accepts an NZB with a long XML preamble", async () => {
+      const preamble = "<!-- " + "x".repeat(8000) + " -->";
+      safeFetchMock
+        .mockResolvedValueOnce(
+          new Response(`<?xml version="1.0"?>${preamble}<NZB></NZB>`, { status: 200 })
+        )
+        .mockResolvedValueOnce(reply({ usenetdownload_id: 3 }));
+      const result = await new TorBoxClient(createDownloader()).addDownload({
+        url: NZB_URL,
+        title: "Game",
+        downloadType: "usenet",
+      });
+      expect(result).toMatchObject({ success: true, id: "nzb3" });
+    });
+
+    it("keeps torrents listed when the usenet list fails and no usenet is tracked", async () => {
+      getDownloadingMock.mockResolvedValue([{ downloaderId: "tb-1", downloadHash: "7" }]);
+      safeFetchMock
+        .mockResolvedValueOnce(reply([torrent()]))
+        .mockResolvedValueOnce(new Response("boom", { status: 500 }));
+      const all = await new TorBoxClient(createDownloader()).getAllDownloads({
+        throwOnError: true,
+      });
+      expect(all.map((d) => d.id)).toEqual(["7"]);
+    });
+
+    it("reads status from the usenet list", async () => {
+      safeFetchMock.mockResolvedValueOnce(reply(torrent({ id: 5 })));
+      const status = await new TorBoxClient(createDownloader()).getDownloadStatus("nzb5");
+      expect(status).toMatchObject({ id: "nzb5", downloadType: "usenet", status: "downloading" });
+      const url = new URL(safeFetchMock.mock.calls[0]?.[0] as string);
+      expect(url.pathname).toBe("/v1/api/usenet/mylist");
+    });
+
+    it("lists torrents and usenet downloads together, and survives a usenet failure", async () => {
+      safeFetchMock
+        .mockResolvedValueOnce(reply([torrent()]))
+        .mockResolvedValueOnce(reply([torrent({ id: 5, name: "Nzb" })]));
+      const all = await new TorBoxClient(createDownloader()).getAllDownloads();
+      expect(all.map((d) => d.id)).toEqual(["7", "nzb5"]);
+
+      getDownloadingMock.mockResolvedValue([{ downloaderId: "tb-1", downloadHash: "7" }]);
+      safeFetchMock
+        .mockResolvedValueOnce(reply([torrent()]))
+        .mockResolvedValueOnce(failure("PLAN_RESTRICTED_FEATURE", "no usenet", 403));
+      const torrentsOnly = await new TorBoxClient(createDownloader()).getAllDownloads();
+      expect(torrentsOnly.map((d) => d.id)).toEqual(["7"]);
+    });
+
+    it("does not hide a usenet list failure, and rejects a non-numeric NZB id", async () => {
+      safeFetchMock
+        .mockResolvedValueOnce(reply([torrent()]))
+        .mockResolvedValueOnce(new Response("boom", { status: 500 }));
+      await expect(
+        new TorBoxClient(createDownloader()).getAllDownloads({ throwOnError: true })
+      ).rejects.toThrow();
+
+      safeFetchMock
+        .mockResolvedValueOnce(new Response('<?xml version="1.0"?><nzb></nzb>', { status: 200 }))
+        .mockResolvedValueOnce(reply({ usenetdownload_id: null }));
+      const result = await new TorBoxClient(createDownloader()).addDownload({
+        url: NZB_URL,
+        title: "Game",
+        downloadType: "usenet",
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it("copies finished usenet files into a nzb-prefixed staging folder", async () => {
+      const done = torrent({
+        id: 5,
+        progress: 1,
+        download_state: "cached",
+        download_finished: true,
+        download_present: true,
+        size: 4,
+        files: [{ id: 1, name: "Game/setup.bin", short_name: "setup.bin", size: 4 }],
+      });
+      safeFetchMock.mockImplementation(async (input: string) => {
+        const url = new URL(input);
+        if (url.pathname === "/v1/api/usenet/mylist") return reply([done]);
+        if (url.pathname === "/v1/api/usenet/requestdl") {
+          expect(url.searchParams.get("usenet_id")).toBe("5");
+          return reply("https://cdn.torbox.app/file");
+        }
+        if (url.hostname === "cdn.torbox.app") return new Response("abcd", { status: 200 });
+        return reply([]);
+      });
+      const client = new TorBoxClient(createDownloader());
+      await client.getDownloadStatus("nzb5");
+      const deadline = Date.now() + 5000;
+      let status = await client.getDownloadStatus("nzb5");
+      while (status?.status !== "completed" && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 20));
+        status = await client.getDownloadStatus("nzb5");
+      }
+      expect(status?.status).toBe("completed");
+      await fs.access(path.join(stagingRoot, "nzb5", STAGING_MARKER));
+    });
+
+    it("removes a usenet download through the usenet control endpoint", async () => {
+      safeFetchMock.mockResolvedValueOnce(reply(null));
+      const removed = await new TorBoxClient(createDownloader()).removeDownload("nzb5");
+      expect(removed.success).toBe(true);
+      const [url, init] = safeFetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe("https://api.torbox.app/v1/api/usenet/controlusenetdownload");
+      expect(JSON.parse(init.body as string)).toEqual({ operation: "delete", usenet_id: 5 });
+    });
   });
 
   it("retries after a rate limit", async () => {

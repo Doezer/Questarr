@@ -22,6 +22,9 @@ All notable changes to this project will be documented in this file.
 - **Watcharr import**: **Wishlist → Import → Watcharr** reads your `watcharr-export.json` in the browser, keeps only the games and adds them with a matching status (planned: Wanted, watching: Playing, finished: Completed, on hold or dropped: Shelved) and your rating. Games already in your library are left untouched and nothing is removed (Questarr-mgmt#117, #1592). See [Import a store wishlist](WISHLIST_IMPORT.md#watcharr-export).
 - **Same franchise**: a game's page lists the other games of its IGDB franchises and collections, with a per-game **Add** menu and **Add all missing** (Questarr-mgmt#140, #1555). See [Discover](DISCOVER.md#same-franchise).
 
+- **Top of the year, birth year and quiz**: Discover opens with **Top of <year>** (switchable to all-time popular games), a birth-year row once you set your year in Discovery Settings, and a **Find your next game** quiz. Game pages also list **Same developer / publisher** games (Questarr-mgmt#9, #1610).
+- **Discover redesign**: a sticky jump bar, a hero card with the top recommendation and compact quiz and birth-year cards. No new endpoints or database changes (Questarr-mgmt#9, #1620).
+
 **Statistics and import**
 
 - **Your year in gaming (Questarr Wrapped)**: a swipeable yearly recap at `/wrapped` (play time, top games, genres, streaks, library and achievements) with a player type and per-card "Save as image". Linked from the Statistics page. It opens full-screen like a story with game covers as backgrounds, and has an optional background music button (off by default). The music is AI-generated and labelled as such. (Questarr-mgmt#145, #1583). See [Play time](PLAY_TIME.md).
@@ -36,19 +39,34 @@ All notable changes to this project will be documented in this file.
 - **Will it run?**: each game page has a panel with a verdict for every hardware profile, and library covers show a badge for the default profile (or the first one). The verdict compares the game's Steam requirements with the GPU, CPU and memory of the profile, using a render benchmark as a rough proxy, and says **unknown** rather than guess when a model is missing from the data. Steam Deck profiles use the game's Deck status. Scores are not game benchmarks, and library filtering is not part of this release (Questarr-mgmt#121, #1599). See [API](API.md#hardware-profiles).
 - **Library filter and sort by hardware fit**: **Filters → Hardware fit** keeps games that should run on, or meet the recommended specs of, the chosen profile (games Questarr cannot judge are hidden), **Filters → Hardware profile** picks the profile, and **Sort → Hardware Fit** puts the best fit first. They appear once a profile exists. See [Hardware check](HARDWARE_CHECK.md) (Questarr-mgmt#121, #1601).
 
+- **Steam app ids**: a missing Steam app id is filled in from IGDB when it has exactly one Steam match, and Playnite syncs store the Steam app id the extension sends when the title matches a single game (Questarr-mgmt#122, #1626, #1629).
+
 **Soundtrack**
 
-- **Soundtrack jukebox (phase 1)**: a **Soundtrack** section on a game page lists the original soundtrack files found in the game's folder (from Soundtrack, OST, Music, BGM or Audio folders), and a mini-player above the mobile navigation plays them while you browse. It has play and pause, previous and next, seek, volume and close, and it keeps playing when you move between pages. A music server adds the rest: **Settings → Connections → Music server** can play the soundtrack from a Navidrome or Subsonic server or from Jellyfin when the game folder has none, with a Test button and the album remembered per game. **Spotify** is a third source for games with neither, and needs your own Spotify developer app and Premium. A **Radio** button on the Library page shuffles soundtracks across your games, filtered by status or genre. As a last fallback, a game page can play a YouTube video or playlist you paste (shown in a player only after you click, and never in the radio or the mini-player) (Questarr-mgmt#137, #1593, #1595, #1602, #1604, #1605). See [Soundtracks](SOUNDTRACK.md).
+- **Soundtrack jukebox (phase 1)**: a **Soundtrack** section on a game page lists the original soundtrack files found in the game's folder (from Soundtrack, OST, Music, BGM or Audio folders), and a mini-player above the mobile navigation plays them while you browse. It has play and pause, previous and next, seek, volume and close, and it keeps playing when you move between pages. A music server adds the rest: **Settings → Connections → Music server** can play the soundtrack from a Navidrome or Subsonic server or from Jellyfin when the game folder has none, with a Test button and the album remembered per game. **Spotify** is a third source for games with neither, and needs your own Spotify developer app and Premium. A **Radio** button on the Library page shuffles soundtracks across your games, filtered by status or genre. As a last fallback, a game page can play a YouTube video or playlist you paste (shown in a player only after you click, and never in the radio or the mini-player) (Questarr-mgmt#137, #1593, #1595, #1602, #1604, #1605). Track titles, artists and albums come from the file tags, a Settings switch turns soundtracks off entirely, and an optional mouse-over preview plays a track without leaving the page (Questarr-mgmt#137, #1625). See [Soundtracks](SOUNDTRACK.md).
 
 **Library targets and search**
 
 - **Retrom integration**: a Retrom card under **Settings → Import**. After an import, Questarr asks Retrom to rescan its library. Add your Questarr library folder to Retrom as a content directory; the default naming pattern already produces the one-folder-per-platform layout Retrom reads (Questarr-mgmt#23, #1608).
 - **Title filter on search**: the Search page has a **Title contains** field that keeps releases whose title contains any of a comma-separated list of terms, for example `nsp, xci`. It matches the release title only and combines with the date filter (#1606).
 
+**Library targets and search**
+
+- **Hydra catalogs**: add an indexer with the **Hydra catalog** protocol and the HTTPS address of a Hydra-format JSON file, and its magnet and HTTPS torrent links join the search results. Every query word must match the release title (Questarr-mgmt#41, #1613).
+- **TorBox usenet**: a TorBox downloader now also takes NZBs. Questarr fetches the NZB itself, so TorBox never sees the indexer link, and tracks the download with the usenet status (Questarr-mgmt#116, #1614). NZB URLs with credentials are refused over plain HTTP.
+
 **Game page and calendar**
 
-- **Flippable case cover**: the cover on a game page can be flipped like a physical case. The back shows the summary, up to three screenshots, game modes, genres and platforms from data Questarr already has (sections without data are hidden). Age rating and controller icons come in a later phase (Questarr-mgmt#129, #1607).
-- **Solo session planner**: plan a gaming session on a library game from the Calendar, see it in the Month and Week views, and download it as an `.ics` file. Invitees are free-text names for now, and reminders come later (Questarr-mgmt#73, #1611).
+- **Flippable case cover**: the cover on a game page can be flipped like a physical case. The back shows the summary, up to three screenshots, game modes, genres and platforms from data Questarr already has (sections without data are hidden). PEGI and ESRB age ratings are shown on the back (#1618). Controller icons come in a later phase (Questarr-mgmt#129, #1607, #1618).
+- **Solo session planner**: plan a gaming session on a library game from the Calendar, see it in the Month and Week views, and download it as an `.ics` file. Invitees are free-text names for now, and each session can send a reminder (none, 15 minutes, 1 hour, 3 hours or 1 day before) through in-app and Apprise notifications, and a co-op or multiplayer filter narrows the game picker (Questarr-mgmt#73, #1611, #1617).
+
+**Shelf view**
+
+- **Library shelf view**: the Library has a **Shelf View** option that stands the game cases upright on shelves, like a physical collection. Each case links to its game page, and motion follows the reduced-motion setting (Questarr-mgmt#129, #1621).
+
+**Settings and interface**
+
+- **Compact settings pages**: the General, Search & Downloads, Release Scoring, Notifications and Connections settings use collapsible rows, one open at a time, with a one-line summary per row. Unsaved edits survive opening another row (#1619, #1628).
 
 **Packaging**
 

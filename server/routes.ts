@@ -7,7 +7,7 @@ import { storage, type IStorage } from "./storage.js";
 import { stripUndefined } from "./object-utils.js";
 import { normalizeDownloadHash, normalizeTrackedKey } from "./download-hash.js";
 import { igdbClient } from "./igdb.js";
-import type { IGDBGame } from "./igdb.js";
+import type { IGDBGame, IGDBFranchiseGroup } from "./igdb.js";
 import { pingDatabase } from "./db.js";
 import {
   insertGameSchema,
@@ -18,6 +18,7 @@ import {
   updateGameFinishBySchema,
   updateGameInstalledVersionSchema,
   updateGameTargetPlatformSchema,
+  indexerProtocolProblem,
   insertIndexerSchema,
   insertDownloaderSchema,
   insertNotificationSchema,
@@ -41,10 +42,15 @@ import {
   resolveUpgradePolicy,
   OWNED_GAME_STATUSES,
 } from "../shared/schema.js";
-import { isLinkOnlyDownloader, isUsenetDownloaderType } from "../shared/downloader-types.js";
+import {
+  isLinkOnlyDownloader,
+  isTorBoxUsenetId,
+  isUsenetDownloaderType,
+} from "../shared/downloader-types.js";
 import { parseJsonObject } from "../shared/json-object-utils.js";
 import { torznabClient } from "./torznab.js";
 import { newznabClient, type NewznabResult } from "./newznab.js";
+import { catalogMatchesCategories, hydraClient } from "./hydra.js";
 import { rssService } from "./rss.js";
 import { DownloaderManager } from "./downloaders.js";
 import { cancelStagingJobs, setStagingBlocked } from "./downloaders/debrid-staging.js";
@@ -1113,6 +1119,15 @@ function isUsenetProtocol(protocol: string): boolean {
   return protocol === "newznab" || protocol === "g4u";
 }
 
+/** The client that tests an indexer and lists its categories, by protocol. */
+function indexerClientFor(protocol: string): {
+  testConnection(indexer: Indexer): Promise<{ success: boolean; message: string }>;
+  getCategories(indexer: Indexer): Promise<{ id: string; name: string }[]>;
+} {
+  if (protocol === "hydra") return hydraClient;
+  return isUsenetProtocol(protocol) ? newznabClient : torznabClient;
+}
+
 function validatePaginationParams(query: { limit?: string; offset?: string }): {
   limit: number;
   offset: number;
@@ -1191,13 +1206,33 @@ function registerIgdbListRoute(
   });
 }
 
+/** Formats IGDB game groups for the client and drops what the user's content filters hide. */
+async function visibleGameGroups(userId: string, groups: IGDBFranchiseGroup[]) {
+  const filterFlags = await getContentFilterFlags(userId);
+  return groups
+    .map((group) => ({
+      name: group.name,
+      games: group.games
+        .map((g) => igdbClient.formatGameData(g))
+        .filter(
+          (g) =>
+            !isContentFiltered(
+              g as { isAdultContent?: boolean; isAgeRestricted?: boolean },
+              filterFlags
+            )
+        ),
+    }))
+    .filter((group) => group.games.length > 0);
+}
+
 /** Registers a `:param`-scoped, `limit`/`offset`-paginated IGDB list endpoint (genre/platform), adult-filtered and privately cached. */
 function registerIgdbParamListRoute(
   app: Express,
   path: string,
   paramName: string,
   errorLabel: string,
-  fetchGames: (paramValue: string, fetchLimit: number, offset: number) => Promise<IGDBGame[]>
+  fetchGames: (paramValue: string, fetchLimit: number, offset: number) => Promise<IGDBGame[]>,
+  cacheControl: string = CC_IGDB_GAME_LIST_PRIVATE
 ) {
   app.get(path, igdbRateLimiter, async (req, res) => {
     try {
@@ -1214,7 +1249,7 @@ function registerIgdbParamListRoute(
         fetchGames(paramValue, fetchLimit, offset)
       );
 
-      res.set("Cache-Control", CC_IGDB_GAME_LIST_PRIVATE);
+      res.set("Cache-Control", cacheControl);
       return res.json(formattedGames);
     } catch (error) {
       routesLogger.error({ error }, `error fetching games by ${errorLabel}`);
@@ -2666,6 +2701,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       genres: updatedData.genres as string[],
       themes: updatedData.themes as string[],
       gameModes: updatedData.gameModes as string[],
+      // An empty list means IGDB has no supported rating: keep what is stored, as the
+      // scheduled Game updates task does, so the two refresh paths cannot fight.
+      ...((updatedData.ageRatings as string[] | undefined)?.length
+        ? { ageRatings: updatedData.ageRatings as string[] }
+        : {}),
       isAdultContent: updatedData.isAdultContent as boolean,
       isAgeRestricted: updatedData.isAgeRestricted as boolean,
       platforms: updatedData.platforms as string[],
@@ -2743,6 +2783,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       routesLogger.info({ userId, updatedCount, errorCount }, "metadata refresh completed");
+
+      // One signal for this user's other open tabs: the handler refetches every game query.
+      if (updatedCount > 0) {
+        (await import("./socket.js")).notifyUser("gameUpdated", "metadata-refresh", userId);
+      }
 
       res.json({
         success: true,
@@ -3932,6 +3977,56 @@ export async function registerRoutes(app: Express): Promise<Server> {
     igdbClient.getUpcomingReleases(fetchLimit)
   );
 
+  // Best rated games first released in a given year ("top of the year")
+  registerIgdbParamListRoute(
+    app,
+    "/api/igdb/top-year/:year",
+    "year",
+    "top of the year",
+    (year, fetchLimit, offset) => {
+      const parsed = /^\d{4}$/.test(year) ? Number.parseInt(year, 10) : NaN;
+      return igdbClient.getTopGamesOfYear(parsed, fetchLimit, offset);
+    },
+    CC_NO_STORE
+  );
+
+  // Discovery quiz: games matching the answers (genre, theme, mode, era)
+  app.get("/api/igdb/quiz", igdbRateLimiter, async (req, res) => {
+    try {
+      const str = (v: unknown) => (typeof v === "string" && v.length <= 100 ? v : undefined);
+      const num = (v: unknown) => {
+        const n = typeof v === "string" ? Number.parseInt(v, 10) : NaN;
+        return Number.isInteger(n) && n >= 1970 && n <= 2100 ? n : undefined;
+      };
+      const rawLimit =
+        typeof req.query.limit === "string" ? Number.parseInt(req.query.limit, 10) : NaN;
+      const limit = Number.isNaN(rawLimit) || rawLimit < 1 ? 20 : Math.min(rawLimit, 50);
+      const genre = str(req.query.genre);
+      const theme = str(req.query.theme);
+      const mode = str(req.query.mode);
+      const sinceYear = num(req.query.since);
+      const untilYear = num(req.query.until);
+      const games = await fetchFilteredIgdbGames(req.user!.id, limit, (fetchLimit) =>
+        igdbClient.getQuizGames(
+          {
+            ...(genre ? { genre } : {}),
+            ...(theme ? { theme } : {}),
+            ...(mode ? { mode } : {}),
+            ...(sinceYear ? { sinceYear } : {}),
+            ...(untilYear ? { untilYear } : {}),
+          },
+          fetchLimit
+        )
+      );
+      // Filtered per user, so the browser must not reuse it after a content filter changes.
+      res.set("Cache-Control", CC_NO_STORE);
+      return res.json(games);
+    } catch (error) {
+      routesLogger.error({ error }, "error fetching quiz games");
+      return res.status(500).json({ error: "Failed to fetch quiz games" });
+    }
+  });
+
   // Get games by genre
   registerIgdbParamListRoute(
     app,
@@ -3998,43 +4093,42 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Other games of the same franchise/collection as an IGDB game
-  app.get(
-    "/api/igdb/game/:id/franchise",
-    igdbRateLimiter,
-    sanitizeIgdbId,
-    validateRequest,
-    async (req: Request, res: Response) => {
-      try {
-        const { id } = req.params as { id: string };
-        const igdbId = parseInt(id);
-        if (isNaN(igdbId)) {
-          return res.status(400).json({ error: "Invalid game ID" });
+  // Other games of the same franchise/collection, or of the same developers and publishers
+  const registerIgdbGameGroupsRoute = (
+    path: string,
+    fetchGroups: (igdbId: number) => Promise<IGDBFranchiseGroup[]>,
+    errorLabel: string
+  ) =>
+    app.get(
+      path,
+      igdbRateLimiter,
+      sanitizeIgdbId,
+      validateRequest,
+      async (req: Request, res: Response) => {
+        try {
+          const igdbId = parseInt((req.params as { id: string }).id);
+          if (isNaN(igdbId)) {
+            return res.status(400).json({ error: "Invalid game ID" });
+          }
+          const visible = await visibleGameGroups(req.user!.id, await fetchGroups(igdbId));
+          // Filtered per user, so the browser must not reuse it after a content filter changes.
+          res.set("Cache-Control", CC_NO_STORE);
+          return res.json(visible);
+        } catch (error) {
+          routesLogger.error({ error }, `error fetching ${errorLabel}`);
+          return res.status(500).json({ error: `Failed to fetch ${errorLabel}` });
         }
-        const groups = await igdbClient.getGameFranchises(igdbId);
-        const filterFlags = await getContentFilterFlags(req.user!.id);
-        const visible = groups
-          .map((group) => ({
-            name: group.name,
-            games: group.games
-              .map((g) => igdbClient.formatGameData(g))
-              .filter(
-                (g) =>
-                  !isContentFiltered(
-                    g as { isAdultContent?: boolean; isAgeRestricted?: boolean },
-                    filterFlags
-                  )
-              ),
-          }))
-          .filter((group) => group.games.length > 0);
-        // Filtered per user, so the browser must not reuse it after a content filter changes.
-        res.set("Cache-Control", CC_NO_STORE);
-        return res.json(visible);
-      } catch (error) {
-        routesLogger.error({ error }, "error fetching game franchise");
-        return res.status(500).json({ error: "Failed to fetch franchise games" });
       }
-    }
+    );
+  registerIgdbGameGroupsRoute(
+    "/api/igdb/game/:id/franchise",
+    (id) => igdbClient.getGameFranchises(id),
+    "franchise games"
+  );
+  registerIgdbGameGroupsRoute(
+    "/api/igdb/game/:id/companies",
+    (id) => igdbClient.getGamesBySameCompany(id),
+    "games of the same company"
   );
 
   // Get game details by IGDB ID
@@ -4174,6 +4268,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // A masked sentinel means "keep the existing API key unchanged".
         if (isUnchangedSentinel(updates.apiKey)) {
           delete updates.apiKey;
+        }
+
+        const existing = await storage.getIndexer(id);
+        if (!existing) {
+          return res.status(404).json({ error: "Indexer not found" });
+        }
+        // A change of protocol, URL or key must leave a record the create route would accept:
+        // a Hydra catalog on an HTTP URL, or a keyed protocol left without its key
+        if ("protocol" in updates || "url" in updates || "apiKey" in updates) {
+          const problem = indexerProtocolProblem({ ...existing, ...updates });
+          if (problem) {
+            return res.status(400).json({ error: problem.message });
+          }
         }
 
         const indexer = await storage.updateIndexer(id, updates);
@@ -4458,8 +4565,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         timeoutSeconds,
       } = req.body;
 
-      if (!url || !apiKey) {
-        return res.status(400).json({ error: "URL and API key are required" });
+      const needsApiKey = protocol !== "hydra";
+      if (!url || (needsApiKey && !apiKey)) {
+        return res
+          .status(400)
+          .json({ error: needsApiKey ? "URL and API key are required" : "URL is required" });
       }
 
       if (!(await isSafeUrl(url))) {
@@ -4473,7 +4583,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         id: "test",
         name: name || "Test Connection",
         url,
-        apiKey,
+        apiKey: apiKey || "",
         protocol: resolvedProtocol,
         enabled: enabled ?? true,
         priority: priority ?? 1,
@@ -4491,7 +4601,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         updatedAt: new Date(),
       };
 
-      const client = isUsenetProtocol(resolvedProtocol) ? newznabClient : torznabClient;
+      const client = indexerClientFor(resolvedProtocol);
       const result = await client.testConnection(tempIndexer);
       return res.json(result);
     } catch (error) {
@@ -4512,7 +4622,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Indexer not found" });
       }
 
-      const testClient = isUsenetProtocol(indexer.protocol) ? newznabClient : torznabClient;
+      const testClient = indexerClientFor(indexer.protocol);
       const result = await testClient.testConnection(indexer);
       return res.json(result);
     } catch (error) {
@@ -4533,7 +4643,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Indexer not found" });
       }
 
-      const categoriesClient = isUsenetProtocol(indexer.protocol) ? newznabClient : torznabClient;
+      const categoriesClient = indexerClientFor(indexer.protocol);
       const categories = await categoriesClient.getCategories(indexer);
       return res.json(categories);
     } catch (error) {
@@ -4572,7 +4682,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
         // Through the guard so a 429 from this endpoint starts (and respects) the indexer's cooldown.
         const results = await guardedIndexerSearch<
-          NewznabResult[] | Awaited<ReturnType<typeof torznabClient.searchGames>>
+          | NewznabResult[]
+          | Awaited<ReturnType<typeof torznabClient.searchGames>>
+          | Awaited<ReturnType<typeof hydraClient.search>>
         >(
           indexer.id,
           JSON.stringify([
@@ -4582,10 +4694,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
             searchParams.offset,
           ]),
           {},
-          (signal) =>
-            isUsenetProtocol(indexer.protocol)
+          (signal) => {
+            if (indexer.protocol === "hydra") {
+              // a console-only filter has nothing to find in a catalog of PC games
+              return catalogMatchesCategories(searchParams.category)
+                ? hydraClient.search(indexer, searchParams, signal)
+                : Promise.resolve({ items: [], total: 0 });
+            }
+            return isUsenetProtocol(indexer.protocol)
               ? newznabClient.search(indexer, searchParams, signal)
-              : torznabClient.searchGames(indexer, searchParams, signal)
+              : torznabClient.searchGames(indexer, searchParams, signal);
+          }
         );
         return res.json(results);
       } catch (error) {
@@ -5189,7 +5308,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           downloaderId,
           downloadHash: normalizeDownloadHash(downloadHash),
           downloadTitle,
-          downloadType: isUsenetDownloaderType(downloader.type) ? "usenet" : "torrent",
+          downloadType:
+            isUsenetDownloaderType(downloader.type) || isTorBoxUsenetId(downloadHash)
+              ? "usenet"
+              : "torrent",
           status: downloadStatus,
           category,
         })
@@ -5355,7 +5477,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
             downloaderId: item.downloaderId,
             downloadHash: normalizeDownloadHash(item.downloadHash),
             downloadTitle: item.downloadTitle,
-            downloadType: isUsenetDownloaderType(downloader.type) ? "usenet" : "torrent",
+            downloadType:
+              isUsenetDownloaderType(downloader.type) || isTorBoxUsenetId(item.downloadHash)
+                ? "usenet"
+                : "torrent",
             status: downloadStatus,
             category: item.category,
           })

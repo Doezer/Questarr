@@ -10,7 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import ViewControlsToolbar from "./ViewControlsToolbar";
-import type { ViewMode, ListDensity } from "@/hooks/use-view-controls";
+import type { LibraryViewMode, ListDensity } from "@/hooks/use-view-controls";
 
 export interface SortOption {
   value: string;
@@ -18,10 +18,12 @@ export interface SortOption {
 }
 
 export interface ViewControlsConfig {
-  viewMode: ViewMode;
-  onViewModeChange: (mode: ViewMode) => void;
+  viewMode: LibraryViewMode;
+  onViewModeChange: (mode: LibraryViewMode) => void;
   listDensity: ListDensity;
   onListDensityChange: (density: ListDensity) => void;
+  /** Adds the shelf option to the view toggle. */
+  showShelf?: boolean;
 }
 
 interface PageToolbarProps {
@@ -97,6 +99,7 @@ export default function PageToolbar({
             <ViewControlsToolbar
               viewMode={viewControls.viewMode}
               onViewModeChange={viewControls.onViewModeChange}
+              showShelf={viewControls.showShelf ?? false}
               listDensity={viewControls.listDensity}
               onListDensityChange={viewControls.onListDensityChange}
             />
@@ -139,6 +142,7 @@ export default function PageToolbar({
               <ViewControlsToolbar
                 viewMode={viewControls.viewMode}
                 onViewModeChange={viewControls.onViewModeChange}
+                showShelf={viewControls.showShelf ?? false}
                 listDensity={viewControls.listDensity}
                 onListDensityChange={viewControls.onListDensityChange}
               />

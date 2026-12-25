@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
@@ -32,7 +33,23 @@ export interface PlannedSessionDto {
   durationMinutes: number;
   invitees: string[];
   notes: string | null;
+  reminderMinutes: number | null;
 }
+
+/** Games whose IGDB modes allow playing with others (co-op, multiplayer, split screen, ...). */
+export function hasMultiplayerMode(game: { gameModes?: string[] | null }): boolean {
+  return (game.gameModes ?? []).some((mode) =>
+    /multiplayer|co-?op|split screen|mmo|battle royale/i.test(mode)
+  );
+}
+
+const REMINDER_OPTIONS = [
+  { value: "none", label: "No reminder" },
+  { value: "15", label: "15 minutes before" },
+  { value: "60", label: "1 hour before" },
+  { value: "180", label: "3 hours before" },
+  { value: "1440", label: "1 day before" },
+] as const;
 
 export const PLANNED_SESSIONS_KEY = ["/api/planned-sessions"] as const;
 
@@ -92,6 +109,7 @@ interface Draft {
   durationMinutes: string;
   invitees: string; // comma-separated
   notes: string;
+  reminder: string; // "none" or a number of minutes
   // Instant of the session being edited, kept so an unchanged start field is submitted as-is
   // (a local datetime-local value is ambiguous during a DST fall-back hour).
   originalStartsAt: string | null;
@@ -115,6 +133,7 @@ function defaultDraft(): Draft {
     durationMinutes: "120",
     invitees: "",
     notes: "",
+    reminder: "60",
     originalStartsAt: null,
     originalLocalStartsAt: null,
   };
@@ -127,6 +146,7 @@ function draftFromSession(session: PlannedSessionDto): Draft {
     durationMinutes: String(session.durationMinutes),
     invitees: session.invitees.join(", "),
     notes: session.notes ?? "",
+    reminder: session.reminderMinutes === null ? "none" : String(session.reminderMinutes),
     originalStartsAt: session.startsAt,
     originalLocalStartsAt: toLocalInput(new Date(session.startsAt)),
   };
@@ -144,6 +164,7 @@ function bodyFromDraft(draft: Draft) {
       .map((name) => name.trim())
       .filter(Boolean),
     notes: draft.notes.trim() || null,
+    reminderMinutes: draft.reminder === "none" ? null : Number(draft.reminder),
   };
 }
 
@@ -158,10 +179,14 @@ export default function PlannedSessions({ games }: { games: Game[] }) {
   const [draft, setDraft] = useState<Draft>(defaultDraft);
 
   const titleById = useMemo(() => new Map(games.map((g) => [g.id, g.title])), [games]);
-  const sortedGames = useMemo(
-    () => [...games].sort((a, b) => a.title.localeCompare(b.title)),
-    [games]
-  );
+  const [multiplayerOnly, setMultiplayerOnly] = useState(true);
+  const hasMultiplayerGames = useMemo(() => games.some(hasMultiplayerMode), [games]);
+  const sortedGames = useMemo(() => {
+    const filter = multiplayerOnly && hasMultiplayerGames;
+    return games
+      .filter((g) => !filter || hasMultiplayerMode(g) || g.id === draft.gameId)
+      .sort((a, b) => a.title.localeCompare(b.title));
+  }, [games, multiplayerOnly, hasMultiplayerGames, draft.gameId]);
   const [showPast, setShowPast] = useState(false);
   const upcoming = useMemo(() => {
     if (showPast) return sessions;
@@ -344,7 +369,7 @@ export default function PlannedSessions({ games }: { games: Game[] }) {
           <DialogHeader>
             <DialogTitle>{editingId === "new" ? "Plan a session" : "Edit session"}</DialogTitle>
             <DialogDescription>
-              Invitees are just names for your own reference; nobody is notified.
+              Invitees are just names for your own reference; only you get the reminder.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -370,6 +395,18 @@ export default function PlannedSessions({ games }: { games: Game[] }) {
                 <p id="session-game" className="text-sm">
                   {titleById.get(draft.gameId) ?? "Unknown game"}
                 </p>
+              )}
+              {editingId === "new" && hasMultiplayerGames && (
+                <div className="flex items-center gap-2 pt-1">
+                  <Checkbox
+                    id="session-multiplayer-only"
+                    checked={multiplayerOnly}
+                    onCheckedChange={(checked) => setMultiplayerOnly(checked === true)}
+                  />
+                  <Label htmlFor="session-multiplayer-only" className="text-sm font-normal">
+                    Only co-op / multiplayer games
+                  </Label>
+                </div>
               )}
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -402,6 +439,24 @@ export default function PlannedSessions({ games }: { games: Game[] }) {
                 value={draft.invitees}
                 onChange={(e) => setDraft({ ...draft, invitees: e.target.value })}
               />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="session-reminder">Reminder</Label>
+              <Select
+                value={draft.reminder}
+                onValueChange={(v) => setDraft({ ...draft, reminder: v })}
+              >
+                <SelectTrigger id="session-reminder">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {REMINDER_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="session-notes">Notes</Label>

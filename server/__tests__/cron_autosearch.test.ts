@@ -122,6 +122,7 @@ vi.mock("../downloaders.js", () => ({
 
 // Mock igdb
 vi.mock("../igdb.js", () => ({
+  toAgeRatingLabels: vi.fn(() => [] as string[]),
   igdbClient: {
     getGamesByIds: vi.fn(),
     hasRemake: vi.fn().mockResolvedValue(undefined),

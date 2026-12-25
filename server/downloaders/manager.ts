@@ -1,5 +1,8 @@
 import type { Downloader, DownloadStatus, DownloadDetails } from "../../shared/schema.js";
-import { isTorrentDownloaderType, isUsenetDownloaderType } from "../../shared/downloader-types.js";
+import {
+  isTorrentDownloaderType,
+  isUsenetCapableDownloaderType,
+} from "../../shared/downloader-types.js";
 import { downloadersLogger } from "../logger.js";
 import type {
   DownloadRequest,
@@ -233,7 +236,7 @@ export class DownloaderManager {
     // Filter downloaders by compatibility if downloadType is specified
     let compatibleDownloaders = downloaders;
     if (request.downloadType === "usenet") {
-      compatibleDownloaders = downloaders.filter((d) => isUsenetDownloaderType(d.type));
+      compatibleDownloaders = downloaders.filter((d) => isUsenetCapableDownloaderType(d.type));
     } else if (request.downloadType === "torrent") {
       compatibleDownloaders = downloaders.filter((d) => isTorrentDownloaderType(d.type));
     }

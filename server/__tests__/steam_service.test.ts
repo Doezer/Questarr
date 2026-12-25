@@ -87,6 +87,22 @@ describe("steamService", () => {
         );
       }
     });
+    it("calls only an empty response private, and a dropped body unreachable", async () => {
+      const answer = (json: () => Promise<unknown>) =>
+        vi.mocked(safeFetch).mockResolvedValueOnce({ ok: true, json } as Response);
+      answer(async () => ({ response: {} }));
+      await expect(steamService.getOwnedGames("test-key", id)).rejects.toMatchObject({
+        reason: "private",
+      });
+      answer(async () => ({ response: { game_count: 1, games: [{ appid: "bad" }] } }));
+      await expect(steamService.getOwnedGames("test-key", id)).rejects.not.toHaveProperty("reason");
+      answer(async () => {
+        throw new TypeError("terminated");
+      });
+      await expect(steamService.getOwnedGames("test-key", id)).rejects.toMatchObject({
+        reason: "unreachable",
+      });
+    });
     it("validates the Steam ID and redacts network errors", async () => {
       await expect(steamService.getOwnedGames("test-key", "bad")).rejects.toThrow(
         "Invalid Steam ID"
@@ -326,6 +342,34 @@ describe("steamService", () => {
       );
     });
 
+    it.each([
+      [401, "key_rejected"],
+      [403, "key_rejected"],
+      [429, "rate_limited"],
+      [503, "unreachable"],
+    ])("says why a %i answer failed", async (status, reason) => {
+      vi.mocked(safeFetch).mockResolvedValue({
+        ok: false,
+        status,
+        json: async () => ({}),
+      } as Response);
+
+      await expect(steamService.getPlayerAchievements("key", steamId, 205)).rejects.toMatchObject({
+        reason,
+      });
+      vi.mocked(safeFetch).mockReset();
+    });
+
+    it("says Steam is unreachable when the request itself fails, without the URL", async () => {
+      vi.mocked(safeFetch).mockRejectedValue(new Error("fetch failed: ?key=secret"));
+
+      await expect(steamService.getPlayerAchievements("key", steamId, 206)).rejects.toMatchObject({
+        reason: "unreachable",
+        message: "Could not reach Steam",
+      });
+      vi.mocked(safeFetch).mockReset();
+    });
+
     it("falls back to an empty percentage map when the global percentages request fails", async () => {
       mockFetches({
         achievements: {
@@ -345,6 +389,36 @@ describe("steamService", () => {
       expect(result[0]?.globalPercent).toBeNull();
       expect(result[0]?.achieved).toBe(false);
       expect(result[0]?.unlockedAt).toBeNull();
+    });
+
+    it("keeps the achievements when the schema body cannot be read", async () => {
+      mockFetches({
+        achievements: {
+          ok: true,
+          body: {
+            playerstats: {
+              success: true,
+              achievements: [{ apiname: "ACH_1", achieved: 1, unlocktime: 1700000000 }],
+            },
+          },
+        },
+      });
+      const respond = vi.mocked(safeFetch).getMockImplementation()!;
+      vi.mocked(safeFetch).mockImplementation(async (url, options) =>
+        url.includes("GetSchemaForGame")
+          ? ({
+              ok: true,
+              status: 200,
+              json: async () => {
+                throw new Error("terminated");
+              },
+            } as unknown as Response)
+          : respond(url, options)
+      );
+
+      const result = await steamService.getPlayerAchievements("key", steamId, 207);
+
+      expect(result[0]).toMatchObject({ apiName: "ACH_1", displayName: "ACH_1", achieved: true });
     });
   });
 });

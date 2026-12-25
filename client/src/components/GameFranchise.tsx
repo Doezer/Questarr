@@ -41,15 +41,24 @@ export interface FranchiseGroup {
 
 type AddStatus = "wanted" | "owned";
 
+/** "franchise": the series of a game; "companies": other games of its developers and publishers. */
+export type FranchiseKind = "franchise" | "companies";
+
 interface GameFranchiseProps {
   readonly igdbId: number;
+  readonly kind?: FranchiseKind;
+  /** The list is hidden by its parent: withdraw an unconfirmed "Add all missing" prompt. */
+  readonly suspended?: boolean;
 }
 
-export function useGameFranchise(igdbId: number | null | undefined) {
+export function useGameFranchise(
+  igdbId: number | null | undefined,
+  kind: FranchiseKind = "franchise"
+) {
   return useQuery<FranchiseGroup[]>({
-    queryKey: ["/api/igdb/game", igdbId, "franchise"],
+    queryKey: ["/api/igdb/game", igdbId, kind],
     queryFn: async () => {
-      const res = await apiRequest("GET", `/api/igdb/game/${igdbId}/franchise`);
+      const res = await apiRequest("GET", `/api/igdb/game/${igdbId}/${kind}`);
       const data: unknown = await res.json();
       // Anything but a list of groups means no franchise data.
       return Array.isArray(data) ? (data as FranchiseGroup[]) : [];
@@ -60,12 +69,21 @@ export function useGameFranchise(igdbId: number | null | undefined) {
 }
 
 /** "Same franchise" section: other games of the franchise with per-game and bulk add. */
-export default function GameFranchise({ igdbId }: GameFranchiseProps) {
+export default function GameFranchise({
+  igdbId,
+  kind = "franchise",
+  suspended = false,
+}: GameFranchiseProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { data: groups = [], isLoading } = useGameFranchise(igdbId);
+  const { data: groups = [], isLoading } = useGameFranchise(igdbId, kind);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // The prompt is portaled, so hiding the list alone would leave it actionable. Closing it, not
+  // just masking it, keeps it from reopening on its own when the list comes back.
+  useEffect(() => {
+    if (suspended) setConfirmOpen(false);
+  }, [suspended]);
 
   // Leaving the page (or logging out, which unmounts it) must stop a batch that is waiting on
   // the rate limiter, so it can never add games under another account.
@@ -180,7 +198,10 @@ export default function GameFranchise({ igdbId }: GameFranchiseProps) {
   // Wait for the library too, so owned games never flash as missing or get re-added.
   if (isLoading || libraryPending) {
     return (
-      <div className="h-24 animate-pulse rounded-lg bg-muted" aria-label="Loading franchise" />
+      <div
+        className="h-24 animate-pulse rounded-lg bg-muted"
+        aria-label={kind === "franchise" ? "Loading franchise" : "Loading games"}
+      />
     );
   }
   if (groups.length === 0) return null;
@@ -191,7 +212,7 @@ export default function GameFranchise({ igdbId }: GameFranchiseProps) {
         <p className="text-sm text-muted-foreground">
           {missing.length > 0
             ? `${missing.length} ${missing.length === 1 ? "game is" : "games are"} not in your library yet.`
-            : "All the other games of this franchise are already in your library."}
+            : `All the other games of this ${kind === "franchise" ? "franchise" : "studio"} are already in your library.`}
         </p>
         {missing.length > 0 && (
           <Button
@@ -215,7 +236,7 @@ export default function GameFranchise({ igdbId }: GameFranchiseProps) {
         const shown = isExpanded ? group.games : group.games.slice(0, COLLAPSED_COUNT);
         return (
           <div key={group.name} className="space-y-2">
-            {groups.length > 1 && (
+            {(groups.length > 1 || kind === "companies") && (
               <h3 className="text-sm font-medium text-muted-foreground">{group.name}</h3>
             )}
             <ul className="divide-y divide-border rounded-lg border border-border">
@@ -310,8 +331,9 @@ export default function GameFranchise({ igdbId }: GameFranchiseProps) {
           <AlertDialogHeader>
             <AlertDialogTitle>Add all missing games?</AlertDialogTitle>
             <AlertDialogDescription>
-              {missing.length} {missing.length === 1 ? "game" : "games"} from this franchise will be
-              added to your wishlist. Games already in your library, wishlist or hidden are skipped.
+              {missing.length} {missing.length === 1 ? "game" : "games"} from this{" "}
+              {kind === "franchise" ? "franchise" : "list"} will be added to your wishlist. Games
+              already in your library, wishlist or hidden are skipped.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -93,6 +93,7 @@ import GameJournalTab from "./GameJournalTab";
 import GameSoundtrack from "./GameSoundtrack";
 import ServerSoundtrack, { type ServerSoundtrackData } from "./ServerSoundtrack";
 import YouTubeSoundtrack from "./YouTubeSoundtrack";
+import { useSoundtrackSettings } from "@/lib/soundtrack-settings";
 import SpotifySoundtrack, { type SpotifySoundtrackData } from "./SpotifySoundtrack";
 import type { SoundtrackTrack } from "@/lib/soundtrack-player";
 import GamePlaytime from "./GamePlaytime";
@@ -1088,7 +1089,20 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
 
   const { data: franchiseGroups } = useGameFranchise(game.igdbId);
   const franchiseCount = franchiseGroups?.reduce((n, g) => n + g.games.length, 0) ?? 0;
+  const {
+    data: companyGroups,
+    isError: companyError,
+    refetch: refetchCompanies,
+  } = useGameFranchise(game.igdbId, "companies");
+  // A game both developed and published by the studio sits in two groups but counts once.
+  const companyCount = useMemo(() => {
+    const ids = new Set<string | number>();
+    for (const g of companyGroups ?? []) for (const x of g.games) ids.add(x.igdbId ?? x.id);
+    return ids.size;
+  }, [companyGroups]);
 
+  // Switched off, nothing below asks for any music.
+  const { enabled: soundtrackEnabled } = useSoundtrackSettings();
   const {
     data: soundtrackData,
     isFetched: localScanned,
@@ -1104,7 +1118,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
       const res = await apiRequest("GET", `/api/games/${game.id}/soundtrack`);
       return res.json();
     },
-    enabled: isLibraryGame && !!game.libraryPath,
+    enabled: soundtrackEnabled && isLibraryGame && !!game.libraryPath,
     staleTime: 60_000,
   });
   const soundtrackTracks = soundtrackData?.tracks ?? [];
@@ -1124,7 +1138,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
       const res = await apiRequest("GET", `/api/games/${game.id}/music`);
       return res.json();
     },
-    enabled: needsServer,
+    enabled: soundtrackEnabled && needsServer,
     staleTime: 60_000,
     retry: false,
   });
@@ -1153,7 +1167,7 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     },
     // Nothing is sent on a cached "nothing there" while either source is being asked again. Only
     // the request waits: what Spotify already answered stays on screen.
-    enabled: needsSpotify && !localFetching && !serverFetching,
+    enabled: soundtrackEnabled && needsSpotify && !localFetching && !serverFetching,
     staleTime: 60_000,
     retry: false,
   });
@@ -1169,13 +1183,14 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     !serverSoundtrack.lookupFailed &&
     !serverSoundtrack.tracks?.length;
   const hasSoundtrack =
-    offerYouTube ||
-    soundtrackTracks.length > 0 ||
-    localFailed ||
-    fromServer !== null ||
-    serverUnavailable ||
-    fromSpotify !== null ||
-    spotifyUnavailable;
+    soundtrackEnabled &&
+    (offerYouTube ||
+      soundtrackTracks.length > 0 ||
+      localFailed ||
+      fromServer !== null ||
+      serverUnavailable ||
+      fromSpotify !== null ||
+      spotifyUnavailable);
   const soundtrackCount =
     soundtrackTracks.length || fromServer?.tracks.length || fromSpotify?.tracks.length || 0;
 
@@ -1195,6 +1210,9 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
     },
     ...(hasExpansions ? [{ id: "dlc", label: "DLC", count: game.expansions?.length ?? 0 }] : []),
     ...(franchiseCount > 0 ? [{ id: "franchise", label: "Franchise", count: franchiseCount }] : []),
+    ...(companyError || companyCount > 0
+      ? [{ id: "studio", label: "Same studio", count: companyError ? undefined : companyCount }]
+      : []),
     ...(nexusDomain ? [{ id: "mods", label: "Mods" }] : []),
     ...(isLibraryGame ? [{ id: "files", label: "Files" }] : []),
     { id: "details", label: "Details & links" },
@@ -2149,6 +2167,38 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                 count={franchiseCount}
               >
                 <GameFranchise igdbId={game.igdbId} />
+              </Section>
+            )}
+
+            {/* ── Same developer / publisher ── */}
+            {/* A failed refresh hides the cached list, without unmounting it so a running
+                "Add all missing" batch survives, so stale filtered games are not shown. */}
+            {(companyError || companyCount > 0) && game.igdbId != null && (
+              <Section
+                id="studio"
+                title="Same developer / publisher"
+                icon={<Library className="h-5 w-5" />}
+                count={companyError ? undefined : companyCount}
+              >
+                {companyError && (
+                  <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+                    <span>Could not load games from the same studio.</span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="min-h-11 sm:min-h-9"
+                      onClick={() => void refetchCompanies()}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                )}
+                {/* Mounted only once data exists, so an initial failure does not re-request it. */}
+                {companyGroups && (
+                  <div hidden={companyError}>
+                    <GameFranchise igdbId={game.igdbId} kind="companies" suspended={companyError} />
+                  </div>
+                )}
               </Section>
             )}
 

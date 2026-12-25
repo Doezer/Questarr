@@ -595,7 +595,9 @@ export default function IndexersPage() {
                         ? "Newznab"
                         : indexer.protocol === "g4u"
                           ? "g4u.to"
-                          : "Torznab"}
+                          : indexer.protocol === "hydra"
+                            ? "Hydra catalog"
+                            : "Torznab"}
                     </Badge>
                     <Badge
                       variant={indexer.enabled ? "default" : "secondary"}
@@ -739,11 +741,13 @@ export default function IndexersPage() {
                         <SelectItem value="torznab">Torznab (Torrent)</SelectItem>
                         <SelectItem value="newznab">Newznab (Usenet)</SelectItem>
                         <SelectItem value="g4u">g4u.to (Usenet)</SelectItem>
+                        <SelectItem value="hydra">Hydra catalog (JSON, magnet links)</SelectItem>
                       </SelectContent>
                     </Select>
                     <FormDescription>
                       Torznab for torrent indexers, Newznab for Usenet indexers, g4u.to for the
-                      g4u.to VIP API
+                      g4u.to VIP API, Hydra catalog for a public JSON file you provide the HTTPS
+                      address of
                     </FormDescription>
                     <FormMessage />
                   </FormItem>
@@ -759,7 +763,9 @@ export default function IndexersPage() {
                         ? "Newznab URL"
                         : form.watch("protocol") === "g4u"
                           ? "g4u.to URL"
-                          : "Torznab URL"}
+                          : form.watch("protocol") === "hydra"
+                            ? "Catalog URL"
+                            : "Torznab URL"}
                     </RequiredFormLabel>
                     <FormControl>
                       <Input
@@ -768,7 +774,9 @@ export default function IndexersPage() {
                             ? "http://localhost:8080/api"
                             : form.watch("protocol") === "g4u"
                               ? "https://api.g4u.to/api"
-                              : "http://localhost:9117/api/v2.0/indexers/all/results/torznab/"
+                              : form.watch("protocol") === "hydra"
+                                ? "https://example.com/catalog.json"
+                                : "http://localhost:9117/api/v2.0/indexers/all/results/torznab/"
                         }
                         required
                         {...field}
@@ -779,48 +787,52 @@ export default function IndexersPage() {
                   </FormItem>
                 )}
               />
-              <FormField
-                control={form.control}
-                name="apiKey"
-                render={({ field }) => (
-                  <FormItem>
-                    <RequiredFormLabel required>API Key</RequiredFormLabel>
-                    <FormControl>
-                      <Input
-                        type="password"
-                        placeholder="Enter API key"
-                        required
-                        {...field}
-                        data-testid="input-indexer-apikey"
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="allowInsecureLan"
-                render={({ field }) => (
-                  <FormItem className="flex flex-row items-center justify-between rounded-lg border p-2">
-                    <div className="space-y-0">
-                      <FormLabel className="text-sm">Allow insecure LAN connection</FormLabel>
-                      <FormDescription className="text-xs">
-                        Sends the API key over plain HTTP (no encryption). Only enable this for a
-                        trusted local-network indexer that does not support HTTPS. Enabling this on
-                        an internet-facing indexer exposes your API key in clear text.
-                      </FormDescription>
-                    </div>
-                    <FormControl>
-                      <Checkbox
-                        checked={!!field.value}
-                        onCheckedChange={(checked) => field.onChange(!!checked)}
-                        data-testid="checkbox-indexer-allow-insecure-lan"
-                      />
-                    </FormControl>
-                  </FormItem>
-                )}
-              />
+              {form.watch("protocol") !== "hydra" && (
+                <>
+                  <FormField
+                    control={form.control}
+                    name="apiKey"
+                    render={({ field }) => (
+                      <FormItem>
+                        <RequiredFormLabel required>API Key</RequiredFormLabel>
+                        <FormControl>
+                          <Input
+                            type="password"
+                            placeholder="Enter API key"
+                            required
+                            {...field}
+                            data-testid="input-indexer-apikey"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="allowInsecureLan"
+                    render={({ field }) => (
+                      <FormItem className="flex flex-row items-center justify-between rounded-lg border p-2">
+                        <div className="space-y-0">
+                          <FormLabel className="text-sm">Allow insecure LAN connection</FormLabel>
+                          <FormDescription className="text-xs">
+                            Sends the API key over plain HTTP (no encryption). Only enable this for
+                            a trusted local-network indexer that does not support HTTPS. Enabling
+                            this on an internet-facing indexer exposes your API key in clear text.
+                          </FormDescription>
+                        </div>
+                        <FormControl>
+                          <Checkbox
+                            checked={!!field.value}
+                            onCheckedChange={(checked) => field.onChange(!!checked)}
+                            data-testid="checkbox-indexer-allow-insecure-lan"
+                          />
+                        </FormControl>
+                      </FormItem>
+                    )}
+                  />
+                </>
+              )}
               <FormField
                 control={form.control}
                 name="priority"

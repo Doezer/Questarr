@@ -22,6 +22,7 @@ import { useToast } from "@/hooks/use-toast";
 import LazyModalFallback from "./LazyModalFallback";
 import { getReleaseStatus } from "@/lib/game-utils";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { startHoverPreview, stopHoverPreview } from "@/lib/hover-preview";
 import { Link } from "wouter";
 import { useGameDetailsLink } from "@/hooks/use-game-details-link";
 
@@ -126,6 +127,8 @@ const GameCard = ({
     }
   };
 
+  useEffect(() => () => stopHoverPreview(game.id), [game.id]);
+
   const handleToggleHidden = () => {
     onToggleHidden?.(game.id, !game.hidden);
   };
@@ -136,7 +139,14 @@ const GameCard = ({
   return (
     <Card
       ref={cardRef}
-      onClick={handleDetailsClick}
+      onClick={(event) => {
+        stopHoverPreview();
+        handleDetailsClick(event);
+      }}
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse") startHoverPreview(resolvedGame);
+      }}
+      onPointerLeave={() => stopHoverPreview(resolvedGame.id)}
       onAuxClick={details.onAuxClick}
       className={`group hover-elevate transition-all duration-200 mx-auto min-w-0 w-full max-w-full cursor-pointer flex flex-col h-full overflow-hidden sm:max-w-[225px] ${game.hidden ? "opacity-60 grayscale" : ""}`}
       data-testid={`card-game-${game.id}`}

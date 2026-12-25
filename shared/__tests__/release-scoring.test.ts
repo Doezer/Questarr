@@ -458,6 +458,15 @@ describe("evaluateRelease profile checks", () => {
     expect(evaluateRelease(nzb, ctx, seeded).accepted).toBe(true);
   });
 
+  it("treats a missing seeder count as unknown, but a reported 0 as 0", () => {
+    const seeded = profile({ minSeeders: 5 });
+    // sources like FitGirl report no seeder count at all
+    expect(evaluateRelease(torrent("Dishonored-CODEX"), ctx, seeded).accepted).toBe(true);
+    expect(
+      evaluateRelease(torrent("Dishonored-CODEX", { seeders: 0 }), ctx, seeded).rejections
+    ).toContainEqual({ code: "min_seeders", detail: "0", temporary: true });
+  });
+
   it("rejects releases over the size limit", () => {
     const capped = profile({ maxSizeBytes: 1000 });
     expect(

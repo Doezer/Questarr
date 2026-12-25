@@ -719,7 +719,7 @@ export default function SearchPage() {
                           ) : (
                             <div className="flex items-center gap-1">
                               <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                                {download.seeders ?? 0}
+                                {download.seeders ?? "?"}
                               </span>
                               <span>/</span>
                               <span className="text-destructive font-medium">

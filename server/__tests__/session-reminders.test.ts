@@ -59,7 +59,12 @@ describe("checkSessionReminders", () => {
 
   it("waits until the lead time is reached, then reminds once", async () => {
     const session = await plan(60);
+    expect(await reminderCount()).toBe(0);
+    expect(sent.apprise).toHaveLength(0);
     await checkSessionReminders(minutesBefore(90));
+    expect(await reminderCount()).toBe(0);
+    expect(sent.apprise).toHaveLength(0);
+    expect((await storage.getPlannedSession(session!.id, "user-1"))?.reminderSentAt).toBeNull();
     expect(await storage.getDueSessionReminders(minutesBefore(90))).toHaveLength(0);
 
     await checkSessionReminders(minutesBefore(59));
@@ -101,6 +106,15 @@ describe("checkSessionReminders", () => {
       startsAt: new Date(START.getTime() + 3600_000),
     });
     expect(await storage.getDueSessionReminders(minutesBefore(-30))).toHaveLength(1);
+    await checkSessionReminders(minutesBefore(-30));
+    expect(sent.apprise).toHaveLength(2);
+  });
+
+  it("skips a session that started while the batch was being processed", async () => {
+    await plan(60);
+    await checkSessionReminders(minutesBefore(30), () => new Date(START.getTime() + 1000));
+    expect(sent.apprise).toHaveLength(0);
+    expect(await reminderCount()).toBe(0);
   });
 
   it("keeps the reminder sent when only notes change, and ignores a stale mark", async () => {

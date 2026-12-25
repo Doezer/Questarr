@@ -32,7 +32,10 @@ async function releaseClaim(sessionId: string, sentAt: Date): Promise<void> {
   }
 }
 
-async function remind(session: PlannedSession, now: Date): Promise<void> {
+async function remind(session: PlannedSession, now: Date, clock: () => Date): Promise<void> {
+  // A long batch can outlive the scan: a session that started meanwhile is no longer reminded.
+  const current = clock();
+  if (session.startsAt.getTime() <= current.getTime()) return;
   // Claimed before sending: the mark only applies while the session still has the schedule that
   // was read, so a deleted, disabled or rescheduled session never produces a stale reminder.
   // Marked even when the user muted the event, so enabling it later does not replay old sessions.
@@ -50,7 +53,7 @@ async function remind(session: PlannedSession, now: Date): Promise<void> {
     if (!game || !(prefs.inApp || prefs.apprise)) return;
     const minutesLeft = Math.max(
       1,
-      Math.round((session.startsAt.getTime() - now.getTime()) / 60_000)
+      Math.round((session.startsAt.getTime() - current.getTime()) / 60_000)
     );
     const withWho = session.invitees.length > 0 ? ` with ${session.invitees.join(", ")}` : "";
     const content = {
@@ -85,11 +88,14 @@ async function remind(session: PlannedSession, now: Date): Promise<void> {
  * session does not stop the others, but any failure is rethrown afterwards so the task registry
  * does not record the run as successful.
  */
-export async function checkSessionReminders(now: Date = new Date()): Promise<void> {
+export async function checkSessionReminders(
+  now: Date = new Date(),
+  clock: () => Date = () => new Date()
+): Promise<void> {
   const failures: unknown[] = [];
   for (const session of await storage.getDueSessionReminders(now)) {
     try {
-      await remind(session, now);
+      await remind(session, now, clock);
     } catch (error) {
       log.error({ error, sessionId: session.id }, "Failed to send session reminder");
       failures.push(error);

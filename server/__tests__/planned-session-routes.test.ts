@@ -56,7 +56,14 @@ describe("planned session routes", () => {
       durationMinutes: 120,
       invitees: ["Sam"],
       notes: "Chapter 3",
+      reminderMinutes: 60,
     });
+  });
+
+  it("stores a custom or disabled reminder and rejects a too short one", async () => {
+    expect((await create({ reminderMinutes: 15 })).body.reminderMinutes).toBe(15);
+    expect((await create({ reminderMinutes: null })).body.reminderMinutes).toBeNull();
+    expect((await create({ reminderMinutes: 1 })).status).toBe(400);
   });
 
   it("rejects an unknown game and an invalid duration", async () => {

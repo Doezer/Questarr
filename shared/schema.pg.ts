@@ -475,6 +475,8 @@ export const plannedSessions = pgTable(
     durationMinutes: integer("duration_minutes").notNull().default(120),
     invitees: jsonb("invitees").$type<string[]>().notNull().default([]),
     notes: text("notes"),
+    reminderMinutes: integer("reminder_minutes"),
+    reminderSentAt: timestampMs("reminder_sent_at"),
     createdAt: timestampMs("created_at").default(sql`(EXTRACT(EPOCH FROM now()) * 1000)::bigint`),
     updatedAt: timestampMs("updated_at").default(sql`(EXTRACT(EPOCH FROM now()) * 1000)::bigint`),
   },

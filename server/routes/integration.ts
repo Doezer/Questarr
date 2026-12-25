@@ -8,8 +8,10 @@ import { seerrngRouter } from "./seerrng.js";
 import { routesLogger as logger } from "../logger.js";
 import { normalizeTitle } from "../../shared/title-utils.js";
 import { quickAddGameByTitle } from "../game-quick-add.js";
+import { createSteamAppIdLinker } from "../playnite-steam-link.js";
 import {
   buildKnownLibrary,
+  type KnownLibrary,
   importLibraryEntry,
   importWishlist,
   withUserImportLock,
@@ -175,17 +177,20 @@ const syncSchema = z.object({
 function buildLibraryMatcher(library: Game[]) {
   const byNormalizedTitle = new Map<string, Game>();
   const bySteamAppId = new Map<number, Game>();
-  for (const game of library) {
+  // Also used for a game added or linked while the request runs.
+  const add = (game: Game): void => {
     const key = normalizeTitle(game.title);
     if (key && !byNormalizedTitle.has(key)) byNormalizedTitle.set(key, game);
     if (game.steamAppId) bySteamAppId.set(game.steamAppId, game);
-  }
-  return (entry: { title: string; steamAppId?: number | undefined }): Game | undefined => {
+  };
+  library.forEach(add);
+  const find = (entry: { title: string; steamAppId?: number | undefined }): Game | undefined => {
     const byApp = entry.steamAppId ? bySteamAppId.get(entry.steamAppId) : undefined;
     if (byApp) return byApp;
     const key = normalizeTitle(entry.title);
     return key ? byNormalizedTitle.get(key) : undefined;
   };
+  return { add, find };
 }
 
 integrationRouter.post(
@@ -202,7 +207,8 @@ integrationRouter.post(
 
       const library = await storage.getUserGames(userId, true);
 
-      const findMatch = buildLibraryMatcher(library);
+      const matcher = buildLibraryMatcher(library);
+      const linker = createSteamAppIdLinker(library, userId);
 
       const matched: Array<{
         externalId?: string | undefined;
@@ -214,12 +220,13 @@ integrationRouter.post(
       const promoted: string[] = [];
 
       for (const entry of incoming) {
-        const match = findMatch(entry);
+        const match = matcher.find(entry);
 
         if (!match) {
           unmatched.push({ externalId: entry.externalId, title: entry.title });
           continue;
         }
+        if (await linker.link(match, entry.steamAppId)) matcher.add(match);
 
         let status = match.status;
         if (markInstalledAsOwned && entry.installed && match.status === "wanted") {
@@ -784,6 +791,34 @@ integrationRouter.post(
 // asked for is left out rather than added wrongly. IGDB is called once per new title, so a
 // request is small and the extension sends the library in batches.
 const MAX_IMPORT_GAMES = 25;
+
+/**
+ * Follows a library import entry by entry: a game it added is matched and counted like one that was
+ * already there, and a Steam App ID stored on a game makes a later entry with that id "existing".
+ */
+function createImportTracker(library: Game[], known: KnownLibrary, userId: string) {
+  const matcher = buildLibraryMatcher(library);
+  const linker = createSteamAppIdLinker(library, userId);
+  const byId = new Map(library.map((game) => [game.id, game]));
+
+  return async (
+    entry: { title: string; steamAppId?: number | undefined },
+    gameId: string | undefined
+  ): Promise<void> => {
+    let game = gameId ? byId.get(gameId) : matcher.find(entry);
+    if (!game && gameId) {
+      game = await storage.getGame(gameId).catch(() => undefined);
+      if (game) {
+        byId.set(game.id, game);
+        matcher.add(game);
+        linker.add(game);
+      }
+    }
+    if (!game || !(await linker.link(game, entry.steamAppId))) return;
+    matcher.add(game);
+    if (entry.steamAppId) known.bySteam.add(entry.steamAppId);
+  };
+}
 const importSchema = z.object({
   games: z
     .array(
@@ -815,6 +850,7 @@ integrationRouter.post(
       const { counts, results } = await withUserImportLock(userId, async () => {
         const library = await storage.getUserGames(userId, true);
         const known = buildKnownLibrary(library);
+        const tracker = createImportTracker(library, known, userId);
         const counts = { added: 0, existing: 0, notFound: 0 };
         const results: LibraryImportResult[] = [];
         for (const entry of incoming) {
@@ -822,6 +858,7 @@ integrationRouter.post(
           if (outcome.result === "added") counts.added += 1;
           else if (outcome.result === "existing") counts.existing += 1;
           else counts.notFound += 1;
+          if (outcome.result !== "not_found") await tracker(entry, outcome.gameId);
           results.push({ externalId: entry.externalId, title: entry.title, ...outcome });
         }
         return { counts, results };

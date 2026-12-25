@@ -388,9 +388,15 @@ export interface IStorage {
   updateGame(id: string, updates: Partial<Game>): Promise<Game | undefined>;
   /**
    * Links a game to a Steam app only while it has no Steam app id and still is the given IGDB
-   * game, so an id written in the meantime is kept. Returns the game when it was linked.
+   * game, so an id written in the meantime is kept. With `unclaimedOnly`, also only while no other
+   * game of the same user holds the id. Returns the game when it was linked.
    */
-  linkSteamAppId(id: string, igdbId: number, steamAppId: number): Promise<Game | undefined>;
+  linkSteamAppId(
+    id: string,
+    igdbId: number | null,
+    steamAppId: number,
+    options?: { unclaimedOnly?: boolean }
+  ): Promise<Game | undefined>;
   updateGamesBatch(updates: { id: string; data: Partial<Game> }[]): Promise<void>;
   removeGame(id: string): Promise<boolean>;
   assignOrphanGamesToUser(userId: string): Promise<number>;
@@ -1982,9 +1988,17 @@ export class MemStorage implements IStorage {
     return updatedGame;
   }
 
-  async linkSteamAppId(id: string, igdbId: number, steamAppId: number): Promise<Game | undefined> {
+  async linkSteamAppId(
+    id: string,
+    igdbId: number | null,
+    steamAppId: number,
+    options?: { unclaimedOnly?: boolean }
+  ): Promise<Game | undefined> {
     const game = this.games.get(id);
-    if (!game || game.steamAppId != null || game.igdbId !== igdbId) return undefined;
+    if (!game || game.steamAppId != null || (game.igdbId ?? null) !== igdbId) return undefined;
+    const claimed = () =>
+      [...this.games.values()].some((g) => g.userId === game.userId && g.steamAppId === steamAppId);
+    if (options?.unclaimedOnly && claimed()) return undefined;
     return this.updateGame(id, { steamAppId });
   }
 
@@ -4919,11 +4933,25 @@ export class DatabaseStorage implements IStorage {
     return updatedGame || undefined;
   }
 
-  async linkSteamAppId(id: string, igdbId: number, steamAppId: number): Promise<Game | undefined> {
+  async linkSteamAppId(
+    id: string,
+    igdbId: number | null,
+    steamAppId: number,
+    options?: { unclaimedOnly?: boolean }
+  ): Promise<Game | undefined> {
+    if (options?.unclaimedOnly) {
+      return transactionalOps.linkUnclaimedSteamAppId(id, igdbId, steamAppId);
+    }
     const [linked] = await db
       .update(games)
       .set({ steamAppId })
-      .where(and(eq(games.id, id), eq(games.igdbId, igdbId), isNull(games.steamAppId)))
+      .where(
+        and(
+          eq(games.id, id),
+          igdbId === null ? isNull(games.igdbId) : eq(games.igdbId, igdbId),
+          isNull(games.steamAppId)
+        )
+      )
       .returning();
     return linked || undefined;
   }

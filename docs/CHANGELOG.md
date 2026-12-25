@@ -13,6 +13,12 @@ All notable changes to this project will be documented in this file.
 - **Your year in gaming (Questarr Wrapped)**: a swipeable yearly recap at `/wrapped` (play time, top games, genres, streaks, library and achievements) with a player type and per-card "Save as image". Linked from the Statistics page. It opens full-screen like a story with game covers as backgrounds, and has an optional background music button (off by default). The music is AI-generated and labelled as such.
 - **Hardlink only**: a new option under Settings → Import (Hardlink mode) that makes a file that cannot be hardlinked fail the import, instead of being copied. The links the attempt made are removed and the source stays in place, so you can fix your mounts and retry. (#1564)
 
+## [1.7.3] - 2026-12-25
+
+### Fixed
+
+- **Security**: pinned the transitive `es-toolkit` dependency to a patched release for GHSA-mc5p-3gj7-h877 (high severity), so the release audit gate passes and the Docker `latest` image can move to the 1.7 line.
+
 ## [1.7.2] - 2026-12-16
 
 ### Fixed

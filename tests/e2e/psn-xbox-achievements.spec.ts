@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openSettingsSection } from "./helpers";
+import { openSettingsSection, openSettingsRow } from "./helpers";
 
 interface Status {
   available: boolean;
@@ -71,6 +71,7 @@ for (const p of providers) {
     await mockProvider(page, p.apiPath, p.account, p.matched);
     await page.goto("/settings?tab=integrations");
     await openSettingsSection(page, "Connections");
+    await openSettingsRow(page, "Achievements");
     await page.getByRole("tab", { name: p.name, exact: true }).click();
     const panel = page.getByRole("tabpanel", { name: p.name, exact: true });
     await expect(panel.getByRole("switch", { name: `Sync ${p.name}` })).toBeDisabled();

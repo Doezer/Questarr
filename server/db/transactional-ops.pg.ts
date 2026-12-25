@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { and, count, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { db as appDb } from "../db.js";
 import * as pgSchema from "../../shared/schema.pg.js";
@@ -305,5 +305,36 @@ export async function saveDefaultHardwareProfile(
       .set({ isDefaultFilter: false })
       .where(and(eq(hardwareProfiles.userId, userId), ne(hardwareProfiles.id, id)));
     return saved as HardwareProfile;
+  });
+}
+
+export function linkUnclaimedSteamAppId(
+  id: string,
+  igdbId: number | null,
+  steamAppId: number
+): Promise<Game | undefined> {
+  return db.transaction(async (tx) => {
+    // One link at a time per user. Two updates of different games would otherwise each miss the
+    // other's uncommitted id under Read Committed, and both write it.
+    const owner = tx.select({ id: games.userId }).from(games).where(eq(games.id, id));
+    await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(inArray(users.id, owner))
+      .for("no key update");
+
+    const [linked] = await tx
+      .update(games)
+      .set({ steamAppId })
+      .where(
+        and(
+          eq(games.id, id),
+          igdbId === null ? isNull(games.igdbId) : eq(games.igdbId, igdbId),
+          isNull(games.steamAppId),
+          sql`NOT EXISTS (SELECT 1 FROM games AS claimed WHERE claimed.user_id = ${games.userId} AND claimed.steam_appid = ${steamAppId})`
+        )
+      )
+      .returning();
+    return linked as Game | undefined;
   });
 }

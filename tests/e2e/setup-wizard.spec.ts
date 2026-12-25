@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { apiSend } from "./helpers";
+import { apiSend, openSettingsRow } from "./helpers";
 
 test.describe("Setup wizard (1.7.0)", () => {
   // Both tests read and write the one global wizard state, so they cannot run side by side.
@@ -45,6 +45,7 @@ test.describe("Setup wizard (1.7.0)", () => {
     expect(invalid.status()).toBe(400);
 
     await page.goto("/settings/general");
+    await openSettingsRow(page, "Setup wizard");
     await page.getByRole("button", { name: "Run the setup wizard" }).click();
     await expect(page).toHaveURL(/\/setup-wizard$/);
     await expect(page.getByTestId("wizard-progress-label")).toContainText("Step 1 of");

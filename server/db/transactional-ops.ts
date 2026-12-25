@@ -91,6 +91,16 @@ export interface TransactionalOps {
     change: DefaultProfileChange
   ): Promise<HardwareProfile | undefined>;
 
+  /**
+   * Store a Steam App ID on a game that has none and is still the same IGDB game, only while no
+   * other game of the same user holds it, even when two requests ask at once.
+   */
+  linkUnclaimedSteamAppId(
+    id: string,
+    igdbId: number | null,
+    steamAppId: number
+  ): Promise<Game | undefined>;
+
   /** Create an API key, enforcing the per-user cap inside the transaction. */
   addApiKey(key: NewApiKeyInput, maxKeys: number): Promise<ApiKeyPublic>;
 

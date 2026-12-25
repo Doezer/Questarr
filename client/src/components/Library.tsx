@@ -207,7 +207,9 @@ export default function Library() {
     setTagFilter("all");
   }, []);
 
-  const { viewMode, setViewMode, listDensity, setListDensity } = useViewControls("dashboard");
+  const { viewMode, setViewMode, listDensity, setListDensity } = useViewControls("dashboard", {
+    allowShelf: true,
+  });
   const [gridColumns, setGridColumns] = useLocalStorageState("dashboardGridColumns", 5);
   const [showHiddenGames, setShowHiddenGames] = useLocalStorageState("showHiddenGames", false);
   const downloadSummaries = useDownloadSummary();
@@ -628,6 +630,7 @@ export default function Library() {
           viewControls={{
             viewMode,
             onViewModeChange: setViewMode,
+            showShelf: true,
             listDensity,
             onListDensityChange: setListDensity,
           }}

@@ -179,6 +179,7 @@ export const games = pgTable("games", {
   developers: jsonb("developers").$type<string[]>(),
   screenshots: jsonb("screenshots").$type<string[]>(),
   gameModes: jsonb("game_modes").$type<string[]>(),
+  ageRatings: jsonb("age_ratings").$type<string[]>(),
   videos: jsonb("videos").$type<Array<{ name: string; videoId: string }>>(),
   source: text("source").default("manual"), // "manual" | "steam" | "api" | "gog" | "epic" | "itch"
   statusSyncSource: text("status_sync_source"),
@@ -474,6 +475,8 @@ export const plannedSessions = pgTable(
     durationMinutes: integer("duration_minutes").notNull().default(120),
     invitees: jsonb("invitees").$type<string[]>().notNull().default([]),
     notes: text("notes"),
+    reminderMinutes: integer("reminder_minutes"),
+    reminderSentAt: timestampMs("reminder_sent_at"),
     createdAt: timestampMs("created_at").default(sql`(EXTRACT(EPOCH FROM now()) * 1000)::bigint`),
     updatedAt: timestampMs("updated_at").default(sql`(EXTRACT(EPOCH FROM now()) * 1000)::bigint`),
   },
@@ -609,6 +612,26 @@ export const gameAchievementProgress = pgTable(
     uniqueIndex("game_achievement_progress_unique_idx").on(t.gameId, t.userId, t.provider),
     index("game_achievement_progress_user_idx").on(t.userId),
   ]
+);
+
+// Audio files found in a game's folder, with their embedded tags, so a file is only read again when
+// its size or modification time changes.
+export const gameSoundtrackTracks = pgTable(
+  "game_soundtrack_tracks",
+  {
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id, { onDelete: "cascade" }),
+    path: text("path").notNull(), // relative to the game folder
+    size: bigint("size", { mode: "number" }).notNull(),
+    modifiedAt: timestampMs("modified_at").notNull(),
+    title: text("title"),
+    artist: text("artist"),
+    album: text("album"),
+    discNo: integer("disc_no"),
+    trackNo: integer("track_no"),
+  },
+  (t) => [uniqueIndex("game_soundtrack_tracks_game_path_idx").on(t.gameId, t.path)]
 );
 
 // Direct-download (DDL) jobs: a list of file-hoster links a debrid downloader fetches into local

@@ -8,7 +8,15 @@ interface GameCaseCoverProps {
   readonly game: Readonly<
     Pick<
       Game,
-      "id" | "title" | "coverUrl" | "summary" | "screenshots" | "gameModes" | "genres" | "platforms"
+      | "id"
+      | "title"
+      | "coverUrl"
+      | "summary"
+      | "screenshots"
+      | "gameModes"
+      | "genres"
+      | "platforms"
+      | "ageRatings"
     >
   >;
   readonly className?: string;
@@ -27,6 +35,7 @@ export function GameCaseCover({ game, className }: GameCaseCoverProps) {
   const summary = game.summary?.trim();
   const shots = (game.screenshots ?? []).slice(0, 3);
   const modes = game.gameModes ?? [];
+  const ageRatings = game.ageRatings ?? [];
   const platforms = (game.platforms ?? []).slice(0, 4);
   const genres = (game.genres ?? []).slice(0, 3);
 
@@ -65,7 +74,21 @@ export function GameCaseCover({ game, className }: GameCaseCoverProps) {
             tabIndex={flipped ? 0 : -1}
             aria-label={`${game.title} case back`}
           >
-            <p className="truncate font-semibold text-foreground">{game.title}</p>
+            <div className="flex items-start justify-between gap-1">
+              <p className="truncate font-semibold text-foreground">{game.title}</p>
+              {ageRatings.length > 0 && (
+                <ul className="flex shrink-0 flex-wrap justify-end gap-1" aria-label="Age ratings">
+                  {ageRatings.map((rating) => (
+                    <li
+                      key={rating}
+                      className="rounded border border-border px-1 font-semibold text-foreground"
+                    >
+                      {rating}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
             {summary && <p className="line-clamp-6 text-muted-foreground">{summary}</p>}
             {shots.length > 0 && (
               <div className="grid grid-cols-3 gap-1">

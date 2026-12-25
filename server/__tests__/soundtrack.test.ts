@@ -15,7 +15,14 @@ import {
   titleFromFileName,
 } from "../soundtrack.js";
 
-vi.mock("../storage.js", () => ({ storage: { getGame: vi.fn(), getImportConfig: vi.fn() } }));
+vi.mock("../storage.js", () => ({
+  storage: {
+    getGame: vi.fn(),
+    getImportConfig: vi.fn(),
+    getSystemConfig: vi.fn(),
+    setSystemConfig: vi.fn(),
+  },
+}));
 vi.mock("../logger.js", () => createLoggerMocks());
 vi.mock("../auth.js", () => ({
   authenticateToken: (req: { user?: unknown }, _res: unknown, next: () => void) => {
@@ -232,5 +239,34 @@ describe("titleFromFileName separators", () => {
     expect(titleFromFileName("01 - ...And Justice for All.mp3")).toBe("...And Justice for All");
     expect(titleFromFileName("Disc 1\u00a0- 02 Song.mp3")).toBe("Song");
     expect(titleFromFileName("Disc 1\t02 .hack.mp3")).toBe("Disc 1\t02 .hack");
+  });
+});
+
+describe("soundtrack settings", () => {
+  const app = express();
+  app.use(express.json());
+  app.use(soundtrackRoutes);
+  const saved = new Map<string, string>();
+
+  beforeEach(() => {
+    saved.clear();
+    vi.mocked(storage.getSystemConfig).mockImplementation(async (key) => saved.get(key));
+    vi.mocked(storage.setSystemConfig).mockImplementation(async (key, value) => {
+      saved.set(key, value);
+    });
+  });
+
+  it("is on, without hover preview, until changed", async () => {
+    const before = await request(app).get("/api/settings/soundtrack");
+    expect(before.body).toEqual({ enabled: true, hoverPreview: false });
+
+    const after = await request(app).put("/api/settings/soundtrack").send({ enabled: false });
+    expect(after.body).toEqual({ enabled: false, hoverPreview: false });
+  });
+
+  it("refuses anything else", async () => {
+    const res = await request(app).put("/api/settings/soundtrack").send({ enabled: "no" });
+    expect(res.status).toBe(400);
+    expect(saved.size).toBe(0);
   });
 });

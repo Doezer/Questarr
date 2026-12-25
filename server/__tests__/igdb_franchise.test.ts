@@ -81,3 +81,61 @@ describe("IGDBClient.getGameFranchises", () => {
     expect(await again.getGameFranchises(11)).toEqual([]);
   });
 });
+
+describe("IGDBClient discovery helpers", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  let queries: string[];
+
+  beforeEach(async () => {
+    vi.resetAllMocks();
+    vi.resetModules();
+    queries = [];
+    const { safeFetch } = await import("../ssrf.js");
+    fetchMock = vi.mocked(safeFetch);
+    fetchMock.mockImplementation(async (_url: unknown, init?: { body?: unknown }) => {
+      const body = String(init?.body ?? "");
+      if (!body) return authResponse;
+      queries.push(body);
+      if (body.includes("involved_companies.company.id")) {
+        return {
+          ok: true,
+          json: async () => [
+            {
+              involved_companies: [
+                { developer: true, publisher: true, company: { id: 1, name: "Studio" } },
+                { developer: false, publisher: true, company: { id: 2, name: "Pub" } },
+              ],
+            },
+          ],
+        };
+      }
+      return { ok: true, json: async () => [{ id: 50, name: "Other" }] };
+    });
+  });
+
+  it("limits the top of the year to that calendar year and rejects bad years", async () => {
+    const { igdbClient } = await import("../igdb.js");
+    await igdbClient.getTopGamesOfYear(2024, 5);
+    const q = queries.at(-1) ?? "";
+    expect(q).toContain(`first_release_date >= ${Date.UTC(2024, 0, 1) / 1000}`);
+    expect(q).toContain("sort rating desc");
+    expect(await igdbClient.getTopGamesOfYear(Number.NaN)).toEqual([]);
+    expect(await igdbClient.getTopGamesOfYear(1800)).toEqual([]);
+  });
+
+  it("groups same-studio games by role and lists a developer-publisher once", async () => {
+    const { igdbClient } = await import("../igdb.js");
+    const groups = await igdbClient.getGamesBySameCompany(7);
+    expect(groups.map((g) => g.name)).toEqual(["Developer: Studio", "Publisher: Pub"]);
+    expect(queries.some((q) => q.includes("id != 7"))).toBe(true);
+  });
+
+  it("builds the quiz query from sanitised answers", async () => {
+    const { igdbClient } = await import("../igdb.js");
+    await igdbClient.getQuizGames({ genre: 'RPG"; fields x', theme: "Fantasy", sinceYear: 2010 });
+    const q = queries.at(-1) ?? "";
+    expect(q).toContain('themes.name = ("Fantasy")');
+    expect(q).not.toContain('"; fields x');
+    expect(q).toContain(`first_release_date >= ${Date.UTC(2010, 0, 1) / 1000}`);
+  });
+});

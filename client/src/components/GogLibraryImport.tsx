@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
+import type { AchievementAccountStatus } from "@/components/AchievementAccountSync";
 import { LibraryImportPanel, type LibraryImportConfig } from "@/components/LibraryImportPanel";
 
 const GOG_IMPORT: LibraryImportConfig = {
@@ -16,5 +19,17 @@ const GOG_IMPORT: LibraryImportConfig = {
 };
 
 export function GogLibraryImport({ embedded = false }: Readonly<{ embedded?: boolean }>) {
-  return <LibraryImportPanel config={GOG_IMPORT} embedded={embedded} />;
+  // The panel keeps its preview and selection in local state: start over when the connected GOG
+  // account changes, so a selection made for the old account is never submitted for the new one.
+  const { data: account } = useQuery<AchievementAccountStatus>({
+    queryKey: ["/api/gog-achievements"],
+    queryFn: async () => (await apiRequest("GET", "/api/gog-achievements")).json(),
+  });
+  return (
+    <LibraryImportPanel
+      key={account?.username ?? "no-account"}
+      config={GOG_IMPORT}
+      embedded={embedded}
+    />
+  );
 }

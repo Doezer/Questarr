@@ -70,5 +70,11 @@ async function importGogLibraryBatchUnlocked(
 /** One batch at a time per user, across every store's import. */
 export const importGogLibraryBatch = (
   userId: string,
-  selected: Parameters<typeof importGogLibraryBatchUnlocked>[1]
-) => withLibraryWriteLock(userId, () => importGogLibraryBatchUnlocked(userId, selected));
+  selected: Parameters<typeof importGogLibraryBatchUnlocked>[1],
+  guard?: () => Promise<void>
+) =>
+  withLibraryWriteLock(userId, async () => {
+    // The lock can make a batch wait behind another store's batch: check the account again.
+    await guard?.();
+    return importGogLibraryBatchUnlocked(userId, selected);
+  });

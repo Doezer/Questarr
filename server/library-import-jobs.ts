@@ -43,7 +43,8 @@ export interface LibraryJobsConfig<Game extends { title: string }> {
   /** The games the account owns, or null when the account is gone. */
   getOwned(userId: string): Promise<Game[] | null>;
   /** The batch import; every result carries the id field named by `idKey`. */
-  importBatch(userId: string, games: Game[]): Promise<BatchResult[]>;
+  /** `guard` runs once the batch holds the write lock, right before any write. */
+  importBatch(userId: string, games: Game[], guard?: () => Promise<void>): Promise<BatchResult[]>;
   /** Accounts with a running job, shared with the batch import. */
   importing: Set<string>;
   /** Job message when `getOwned` finds no account. */
@@ -190,6 +191,8 @@ export function createLibraryJobs<Game extends { title: string }>(cfg: LibraryJo
       await assertSameAccount(cp);
       // Read the store once per run, restarts included, before any write.
       const games = await cfg.getOwned(cp.userId);
+      // The account may have changed while the store was being read.
+      await assertSameAccount(cp);
       if (!games) throw new LibraryJobError(cfg.removedMessage);
       const owned = new Map(games.map((g) => [idOf(g), g]));
       // A game that is no longer owned is skipped; it must not stop the others.
@@ -199,7 +202,7 @@ export function createLibraryJobs<Game extends { title: string }>(cfg: LibraryJo
         const batch = todo.slice(at, at + BATCH_SIZE).map((id) => owned.get(id)!);
         // Disconnecting or replacing the account stops the import before the next batch.
         await assertSameAccount(cp);
-        await recordBatch(cp, await cfg.importBatch(cp.userId, batch));
+        await recordBatch(cp, await cfg.importBatch(cp.userId, batch, () => assertSameAccount(cp)));
         await new Promise<void>((resolve) => setImmediate(resolve));
       }
       cp.state = "completed";

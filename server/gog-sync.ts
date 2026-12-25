@@ -47,7 +47,7 @@ function isFuller(a: GogAchievementSummary, b: GogAchievementSummary | null): bo
 const account = createAccountAchievements({
   id: GOG_PROVIDER_ID,
   label: "GOG",
-  failureMessage: "Could not read your GOG achievements. Sign in to GOG again.",
+  failureMessage: "Could not read your GOG achievements. Try again later.",
   credentialsKey: (userId) => `gog.credentials.${userId}`,
   stateKey: (userId) => `gog.achievements.${userId}`,
   isAuthError: (error) => error instanceof GogAuthError,

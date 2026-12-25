@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { apiRequest } from "@/lib/queryClient";
+import { toast } from "@/hooks/use-toast";
 import { MAX_GAME_NOTE_LENGTH } from "@shared/schema";
 
 export interface BookletData {
@@ -72,34 +73,60 @@ function PageSheet({
 
 const SAVE_DELAY_MS = 1500;
 
-/** The player's own notes. Saves a moment after typing stops, and when the page is left. */
-function NotesPage({ gameId, initial }: Readonly<{ gameId: string; initial: string }>) {
-  const [value, setValue] = useState(initial);
-  const [status, setStatus] = useState<"saved" | "saving" | "error">("saved");
-  const latest = useRef(initial);
+/**
+ * The player's own notes. Saves a moment after typing stops, and when the page is left. Saves run
+ * one at a time so an older request can never overwrite newer text, and text that could not be
+ * saved is kept in `unsaved` (owned by the viewer) so turning back to this page restores it.
+ */
+function NotesPage({
+  gameId,
+  initial,
+  unsaved,
+}: Readonly<{ gameId: string; initial: string; unsaved: { current: string | null } }>) {
+  const start = unsaved.current ?? initial;
+  const [value, setValue] = useState(start);
+  const [status, setStatus] = useState<"saved" | "saving" | "error">(
+    unsaved.current === null ? "saved" : "error"
+  );
+  const latest = useRef(start);
   const savedValue = useRef(initial);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const mounted = useRef(true);
 
-  const save = useCallback(async () => {
+  const save = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    const body = latest.current;
-    if (body === savedValue.current) return;
-    setStatus("saving");
-    try {
-      await apiRequest("PUT", `/api/games/${gameId}/booklet/notes`, { body });
-      savedValue.current = body;
-      setStatus(latest.current === body ? "saved" : "saving");
-    } catch {
-      setStatus("error");
-    }
-  }, [gameId]);
+    queue.current = queue.current.then(async () => {
+      const body = latest.current;
+      if (body === savedValue.current) return;
+      if (mounted.current) setStatus("saving");
+      try {
+        await apiRequest("PUT", `/api/games/${gameId}/booklet/notes`, { body });
+        savedValue.current = body;
+        if (latest.current === body) unsaved.current = null;
+        if (mounted.current) setStatus(latest.current === body ? "saved" : "saving");
+      } catch {
+        unsaved.current = latest.current;
+        if (mounted.current) setStatus("error");
+        else toast({ description: "Your notes could not be saved", variant: "destructive" });
+      }
+    });
+    return queue.current;
+  }, [gameId, unsaved]);
 
   // Leaving the page (turning it, or closing the book) saves what was typed.
-  useEffect(() => () => void save(), [save]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      void save();
+    };
+  }, [save]);
 
   const onChange = (next: string) => {
     latest.current = next;
+    unsaved.current = next;
     setValue(next);
     setStatus("saving");
     if (timer.current) clearTimeout(timer.current);
@@ -165,11 +192,13 @@ function PageBody({
   pages,
   data,
   gameId,
+  unsavedNotes,
 }: Readonly<{
   page: BookletPage;
   pages: BookletPage[];
   data: BookletData;
   gameId: string;
+  unsavedNotes: { current: string | null };
 }>) {
   switch (page.kind) {
     case "cover":
@@ -220,7 +249,7 @@ function PageBody({
         </div>
       );
     case "notes":
-      return <NotesPage gameId={gameId} initial={data.notes} />;
+      return <NotesPage gameId={gameId} initial={data.notes} unsaved={unsavedNotes} />;
   }
 }
 
@@ -240,6 +269,7 @@ export default function BookletViewer({
   title,
   onCloseAutoFocus,
 }: BookletViewerProps) {
+  const unsavedNotes = useRef<string | null>(null);
   const query = useQuery<BookletData>({
     queryKey: [`/api/games/${gameId}/booklet`],
     enabled: open,
@@ -267,7 +297,13 @@ export default function BookletViewer({
         if (!data || !page) return null;
         return (
           <PageSheet box={box} label={`Page ${n}, ${SECTION_NAMES[page.kind]}`}>
-            <PageBody page={page} pages={pages} data={data} gameId={gameId} />
+            <PageBody
+              page={page}
+              pages={pages}
+              data={data}
+              gameId={gameId}
+              unsavedNotes={unsavedNotes}
+            />
           </PageSheet>
         );
       }}

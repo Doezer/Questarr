@@ -1,13 +1,29 @@
 import { Router, type Request, type Response } from "express";
+import rateLimit from "express-rate-limit";
 import { storage } from "./storage.js";
 import { authenticateToken } from "./auth.js";
 import { igdbClient } from "./igdb.js";
 import { routesLogger } from "./logger.js";
 import { requireOwnedGame } from "./game-route-helpers.js";
-import { sensitiveEndpointLimiter, sanitizeGameId, validateRequest } from "./middleware.js";
+import { sanitizeGameId, validateRequest } from "./middleware.js";
 import { updateGameNoteSchema, type User } from "../shared/schema.js";
 
 const router = Router();
+
+// Notes autosave after every typing pause, on blur and on page turns, so they cannot share the
+// 30-per-minute budget of other write endpoints. Same opt-out as the other limiters (tests and
+// the e2e harness only, never in production).
+const notesSaveLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  message: "Too many requests, please try again later",
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => {
+    const env = process.env.NODE_ENV;
+    return process.env.DISABLE_RATE_LIMITS === "true" && (env === "development" || env === "test");
+  },
+});
 
 /**
  * Everything the generated booklet is built from, in one response. The story text comes from
@@ -56,7 +72,7 @@ router.get(
 router.put(
   "/api/games/:id/booklet/notes",
   authenticateToken,
-  sensitiveEndpointLimiter,
+  notesSaveLimiter,
   sanitizeGameId,
   validateRequest,
   async (req: Request, res: Response) => {

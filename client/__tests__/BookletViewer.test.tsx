@@ -55,6 +55,8 @@ let booklet: BookletData;
 let failBooklet: boolean;
 let failSave: boolean;
 let saves: string[];
+let gate: Promise<void> | null;
+let started: string[];
 
 function json(body: unknown, status = 200): Response {
   return {
@@ -74,6 +76,8 @@ beforeEach(() => {
   failBooklet = false;
   failSave = false;
   saves = [];
+  gate = null;
+  started = [];
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = getRequestUrl(input);
     const method = (init?.method ?? "GET").toUpperCase();
@@ -81,8 +85,10 @@ beforeEach(() => {
       return failBooklet ? json({ error: "x" }, 500) : json(booklet);
     }
     if (url === `/api/games/${GAME_ID}/booklet/notes` && method === "PUT") {
-      if (failSave) return json({ error: "x" }, 500);
       const body = JSON.parse(String(init?.body)) as { body: string };
+      started.push(body.body);
+      if (gate) await gate;
+      if (failSave) return json({ error: "x" }, 500);
       saves.push(body.body);
       return json({ notes: body.body });
     }
@@ -151,5 +157,34 @@ describe("BookletViewer", () => {
     failSave = false;
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(saves).toEqual(["Try me"]));
+  });
+
+  it("sends overlapping saves one at a time, oldest first", async () => {
+    let release = () => {};
+    gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    renderBooklet();
+    const notes = await goToNotes();
+    fireEvent.change(notes, { target: { value: "first" } });
+    fireEvent.blur(notes);
+    await waitFor(() => expect(started).toEqual(["first"]));
+    fireEvent.change(notes, { target: { value: "second" } });
+    fireEvent.blur(notes);
+    expect(started).toEqual(["first"]);
+    release();
+    await waitFor(() => expect(saves).toEqual(["first", "second"]));
+  });
+
+  it("keeps notes that could not be saved when the page is turned and opened again", async () => {
+    failSave = true;
+    renderBooklet();
+    const notes = await goToNotes();
+    fireEvent.change(notes, { target: { value: "Do not lose me" } });
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    await waitFor(() => expect(started).toEqual(["Do not lose me"]));
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(await screen.findByLabelText("Player notes")).toHaveValue("Do not lose me");
+    expect(screen.getByText(/Not saved/)).toBeInTheDocument();
   });
 });

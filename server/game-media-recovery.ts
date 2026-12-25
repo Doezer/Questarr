@@ -9,8 +9,8 @@ export const MOVED_ASIDE_MEDIA_PATTERN = /^([0-9a-f-]{36})\.deleting-[0-9a-f-]{3
 
 /**
  * Settles media folders left behind by a game deletion that was interrupted (process stop) or whose
- * final cleanup failed. A folder whose game still exists is moved back into place; one whose game is
- * gone is discarded. Runs at startup, before requests are served, so no deletion is in flight.
+ * final cleanup failed. A folder whose game still exists is moved back into place (or kept and logged if the game
+ * already has a media folder); one whose game is gone is discarded. Runs at startup, before requests are served, so no deletion is in flight.
  */
 export async function recoverMovedAsideMedia(): Promise<void> {
   const root = screenshotsRootDir();
@@ -36,6 +36,10 @@ export async function recoverMovedAsideMedia(): Promise<void> {
       if (game && !canonicalExists) {
         await fs.promises.rename(aside, canonical);
         routesLogger.info({ gameId }, "restored game media left aside by an interrupted deletion");
+      } else if (game) {
+        // The live game already has a media folder again; keep the parked copy for a manual look
+        // rather than discarding files that no other copy exists of.
+        routesLogger.warn({ gameId, aside }, "kept moved-aside game media: game folder exists");
       } else {
         await fs.promises.rm(aside, { recursive: true, force: true });
         routesLogger.info({ gameId }, "discarded game media left aside by a deletion");

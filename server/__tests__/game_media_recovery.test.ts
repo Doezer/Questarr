@@ -43,7 +43,7 @@ describe("recoverMovedAsideMedia", () => {
     await expect(fs.stat(path.join(root, "unrelated-folder"))).resolves.toBeTruthy();
   });
 
-  it("does not overwrite media that already sits in place", async () => {
+  it("keeps the parked media of a live game whose folder already exists", async () => {
     await fs.mkdir(path.join(root, LIVE));
     await fs.writeFile(path.join(root, LIVE, "current.png"), "new");
     await fs.mkdir(path.join(root, `${LIVE}.deleting-${SUFFIX}`));
@@ -51,6 +51,7 @@ describe("recoverMovedAsideMedia", () => {
     await recoverMovedAsideMedia();
 
     await expect(fs.readFile(path.join(root, LIVE, "current.png"), "utf8")).resolves.toBe("new");
+    await expect(fs.stat(path.join(root, `${LIVE}.deleting-${SUFFIX}`))).resolves.toBeTruthy();
   });
 
   it("does nothing when the screenshots folder does not exist", async () => {

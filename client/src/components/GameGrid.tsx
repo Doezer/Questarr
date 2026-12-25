@@ -5,6 +5,7 @@ import { type Game, type DownloadSummary } from "@shared/schema";
 import { type GameStatus } from "./StatusBadge";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
+import GameShelf from "./GameShelf";
 
 interface GameGridProps {
   games: Game[];
@@ -16,7 +17,7 @@ interface GameGridProps {
   isLoading?: boolean;
   isFetching?: boolean;
   columns?: number;
-  viewMode?: "grid" | "list";
+  viewMode?: "grid" | "list" | "shelf";
   density?: "comfortable" | "compact";
   downloadSummaries?: Record<string, DownloadSummary>;
 }
@@ -96,6 +97,10 @@ export default function GameGrid({
         <div className="text-sm text-muted-foreground">Try adjusting your search or filters</div>
       </div>
     );
+  }
+
+  if (viewMode === "shelf") {
+    return <GameShelf games={games} columns={columns} isFetching={isFetching} />;
   }
 
   if (viewMode === "list") {

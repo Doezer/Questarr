@@ -895,6 +895,9 @@ export const plannedSessions = sqliteTable(
     durationMinutes: integer("duration_minutes").notNull().default(120),
     invitees: text("invitees", { mode: "json" }).$type<string[]>().notNull().default([]),
     notes: text("notes"),
+    // Minutes before startsAt to send a reminder through the notification channels; null = none.
+    reminderMinutes: integer("reminder_minutes"),
+    reminderSentAt: integer("reminder_sent_at", { mode: "timestamp_ms" }),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).default(
       sql`(strftime('%s', 'now') * 1000)`
     ),
@@ -1262,6 +1265,7 @@ export const insertPlannedSessionSchema = z.object({
   durationMinutes: z.number().int().min(5).max(1440).default(120),
   invitees: z.array(z.string().trim().min(1).max(100)).max(20).default([]),
   notes: z.string().trim().max(2000).nullable().default(null),
+  reminderMinutes: z.number().int().min(5).max(10080).nullable().default(60),
 });
 
 export const updatePlannedSessionSchema = z.object({
@@ -1269,6 +1273,7 @@ export const updatePlannedSessionSchema = z.object({
   durationMinutes: z.number().int().min(5).max(1440).optional(),
   invitees: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
   notes: z.string().trim().max(2000).nullable().optional(),
+  reminderMinutes: z.number().int().min(5).max(10080).nullable().optional(),
 });
 
 export const insertHardwareProfileSchema = createInsertSchema(hardwareProfiles, {
@@ -1844,7 +1849,8 @@ export type NotificationEvent =
   | "achievementUnlocked"
   | "errorDetected"
   | "securityAlert"
-  | "libraryIntegrity";
+  | "libraryIntegrity"
+  | "sessionReminder";
 
 export type NotificationPreferences = Record<
   NotificationEvent,
@@ -1874,6 +1880,8 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   errorDetected: { inApp: true, apprise: false },
   securityAlert: { inApp: true, apprise: true },
   libraryIntegrity: { inApp: true, apprise: true },
+  // Apprise is opt-in: reminders disclose the game, invitees and time to an external service.
+  sessionReminder: { inApp: true, apprise: false },
 };
 
 export interface DownloadSummary {

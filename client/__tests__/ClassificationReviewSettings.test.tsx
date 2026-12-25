@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import React from "react";
+import React, { type ReactNode } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -40,12 +40,12 @@ const base = {
   candidates: [candidate],
 };
 
-function renderCard(data: unknown) {
+function renderCard(data: unknown, emptyState?: ReactNode) {
   const client = createTestQueryClient();
   client.setQueryData(["/api/classification-candidates"], data);
   return render(
     <QueryClientProvider client={client}>
-      <ClassificationReviewSettings />
+      <ClassificationReviewSettings emptyState={emptyState} />
     </QueryClientProvider>
   );
 }
@@ -64,6 +64,19 @@ describe("ClassificationReviewSettings", () => {
       candidates: [],
     });
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("shows the empty state in place of the card when there is nothing to review", () => {
+    renderCard(
+      {
+        ...base,
+        collecting: false,
+        counts: { pending: 0, verified: 0, ambiguous: 0, rejected: 0 },
+        candidates: [],
+      },
+      <p>Nothing to review yet</p>
+    );
+    expect(screen.getByText("Nothing to review yet")).toBeInTheDocument();
   });
 
   it("shows what each layer said and prefills the local model's guess as a proposal", () => {

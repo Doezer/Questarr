@@ -177,6 +177,7 @@ import {
   isNull,
   isNotNull,
   type SQL,
+  gt,
   gte,
   lt,
   lte,
@@ -436,6 +437,15 @@ export interface IStorage {
     patch: UpdatePlannedSession
   ): Promise<PlannedSession | undefined>;
   deletePlannedSession(id: string, userId: string): Promise<boolean>;
+  /** Sessions whose reminder lead time has been reached and that were not reminded yet. */
+  getDueSessionReminders(now: Date): Promise<PlannedSession[]>;
+  markSessionReminderSent(
+    id: string,
+    sentAt: Date,
+    expected: { startsAt: Date; reminderMinutes: number | null }
+  ): Promise<boolean>;
+  /** Undoes a claim made by markSessionReminderSent when delivery failed, so it is retried. */
+  releaseSessionReminder(id: string, sentAt: Date): Promise<void>;
 
   // Tag methods (user-defined labels for games)
   getTags(userId: string): Promise<Tag[]>;
@@ -1573,6 +1583,8 @@ export class MemStorage implements IStorage {
       durationMinutes: session.durationMinutes,
       invitees: session.invitees,
       notes: session.notes,
+      reminderMinutes: session.reminderMinutes ?? null,
+      reminderSentAt: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -1590,9 +1602,55 @@ export class MemStorage implements IStorage {
     const defined = Object.fromEntries(
       Object.entries(patch).filter(([, value]) => value !== undefined)
     ) as Partial<PlannedSession>;
-    const updated: PlannedSession = { ...existing, ...defined, id, userId, updatedAt: new Date() };
+    const reschedules =
+      (patch.startsAt !== undefined && patch.startsAt.getTime() !== existing.startsAt.getTime()) ||
+      (patch.reminderMinutes !== undefined && patch.reminderMinutes !== existing.reminderMinutes);
+    const updated: PlannedSession = {
+      ...existing,
+      ...defined,
+      ...(reschedules ? { reminderSentAt: null } : {}),
+      id,
+      userId,
+      updatedAt: new Date(),
+    };
     this.plannedSessions.set(id, updated);
     return updated;
+  }
+
+  async getDueSessionReminders(now: Date): Promise<PlannedSession[]> {
+    return Array.from(this.plannedSessions.values()).filter(
+      (s) =>
+        s.reminderMinutes != null &&
+        !s.reminderSentAt &&
+        s.startsAt.getTime() > now.getTime() &&
+        s.startsAt.getTime() - s.reminderMinutes * 60_000 <= now.getTime()
+    );
+  }
+
+  async markSessionReminderSent(
+    id: string,
+    sentAt: Date,
+    expected: { startsAt: Date; reminderMinutes: number | null }
+  ): Promise<boolean> {
+    const session = this.plannedSessions.get(id);
+    // Refused when the session was deleted, rescheduled or re-armed since the reminder was read.
+    if (
+      !session ||
+      session.reminderSentAt ||
+      session.startsAt.getTime() !== expected.startsAt.getTime() ||
+      session.reminderMinutes !== expected.reminderMinutes
+    ) {
+      return false;
+    }
+    this.plannedSessions.set(id, { ...session, reminderSentAt: sentAt });
+    return true;
+  }
+
+  async releaseSessionReminder(id: string, sentAt: Date): Promise<void> {
+    const session = this.plannedSessions.get(id);
+    if (session?.reminderSentAt?.getTime() === sentAt.getTime()) {
+      this.plannedSessions.set(id, { ...session, reminderSentAt: null });
+    }
   }
 
   async deletePlannedSession(id: string, userId: string): Promise<boolean> {
@@ -3610,6 +3668,14 @@ const DOWNLOAD_STATUS_EVENTS: Partial<Record<string, DownloadEventType>> = {
   manual_review_required: "needs_review",
 };
 
+/** Thrown when a planned session keeps changing under concurrent edits; routes map it to 409. */
+export class PlannedSessionConflictError extends Error {
+  constructor() {
+    super("Planned session was changed concurrently; please retry");
+    this.name = "PlannedSessionConflictError";
+  }
+}
+
 export class DatabaseStorage implements IStorage {
   // System Config methods
   async getSystemConfig(key: string): Promise<string | undefined> {
@@ -4436,12 +4502,84 @@ export class DatabaseStorage implements IStorage {
     userId: string,
     patch: UpdatePlannedSession
   ): Promise<PlannedSession | undefined> {
+    // Optimistic: the re-arm decision is made against a snapshot, and the UPDATE only applies
+    // while the row still matches it, so a concurrent change can never leave a stale marker.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const existing = await this.getPlannedSession(id, userId);
+      if (!existing) return undefined;
+      // Only a new time or lead time re-arms the reminder; editing notes or invitees must not.
+      const reschedules =
+        (patch.startsAt !== undefined &&
+          patch.startsAt.getTime() !== existing.startsAt.getTime()) ||
+        (patch.reminderMinutes !== undefined && patch.reminderMinutes !== existing.reminderMinutes);
+      const result = await db
+        .update(plannedSessions)
+        .set({
+          ...patch,
+          ...(reschedules ? { reminderSentAt: null } : {}),
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(plannedSessions.id, id),
+            eq(plannedSessions.userId, userId),
+            eq(plannedSessions.startsAt, existing.startsAt),
+            existing.reminderMinutes === null
+              ? isNull(plannedSessions.reminderMinutes)
+              : eq(plannedSessions.reminderMinutes, existing.reminderMinutes)
+          )
+        )
+        .returning();
+      if (result[0]) return result[0];
+    }
+    throw new PlannedSessionConflictError();
+  }
+
+  async getDueSessionReminders(now: Date): Promise<PlannedSession[]> {
+    const rows = await db
+      .select()
+      .from(plannedSessions)
+      .where(
+        and(
+          isNotNull(plannedSessions.reminderMinutes),
+          isNull(plannedSessions.reminderSentAt),
+          gt(plannedSessions.startsAt, now)
+        )
+      );
+    return rows.filter(
+      (s) => s.startsAt.getTime() - (s.reminderMinutes ?? 0) * 60_000 <= now.getTime()
+    );
+  }
+
+  async markSessionReminderSent(
+    id: string,
+    sentAt: Date,
+    expected: { startsAt: Date; reminderMinutes: number | null }
+  ): Promise<boolean> {
+    // Conditional, so a reschedule or lead time change that re-armed the reminder in the
+    // meantime is not overwritten.
     const result = await db
       .update(plannedSessions)
-      .set({ ...patch, updatedAt: new Date() })
-      .where(and(eq(plannedSessions.id, id), eq(plannedSessions.userId, userId)))
-      .returning();
-    return result[0];
+      .set({ reminderSentAt: sentAt })
+      .where(
+        and(
+          eq(plannedSessions.id, id),
+          isNull(plannedSessions.reminderSentAt),
+          eq(plannedSessions.startsAt, expected.startsAt),
+          expected.reminderMinutes === null
+            ? isNull(plannedSessions.reminderMinutes)
+            : eq(plannedSessions.reminderMinutes, expected.reminderMinutes)
+        )
+      )
+      .returning({ id: plannedSessions.id });
+    return result.length > 0;
+  }
+
+  async releaseSessionReminder(id: string, sentAt: Date): Promise<void> {
+    await db
+      .update(plannedSessions)
+      .set({ reminderSentAt: null })
+      .where(and(eq(plannedSessions.id, id), eq(plannedSessions.reminderSentAt, sentAt)));
   }
 
   async deletePlannedSession(id: string, userId: string): Promise<boolean> {

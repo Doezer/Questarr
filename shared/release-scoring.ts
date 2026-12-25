@@ -1223,11 +1223,13 @@ function checkProfileLimits(input: ReleaseInput, profile: ReleaseProfile): Rejec
   if (
     profile.minSeeders > 0 &&
     input.downloadType === "torrent" &&
-    (input.seeders ?? 0) < profile.minSeeders
+    // No count at all means the source doesn't report seeders: unknown, not too few
+    input.seeders !== undefined &&
+    input.seeders < profile.minSeeders
   ) {
     rejections.push({
       code: "min_seeders",
-      detail: String(input.seeders ?? 0),
+      detail: String(input.seeders),
       temporary: true,
     });
   }

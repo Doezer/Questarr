@@ -651,7 +651,7 @@ export default function DiscoverPage() {
     () => [
       ...(heroRows && heroRows.length > 0 ? [{ id: "discover-for-you", label: "For you" }] : []),
       { id: "discover-top", label: topMode === "all" ? "All time" : `Top of ${currentYear}` },
-      ...(birthYear > 0 ? [{ id: "discover-birth-year", label: String(birthYear) }] : []),
+      ...(birthYear > 0 ? [{ id: "discover-birth-row", label: String(birthYear) }] : []),
       { id: "discover-recent", label: "Recent" },
       { id: "discover-soon", label: "Coming soon" },
       { id: "discover-quiz", label: "Quiz" },
@@ -791,7 +791,7 @@ export default function DiscoverPage() {
                     variant="outline"
                     className="min-h-11 w-fit sm:min-h-9"
                     onClick={() =>
-                      birthYear > 0 ? scrollToSection("discover-birth-year") : setShowSettings(true)
+                      birthYear > 0 ? scrollToSection("discover-birth-row") : setShowSettings(true)
                     }
                   >
                     {birthYear > 0 ? `See ${birthYear}` : "Add birth year"}
@@ -863,7 +863,7 @@ export default function DiscoverPage() {
 
             {/* From the year the player was born (opt-in via Discovery Settings) */}
             {birthYear > 0 && (
-              <div id="discover-birth-year" className="scroll-mt-16">
+              <div id="discover-birth-row" className="scroll-mt-16">
                 <GameCarouselSection
                   title={`Games from ${birthYear}`}
                   subtitle="The best rated games released the year you were born"
@@ -874,7 +874,6 @@ export default function DiscoverPage() {
                   onTrackGame={handleTrackGame}
                   onToggleHidden={handleToggleHidden}
                   isDiscovery={true}
-                  hideWhenEmpty
                 />
               </div>
             )}

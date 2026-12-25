@@ -54,7 +54,12 @@ function PdfPage({
       canvas.style.width = `${Math.floor(viewport.width / ratio)}px`;
       canvas.style.height = `${Math.floor(viewport.height / ratio)}px`;
       task = page.render({ canvas, viewport });
-      await task.promise.catch(() => undefined);
+      try {
+        await task.promise;
+      } catch {
+        // A render cancelled by cleanup is expected; any other rejection is a real failure.
+        if (!cancelled) setFailed(true);
+      }
     })();
     return () => {
       cancelled = true;
@@ -62,25 +67,26 @@ function PdfPage({
     };
   }, [pdf, pageNumber, maxWidth, maxHeight]);
 
-  if (failed) {
-    return (
-      <div
-        role="alert"
-        className="flex aspect-[3/4] items-center justify-center rounded-sm bg-white/10 p-4 text-center text-sm text-muted-foreground"
-        style={{ width: maxWidth }}
-      >
-        Page {pageNumber} could not be loaded.
-      </div>
-    );
-  }
-
+  // The canvas stays mounted even when a page failed, so a retry (another size or page) still has
+  // something to draw on.
   return (
-    <canvas
-      ref={canvasRef}
-      className="rounded-sm bg-white shadow-lg"
-      role="img"
-      aria-label={`Page ${pageNumber}`}
-    />
+    <>
+      {failed && (
+        <div
+          role="alert"
+          className="flex aspect-[3/4] items-center justify-center rounded-sm bg-white/10 p-4 text-center text-sm text-muted-foreground"
+          style={{ width: maxWidth }}
+        >
+          Page {pageNumber} could not be loaded.
+        </div>
+      )}
+      <canvas
+        ref={canvasRef}
+        className={failed ? "hidden" : "rounded-sm bg-white shadow-lg"}
+        role="img"
+        aria-label={`Page ${pageNumber}`}
+      />
+    </>
   );
 }
 
@@ -108,18 +114,21 @@ export default function ManualViewer({
     if (!open) return;
     let cancelled = false;
     let task: PDFDocumentLoadingTask | null = null;
+    const controller = new AbortController();
     setPdf(null);
     setError(false);
     void (async () => {
       try {
-        const res = await apiFetch(url);
+        const res = await apiFetch(url, { signal: controller.signal });
         await throwIfResNotOk(res);
         const data = new Uint8Array(await res.arrayBuffer());
         const pdfjs = await loadPdfjs();
         if (cancelled) return;
         // The decoder modules for JPEG 2000 / JBIG2 images are served next to the app.
         const wasmUrl = new URL(withBasePath("/pdfjs-wasm/"), globalThis.location.href).href;
-        task = pdfjs.getDocument({ data, wasmUrl });
+        // Predefined CMaps keep the text of manuals that use legacy CJK font encodings.
+        const cMapUrl = new URL(withBasePath("/pdfjs-cmaps/"), globalThis.location.href).href;
+        task = pdfjs.getDocument({ data, wasmUrl, cMapUrl, cMapPacked: true });
         const loaded = await task.promise;
         if (cancelled) {
           void task.destroy();
@@ -132,6 +141,7 @@ export default function ManualViewer({
     })();
     return () => {
       cancelled = true;
+      controller.abort();
       void task?.destroy();
     };
   }, [open, url]);

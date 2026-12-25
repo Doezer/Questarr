@@ -17,44 +17,55 @@ const base = resolveBase(configuredBase);
 
 /**
  * pdf.js decodes JPEG 2000, JBIG2 and colour-managed images with small wasm modules (and JS
- * fallbacks) that it loads from a base URL. Serve them at /pdfjs-wasm/ in dev and ship them in the
- * build, so scanned manuals render their images.
+ * fallbacks), and maps legacy CJK font encodings through CMap files. It loads both from base URLs.
+ * Serve them at /pdfjs-wasm/ and /pdfjs-cmaps/ in dev and ship them in the build, so scanned
+ * manuals render their images and manuals with predefined CMaps keep their text.
  */
-const PDFJS_WASM_ROUTE = "pdfjs-wasm";
-const pdfjsWasmDir = path.resolve(import.meta.dirname, "node_modules", "pdfjs-dist", "wasm");
-function pdfjsWasmFiles(): string[] {
-  return readdirSync(pdfjsWasmDir).filter((f) => /\.(wasm|js)$/.test(f));
+const pdfjsAssetDirs = [
+  { route: "pdfjs-wasm", dir: "wasm", pattern: /\.(wasm|js)$/ },
+  { route: "pdfjs-cmaps", dir: "cmaps", pattern: /\.bcmap$/ },
+].map((entry) => ({
+  ...entry,
+  dir: path.resolve(import.meta.dirname, "node_modules", "pdfjs-dist", entry.dir),
+}));
+function pdfjsAssetContentType(name: string): string {
+  if (name.endsWith(".wasm")) return "application/wasm";
+  if (name.endsWith(".js")) return "text/javascript";
+  return "application/octet-stream";
 }
-function pdfjsWasmAssets(): Plugin {
+function pdfjsAssets(): Plugin {
+  const listFiles = (entry: (typeof pdfjsAssetDirs)[number]) =>
+    readdirSync(entry.dir).filter((f) => entry.pattern.test(f));
   return {
-    name: "questarr-pdfjs-wasm",
+    name: "questarr-pdfjs-assets",
     generateBundle() {
-      for (const file of pdfjsWasmFiles()) {
-        this.emitFile({
-          type: "asset",
-          fileName: `${PDFJS_WASM_ROUTE}/${file}`,
-          source: readFileSync(path.join(pdfjsWasmDir, file)),
-        });
+      for (const entry of pdfjsAssetDirs) {
+        for (const file of listFiles(entry)) {
+          this.emitFile({
+            type: "asset",
+            fileName: `${entry.route}/${file}`,
+            source: readFileSync(path.join(entry.dir, file)),
+          });
+        }
       }
     },
     configureServer(server) {
-      const files = new Set(pdfjsWasmFiles());
-      server.middlewares.use(`/${PDFJS_WASM_ROUTE}/`, (req, res, next) => {
-        const name = decodeURIComponent((req.url ?? "").split("?")[0]?.replace(/^\//, "") ?? "");
-        if (!files.has(name)) return next();
-        res.setHeader(
-          "Content-Type",
-          name.endsWith(".wasm") ? "application/wasm" : "text/javascript"
-        );
-        res.end(readFileSync(path.join(pdfjsWasmDir, name)));
-      });
+      for (const entry of pdfjsAssetDirs) {
+        const files = new Set(listFiles(entry));
+        server.middlewares.use(`/${entry.route}/`, (req, res, next) => {
+          const name = decodeURIComponent((req.url ?? "").split("?")[0]?.replace(/^\//, "") ?? "");
+          if (!files.has(name)) return next();
+          res.setHeader("Content-Type", pdfjsAssetContentType(name));
+          res.end(readFileSync(path.join(entry.dir, name)));
+        });
+      }
     },
   };
 }
 
 export default defineConfig({
   base,
-  plugins: [react(), tailwindcss(), pdfjsWasmAssets()],
+  plugins: [react(), tailwindcss(), pdfjsAssets()],
   define: {
     "globalThis.__APP_VERSION__": JSON.stringify(version),
   },

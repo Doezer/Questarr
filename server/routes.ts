@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { guardedIndexerSearch } from "./search-guard.js";
 import { isSameProwlarrUrl } from "../shared/prowlarr-url.js";
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
@@ -393,6 +394,7 @@ import { collectionRoutes } from "./collection-routes.js";
 import { gameJournalRoutes, screenshotDirForGame } from "./game-journal-routes.js";
 import { gameManualRoutes } from "./game-manual-routes.js";
 import { gameBookletRoutes } from "./game-booklet-routes.js";
+import { withGameMediaLock } from "./game-media-lock.js";
 import { soundtrackRoutes } from "./soundtrack-routes.js";
 import { radioRoutes } from "./radio-routes.js";
 import { musicServerRoutes } from "./music-server-routes.js";
@@ -3321,17 +3323,57 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
 
         // Journal screenshots and manuals aren't part of the library/download files handled
-        // above. Remove their directory BEFORE the game row so that a failed removal answers
-        // 500 and can be retried; once the row is gone nothing could retry the cleanup.
-        await fs.promises.rm(screenshotDirForGame(id), { recursive: true, force: true });
+        // above. Under the game's media lock (so no in-flight upload can recreate the folder),
+        // move the folder aside, delete the game row, then discard the folder. If the move fails
+        // the request answers 500 and can be retried; if the row delete fails the folder is put
+        // back, so keeping the game never loses its media.
+        const removed = await withGameMediaLock(id, async () => {
+          const mediaDir = screenshotDirForGame(id);
+          const trashDir = `${mediaDir}.deleting-${randomUUID()}`;
+          let movedAside = false;
+          try {
+            await fs.promises.rename(mediaDir, trashDir);
+            movedAside = true;
+          } catch (renameError) {
+            if ((renameError as NodeJS.ErrnoException).code !== "ENOENT") throw renameError;
+          }
+          let success = false;
+          try {
+            success = await storage.removeGame(id);
+          } finally {
+            if (movedAside && !success) {
+              await fs.promises.rename(trashDir, mediaDir).catch((restoreError: unknown) => {
+                routesLogger.error(
+                  { error: restoreError, gameId: id, trashDir },
+                  "failed to restore game media after a failed deletion"
+                );
+              });
+            }
+          }
+          let mediaCleanupFailed = false;
+          if (movedAside && success) {
+            // The row is already gone, so the answer must stay "deleted". A leftover folder is
+            // logged and flagged in the response instead of turning the request into a failure.
+            await fs.promises.rm(trashDir, { recursive: true, force: true }).catch((rmError) => {
+              mediaCleanupFailed = true;
+              routesLogger.error(
+                { error: rmError, gameId: id, trashDir },
+                "failed to discard game media after deletion; files remain on disk"
+              );
+            });
+          }
+          return { success, mediaCleanupFailed };
+        });
 
-        const success = await storage.removeGame(id);
-
-        if (!success) {
+        if (!removed.success) {
           return res.status(404).json({ error: "Game not found" });
         }
 
-        return res.status(200).json({ success: true, fileDeletion });
+        return res.status(200).json({
+          success: true,
+          fileDeletion,
+          ...(removed.mediaCleanupFailed ? { mediaCleanupFailed: true } : {}),
+        });
       } catch (error) {
         routesLogger.error({ error }, "error removing game");
         return res.status(500).json({ error: "Failed to remove game" });

@@ -219,6 +219,20 @@ describe("Game manual routes", () => {
     ).resolves.toEqual(PDF_BYTES);
   });
 
+  it("writes nothing when the game is deleted or reassigned while the upload waits for the lock", async () => {
+    vi.mocked(storage.getGame)
+      .mockResolvedValueOnce(makeGame() as unknown as Awaited<ReturnType<typeof storage.getGame>>)
+      .mockResolvedValueOnce(
+        makeGame({ userId: "other" }) as unknown as Awaited<ReturnType<typeof storage.getGame>>
+      );
+    const response = await request(app)
+      .post(`/api/games/${gameId}/manuals`)
+      .attach("file", PDF_BYTES, { filename: "Guide.pdf", contentType: "application/pdf" });
+    expect(response.status).toBe(404);
+    expect(storage.addGameManual).not.toHaveBeenCalled();
+    await expect(fs.stat(path.join(tempRoot, "screenshots", gameId))).rejects.toThrow();
+  });
+
   it("rejects a file whose bytes are not a PDF", async () => {
     const response = await request(app)
       .post(`/api/games/${gameId}/manuals`)
@@ -299,14 +313,26 @@ describe("Game manual routes", () => {
     expect(storage.deleteGameManual).toHaveBeenCalled();
   });
 
-  it("keeps the record when the file cannot be removed, so the delete can be retried", async () => {
-    // A directory at the file's path makes unlink fail with something other than ENOENT.
-    const dir = path.join(tempRoot, "screenshots", gameId, "manuals", "stuck.pdf");
-    await fs.mkdir(dir, { recursive: true });
-    vi.mocked(storage.getGameManuals).mockResolvedValue([makeManual({ filePath: "stuck.pdf" })]);
+  it("keeps the PDF when the row cannot be deleted, so nothing is lost", async () => {
+    const file = path.join(tempRoot, "screenshots", gameId, "manuals", "keep.pdf");
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, PDF_BYTES);
+    vi.mocked(storage.getGameManuals).mockResolvedValue([makeManual({ filePath: "keep.pdf" })]);
+    vi.mocked(storage.deleteGameManual).mockRejectedValueOnce(new Error("db down"));
     const response = await request(app).delete(`/api/games/${gameId}/manuals/${manualId}`);
     expect(response.status).toBe(500);
-    expect(storage.deleteGameManual).not.toHaveBeenCalled();
+    await expect(fs.readFile(file)).resolves.toEqual(PDF_BYTES);
+  });
+
+  it("still answers 204 when the file cannot be removed after the row is deleted", async () => {
+    // A directory at the file's path makes unlink fail with something other than ENOENT.
+    await fs.mkdir(path.join(tempRoot, "screenshots", gameId, "manuals", "stuck.pdf"), {
+      recursive: true,
+    });
+    vi.mocked(storage.getGameManuals).mockResolvedValue([makeManual({ filePath: "stuck.pdf" })]);
+    const response = await request(app).delete(`/api/games/${gameId}/manuals/${manualId}`);
+    expect(response.status).toBe(204);
+    expect(storage.deleteGameManual).toHaveBeenCalled();
   });
 
   it("returns 404 when deleting an unknown manual", async () => {

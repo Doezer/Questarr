@@ -1444,7 +1444,7 @@ describe("API Routes - Extended Coverage", () => {
       expect(storage.removeGame).not.toHaveBeenCalled();
     });
 
-    it("reports an error when the media folder cannot be discarded after the row is deleted", async () => {
+    it("keeps the deletion result and flags it when the media folder cannot be discarded afterwards", async () => {
       const gameId = "123e4567-e89b-12d3-a456-426614174000";
       vi.mocked(storage.getGame).mockResolvedValue({
         id: gameId,
@@ -1459,7 +1459,12 @@ describe("API Routes - Extended Coverage", () => {
       const response = await request(app).delete(`/api/games/${gameId}`);
       rename.mockRestore();
       rm.mockRestore();
-      expect(response.status).toBe(500);
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({
+        success: true,
+        fileDeletion: null,
+        mediaCleanupFailed: true,
+      });
     });
 
     it("puts the media directory back when the database delete fails", async () => {

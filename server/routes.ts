@@ -3348,25 +3348,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
               });
             }
           }
+          let mediaCleanupFailed = false;
           if (movedAside && success) {
-            // The row is gone, so a leftover folder can't be retried through the game. Report it
-            // (500) instead of silently succeeding, so the operator knows files remain on disk.
+            // The row is already gone, so the answer must stay "deleted". A leftover folder is
+            // logged and flagged in the response instead of turning the request into a failure.
             await fs.promises.rm(trashDir, { recursive: true, force: true }).catch((rmError) => {
+              mediaCleanupFailed = true;
               routesLogger.error(
                 { error: rmError, gameId: id, trashDir },
-                "failed to discard game media after deletion"
+                "failed to discard game media after deletion; files remain on disk"
               );
-              throw rmError;
             });
           }
-          return success;
+          return { success, mediaCleanupFailed };
         });
 
-        if (!removed) {
+        if (!removed.success) {
           return res.status(404).json({ error: "Game not found" });
         }
 
-        return res.status(200).json({ success: true, fileDeletion });
+        return res.status(200).json({
+          success: true,
+          fileDeletion,
+          ...(removed.mediaCleanupFailed ? { mediaCleanupFailed: true } : {}),
+        });
       } catch (error) {
         routesLogger.error({ error }, "error removing game");
         return res.status(500).json({ error: "Failed to remove game" });

@@ -4799,10 +4799,9 @@ export class DatabaseStorage implements IStorage {
     steamAppId: number,
     options?: { unclaimedOnly?: boolean }
   ): Promise<Game | undefined> {
-    // One statement, so two requests cannot both give the id to a different game.
-    const unclaimed = options?.unclaimedOnly
-      ? sql`NOT EXISTS (SELECT 1 FROM games AS claimed WHERE claimed.user_id = ${games.userId} AND claimed.steam_appid = ${steamAppId})`
-      : undefined;
+    if (options?.unclaimedOnly) {
+      return transactionalOps.linkUnclaimedSteamAppId(id, igdbId, steamAppId);
+    }
     const [linked] = await db
       .update(games)
       .set({ steamAppId })
@@ -4810,8 +4809,7 @@ export class DatabaseStorage implements IStorage {
         and(
           eq(games.id, id),
           igdbId === null ? isNull(games.igdbId) : eq(games.igdbId, igdbId),
-          isNull(games.steamAppId),
-          unclaimed
+          isNull(games.steamAppId)
         )
       )
       .returning();

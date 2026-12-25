@@ -24,14 +24,14 @@ export function searchWords(title: string): string[] {
   return (title.match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 6);
 }
 
-/**
- * Looks for manuals of a game on the Internet Archive. Only the game title leaves the server.
- * Results are user uploads, so the caller shows them in a list to pick from.
- */
 // archive.org is a public host: never let a redirect reach a private address, and never accept a
 // plaintext hop. requireHttps is not used because it also refuses the storage-host redirect.
 const IA_FETCH_OPTIONS = { allowPrivate: false, httpsOnly: true } as const;
 
+/**
+ * Looks for manuals of a game on the Internet Archive. Only the game title leaves the server.
+ * Results are user uploads, so the caller shows them in a list to pick from.
+ */
 export async function searchManuals(title: string, limit = 10): Promise<ManualSearchResult[]> {
   const words = searchWords(title);
   if (words.length === 0) return [];

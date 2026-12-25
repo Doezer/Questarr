@@ -83,6 +83,12 @@ interface NotesStore {
   latest: string | undefined;
   /** Saves run through this chain, so an older request can never land after a newer one. */
   queue: Promise<void>;
+  /** Status setter of the notes page that is on screen now, if any. */
+  setStatus: ((status: "saved" | "saving" | "error") => void) | undefined;
+  /** A save failed, so the server may or may not hold the confirmed text. */
+  uncertain: boolean;
+  /** Saves queued or running. */
+  pending: number;
 }
 
 /**
@@ -100,33 +106,40 @@ function NotesPage({
   const start = store.unsaved ?? confirmed;
   const [value, setValue] = useState(start);
   const [status, setStatus] = useState<"saved" | "saving" | "error">(
-    store.unsaved === null ? "saved" : "error"
+    store.unsaved === null ? "saved" : store.pending > 0 ? "saving" : "error"
   );
   store.latest ??= start;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const mounted = useRef(true);
 
   const save = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
+    store.pending += 1;
     store.queue = store.queue.then(async () => {
       const body = store.latest ?? "";
-      if (body === (store.confirmed ?? initial)) {
-        // Typed and then removed again: nothing to send, and nothing left unsaved.
-        if (store.latest === body) store.unsaved = null;
-        if (mounted.current) setStatus("saved");
-        return;
-      }
-      if (mounted.current) setStatus("saving");
       try {
-        await apiRequest("PUT", `/api/games/${gameId}/booklet/notes`, { body });
-        store.confirmed = body;
-        if (store.latest === body) store.unsaved = null;
-        if (mounted.current) setStatus(store.latest === body ? "saved" : "saving");
-      } catch {
-        store.unsaved = store.latest ?? null;
-        if (mounted.current) setStatus("error");
-        else toast({ description: "Your notes could not be saved", variant: "destructive" });
+        if (!store.uncertain && body === (store.confirmed ?? initial)) {
+          // Typed and then removed again: nothing to send, and nothing left unsaved.
+          if (store.latest === body) store.unsaved = null;
+          store.setStatus?.(store.latest === body ? "saved" : "saving");
+          return;
+        }
+        store.setStatus?.("saving");
+        try {
+          await apiRequest("PUT", `/api/games/${gameId}/booklet/notes`, { body });
+          store.confirmed = body;
+          store.uncertain = false;
+          if (store.latest === body) store.unsaved = null;
+          store.setStatus?.(store.latest === body ? "saved" : "saving");
+        } catch {
+          // The server may or may not have stored it, so a later revert must still be sent.
+          store.uncertain = true;
+          store.unsaved = store.latest ?? null;
+          if (store.setStatus) store.setStatus("error");
+          else toast({ description: "Your notes could not be saved", variant: "destructive" });
+        }
+      } finally {
+        store.pending -= 1;
       }
     });
     return store.queue;
@@ -134,12 +147,12 @@ function NotesPage({
 
   // Leaving the page (turning it, or closing the book) saves what was typed.
   useEffect(() => {
-    mounted.current = true;
+    store.setStatus = setStatus;
     return () => {
-      mounted.current = false;
+      if (store.setStatus === setStatus) store.setStatus = undefined;
       void save();
     };
-  }, [save]);
+  }, [save, store]);
 
   const onChange = (next: string) => {
     store.latest = next;
@@ -290,6 +303,9 @@ export default function BookletViewer({
     confirmed: undefined,
     unsaved: null,
     latest: undefined,
+    setStatus: undefined,
+    uncertain: false,
+    pending: 0,
     queue: Promise.resolve(),
   }).current;
   const query = useQuery<BookletData>({

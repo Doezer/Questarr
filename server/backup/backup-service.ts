@@ -221,6 +221,9 @@ async function copyScreenshots(work: string, files: BackupSourceFile[]): Promise
   let included = false;
   let index = 0;
   for (const rel of await listFilesRecursive(root)) {
+    // A game deletion parks the game's media in `<id>.deleting-<uuid>` until the row is gone; those
+    // folders are not part of the library and must not end up in a backup.
+    if (/^[^/\\]+\.deleting-/.test(rel)) continue;
     const copy = path.join(work, "screenshots", String(index++));
     await fs.promises.mkdir(path.dirname(copy), { recursive: true });
     try {

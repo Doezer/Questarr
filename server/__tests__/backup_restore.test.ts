@@ -216,6 +216,22 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
     }
   });
 
+  it("leaves media folders parked by a game deletion out of the backup", async () => {
+    await seed();
+    const shots = path.join(process.env.TEST_CONFIG_DIR!, "screenshots");
+    const parked = `${"a".repeat(8)}-aaaa-aaaa-aaaa-${"a".repeat(12)}.deleting-${"b".repeat(8)}-bbbb-bbbb-bbbb-${"b".repeat(12)}`;
+    fs.mkdirSync(path.join(shots, "g1"), { recursive: true });
+    fs.mkdirSync(path.join(shots, parked), { recursive: true });
+    fs.writeFileSync(path.join(shots, "g1", "a.png"), "kept");
+    fs.writeFileSync(path.join(shots, parked, "b.png"), "parked");
+    const svc = await import("../backup/backup-service.js");
+    await svc.saveBackupSettings({ ...(await svc.getBackupSettings()), includeScreenshots: true });
+    const created = await svc.createBackup("manual");
+    const entries = created.manifest.files.map((f) => f.path);
+    expect(entries).toContain("screenshots/g1/a.png");
+    expect(entries.some((e) => e.includes(".deleting-"))).toBe(false);
+  });
+
   it("refuses a backup from a newer Questarr and a tampered one", async () => {
     await seed();
     const svc = await import("../backup/backup-service.js");

@@ -12,6 +12,7 @@ import { setupVite, serveStatic, log } from "./vite.js";
 import { errorHandler } from "./middleware.js";
 import { config } from "./config.js";
 import { startCronJobs } from "./cron.js";
+import { recoverMovedAsideMedia } from "./game-media-recovery.js";
 import { resumeSteamLibraryImports } from "./steam-library-jobs.js";
 import { resumeItchLibraryImports } from "./itch-library-jobs.js";
 import { closeSocketIO, setupSocketIO } from "./socket.js";
@@ -72,6 +73,11 @@ async function loadPersistedSettings(): Promise<void> {
 
   // Initialize RSS service (seeding default feeds)
   await rssService.initialize();
+
+  // Settle media folders left aside by an interrupted game deletion.
+  await recoverMovedAsideMedia().catch((err: unknown) =>
+    log("Failed to recover moved-aside game media: " + String(err))
+  );
 
   // Apply the classification settings saved in the DB (environment variables still win).
   // A failure here must not let auto-search run on the defaults, which could release a

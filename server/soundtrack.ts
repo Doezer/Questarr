@@ -99,14 +99,11 @@ async function walk(
   for (const entry of entries) {
     if (state.files.length >= limit) return;
     await visitEntry(
-      root,
+      { root, onlySoundtrackFolders, limit, state },
       dir,
       entry,
       depth,
-      inSoundtrackFolder,
-      onlySoundtrackFolders,
-      limit,
-      state
+      inSoundtrackFolder
     );
   }
 }

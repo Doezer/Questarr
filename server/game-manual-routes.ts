@@ -8,6 +8,7 @@ import { fileTypeFromBuffer } from "file-type";
 import { storage } from "./storage.js";
 import { authenticateToken } from "./auth.js";
 import { routesLogger } from "./logger.js";
+import { withGameMediaLock } from "./game-media-lock.js";
 import { requireOwnedGame, resolveWithinDir } from "./game-route-helpers.js";
 import {
   sensitiveEndpointLimiter,
@@ -57,8 +58,23 @@ function titleFromFileName(name: string): string {
   return cleaned.slice(0, 200) || "Manual";
 }
 
-/** Writes a validated PDF into the game's manuals folder and records it. */
+/**
+ * Writes a validated PDF into the game's manuals folder and records it. Runs under the game's media
+ * lock and returns null when the game was deleted in the meantime, so no orphan file is left.
+ */
 async function saveManualPdf(
+  gameId: string,
+  userId: string,
+  buffer: Buffer,
+  title: string
+): Promise<GameManual | null> {
+  return withGameMediaLock(gameId, async () => {
+    if (!(await storage.getGame(gameId))) return null;
+    return writeManualPdf(gameId, userId, buffer, title);
+  });
+}
+
+async function writeManualPdf(
   gameId: string,
   userId: string,
   buffer: Buffer,
@@ -165,6 +181,7 @@ router.post(
       const title = rawTitle.slice(0, 200) || titleFromFileName(req.file.originalname);
 
       const manual = await saveManualPdf(gameId, user.id, req.file.buffer, title);
+      if (!manual) return res.status(404).json({ error: "Game not found" });
 
       const { filePath: _filePath, ...rest } = manual;
       return res
@@ -219,6 +236,7 @@ router.post(
       }
 
       const manual = await saveManualPdf(gameId, user.id, buffer, title);
+      if (!manual) return res.status(404).json({ error: "Game not found" });
       const { filePath: _filePath, ...rest } = manual;
       return res
         .status(201)

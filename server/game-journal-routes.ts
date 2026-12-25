@@ -9,6 +9,7 @@ import { storage } from "./storage.js";
 import { authenticateToken } from "./auth.js";
 import { configLoader } from "./config-loader.js";
 import { routesLogger } from "./logger.js";
+import { withGameMediaLock } from "./game-media-lock.js";
 import { requireOwnedGame, resolveWithinDir } from "./game-route-helpers.js";
 import {
   sensitiveEndpointLimiter,
@@ -293,30 +294,36 @@ router.post(
       const caption =
         typeof req.body.caption === "string" ? req.body.caption.trim().slice(0, 300) || null : null;
 
-      const dir = screenshotDirForGame(gameId);
-      await fs.promises.mkdir(dir, { recursive: true });
+      const fileBuffer = req.file.buffer;
+      const screenshot = await withGameMediaLock(gameId, async () => {
+        // The game may have been deleted while this upload waited for the lock.
+        if (!(await storage.getGame(gameId))) return null;
+        const dir = screenshotDirForGame(gameId);
+        await fs.promises.mkdir(dir, { recursive: true });
 
-      const extension = ALLOWED_SCREENSHOT_MIME_TYPES[detected.mime];
-      const fileName = `${randomUUID()}${extension}`;
-      const filePath = resolveWithinDir(dir, path.join(dir, fileName));
-      await fs.promises.writeFile(filePath, req.file.buffer);
+        const extension = ALLOWED_SCREENSHOT_MIME_TYPES[detected.mime];
+        const fileName = `${randomUUID()}${extension}`;
+        const filePath = resolveWithinDir(dir, path.join(dir, fileName));
+        await fs.promises.writeFile(filePath, fileBuffer);
 
-      const screenshot = await storage
-        .addGameScreenshot({
-          gameId,
-          userId: user.id,
-          filePath,
-          caption,
-        })
-        .catch(async (error: unknown) => {
-          await fs.promises.unlink(filePath).catch((cleanupError: unknown) => {
-            routesLogger.warn(
-              { error: cleanupError, filePath },
-              "Failed to delete screenshot file after metadata insert failure"
-            );
+        return await storage
+          .addGameScreenshot({
+            gameId,
+            userId: user.id,
+            filePath,
+            caption,
+          })
+          .catch(async (error: unknown) => {
+            await fs.promises.unlink(filePath).catch((cleanupError: unknown) => {
+              routesLogger.warn(
+                { error: cleanupError, filePath },
+                "Failed to delete screenshot file after metadata insert failure"
+              );
+            });
+            throw error;
           });
-          throw error;
-        });
+      });
+      if (!screenshot) return res.status(404).json({ error: "Game not found" });
 
       return res.status(201).json({
         ...screenshot,

@@ -308,7 +308,7 @@ export async function saveDefaultHardwareProfile(
   });
 }
 
-export async function linkUnclaimedSteamAppId(
+export function linkUnclaimedSteamAppId(
   id: string,
   igdbId: number | null,
   steamAppId: number

@@ -127,6 +127,19 @@ jobs:
   test:
     runs-on: ubuntu-latest
 
+    # For the few tests that need separate connections to a real server (PGlite has one).
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s
+          --health-retries 30
+
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -150,6 +163,8 @@ jobs:
 
       # Coverage thresholds come from vitest.config.ts and fail the step when missed.
       - name: Tests
+        env:
+          TEST_POSTGRES_URL: postgres://postgres@127.0.0.1:5432/postgres
         run: |
           npm test -- --coverage \
             --reporter=default --reporter=junit --outputFile.junit=test-report.junit.xml

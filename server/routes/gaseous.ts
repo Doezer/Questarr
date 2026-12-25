@@ -44,7 +44,7 @@ export const gaseousRouter = createCredentialedSettingsRouter({
     let values: Record<string, unknown> = rest;
     if (typeof loadedUrl === "string") {
       const current = (await readGaseousSettings()).url;
-      if (stripTrailingSlashes(loadedUrl) !== current) {
+      if (stripTrailingSlashes(loadedUrl.trim()) !== current) {
         throw new SettingsConflictError(
           "The Gaseous settings changed since this page was loaded. Reload them and try again."
         );

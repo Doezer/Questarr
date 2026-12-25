@@ -345,7 +345,7 @@ describe("routes", () => {
     // A page that loaded the current URL may save.
     await request(app)
       .post("/api/settings/gaseous")
-      .send({ url: "http://other.lan:5198", enabled: true, loadedUrl: "http://other.lan:5198/" })
+      .send({ url: "http://other.lan:5198", enabled: true, loadedUrl: " http://other.lan:5198/ " })
       .expect(200);
     expect(store.get("gaseous.enabled")).toBe("true");
   });

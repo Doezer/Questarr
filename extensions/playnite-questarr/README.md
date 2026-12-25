@@ -201,6 +201,10 @@ Playnite's own GOG and Epic plugins read the libraries; the extension never talk
 
 Extension logs go to Playnite's `extensions.log`, next to `playnite.log`.
 
+After each sync the log lists the games Questarr left alone, one `Questarr: left alone - ...` line per game with the reason: the status was set by hand in Questarr, the game is still wanted or downloading, Playnite's completion status is one Questarr does not know, the game is not in Questarr, or it has no IGDB match. At most 200 games are listed per sync. The Questarr server log carries the same list for each request (up to 100 games).
+
+**Privacy:** the server log is shared by the whole instance. Every signed-in Questarr user can read it on the **Logs** page, so on a shared instance they can see which games a sync left alone. Questarr removes the list from logs it sends to support (**Send Logs** and automatic error reports).
+
 | Message                                                 | Cause                                                                                                                                                                        |
 | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Questarr rejected the API key (401)`                   | Key revoked, mistyped, or from another Questarr instance.                                                                                                                    |

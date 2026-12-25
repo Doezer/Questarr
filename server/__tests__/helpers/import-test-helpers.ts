@@ -24,6 +24,7 @@ export function makeGame(overrides: Partial<Game> = {}): Game {
     screenshots: null,
     videos: null,
     gameModes: null,
+    ageRatings: null,
     hidden: false,
     isAdultContent: false,
     isAgeRestricted: false,

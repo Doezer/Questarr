@@ -23,6 +23,7 @@ import { selectedPlatformNames as resolveSelectedPlatformNames } from "@shared/p
 import { PathMappingSettings } from "./PathMappingSettings";
 import { FileBrowser } from "./FileBrowser";
 import { RommSettings } from "./RommSettings";
+import { RetromSettings } from "./RetromSettings";
 import { validatePattern } from "@shared/naming";
 import { NamingPatternEditor } from "./NamingPatternEditor";
 import SecurityScanSettings from "./SecurityScanSettings";
@@ -444,6 +445,8 @@ export default function ImportSettings() {
           )}
 
           <RommSettings />
+
+          <RetromSettings />
         </TabsContent>
 
         <TabsContent value="paths" className="space-y-4">

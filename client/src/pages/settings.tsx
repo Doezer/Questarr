@@ -5,6 +5,12 @@ import { ItchLibraryImport } from "@/components/ItchLibraryImport";
 import { SteamPlaytimeSync } from "@/components/SteamPlaytimeSync";
 import { AchievementsSettings } from "@/components/AchievementsSettings";
 import { PlayniteSyncStatus } from "@/components/PlayniteSyncStatus";
+import {
+  ConnectionGroup,
+  ConnectionRow,
+  useOpenConnection,
+  type ConnectionStatus,
+} from "@/components/ui/connection-row";
 import { Link, useLocation, useSearch } from "wouter";
 import { useQuery, useMutation, useQueryClient, useIsMutating } from "@tanstack/react-query";
 import {
@@ -273,6 +279,21 @@ function SettingsEntryIcon({ slug }: Readonly<{ slug: string }>) {
 }
 
 /** One section of the settings, rendered only while its page is the one being viewed. */
+/** Which Connections row holds each anchor, so a link such as #igdb-config opens it. */
+const CONNECTION_ANCHORS: Readonly<Record<string, string>> = {
+  "igdb-config": "connection-igdb",
+  "nexusmods-config": "connection-nexusmods",
+  "xrel-settings": "connection-xrel",
+  "typesafe-config": "connection-typesafe",
+  "steam-config": "connection-steam",
+  "steam-playtime": "connection-steam",
+  "achievements-config": "connection-achievements",
+  "playnite-sync": "connection-playnite",
+  "music-server-config": "connection-music",
+  "spotify-config": "connection-spotify",
+  "api-keys": "connection-api-keys",
+};
+
 function SettingsPanel({
   id,
   active,
@@ -930,6 +951,7 @@ export default function SettingsPage() {
       queryClient.removeQueries({ queryKey: ["/api/collections"] });
       queryClient.invalidateQueries({ queryKey: ["/api/games"] });
       queryClient.invalidateQueries({ queryKey: ["/api/igdb/game"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/igdb/quiz"] });
       queryClient.invalidateQueries({ queryKey: ["/api/quests"] });
       queryClient.invalidateQueries({ queryKey: ["/api/achievements/progress"] });
       // The PATCH answers with the saved settings: make the fields this save sent the baseline
@@ -999,6 +1021,7 @@ export default function SettingsPage() {
       queryClient.removeQueries({ queryKey: ["/api/collections"] });
       queryClient.invalidateQueries({ queryKey: ["/api/games"] });
       queryClient.invalidateQueries({ queryKey: ["/api/igdb/game"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/igdb/quiz"] });
       queryClient.invalidateQueries({ queryKey: ["/api/achievements/progress"] });
     },
     onError: (error: Error) => {
@@ -1095,6 +1118,41 @@ export default function SettingsPage() {
 
   const isLoading = configLoading || settingsLoading;
   const error = configError;
+
+  const { data: musicServer } = useQuery<{ url?: string }>({
+    queryKey: ["/api/settings/music-server"],
+  });
+  const { data: spotify } = useQuery<{ connected: boolean }>({ queryKey: ["/api/spotify"] });
+  const { data: apiKeyList } = useQuery<unknown[]>({ queryKey: ["/api/api-keys"] });
+
+  const notConfigured: ConnectionStatus = { label: "Not configured" };
+  const igdbStatus: ConnectionStatus = config?.igdb.configured
+    ? { label: "Connected", tone: "ok" }
+    : { label: "Not configured", tone: "warn" };
+  const nexusStatus: ConnectionStatus = nexusmodsSettings?.configured
+    ? { label: "Connected", tone: "ok" }
+    : notConfigured;
+  const typesafeStatus: ConnectionStatus = typesafeSettings?.configured
+    ? { label: "Enabled", tone: "ok" }
+    : { label: "Off" };
+  const steamStatus: ConnectionStatus = steamKeySettings?.apiKeyConfigured
+    ? { label: "Connected", tone: "ok" }
+    : { label: "API key missing", tone: "warn" };
+  const musicStatus: ConnectionStatus = musicServer?.url
+    ? { label: "Connected", tone: "ok" }
+    : { label: "Off" };
+  const spotifyStatus: ConnectionStatus = spotify?.connected
+    ? { label: "Connected", tone: "ok" }
+    : { label: "Not linked" };
+  const apiKeysStatus: ConnectionStatus = apiKeyList?.length
+    ? { label: `${apiKeyList.length} active`, tone: "ok" }
+    : { label: "None" };
+  const xrelSources = [xrelSceneReleases && "scene", xrelP2pReleases && "P2P"].filter(Boolean);
+  const xrelSummary = `Alerts for wanted games · ${xrelSources.length ? xrelSources.join(" and ") : "no sources"} releases`;
+  const connections = useOpenConnection(
+    CONNECTION_ANCHORS,
+    !isLoading && activeTab === "integrations"
+  );
 
   // A link such as /settings/connections#igdb-config lands on the card it names. Runs
   // once the tab content exists, which is after the loading branch below gives way. The
@@ -2224,207 +2282,222 @@ export default function SettingsPage() {
         </SettingsPanel>
 
         <SettingsPanel id="integrations" active={activeTab}>
-          {/* IGDB Card */}
-          <Card id="igdb-config">
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                  <Key className="h-5 w-5 text-muted-foreground" />
-                  <CardTitle as="h2" className="text-lg">
-                    IGDB API
-                  </CardTitle>
-                  <IgdbHelpPopover />
-                </div>
-              </div>
-              <CardDescription>Twitch/IGDB API integration for game metadata.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex flex-col space-y-2 pb-4 border-b">
-                <div className="flex justify-between items-center">
-                  <span className="text-sm font-medium">Status</span>
-                  {config?.igdb.configured ? (
-                    <Badge variant={config.igdb.source === "database" ? "default" : "secondary"}>
-                      {config.igdb.source === "database"
-                        ? "Database (Active)"
-                        : "Environment Variable"}
-                    </Badge>
-                  ) : (
-                    <Badge variant="destructive">Not Configured</Badge>
-                  )}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Credentials configured here will override environment variables (IGDB_CLIENT_ID,
-                  IGDB_CLIENT_SECRET).
-                </p>
-              </div>
-
-              <div className="space-y-4 pt-2">
-                <div className="space-y-2">
-                  <Label htmlFor="igdb-client-id">Client ID</Label>
-                  <Input
-                    id="igdb-client-id"
-                    placeholder="Enter your IGDB Client ID"
-                    value={igdbClientId}
-                    onChange={(e) => setIgdbClientId(e.target.value)}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="igdb-client-secret">Client Secret</Label>
-                  <div className="relative">
-                    <Input
-                      id="igdb-client-secret"
-                      type={showClientSecret ? "text" : "password"}
-                      placeholder={
-                        config?.igdb.configured ? "********" : "Enter your IGDB Client Secret"
-                      }
-                      value={igdbClientSecret}
-                      onChange={(e) => setIgdbClientSecret(e.target.value)}
-                      className="pr-10"
-                    />
-                    {igdbClientSecret && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
-                        onClick={() => setShowClientSecret(!showClientSecret)}
-                        aria-label={showClientSecret ? "Hide client secret" : "Show client secret"}
-                      >
-                        {showClientSecret ? (
-                          <EyeOff className="h-4 w-4 text-muted-foreground" />
-                        ) : (
-                          <Eye className="h-4 w-4 text-muted-foreground" />
-                        )}
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <IgdbTestConnectionButton
-                clientId={igdbClientId}
-                clientSecret={igdbClientSecret || (config?.igdb.configured ? "********" : "")}
-                testEndpoint="/api/settings/igdb/test"
-              />
-
-              {/* Rate limit (formerly a standalone "Advanced" card) */}
-              <div className="space-y-3 pt-4 border-t">
-                <Label htmlFor="igdb-rate-limit" className="text-sm font-medium">
-                  IGDB API Rate Limit (requests/second)
-                </Label>
-                <Input
-                  id="igdb-rate-limit"
-                  type="number"
-                  min="1"
-                  max="4"
-                  value={igdbRateLimitPerSecond}
-                  onChange={(e) => {
-                    const parsed = Number.parseInt(e.target.value);
-                    setIgdbRateLimitPerSecond(
-                      Number.isNaN(parsed) ? 3 : Math.min(4, Math.max(1, parsed))
-                    );
-                  }}
-                  className="w-32"
-                />
-                <div className="text-xs text-muted-foreground space-y-1">
-                  <p>
-                    <strong>IGDB allows 4 requests per second.</strong> Default is 3 to be
-                    conservative.
-                  </p>
-                  <p>
-                    Only increase if you experience slow loading times and are confident your usage
-                    won&apos;t exceed the limit.
-                  </p>
-                  <p className="text-amber-700 in-[.dark]:text-amber-500">
-                    Setting too high may result in API blacklisting.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex justify-end pt-4 border-t">
-                <Button
-                  onClick={handleSaveIgdb}
-                  disabled={
-                    updateIgdbMutation.isPending || updateAdvancedSettingsMutation.isPending
-                  }
-                  className="gap-2"
-                >
-                  {updateIgdbMutation.isPending || updateAdvancedSettingsMutation.isPending ? (
-                    <span role="status" className="flex items-center gap-2">
-                      <RefreshCw className="h-4 w-4 motion-safe:animate-spin" />
-                      Saving...
-                    </span>
-                  ) : (
-                    <>
-                      <Key className="h-4 w-4" />
-                      Save
-                    </>
-                  )}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* API keys for external clients (Playnite extension, scripts) */}
-          <ApiKeysCard />
-
-          <MusicServerSettings />
-          <SpotifySettings />
-
-          {/* Steam Integration Card */}
-          <Card id="steam-config">
-            <CardHeader>
-              <div className="flex items-center space-x-3">
-                <Gamepad2 className="h-5 w-5 text-muted-foreground" />
-                <CardTitle as="h2" className="text-lg">
-                  Steam Integration
-                </CardTitle>
-              </div>
-              <CardDescription>Sync your Steam wishlist and import owned games.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex flex-col space-y-4">
-                <div className="space-y-2">
+          <ConnectionGroup title="Metadata & releases">
+            <ConnectionRow
+              id="connection-igdb"
+              icon={Key}
+              title="IGDB"
+              summary="Game metadata from Twitch/IGDB credentials"
+              status={igdbStatus}
+              accessory={<IgdbHelpPopover />}
+              open={connections.isOpen("connection-igdb")}
+              onOpenChange={connections.setOpen("connection-igdb")}
+            >
+              <Card id="igdb-config">
+                <CardHeader>
                   <div className="flex items-center justify-between">
-                    <Label htmlFor="steam-api-key">Steam Web API key</Label>
-                    {steamKeySettings?.apiKeyConfigured ? (
+                    <div className="flex items-center space-x-3">
+                      <Key className="h-5 w-5 text-muted-foreground" />
+                      <CardTitle as="h2" className="text-lg">
+                        IGDB API
+                      </CardTitle>
+                      <IgdbHelpPopover />
+                    </div>
+                  </div>
+                  <CardDescription>Twitch/IGDB API integration for game metadata.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="flex flex-col space-y-2 pb-4 border-b">
+                    <div className="flex justify-between items-center">
+                      <span className="text-sm font-medium">Status</span>
+                      {config?.igdb.configured ? (
+                        <Badge
+                          variant={config.igdb.source === "database" ? "default" : "secondary"}
+                        >
+                          {config.igdb.source === "database"
+                            ? "Database (Active)"
+                            : "Environment Variable"}
+                        </Badge>
+                      ) : (
+                        <Badge variant="destructive">Not Configured</Badge>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Credentials configured here will override environment variables
+                      (IGDB_CLIENT_ID, IGDB_CLIENT_SECRET).
+                    </p>
+                  </div>
+
+                  <div className="space-y-4 pt-2">
+                    <div className="space-y-2">
+                      <Label htmlFor="igdb-client-id">Client ID</Label>
+                      <Input
+                        id="igdb-client-id"
+                        placeholder="Enter your IGDB Client ID"
+                        value={igdbClientId}
+                        onChange={(e) => setIgdbClientId(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="igdb-client-secret">Client Secret</Label>
+                      <div className="relative">
+                        <Input
+                          id="igdb-client-secret"
+                          type={showClientSecret ? "text" : "password"}
+                          placeholder={
+                            config?.igdb.configured ? "********" : "Enter your IGDB Client Secret"
+                          }
+                          value={igdbClientSecret}
+                          onChange={(e) => setIgdbClientSecret(e.target.value)}
+                          className="pr-10"
+                        />
+                        {igdbClientSecret && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
+                            onClick={() => setShowClientSecret(!showClientSecret)}
+                            aria-label={
+                              showClientSecret ? "Hide client secret" : "Show client secret"
+                            }
+                          >
+                            {showClientSecret ? (
+                              <EyeOff className="h-4 w-4 text-muted-foreground" />
+                            ) : (
+                              <Eye className="h-4 w-4 text-muted-foreground" />
+                            )}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <IgdbTestConnectionButton
+                    clientId={igdbClientId}
+                    clientSecret={igdbClientSecret || (config?.igdb.configured ? "********" : "")}
+                    testEndpoint="/api/settings/igdb/test"
+                  />
+
+                  {/* Rate limit (formerly a standalone "Advanced" card) */}
+                  <div className="space-y-3 pt-4 border-t">
+                    <Label htmlFor="igdb-rate-limit" className="text-sm font-medium">
+                      IGDB API Rate Limit (requests/second)
+                    </Label>
+                    <Input
+                      id="igdb-rate-limit"
+                      type="number"
+                      min="1"
+                      max="4"
+                      value={igdbRateLimitPerSecond}
+                      onChange={(e) => {
+                        const parsed = Number.parseInt(e.target.value);
+                        setIgdbRateLimitPerSecond(
+                          Number.isNaN(parsed) ? 3 : Math.min(4, Math.max(1, parsed))
+                        );
+                      }}
+                      className="w-32"
+                    />
+                    <div className="text-xs text-muted-foreground space-y-1">
+                      <p>
+                        <strong>IGDB allows 4 requests per second.</strong> Default is 3 to be
+                        conservative.
+                      </p>
+                      <p>
+                        Only increase if you experience slow loading times and are confident your
+                        usage won&apos;t exceed the limit.
+                      </p>
+                      <p className="text-amber-700 in-[.dark]:text-amber-500">
+                        Setting too high may result in API blacklisting.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end pt-4 border-t">
+                    <Button
+                      onClick={handleSaveIgdb}
+                      disabled={
+                        updateIgdbMutation.isPending || updateAdvancedSettingsMutation.isPending
+                      }
+                      className="gap-2"
+                    >
+                      {updateIgdbMutation.isPending || updateAdvancedSettingsMutation.isPending ? (
+                        <span role="status" className="flex items-center gap-2">
+                          <RefreshCw className="h-4 w-4 motion-safe:animate-spin" />
+                          Saving...
+                        </span>
+                      ) : (
+                        <>
+                          <Key className="h-4 w-4" />
+                          Save
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </ConnectionRow>
+            <ConnectionRow
+              id="connection-nexusmods"
+              icon={NexusModsIcon}
+              title="Nexus Mods"
+              summary="Trending mods per game"
+              status={nexusStatus}
+              open={connections.isOpen("connection-nexusmods")}
+              onOpenChange={connections.setOpen("connection-nexusmods")}
+            >
+              <Card id="nexusmods-config">
+                <CardHeader>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center space-x-3">
+                      <NexusModsIcon className="h-5 w-5 text-amber-500" aria-hidden="true" />
+                      <CardTitle as="h2" className="text-lg">
+                        Nexus Mods
+                      </CardTitle>
+                    </div>
+                    {nexusmodsSettings?.configured ? (
                       <Badge
-                        variant={steamKeySettings.source === "database" ? "default" : "secondary"}
+                        variant={nexusmodsSettings.source === "database" ? "default" : "secondary"}
                       >
-                        {steamKeySettings.source === "database"
-                          ? "Saved here"
-                          : "Environment variable"}
+                        {nexusmodsSettings.source === "database"
+                          ? "Database (Active)"
+                          : "Environment Variable"}
                       </Badge>
                     ) : (
-                      <Badge variant="outline">Not configured</Badge>
+                      <Badge variant="outline">Not Configured</Badge>
                     )}
                   </div>
-                  <div className="flex gap-2">
-                    <div className="relative flex-1">
+                  <CardDescription>
+                    Display trending mods and verify if your games have a Nexus Mods section.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="nexus-api-key">Personal API Key</Label>
+                    <div className="relative">
                       <Input
-                        id="steam-api-key"
-                        type={showSteamApiKey ? "text" : "password"}
-                        autoComplete="off"
+                        id="nexus-api-key"
+                        type={showNexusApiKey ? "text" : "password"}
                         placeholder={
-                          steamKeySettings?.apiKeyConfigured
-                            ? "New key to replace the current one"
-                            : "Steam Web API key"
+                          nexusmodsSettings?.configured
+                            ? "Enter a new key to override the current one"
+                            : "Enter your Nexus Mods API key"
                         }
-                        value={steamApiKey}
-                        onChange={(e) => setSteamApiKey(e.target.value)}
+                        value={nexusApiKey}
+                        onChange={(e) => setNexusApiKey(e.target.value)}
                         className="pr-10"
                       />
-                      {steamApiKey && (
+                      {nexusApiKey && (
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
                           className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
-                          onClick={() => setShowSteamApiKey(!showSteamApiKey)}
-                          aria-label={showSteamApiKey ? "Hide API key" : "Show API key"}
+                          onClick={() => setShowNexusApiKey(!showNexusApiKey)}
+                          aria-label={showNexusApiKey ? "Hide API key" : "Show API key"}
                         >
-                          {showSteamApiKey ? (
+                          {showNexusApiKey ? (
                             <EyeOff className="h-4 w-4 text-muted-foreground" />
                           ) : (
                             <Eye className="h-4 w-4 text-muted-foreground" />
@@ -2432,447 +2505,545 @@ export default function SettingsPage() {
                         </Button>
                       )}
                     </div>
-                    <Button
-                      onClick={() => updateSteamKeyMutation.mutate(steamApiKey.trim())}
-                      disabled={updateSteamKeyMutation.isPending || !steamApiKey.trim()}
-                    >
-                      {updateSteamKeyMutation.isPending ? "Saving..." : "Save key"}
-                    </Button>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Needed to import your library, sync play time and show achievements. Get a key
-                    on the{" "}
-                    <a
-                      href="https://steamcommunity.com/dev/apikey"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="underline"
-                    >
-                      Steam Web API page
-                    </a>
-                    . It is stored encrypted and never shown again.
-                    {steamKeySettings?.source === "env" && (
-                      <span className="block mt-1">
-                        A key is set through the <code>STEAM_API_KEY</code> environment variable.
-                        Saving one here overrides it.
-                      </span>
-                    )}
-                  </p>
-                  {steamKeySettings?.source === "database" && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => updateSteamKeyMutation.mutate("")}
-                      disabled={updateSteamKeyMutation.isPending}
-                    >
-                      Remove the saved key
-                    </Button>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="steam-id">Steam ID (64-bit)</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      id="steam-id"
-                      placeholder="76561198..."
-                      value={steamIdInput}
-                      onChange={(e) => setSteamIdInput(e.target.value)}
-                    />
-                    <Button
-                      onClick={handleSaveSteamId}
-                      disabled={updateSteamIdMutation.isPending || !steamIdInput.trim()}
-                    >
-                      {updateSteamIdMutation.isPending ? "Saving..." : "Save ID"}
-                    </Button>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Enter your SteamID64 to sync your wishlist or import owned games. Find it on{" "}
-                    <a
-                      href="https://steamid.io"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="underline"
-                    >
-                      steamid.io
-                    </a>
-                  </p>
-                </div>
-
-                <SettingRow
-                  id="steam-sync-enabled"
-                  label="Auto-Sync Wishlist"
-                  description="Periodically import new games from your Steam Wishlist"
-                  className="pt-4 border-t"
-                  checked={steamSyncEnabled}
-                  onCheckedChange={setSteamSyncEnabled}
-                />
-
-                {steamSyncEnabled && (
-                  <div className="space-y-2 pl-4 border-l-2">
-                    <Label htmlFor="steam-sync-interval" className="text-sm font-medium">
-                      Sync Interval (hours)
-                    </Label>
-                    <Input
-                      id="steam-sync-interval"
-                      type="number"
-                      min="1"
-                      max="168"
-                      value={steamSyncIntervalHours}
-                      onChange={(e) =>
-                        setSteamSyncIntervalHours(
-                          Math.min(168, Math.max(1, Number.parseInt(e.target.value) || 24))
-                        )
-                      }
-                      className="w-32"
-                    />
                     <p className="text-xs text-muted-foreground">
-                      How often to check your Steam Wishlist for new games (1-168 hours)
+                      Get your personal API key on the{" "}
+                      <a
+                        href="https://www.nexusmods.com/users/myaccount?tab=api"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline"
+                      >
+                        Nexus Mods account page
+                      </a>
+                      . Rate limits: 500 req/hour, 20,000 req/day.
+                      {nexusmodsSettings?.source === "env" && (
+                        <span className="block mt-1">
+                          A key is configured via the <code>NEXUSMODS_API_KEY</code> environment
+                          variable. Saving a key here will override it.
+                        </span>
+                      )}
                     </p>
                   </div>
-                )}
-
-                <div className="flex justify-end pt-4 border-t">
-                  <UnsavedHint show={isSectionDirty("steam-sync")} />
-                  <Button
-                    onClick={handleSaveSteamSync}
-                    disabled={settingsSavesInFlight > 0}
-                    className="gap-2"
-                  >
-                    {isSectionSaving("steam-sync") ? (
-                      <>
-                        <RefreshCw className="h-4 w-4 motion-safe:animate-spin" />
-                        Saving...
-                      </>
+                  <div className="flex justify-end pt-4 border-t">
+                    <Button
+                      onClick={handleSaveNexus}
+                      disabled={updateNexusMutation.isPending || !nexusApiKey.trim()}
+                      className="gap-2"
+                    >
+                      {updateNexusMutation.isPending ? (
+                        <>
+                          <RefreshCw className="h-4 w-4 motion-safe:animate-spin" />
+                          Saving...
+                        </>
+                      ) : (
+                        <>
+                          <Key className="h-4 w-4" />
+                          Save API Key
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </ConnectionRow>
+            <ConnectionRow
+              id="connection-xrel"
+              icon={Newspaper}
+              title="xREL.to"
+              summary={xrelSummary}
+              open={connections.isOpen("connection-xrel")}
+              onOpenChange={connections.setOpen("connection-xrel")}
+            >
+              <Card id="xrel-settings">
+                <CardHeader>
+                  <div className="flex items-center space-x-3">
+                    <Newspaper className="h-5 w-5 text-muted-foreground" />
+                    <CardTitle as="h2" className="text-lg">
+                      xREL.to
+                    </CardTitle>
+                  </div>
+                  <CardDescription>
+                    Alert when a wanted game appears on xREL.to (scene/P2P release list). API base
+                    URL and search options for the auto-check.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                  <div className="space-y-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="xrel-api-base" className="text-sm font-medium">
+                        API base URL
+                      </Label>
+                      <Select value={xrelApiBase} onValueChange={setXrelApiBase}>
+                        <SelectTrigger id="xrel-api-base" className="w-full font-mono text-sm">
+                          <SelectValue placeholder="Select API base URL" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="https://xrel-api.nfos.to">
+                            https://xrel-api.nfos.to (Mirror - Recommended)
+                          </SelectItem>
+                          <SelectItem value="https://api.xrel.to">
+                            https://api.xrel.to (Official - Often blocked)
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <p className="text-xs text-muted-foreground">
+                        Use the mirror if your IP is blocked by Cloudflare on the official API.
+                      </p>
+                    </div>
+                    <SettingRow
+                      id="xrel-scene"
+                      label="Include scene releases"
+                      description="Search scene releases when checking for wanted games on xREL.to"
+                      checked={xrelSceneReleases}
+                      onCheckedChange={setXrelSceneReleases}
+                    />
+                    <SettingRow
+                      id="xrel-p2p"
+                      label="Include P2P releases"
+                      description="Search P2P releases when checking for wanted games on xREL.to"
+                      checked={xrelP2pReleases}
+                      onCheckedChange={setXrelP2pReleases}
+                    />
+                  </div>
+                  <div className="flex justify-end pt-4 border-t">
+                    <Button
+                      onClick={handleSaveXrel}
+                      disabled={saveXrelMutation.isPending}
+                      className="gap-2"
+                    >
+                      {saveXrelMutation.isPending ? (
+                        <>
+                          <RefreshCw className="h-4 w-4 motion-safe:animate-spin" />
+                          Saving...
+                        </>
+                      ) : (
+                        <>
+                          <Newspaper className="h-4 w-4" />
+                          Save xREL.to options
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </ConnectionRow>
+            <ConnectionRow
+              id="connection-typesafe"
+              icon={Sparkles}
+              title="AI release analysis (TypeSafe)"
+              summary="Experimental · optional release classification"
+              status={typesafeStatus}
+              open={connections.isOpen("connection-typesafe")}
+              onOpenChange={connections.setOpen("connection-typesafe")}
+            >
+              <Card id="typesafe-config">
+                <CardHeader>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <Sparkles className="h-5 w-5 shrink-0 text-blue-500" />
+                      <CardTitle as="h2" className="text-lg">
+                        AI Release Analysis (TypeSafe)
+                      </CardTitle>
+                      <Badge
+                        variant="outline"
+                        className="gap-1 border-amber-600/50 text-amber-700 in-[.dark]:border-amber-500/50 in-[.dark]:text-amber-500"
+                        title="Experimental feature: behavior and results may change between releases"
+                      >
+                        <FlaskConical className="h-3 w-3" aria-hidden="true" />
+                        Experimental
+                      </Badge>
+                    </div>
+                    {typesafeSettings?.configured ? (
+                      <Badge variant="default">Enabled</Badge>
                     ) : (
-                      <>
-                        <RefreshCw className="h-4 w-4" />
-                        Save Sync Settings
-                      </>
+                      <Badge variant="outline">Not Configured</Badge>
                     )}
-                  </Button>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <SteamLibraryImport />
-
-          <ItchLibraryImport />
-
-          <SteamPlaytimeSync />
-          <AchievementsSettings />
-
-          <PlayniteSyncStatus />
-
-          {/* Nexus Mods Card */}
-          <Card id="nexusmods-config">
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                  <NexusModsIcon className="h-5 w-5 text-amber-500" aria-hidden="true" />
-                  <CardTitle as="h2" className="text-lg">
-                    Nexus Mods
-                  </CardTitle>
-                </div>
-                {nexusmodsSettings?.configured ? (
-                  <Badge
-                    variant={nexusmodsSettings.source === "database" ? "default" : "secondary"}
-                  >
-                    {nexusmodsSettings.source === "database"
-                      ? "Database (Active)"
-                      : "Environment Variable"}
-                  </Badge>
-                ) : (
-                  <Badge variant="outline">Not Configured</Badge>
-                )}
-              </div>
-              <CardDescription>
-                Display trending mods and verify if your games have a Nexus Mods section.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="nexus-api-key">Personal API Key</Label>
-                <div className="relative">
-                  <Input
-                    id="nexus-api-key"
-                    type={showNexusApiKey ? "text" : "password"}
-                    placeholder={
-                      nexusmodsSettings?.configured
-                        ? "Enter a new key to override the current one"
-                        : "Enter your Nexus Mods API key"
-                    }
-                    value={nexusApiKey}
-                    onChange={(e) => setNexusApiKey(e.target.value)}
-                    className="pr-10"
-                  />
-                  {nexusApiKey && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
-                      onClick={() => setShowNexusApiKey(!showNexusApiKey)}
-                      aria-label={showNexusApiKey ? "Hide API key" : "Show API key"}
-                    >
-                      {showNexusApiKey ? (
-                        <EyeOff className="h-4 w-4 text-muted-foreground" />
-                      ) : (
-                        <Eye className="h-4 w-4 text-muted-foreground" />
-                      )}
-                    </Button>
-                  )}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Get your personal API key on the{" "}
-                  <a
-                    href="https://www.nexusmods.com/users/myaccount?tab=api"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline"
-                  >
-                    Nexus Mods account page
-                  </a>
-                  . Rate limits: 500 req/hour, 20,000 req/day.
-                  {nexusmodsSettings?.source === "env" && (
-                    <span className="block mt-1">
-                      A key is configured via the <code>NEXUSMODS_API_KEY</code> environment
-                      variable. Saving a key here will override it.
+                  </div>
+                  <CardDescription>
+                    Optional. Uses TypeSafe&apos;s Jev model to classify release types (full game,
+                    DLC, update, repack...) and flag suspiciously small files in search results.
+                    Entirely optional and off by default &mdash; Questarr works normally without it.
+                    Bring your own API key and endpoint (TypeSafe, OpenRouter, a self-hosted proxy,
+                    etc.).{" "}
+                    <span className="mt-2 block text-amber-700 in-[.dark]:text-amber-500">
+                      Experimental: Jev classifications can be wrong, and how they are used may
+                      change between releases. Check flagged results before relying on them.
                     </span>
-                  )}
-                </p>
-              </div>
-              <div className="flex justify-end pt-4 border-t">
-                <Button
-                  onClick={handleSaveNexus}
-                  disabled={updateNexusMutation.isPending || !nexusApiKey.trim()}
-                  className="gap-2"
-                >
-                  {updateNexusMutation.isPending ? (
-                    <>
-                      <RefreshCw className="h-4 w-4 motion-safe:animate-spin" />
-                      Saving...
-                    </>
-                  ) : (
-                    <>
-                      <Key className="h-4 w-4" />
-                      Save API Key
-                    </>
-                  )}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* TypeSafe (Jev) AI Card */}
-          <Card id="typesafe-config">
-            <CardHeader>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <Sparkles className="h-5 w-5 shrink-0 text-blue-500" />
-                  <CardTitle as="h2" className="text-lg">
-                    AI Release Analysis (TypeSafe)
-                  </CardTitle>
-                  <Badge
-                    variant="outline"
-                    className="gap-1 border-amber-600/50 text-amber-700 in-[.dark]:border-amber-500/50 in-[.dark]:text-amber-500"
-                    title="Experimental feature: behavior and results may change between releases"
-                  >
-                    <FlaskConical className="h-3 w-3" aria-hidden="true" />
-                    Experimental
-                  </Badge>
-                </div>
-                {typesafeSettings?.configured ? (
-                  <Badge variant="default">Enabled</Badge>
-                ) : (
-                  <Badge variant="outline">Not Configured</Badge>
-                )}
-              </div>
-              <CardDescription>
-                Optional. Uses TypeSafe&apos;s Jev model to classify release types (full game, DLC,
-                update, repack...) and flag suspiciously small files in search results. Entirely
-                optional and off by default &mdash; Questarr works normally without it. Bring your
-                own API key and endpoint (TypeSafe, OpenRouter, a self-hosted proxy, etc.).{" "}
-                <span className="mt-2 block text-amber-700 in-[.dark]:text-amber-500">
-                  Experimental: Jev classifications can be wrong, and how they are used may change
-                  between releases. Check flagged results before relying on them.
-                </span>
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="typesafe-api-url">API URL</Label>
-                <Input
-                  id="typesafe-api-url"
-                  type="text"
-                  placeholder="https://api.typesafe.ai/v1/systemone"
-                  value={typesafeApiUrl}
-                  onChange={(e) => setTypesafeApiUrl(e.target.value)}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Leave blank to use TypeSafe&apos;s default endpoint.
-                </p>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="typesafe-api-key">API Key</Label>
-                <div className="relative">
-                  <Input
-                    id="typesafe-api-key"
-                    type={showTypesafeApiKey ? "text" : "password"}
-                    placeholder={
-                      typesafeSettings?.configured
-                        ? "Enter a new key to override the current one"
-                        : "Enter your API key"
-                    }
-                    value={typesafeApiKey}
-                    onChange={(e) => setTypesafeApiKey(e.target.value)}
-                    className="pr-10"
-                  />
-                  {typesafeApiKey && (
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="typesafe-api-url">API URL</Label>
+                    <Input
+                      id="typesafe-api-url"
+                      type="text"
+                      placeholder="https://api.typesafe.ai/v1/systemone"
+                      value={typesafeApiUrl}
+                      onChange={(e) => setTypesafeApiUrl(e.target.value)}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Leave blank to use TypeSafe&apos;s default endpoint.
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="typesafe-api-key">API Key</Label>
+                    <div className="relative">
+                      <Input
+                        id="typesafe-api-key"
+                        type={showTypesafeApiKey ? "text" : "password"}
+                        placeholder={
+                          typesafeSettings?.configured
+                            ? "Enter a new key to override the current one"
+                            : "Enter your API key"
+                        }
+                        value={typesafeApiKey}
+                        onChange={(e) => setTypesafeApiKey(e.target.value)}
+                        className="pr-10"
+                      />
+                      {typesafeApiKey && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
+                          onClick={() => setShowTypesafeApiKey(!showTypesafeApiKey)}
+                          aria-label={showTypesafeApiKey ? "Hide API key" : "Show API key"}
+                        >
+                          {showTypesafeApiKey ? (
+                            <EyeOff className="h-4 w-4 text-muted-foreground" />
+                          ) : (
+                            <Eye className="h-4 w-4 text-muted-foreground" />
+                          )}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="typesafe-model">Model</Label>
+                    <Input
+                      id="typesafe-model"
+                      type="text"
+                      placeholder="jev-latest"
+                      value={typesafeModel}
+                      onChange={(e) => setTypesafeModel(e.target.value)}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Leave blank for TypeSafe&apos;s default model. Routing through OpenRouter? Set
+                      the API URL to{" "}
+                      <code className="text-[10px]">https://openrouter.ai/api/alpha/decisions</code>{" "}
+                      and the model to <code className="text-[10px]">typesafe/jev-1.13</code>.
+                    </p>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-4 border-t">
+                    {typesafeSettings?.configured && (
+                      <Button
+                        variant="outline"
+                        onClick={() => clearTypesafeMutation.mutate()}
+                        disabled={clearTypesafeMutation.isPending}
+                        className="gap-2"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        Disable
+                      </Button>
+                    )}
                     <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
-                      onClick={() => setShowTypesafeApiKey(!showTypesafeApiKey)}
-                      aria-label={showTypesafeApiKey ? "Hide API key" : "Show API key"}
+                      onClick={handleSaveTypesafe}
+                      disabled={
+                        updateTypesafeMutation.isPending ||
+                        (!typesafeApiKey.trim() && !typesafeSettings?.configured)
+                      }
+                      className="gap-2"
                     >
-                      {showTypesafeApiKey ? (
-                        <EyeOff className="h-4 w-4 text-muted-foreground" />
+                      {updateTypesafeMutation.isPending ? (
+                        <>
+                          <RefreshCw className="h-4 w-4 motion-safe:animate-spin" />
+                          Saving...
+                        </>
                       ) : (
-                        <Eye className="h-4 w-4 text-muted-foreground" />
+                        <>
+                          <Key className="h-4 w-4" />
+                          Save API Key
+                        </>
                       )}
                     </Button>
-                  )}
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="typesafe-model">Model</Label>
-                <Input
-                  id="typesafe-model"
-                  type="text"
-                  placeholder="jev-latest"
-                  value={typesafeModel}
-                  onChange={(e) => setTypesafeModel(e.target.value)}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Leave blank for TypeSafe&apos;s default model. Routing through OpenRouter? Set the
-                  API URL to{" "}
-                  <code className="text-[10px]">https://openrouter.ai/api/alpha/decisions</code> and
-                  the model to <code className="text-[10px]">typesafe/jev-1.13</code>.
-                </p>
-              </div>
-              <div className="flex justify-end gap-2 pt-4 border-t">
-                {typesafeSettings?.configured && (
-                  <Button
-                    variant="outline"
-                    onClick={() => clearTypesafeMutation.mutate()}
-                    disabled={clearTypesafeMutation.isPending}
-                    className="gap-2"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                    Disable
-                  </Button>
-                )}
-                <Button
-                  onClick={handleSaveTypesafe}
-                  disabled={
-                    updateTypesafeMutation.isPending ||
-                    (!typesafeApiKey.trim() && !typesafeSettings?.configured)
-                  }
-                  className="gap-2"
-                >
-                  {updateTypesafeMutation.isPending ? (
-                    <>
-                      <RefreshCw className="h-4 w-4 motion-safe:animate-spin" />
-                      Saving...
-                    </>
-                  ) : (
-                    <>
-                      <Key className="h-4 w-4" />
-                      Save API Key
-                    </>
-                  )}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+                  </div>
+                </CardContent>
+              </Card>
+            </ConnectionRow>
+          </ConnectionGroup>
 
-          {/* xREL.to Search Options */}
-          <Card id="xrel-settings">
-            <CardHeader>
-              <div className="flex items-center space-x-3">
-                <Newspaper className="h-5 w-5 text-muted-foreground" />
-                <CardTitle as="h2" className="text-lg">
-                  xREL.to
-                </CardTitle>
-              </div>
-              <CardDescription>
-                Alert when a wanted game appears on xREL.to (scene/P2P release list). API base URL
-                and search options for the auto-check.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="xrel-api-base" className="text-sm font-medium">
-                    API base URL
-                  </Label>
-                  <Select value={xrelApiBase} onValueChange={setXrelApiBase}>
-                    <SelectTrigger id="xrel-api-base" className="w-full font-mono text-sm">
-                      <SelectValue placeholder="Select API base URL" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="https://xrel-api.nfos.to">
-                        https://xrel-api.nfos.to (Mirror - Recommended)
-                      </SelectItem>
-                      <SelectItem value="https://api.xrel.to">
-                        https://api.xrel.to (Official - Often blocked)
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <p className="text-xs text-muted-foreground">
-                    Use the mirror if your IP is blocked by Cloudflare on the official API.
-                  </p>
-                </div>
-                <SettingRow
-                  id="xrel-scene"
-                  label="Include scene releases"
-                  description="Search scene releases when checking for wanted games on xREL.to"
-                  checked={xrelSceneReleases}
-                  onCheckedChange={setXrelSceneReleases}
-                />
-                <SettingRow
-                  id="xrel-p2p"
-                  label="Include P2P releases"
-                  description="Search P2P releases when checking for wanted games on xREL.to"
-                  checked={xrelP2pReleases}
-                  onCheckedChange={setXrelP2pReleases}
-                />
-              </div>
-              <div className="flex justify-end pt-4 border-t">
-                <Button
-                  onClick={handleSaveXrel}
-                  disabled={saveXrelMutation.isPending}
-                  className="gap-2"
-                >
-                  {saveXrelMutation.isPending ? (
-                    <>
-                      <RefreshCw className="h-4 w-4 motion-safe:animate-spin" />
-                      Saving...
-                    </>
-                  ) : (
-                    <>
-                      <Newspaper className="h-4 w-4" />
-                      Save xREL.to options
-                    </>
-                  )}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+          <ConnectionGroup title="Game libraries">
+            <ConnectionRow
+              id="connection-steam"
+              icon={Gamepad2}
+              title="Steam"
+              summary="Account, wishlist sync and play time"
+              status={steamStatus}
+              open={connections.isOpen("connection-steam")}
+              onOpenChange={connections.setOpen("connection-steam")}
+            >
+              <Card id="steam-config">
+                <CardHeader>
+                  <div className="flex items-center space-x-3">
+                    <Gamepad2 className="h-5 w-5 text-muted-foreground" />
+                    <CardTitle as="h2" className="text-lg">
+                      Steam Integration
+                    </CardTitle>
+                  </div>
+                  <CardDescription>
+                    Sync your Steam wishlist and import owned games.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="flex flex-col space-y-4">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <Label htmlFor="steam-api-key">Steam Web API key</Label>
+                        {steamKeySettings?.apiKeyConfigured ? (
+                          <Badge
+                            variant={
+                              steamKeySettings.source === "database" ? "default" : "secondary"
+                            }
+                          >
+                            {steamKeySettings.source === "database"
+                              ? "Saved here"
+                              : "Environment variable"}
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline">Not configured</Badge>
+                        )}
+                      </div>
+                      <div className="flex gap-2">
+                        <div className="relative flex-1">
+                          <Input
+                            id="steam-api-key"
+                            type={showSteamApiKey ? "text" : "password"}
+                            autoComplete="off"
+                            placeholder={
+                              steamKeySettings?.apiKeyConfigured
+                                ? "New key to replace the current one"
+                                : "Steam Web API key"
+                            }
+                            value={steamApiKey}
+                            onChange={(e) => setSteamApiKey(e.target.value)}
+                            className="pr-10"
+                          />
+                          {steamApiKey && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
+                              onClick={() => setShowSteamApiKey(!showSteamApiKey)}
+                              aria-label={showSteamApiKey ? "Hide API key" : "Show API key"}
+                            >
+                              {showSteamApiKey ? (
+                                <EyeOff className="h-4 w-4 text-muted-foreground" />
+                              ) : (
+                                <Eye className="h-4 w-4 text-muted-foreground" />
+                              )}
+                            </Button>
+                          )}
+                        </div>
+                        <Button
+                          onClick={() => updateSteamKeyMutation.mutate(steamApiKey.trim())}
+                          disabled={updateSteamKeyMutation.isPending || !steamApiKey.trim()}
+                        >
+                          {updateSteamKeyMutation.isPending ? "Saving..." : "Save key"}
+                        </Button>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Needed to import your library, sync play time and show achievements. Get a
+                        key on the{" "}
+                        <a
+                          href="https://steamcommunity.com/dev/apikey"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline"
+                        >
+                          Steam Web API page
+                        </a>
+                        . It is stored encrypted and never shown again.
+                        {steamKeySettings?.source === "env" && (
+                          <span className="block mt-1">
+                            A key is set through the <code>STEAM_API_KEY</code> environment
+                            variable. Saving one here overrides it.
+                          </span>
+                        )}
+                      </p>
+                      {steamKeySettings?.source === "database" && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => updateSteamKeyMutation.mutate("")}
+                          disabled={updateSteamKeyMutation.isPending}
+                        >
+                          Remove the saved key
+                        </Button>
+                      )}
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="steam-id">Steam ID (64-bit)</Label>
+                      <div className="flex gap-2">
+                        <Input
+                          id="steam-id"
+                          placeholder="76561198..."
+                          value={steamIdInput}
+                          onChange={(e) => setSteamIdInput(e.target.value)}
+                        />
+                        <Button
+                          onClick={handleSaveSteamId}
+                          disabled={updateSteamIdMutation.isPending || !steamIdInput.trim()}
+                        >
+                          {updateSteamIdMutation.isPending ? "Saving..." : "Save ID"}
+                        </Button>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Enter your SteamID64 to sync your wishlist or import owned games. Find it on{" "}
+                        <a
+                          href="https://steamid.io"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline"
+                        >
+                          steamid.io
+                        </a>
+                      </p>
+                    </div>
+
+                    <SettingRow
+                      id="steam-sync-enabled"
+                      label="Auto-Sync Wishlist"
+                      description="Periodically import new games from your Steam Wishlist"
+                      className="pt-4 border-t"
+                      checked={steamSyncEnabled}
+                      onCheckedChange={setSteamSyncEnabled}
+                    />
+
+                    {steamSyncEnabled && (
+                      <div className="space-y-2 pl-4 border-l-2">
+                        <Label htmlFor="steam-sync-interval" className="text-sm font-medium">
+                          Sync Interval (hours)
+                        </Label>
+                        <Input
+                          id="steam-sync-interval"
+                          type="number"
+                          min="1"
+                          max="168"
+                          value={steamSyncIntervalHours}
+                          onChange={(e) =>
+                            setSteamSyncIntervalHours(
+                              Math.min(168, Math.max(1, Number.parseInt(e.target.value) || 24))
+                            )
+                          }
+                          className="w-32"
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          How often to check your Steam Wishlist for new games (1-168 hours)
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="flex justify-end pt-4 border-t">
+                      <UnsavedHint show={isSectionDirty("steam-sync")} />
+                      <Button
+                        onClick={handleSaveSteamSync}
+                        disabled={settingsSavesInFlight > 0}
+                        className="gap-2"
+                      >
+                        {isSectionSaving("steam-sync") ? (
+                          <>
+                            <RefreshCw className="h-4 w-4 motion-safe:animate-spin" />
+                            Saving...
+                          </>
+                        ) : (
+                          <>
+                            <RefreshCw className="h-4 w-4" />
+                            Save Sync Settings
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <SteamPlaytimeSync />
+            </ConnectionRow>
+            <ConnectionRow
+              id="connection-library-import"
+              icon={Download}
+              title="Library import"
+              summary="Bring your owned games in from Steam, itch.io and GOG"
+              open={connections.isOpen("connection-library-import")}
+              onOpenChange={connections.setOpen("connection-library-import")}
+            >
+              <SteamLibraryImport />
+
+              <ItchLibraryImport />
+            </ConnectionRow>
+            <ConnectionRow
+              id="connection-achievements"
+              icon={Trophy}
+              title="Achievements"
+              summary="Achievement and trophy progress from your accounts"
+              open={connections.isOpen("connection-achievements")}
+              onOpenChange={connections.setOpen("connection-achievements")}
+            >
+              <AchievementsSettings />
+            </ConnectionRow>
+            <ConnectionRow
+              id="connection-playnite"
+              icon={Gamepad2}
+              title="Playnite"
+              summary="When the extension last synced"
+              open={connections.isOpen("connection-playnite")}
+              onOpenChange={connections.setOpen("connection-playnite")}
+            >
+              <PlayniteSyncStatus />
+            </ConnectionRow>
+          </ConnectionGroup>
+
+          <ConnectionGroup title="Media">
+            <ConnectionRow
+              id="connection-music"
+              icon={Radio}
+              title="Music server"
+              summary="Soundtracks from a Navidrome, Subsonic or Jellyfin server"
+              status={musicStatus}
+              open={connections.isOpen("connection-music")}
+              onOpenChange={connections.setOpen("connection-music")}
+            >
+              <MusicServerSettings />
+            </ConnectionRow>
+            <ConnectionRow
+              id="connection-spotify"
+              icon={Radio}
+              title="Spotify"
+              summary="Soundtrack playback"
+              status={spotifyStatus}
+              open={connections.isOpen("connection-spotify")}
+              onOpenChange={connections.setOpen("connection-spotify")}
+            >
+              <SpotifySettings />
+            </ConnectionRow>
+          </ConnectionGroup>
+
+          <ConnectionGroup title="Access">
+            <ConnectionRow
+              id="connection-api-keys"
+              icon={Lock}
+              title="API keys"
+              summary="For the Playnite extension and other clients"
+              status={apiKeysStatus}
+              open={connections.isOpen("connection-api-keys")}
+              onOpenChange={connections.setOpen("connection-api-keys")}
+            >
+              <ApiKeysCard />
+            </ConnectionRow>
+          </ConnectionGroup>
         </SettingsPanel>
 
         <SettingsPanel id="import" active={activeTab}>

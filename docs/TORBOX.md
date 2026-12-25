@@ -34,10 +34,18 @@ With **Fetch files to this server** on, TorBox can also fetch file-hoster links.
 
 With several debrid downloaders enabled, each link goes to the first one (by downloader priority) that supports its host, and the dialog shows which provider will take each link. A link no provider supports goes to the first one, which reports its own error. A link that fails during the download is not retried with another provider. Folder links and DLC, CCF and RSDF containers need Real-Debrid.
 
+## Usenet (NZB)
+
+A TorBox downloader also takes NZBs, so a usenet release picked from search or a game's download dialog can go to TorBox as well as to SABnzbd or NZBGet. Questarr downloads the NZB itself (it must be a valid NZB, at most 25 MB) and uploads it, so TorBox never sees your indexer URL or API key. The "Cached torrents only" option also applies to NZBs: an uncached NZB is refused while it is on.
+
+Usenet downloads are tracked as `nzb<id>`. With **Fetch files to this server** on, the finished files are copied to the staging path and imported like a torrent. In link-only mode they stay on TorBox and are exposed as a download link, with no import. An archive password is only passed along when the request carries one: the search dialog lets you enter one, the game download dialog does not send one.
+
+This needs a TorBox plan with usenet access. Without it, torrents keep working and usenet adds fail with TorBox's own message.
+
 ## Good to know
 
 - Magnet links and `.torrent` URLs both work. If TorBox would only queue a torrent (active download limit), Questarr reports the add as failed instead of waiting.
 - Only torrents Questarr added are tracked. Other torrents in your TorBox account are left alone.
-- Pause and resume are not available, and neither are Usenet downloads through TorBox.
+- Pause and resume are not available.
 - With a local copy, a failed copy is retried with a growing delay and shows an error after five attempts.
 - With a local copy and "auto delete" on, a successful import removes the torrent from TorBox and deletes the staged copy (Copy and Move transfer modes only, not Hardlink). Otherwise the staged folder stays until you choose **Remove & Delete Files** on the download.

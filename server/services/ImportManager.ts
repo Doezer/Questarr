@@ -28,7 +28,8 @@ import { carriesBaseGameVersion, inferReleaseCategory } from "../../shared/versi
 import { recordVersionFromInstallFolder } from "../game-version.js";
 import { resolvePrefs } from "../notification-prefs.js";
 import { appriseClient } from "../apprise.js";
-import { isRommPlatformFoldersEnabled, requestRommScanAfterImport } from "../romm.js";
+import { isRommPlatformFoldersEnabled } from "../romm.js";
+import { requestLibraryTargetScans } from "../library-targets.js";
 import {
   isValidRommSlug,
   ROMM_SLUG_BY_IGDB_PLATFORM_ID,
@@ -793,7 +794,7 @@ export class ImportManager {
     // Last, and it never throws: a write that fails above puts the previous version back, and
     // the new version must not stay recorded for it.
     await this.recordInstalledVersion(download.id, game, libraryPath);
-    requestRommScanAfterImport();
+    requestLibraryTargetScans();
   }
 
   /** Waits for the game's running import, if any; the returned function lets the next one in. */

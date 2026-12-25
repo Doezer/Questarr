@@ -387,6 +387,11 @@ export interface IStorage {
     availability: { updates: boolean; packs: boolean }
   ): Promise<void>;
   updateGame(id: string, updates: Partial<Game>): Promise<Game | undefined>;
+  /**
+   * Links a game to a Steam app only while it has no Steam app id and still is the given IGDB
+   * game, so an id written in the meantime is kept. Returns the game when it was linked.
+   */
+  linkSteamAppId(id: string, igdbId: number, steamAppId: number): Promise<Game | undefined>;
   updateGamesBatch(updates: { id: string; data: Partial<Game> }[]): Promise<void>;
   removeGame(id: string): Promise<boolean>;
   assignOrphanGamesToUser(userId: string): Promise<number>;
@@ -1089,6 +1094,7 @@ export class MemStorage implements IStorage {
       developers: insertGame.developers || null,
       screenshots: insertGame.screenshots || null,
       gameModes: insertGame.gameModes || null,
+      ageRatings: insertGame.ageRatings || null,
       videos: insertGame.videos || null,
       igdbId: insertGame.igdbId || null,
       steamAppId: insertGame.steamAppId || null,
@@ -1978,6 +1984,12 @@ export class MemStorage implements IStorage {
 
     this.games.set(id, updatedGame);
     return updatedGame;
+  }
+
+  async linkSteamAppId(id: string, igdbId: number, steamAppId: number): Promise<Game | undefined> {
+    const game = this.games.get(id);
+    if (!game || game.steamAppId != null || game.igdbId !== igdbId) return undefined;
+    return this.updateGame(id, { steamAppId });
   }
 
   async updateGamesBatch(updates: { id: string; data: Partial<Game> }[]): Promise<void> {
@@ -3863,6 +3875,7 @@ export class DatabaseStorage implements IStorage {
       developers: insertGame.developers ?? null,
       screenshots: insertGame.screenshots ?? null,
       gameModes: insertGame.gameModes ?? null,
+      ageRatings: insertGame.ageRatings ?? null,
       videos: insertGame.videos ?? null,
       steamAppId: insertGame.steamAppId ?? null,
       source: insertGame.source ?? null,
@@ -4880,6 +4893,15 @@ export class DatabaseStorage implements IStorage {
     const [updatedGame] = await db.update(games).set(updates).where(eq(games.id, id)).returning();
 
     return updatedGame || undefined;
+  }
+
+  async linkSteamAppId(id: string, igdbId: number, steamAppId: number): Promise<Game | undefined> {
+    const [linked] = await db
+      .update(games)
+      .set({ steamAppId })
+      .where(and(eq(games.id, id), eq(games.igdbId, igdbId), isNull(games.steamAppId)))
+      .returning();
+    return linked || undefined;
   }
 
   async updateGamesBatch(updates: { id: string; data: Partial<Game> }[]): Promise<void> {

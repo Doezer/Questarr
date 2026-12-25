@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import DiscoverSettingsModal from "@/components/DiscoverSettingsModal";
 import { Link } from "wouter";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -29,6 +30,9 @@ import { ACQUIRED_GAME_STATUSES, type Game, type Config, type UserSettings } fro
 import { type GameStatus } from "@/components/StatusBadge";
 import type { Recommendation } from "@shared/recommendations";
 import { primaryRecommendationReason } from "@/lib/recommendation-reasons";
+import DiscoverQuiz from "@/components/DiscoverQuiz";
+import DiscoverHero from "@/components/DiscoverHero";
+import DiscoverJumpBar, { scrollToSection, type JumpTarget } from "@/components/DiscoverJumpBar";
 import LinuxFilterSelect from "@/components/LinuxFilterSelect";
 import { matchesLinuxFilter, type LinuxFilterMode } from "@shared/linux-support";
 
@@ -118,6 +122,10 @@ export default function DiscoverPage() {
   const [showSettings, setShowSettings] = useState(false);
   const [hideOwned, setHideOwned] = useLocalStorageState("discoverHideOwned", false);
   const [hideWanted, setHideWanted] = useLocalStorageState("discoverHideWanted", false);
+  // "year": the best games of the current year; "all": the all-time list.
+  const [topMode, setTopMode] = useLocalStorageState<string>("discoverTopMode", "year");
+  const [birthYear, setBirthYear] = useLocalStorageState("discoverBirthYear", 0);
+  const currentYear = new Date().getFullYear();
   const [linuxFilter, setLinuxFilter] = useLocalStorageState<LinuxFilterMode>(
     "discoverLinuxFilter",
     "all"
@@ -551,6 +559,18 @@ export default function DiscoverPage() {
     return filterGames(games);
   }, [filterGames]);
 
+  const fetchTopOfYear = useCallback(async (): Promise<Game[]> => {
+    const response = await apiRequest("GET", `/api/igdb/top-year/${currentYear}?limit=20`);
+    const games = await response.json();
+    return filterGames(games);
+  }, [currentYear, filterGames]);
+
+  const fetchBirthYearGames = useCallback(async (): Promise<Game[]> => {
+    const response = await apiRequest("GET", `/api/igdb/top-year/${birthYear}?limit=20`);
+    const games = await response.json();
+    return filterGames(games);
+  }, [birthYear, filterGames]);
+
   const fetchRecommendedGames = useCallback(async (): Promise<Game[]> => {
     const response = await apiRequest("GET", "/api/games/recommendations?limit=20");
     const games = await response.json();
@@ -618,6 +638,29 @@ export default function DiscoverPage() {
     return filterGames(games);
   }, [debouncedPlatform, displayPlatforms, platformsSettled, filterGames]);
 
+  // Shares the recommendations row's cache entry, so the hero costs no extra request.
+  const { data: heroRows } = useQuery<Game[]>({
+    queryKey: [...RECOMMENDATIONS_QUERY_KEY, ...carouselFilterKey],
+    queryFn: fetchRecommendedGames,
+    staleTime: DISCOVERY_STALE_TIME,
+    enabled: !config || config.igdb.configured,
+  });
+  const heroGame = heroRows?.[0] as RecommendedGame | undefined;
+
+  const jumpTargets = useMemo<JumpTarget[]>(
+    () => [
+      ...(heroRows && heroRows.length > 0 ? [{ id: "discover-for-you", label: "For you" }] : []),
+      { id: "discover-top", label: topMode === "all" ? "All time" : `Top of ${currentYear}` },
+      ...(birthYear > 0 ? [{ id: "discover-birth-row", label: String(birthYear) }] : []),
+      { id: "discover-recent", label: "Recent" },
+      { id: "discover-soon", label: "Coming soon" },
+      { id: "discover-quiz", label: "Quiz" },
+      { id: "discover-genre", label: "By genre" },
+      ...(displayPlatforms.length > 0 ? [{ id: "discover-platform", label: "By platform" }] : []),
+    ],
+    [heroRows, topMode, currentYear, birthYear, displayPlatforms.length]
+  );
+
   if (config && !config.igdb.configured) {
     return (
       <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-4">
@@ -644,12 +687,12 @@ export default function DiscoverPage() {
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
             <div>
               <h1 className="text-2xl font-bold tracking-tight">Discover</h1>
-              <p className="text-muted-foreground text-sm mt-0.5">
+              <p className="hidden text-muted-foreground text-sm mt-0.5 sm:block">
                 Explore popular games, new releases, and find your next adventure
               </p>
             </div>
 
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <TabsList>
                 <TabsTrigger value="igdb">IGDB</TabsTrigger>
                 <TabsTrigger value="rss" className="gap-2">
@@ -660,7 +703,7 @@ export default function DiscoverPage() {
           </div>
 
           <TabsContent value="igdb" className="space-y-8">
-            <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="-mt-4 flex flex-wrap items-center gap-2 sm:justify-end">
               <LinuxFilterSelect
                 value={linuxFilter}
                 onChange={setLinuxFilter}
@@ -669,7 +712,7 @@ export default function DiscoverPage() {
               <Button
                 variant="outline"
                 size="sm"
-                className="gap-2"
+                className="min-h-11 gap-2 sm:min-h-9"
                 onClick={() => setShowSettings(true)}
                 aria-label="Discovery settings"
               >
@@ -677,6 +720,8 @@ export default function DiscoverPage() {
                 Discovery Settings
               </Button>
             </div>
+
+            <DiscoverJumpBar targets={jumpTargets} />
 
             <DiscoverSettingsModal
               open={showSettings}
@@ -686,61 +731,193 @@ export default function DiscoverPage() {
               onHideOwnedChange={setHideOwned}
               hideWanted={hideWanted}
               onHideWantedChange={setHideWanted}
+              birthYear={birthYear}
+              onBirthYearChange={setBirthYear}
             />
+
+            <div className="grid gap-4 lg:grid-cols-3">
+              {heroGame && (
+                <div className="lg:col-span-2">
+                  <DiscoverHero
+                    game={heroGame}
+                    reason={primaryRecommendationReason(heroGame.recommendation)}
+                    onTrackGame={handleTrackGame}
+                    onSeeMore={() => scrollToSection("discover-for-you")}
+                  />
+                </div>
+              )}
+              <div
+                className={
+                  heroGame ? "flex flex-col gap-4" : "grid gap-4 sm:grid-cols-2 lg:col-span-3"
+                }
+              >
+                <section
+                  aria-labelledby="discover-quiz-card-title"
+                  className="flex flex-1 flex-col justify-between gap-3 rounded-xl border bg-card p-4"
+                  data-testid="discover-quiz-card"
+                >
+                  <div>
+                    <h2 id="discover-quiz-card-title" className="font-semibold">
+                      Not sure what to play?
+                    </h2>
+                    <p className="text-sm text-muted-foreground">
+                      Four quick questions: genre, mood, how you play, era.
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    className="min-h-11 w-fit sm:min-h-9"
+                    onClick={() => scrollToSection("discover-quiz")}
+                  >
+                    Take the quiz
+                  </Button>
+                </section>
+                <section
+                  aria-labelledby="discover-birth-title"
+                  className="flex flex-1 flex-col justify-between gap-3 rounded-xl border bg-card p-4"
+                  data-testid="discover-birth-prompt"
+                >
+                  <div>
+                    <h2 id="discover-birth-title" className="font-semibold">
+                      {birthYear > 0 ? `Born in ${birthYear}?` : "Born in a great year for games?"}
+                    </h2>
+                    <p className="text-sm text-muted-foreground">
+                      {birthYear > 0
+                        ? "The best games from your birth year."
+                        : "Add your birth year to see the best games from that year."}
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    className="min-h-11 w-fit sm:min-h-9"
+                    onClick={() =>
+                      birthYear > 0 ? scrollToSection("discover-birth-row") : setShowSettings(true)
+                    }
+                  >
+                    {birthYear > 0 ? `See ${birthYear}` : "Add birth year"}
+                  </Button>
+                </section>
+              </div>
+            </div>
 
             {/* Recommended for you: only shown once the library says something about the taste */}
-            <GameCarouselSection
-              title="Recommended for You"
-              subtitle="Picked by Questarr from your own library, not an IGDB list"
-              queryKey={[...RECOMMENDATIONS_QUERY_KEY, ...carouselFilterKey]}
-              queryFn={fetchRecommendedGames}
-              staleTime={DISCOVERY_STALE_TIME}
-              onStatusChange={handleStatusChange}
-              onTrackGame={handleTrackGame}
-              onToggleHidden={handleToggleHidden}
-              isDiscovery={true}
-              renderCaption={renderRecommendationCaption}
-              hideWhenEmpty
-            />
+            <div id="discover-for-you" className="scroll-mt-16">
+              <GameCarouselSection
+                title="Recommended for You"
+                subtitle="Picked by Questarr from your own library, not an IGDB list"
+                queryKey={[...RECOMMENDATIONS_QUERY_KEY, ...carouselFilterKey]}
+                queryFn={fetchRecommendedGames}
+                staleTime={DISCOVERY_STALE_TIME}
+                onStatusChange={handleStatusChange}
+                onTrackGame={handleTrackGame}
+                onToggleHidden={handleToggleHidden}
+                isDiscovery={true}
+                renderCaption={renderRecommendationCaption}
+                hideWhenEmpty
+              />
+            </div>
 
-            {/* Popular Games Section */}
-            <GameCarouselSection
-              title="Popular Games"
-              queryKey={["/api/igdb/popular", ...carouselFilterKey]}
-              queryFn={fetchPopularGames}
-              staleTime={DISCOVERY_STALE_TIME}
-              onStatusChange={handleStatusChange}
-              onTrackGame={handleTrackGame}
-              onToggleHidden={handleToggleHidden}
-              isDiscovery={true}
-            />
+            {/* Top of the year / all time */}
+            <div id="discover-top" className="space-y-4 scroll-mt-16">
+              <div className="flex flex-wrap items-center justify-end gap-4">
+                <ToggleGroup
+                  type="single"
+                  variant="outline"
+                  size="sm"
+                  value={topMode}
+                  onValueChange={(v) => v && setTopMode(v)}
+                  aria-label="Top games period"
+                >
+                  <ToggleGroupItem value="year" data-testid="top-mode-year">
+                    {currentYear}
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="all" data-testid="top-mode-all">
+                    All time
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              </div>
+              {topMode === "all" ? (
+                <GameCarouselSection
+                  title="Popular Games"
+                  queryKey={["/api/igdb/popular", ...carouselFilterKey]}
+                  queryFn={fetchPopularGames}
+                  staleTime={DISCOVERY_STALE_TIME}
+                  onStatusChange={handleStatusChange}
+                  onTrackGame={handleTrackGame}
+                  onToggleHidden={handleToggleHidden}
+                  isDiscovery={true}
+                />
+              ) : (
+                <GameCarouselSection
+                  title={`Top of ${currentYear}`}
+                  queryKey={["/api/igdb/top-year", currentYear, ...carouselFilterKey]}
+                  queryFn={fetchTopOfYear}
+                  staleTime={DISCOVERY_STALE_TIME}
+                  onStatusChange={handleStatusChange}
+                  onTrackGame={handleTrackGame}
+                  onToggleHidden={handleToggleHidden}
+                  isDiscovery={true}
+                />
+              )}
+            </div>
+
+            {/* From the year the player was born (opt-in via Discovery Settings) */}
+            {birthYear > 0 && (
+              <div id="discover-birth-row" className="scroll-mt-16">
+                <GameCarouselSection
+                  title={`Games from ${birthYear}`}
+                  subtitle="The best rated games released the year you were born"
+                  queryKey={["/api/igdb/top-year", birthYear, ...carouselFilterKey]}
+                  queryFn={fetchBirthYearGames}
+                  staleTime={DISCOVERY_STALE_TIME}
+                  onStatusChange={handleStatusChange}
+                  onTrackGame={handleTrackGame}
+                  onToggleHidden={handleToggleHidden}
+                  isDiscovery={true}
+                />
+              </div>
+            )}
 
             {/* Recent Releases Section */}
-            <GameCarouselSection
-              title="Recent Releases"
-              queryKey={["/api/igdb/recent", ...carouselFilterKey]}
-              queryFn={fetchRecentGames}
-              staleTime={DISCOVERY_STALE_TIME}
-              onStatusChange={handleStatusChange}
-              onTrackGame={handleTrackGame}
-              onToggleHidden={handleToggleHidden}
-              isDiscovery={true}
-            />
+            <div id="discover-recent" className="scroll-mt-16">
+              <GameCarouselSection
+                title="Recent Releases"
+                queryKey={["/api/igdb/recent", ...carouselFilterKey]}
+                queryFn={fetchRecentGames}
+                staleTime={DISCOVERY_STALE_TIME}
+                onStatusChange={handleStatusChange}
+                onTrackGame={handleTrackGame}
+                onToggleHidden={handleToggleHidden}
+                isDiscovery={true}
+              />
+            </div>
 
             {/* Upcoming Releases Section */}
-            <GameCarouselSection
-              title="Coming Soon"
-              queryKey={["/api/igdb/upcoming", ...carouselFilterKey]}
-              queryFn={fetchUpcomingGames}
+            <div id="discover-soon" className="scroll-mt-16">
+              <GameCarouselSection
+                title="Coming Soon"
+                queryKey={["/api/igdb/upcoming", ...carouselFilterKey]}
+                queryFn={fetchUpcomingGames}
+                staleTime={DISCOVERY_STALE_TIME}
+                onStatusChange={handleStatusChange}
+                onTrackGame={handleTrackGame}
+                onToggleHidden={handleToggleHidden}
+                isDiscovery={true}
+              />
+            </div>
+
+            <DiscoverQuiz
+              genres={displayGenres}
+              filterGames={filterGames}
+              filterKey={carouselFilterKey}
               staleTime={DISCOVERY_STALE_TIME}
               onStatusChange={handleStatusChange}
               onTrackGame={handleTrackGame}
               onToggleHidden={handleToggleHidden}
-              isDiscovery={true}
             />
 
             {/* By Genre Section */}
-            <div className="space-y-4">
+            <div id="discover-genre" className="space-y-4 scroll-mt-16">
               <div className="flex items-center gap-4">
                 <h2 className="text-xl font-semibold">By Genre</h2>
                 <Select value={selectedGenre} onValueChange={setSelectedGenre}>
@@ -778,7 +955,7 @@ export default function DiscoverPage() {
                 showing a stale selectedPlatform's cached results, since the
                 selection-sync effect above has nothing to snap it to. */}
             {displayPlatforms.length > 0 && (
-              <div className="space-y-4">
+              <div id="discover-platform" className="space-y-4 scroll-mt-16">
                 <div className="flex items-center gap-4">
                   <h2 className="text-xl font-semibold">By Platform</h2>
                   <Select value={selectedPlatform} onValueChange={setSelectedPlatform}>

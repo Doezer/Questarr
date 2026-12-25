@@ -18,6 +18,7 @@ import { probeRootFolder } from "./root-folders.js";
 import { DownloaderManager } from "./downloaders.js";
 import { torznabClient } from "./torznab.js";
 import { newznabClient } from "./newznab.js";
+import { hydraClient } from "./hydra.js";
 import { indexerAllowsApiKey } from "./indexer-caps.js";
 import { PathMappingService } from "./services/PathMappingService.js";
 import { getArchiveToolPaths } from "./services/ArchiveService.js";
@@ -275,6 +276,15 @@ function indexerHints(
       fix: "Edit the indexer and enter a full URL such as https://indexer.example/api.",
     };
   }
+  if (indexer.protocol === "hydra") {
+    return url.protocol === "https:"
+      ? null
+      : {
+          status: "fail",
+          message: "A Hydra catalog must be served over HTTPS.",
+          fix: "Edit the indexer and use the https:// address of the catalog file.",
+        };
+  }
   const usenet = isUsenetProtocol(indexer.protocol);
   const lower = indexer.url.toLowerCase();
   if (usenet && lower.includes("torznab")) {
@@ -305,6 +315,26 @@ async function checkIndexer(indexer: Indexer): Promise<SetupCheck> {
   const base = { id: `indexer-${indexer.id}`, group: "indexers" as const, title: indexer.name };
   const hint = indexerHints(indexer);
   if (hint?.status === "fail") return { ...base, ...hint };
+  if (indexer.protocol === "hydra") {
+    try {
+      const result = await withTimeout(hydraClient.testConnection(indexer), PROBE_TIMEOUT_MS);
+      return result.success
+        ? { ...base, status: "pass", message: result.message }
+        : {
+            ...base,
+            status: "fail",
+            message: result.message,
+            fix: "Check that the catalog URL is a public HTTPS JSON file in the Hydra source format.",
+          };
+    } catch (error) {
+      return {
+        ...base,
+        status: "fail",
+        message: errText(error),
+        fix: "Check the URL and that the catalog downloads in time.",
+      };
+    }
+  }
   const client = isUsenetProtocol(indexer.protocol) ? newznabClient : torznabClient;
   try {
     const result = await withTimeout(client.testConnection(indexer), PROBE_TIMEOUT_MS);

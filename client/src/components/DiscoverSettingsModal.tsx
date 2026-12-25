@@ -19,7 +19,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
-import { Eye, BookMarked, CheckCircle2 } from "lucide-react";
+import { Eye, BookMarked, CheckCircle2, Cake } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { type Game } from "@shared/schema";
 import { useToast } from "@/hooks/use-toast";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -32,7 +34,13 @@ interface DiscoverSettingsModalProps {
   onHideOwnedChange: (hide: boolean) => void;
   hideWanted: boolean;
   onHideWantedChange: (hide: boolean) => void;
+  /** Year the player was born (0 = not set); Discover then shows the best games of that year. */
+  birthYear: number;
+  onBirthYearChange: (year: number) => void;
 }
+
+// IGDB top lists start at 1970, so earlier years would show an empty row.
+const MIN_BIRTH_YEAR = 1970;
 
 export default function DiscoverSettingsModal({
   open,
@@ -42,10 +50,15 @@ export default function DiscoverSettingsModal({
   onHideOwnedChange,
   hideWanted,
   onHideWantedChange,
+  birthYear,
+  onBirthYearChange,
 }: DiscoverSettingsModalProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const isMobile = useIsMobile();
+  const [birthYearDraft, setBirthYearDraft] = React.useState(
+    birthYear > 0 ? String(birthYear) : ""
+  );
 
   const unhideMutation = useMutation({
     mutationFn: async (gameId: string) => {
@@ -93,6 +106,40 @@ export default function DiscoverSettingsModal({
             </span>
           </div>
           <Switch checked={hideWanted} onCheckedChange={onHideWantedChange} />
+        </div>
+
+        <div className="flex items-center justify-between space-x-2">
+          <div className="flex flex-col space-y-1">
+            <Label htmlFor="discover-birth-year" className="flex items-center gap-2">
+              <Cake className="w-4 h-4 text-primary" />
+              Birth year
+            </Label>
+            <span className="text-xs text-muted-foreground">
+              Show the best games released the year you were born. Saved in this browser only; the
+              year is sent to the server to fetch that row.
+            </span>
+          </div>
+          <Input
+            id="discover-birth-year"
+            type="number"
+            inputMode="numeric"
+            className="w-24"
+            min={MIN_BIRTH_YEAR}
+            max={new Date().getFullYear()}
+            placeholder="Year"
+            value={birthYearDraft}
+            onChange={(e) => {
+              const text = e.target.value;
+              setBirthYearDraft(text);
+              const year = Number(text);
+              const valid =
+                Number.isInteger(year) &&
+                year >= MIN_BIRTH_YEAR &&
+                year <= new Date().getFullYear();
+              // Partly typed or invalid input turns the row off; the field keeps what was typed.
+              onBirthYearChange(valid ? year : 0);
+            }}
+          />
         </div>
       </div>
 

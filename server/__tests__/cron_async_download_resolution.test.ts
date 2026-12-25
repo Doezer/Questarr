@@ -48,6 +48,7 @@ vi.mock("../search.js", () => ({
   searchAllIndexers: vi.fn(),
 }));
 vi.mock("../igdb.js", () => ({
+  toAgeRatingLabels: vi.fn(() => [] as string[]),
   igdbClient: { getGamesByIds: vi.fn() },
 }));
 vi.mock("../socket.js", () => ({

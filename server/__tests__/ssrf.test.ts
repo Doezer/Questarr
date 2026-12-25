@@ -264,6 +264,28 @@ describe("safeFetch", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("should follow a redirect to another HTTPS origin with httpsOnly, but not to plain HTTP", async () => {
+    mockDnsResolvesOnce();
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { location: "https://cdn.example.net/a.json" } })
+    );
+    mockDnsResolvesOnce();
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("ok"));
+    const response = await safeFetch("https://example.com/a.json", { httpsOnly: true });
+    expect(await response.text()).toBe("ok");
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    vi.mocked(fetch).mockClear();
+    mockDnsResolvesOnce();
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { location: "http://downgraded.example.com/a" } })
+    );
+    await expect(safeFetch("https://example.com/a.json", { httpsOnly: true })).rejects.toThrow(
+      "non-HTTPS"
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("should refuse a cross-origin redirect over plain HTTP with pinOrigin", async () => {
     mockDnsResolvesOnce();
     vi.mocked(undiciFetch).mockResolvedValueOnce(

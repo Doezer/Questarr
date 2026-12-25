@@ -51,6 +51,7 @@ export const mockConfig = {
 
 export function createStorageMock() {
   return {
+    linkSteamAppId: vi.fn(),
     getUserGames: vi.fn().mockResolvedValue([]),
     getUserGamesByStatus: vi.fn().mockResolvedValue([]),
     searchUserGames: vi.fn().mockResolvedValue([]),

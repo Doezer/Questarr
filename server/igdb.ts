@@ -62,6 +62,31 @@ function hasEroticTheme(igdbGame: ContentFlagSource): boolean {
   return igdbGame.themes?.some((t) => ADULT_THEME_NAMES.has(t.name)) ?? false;
 }
 
+// IGDB age rating enum -> display label. Only PEGI (category 2) and ESRB (category 1) are shown;
+// other boards are ignored rather than guessed at.
+const PEGI_LABELS: Record<number, string> = { 1: "3", 2: "7", 3: "12", 4: "16", 5: "18" };
+const ESRB_LABELS: Record<number, string> = {
+  6: "RP",
+  7: "EC",
+  8: "E",
+  9: "E10+",
+  10: "T",
+  11: "M",
+  12: "AO",
+};
+
+export function toAgeRatingLabels(ratings: IGDBGame["age_ratings"]): string[] {
+  const labels: string[] = [];
+  for (const r of ratings ?? []) {
+    const label =
+      r.category === 2 ? PEGI_LABELS[r.rating] : r.category === 1 ? ESRB_LABELS[r.rating] : null;
+    if (!label) continue;
+    const full = `${r.category === 2 ? "PEGI" : "ESRB"} ${label}`;
+    if (!labels.includes(full)) labels.push(full);
+  }
+  return labels;
+}
+
 function mapIGDBGameType(gameType?: number): DownloadCategory {
   if (gameType === 14) return "update";
   if ([1, 2, 4, 6, 7, 13].includes(gameType ?? -1)) return "dlc";
@@ -392,6 +417,27 @@ function mergeFranchiseSources(
     byName.set(key, group);
   }
   return byName;
+}
+
+/** Adds each row's numeric Steam app id to the set of its IGDB game. */
+function collectSteamApps(
+  found: Map<number, Set<number>>,
+  rows: { uid: string; game: number }[]
+): void {
+  for (const { game, uid } of rows) {
+    if (!/^[1-9]\d*$/.test(uid)) continue;
+    found.set(game, (found.get(game) ?? new Set()).add(Number(uid)));
+  }
+}
+
+/** The games that list exactly one Steam app. */
+function onlySteamApps(found: Map<number, Set<number>>): Map<number, number> {
+  const single = new Map<number, number>();
+  for (const [game, appIds] of found) {
+    const [appId] = appIds;
+    if (appIds.size === 1 && appId !== undefined) single.set(game, appId);
+  }
+  return single;
 }
 
 class IGDBClient {
@@ -1328,6 +1374,32 @@ class IGDBClient {
   }
 
   /**
+   * The Steam app of each IGDB game that has exactly one. A game with several (editions, a
+   * separate demo) is left out, since picking one would be a guess. Failures propagate.
+   */
+  async getSteamAppIdsByGameIds(gameIds: number[]): Promise<Map<number, number>> {
+    if (gameIds.length === 0 || !(await this.ensureConfigured())) return new Map();
+
+    const found = new Map<number, Set<number>>();
+    const CHUNK_SIZE = 100;
+    const PAGE_SIZE = 500;
+    for (let i = 0; i < gameIds.length; i += CHUNK_SIZE) {
+      const chunk = gameIds.slice(i, i + CHUNK_SIZE);
+      for (let offset = 0; ; offset += PAGE_SIZE) {
+        const rows = await this.makeRequest<{ uid: string; game: number }[]>(
+          "external_games",
+          `fields game, uid; where game = (${chunk.join(",")}) & external_game_source = 1; sort id asc; limit ${PAGE_SIZE}; offset ${offset};`,
+          24 * 60 * 60 * 1000
+        );
+        collectSteamApps(found, rows);
+        if (rows.length < PAGE_SIZE) break;
+      }
+    }
+
+    return onlySteamApps(found);
+  }
+
+  /**
    * Whether IGDB lists a remake of this game as a game of its own. `undefined` when it cannot
    * be told (not configured, request failed): callers then keep their default behavior.
    */
@@ -1466,6 +1538,120 @@ class IGDBClient {
     `;
 
     // ⚡ Bolt: Cache popular games for 1 hour to reduce load during high traffic.
+    return this.makeRequest<IGDBGame[]>("games", igdbQuery, HOUR_IN_SECONDS * 1000);
+  }
+
+  /**
+   * The best rated games first released in the given calendar year ("top of the year"). Ratings
+   * of a young year are thin, so the vote count floor is lower than for the all-time list.
+   */
+  async getTopGamesOfYear(
+    year: number,
+    limit: number = 20,
+    offset: number = 0
+  ): Promise<IGDBGame[]> {
+    if (!(await this.ensureConfigured())) return [];
+    if (!Number.isInteger(year) || year < 1970 || year > 2100) return [];
+
+    const start = Date.UTC(year, 0, 1) / 1000;
+    const end = Date.UTC(year + 1, 0, 1) / 1000 - 1;
+    const igdbQuery = `
+      fields ${IGDB_GAME_FIELDS};
+      where first_release_date >= ${start} & first_release_date <= ${end} & game_type = (0,8,9,10,11) & cover != null & rating_count > 5;
+      sort rating desc;
+      limit ${limit};
+      offset ${Math.min(Math.max(0, offset), MAX_OFFSET)};
+    `;
+    return this.makeRequest<IGDBGame[]>("games", igdbQuery, HOUR_IN_SECONDS * 1000);
+  }
+
+  /**
+   * Other games made or published by the companies behind the given game, one group per company
+   * ("Developer: Name"), best known first. The game itself is left out.
+   */
+  async getGamesBySameCompany(id: number, perCompany: number = 12): Promise<IGDBFranchiseGroup[]> {
+    if (!(await this.ensureConfigured())) return [];
+
+    const rows = await this.makeRequest<
+      Array<{
+        involved_companies?: Array<{
+          developer?: boolean;
+          publisher?: boolean;
+          company: { id: number; name: string };
+        }>;
+      }>
+    >(
+      "games",
+      `fields involved_companies.company.id, involved_companies.company.name, involved_companies.developer, involved_companies.publisher; where id = ${id};`,
+      24 * HOUR_IN_SECONDS * 1000
+    );
+    const involved = rows[0]?.involved_companies ?? [];
+
+    // A company that both develops and publishes is listed once, as the developer.
+    const companies: Array<{ id: number; name: string; role: "Developer" | "Publisher" }> = [];
+    const seen = new Set<number>();
+    for (const role of ["Developer", "Publisher"] as const) {
+      for (const ic of involved) {
+        const matches = role === "Developer" ? ic.developer : ic.publisher;
+        if (!matches || seen.has(ic.company.id)) continue;
+        seen.add(ic.company.id);
+        companies.push({ id: ic.company.id, name: ic.company.name, role });
+      }
+    }
+
+    const groups: IGDBFranchiseGroup[] = [];
+    for (const company of companies.slice(0, 4)) {
+      const field =
+        company.role === "Developer"
+          ? "involved_companies.developer"
+          : "involved_companies.publisher";
+      const games = await this.makeRequest<IGDBGame[]>(
+        "games",
+        `fields ${IGDB_GAME_FIELDS};
+         where involved_companies.company = ${company.id} & ${field} = true & id != ${id} & game_type = (0,8,9,10,11) & cover != null;
+         sort aggregated_rating_count desc;
+         limit ${perCompany};`,
+        HOUR_IN_SECONDS * 1000
+      );
+      if (games.length > 0) groups.push({ name: `${company.role}: ${company.name}`, games });
+    }
+    return groups;
+  }
+
+  /** Games matching the quiz answers: any of the given genre, theme and mode names, in an era. */
+  async getQuizGames(
+    answers: {
+      genre?: string;
+      theme?: string;
+      mode?: string;
+      sinceYear?: number;
+      untilYear?: number;
+    },
+    limit: number = 20
+  ): Promise<IGDBGame[]> {
+    if (!(await this.ensureConfigured())) return [];
+
+    const conditions = ["game_type = (0,8,9,10,11)", "cover != null", "rating_count > 5"];
+    const byName = (field: string, value: string | undefined) => {
+      const clean = value ? exactIgdbStringValue(value.replaceAll("*", "")) : "";
+      if (clean) conditions.push(`${field} = ("${clean}")`);
+    };
+    byName("genres.name", answers.genre);
+    byName("themes.name", answers.theme);
+    byName("game_modes.name", answers.mode);
+    if (answers.sinceYear && Number.isInteger(answers.sinceYear)) {
+      conditions.push(`first_release_date >= ${Date.UTC(answers.sinceYear, 0, 1) / 1000}`);
+    }
+    if (answers.untilYear && Number.isInteger(answers.untilYear)) {
+      conditions.push(`first_release_date < ${Date.UTC(answers.untilYear, 0, 1) / 1000}`);
+    }
+
+    const igdbQuery = `
+      fields ${IGDB_GAME_FIELDS};
+      where ${conditions.join(" & ")};
+      sort rating desc;
+      limit ${limit};
+    `;
     return this.makeRequest<IGDBGame[]>("games", igdbQuery, HOUR_IN_SECONDS * 1000);
   }
 
@@ -1952,6 +2138,7 @@ class IGDBClient {
         igdbGame.screenshots?.map((s) => `https:${s.url.replace("t_thumb", "t_screenshot_big")}`) ||
         [],
       gameModes: igdbGame.game_modes?.map((m) => m.name) || [],
+      ageRatings: toAgeRatingLabels(igdbGame.age_ratings),
       videos: toVideos(igdbGame.videos),
       igdbWebsites: igdbWebsiteSchema
         .array()

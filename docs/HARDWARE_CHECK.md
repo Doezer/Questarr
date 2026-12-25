@@ -12,8 +12,10 @@ one marked **Library filter** is used on game covers and is preselected in the l
 
 ## Where requirements come from
 
-Requirements are read from the Steam store, so only games matched to a Steam app have them. Questarr
-fetches them in the background; **Check requirements** on a game's page fetches them right away.
+Requirements are read from the Steam store, so only games matched to a Steam app have them. Games
+without a Steam app id get one from IGDB once a day when IGDB lists exactly one for them. Questarr
+then fetches the requirements in the background; **Check requirements** on a game's page fetches them
+right away.
 
 ## Verdicts
 

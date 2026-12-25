@@ -1,12 +1,14 @@
 import { Router, type Request, type Response } from "express";
 import path from "node:path";
+import z from "zod";
 import fs from "fs-extra";
 import { storage } from "./storage.js";
 import { authenticateToken } from "./auth.js";
 import { routesLogger } from "./logger.js";
-import { sanitizeGameId, validateRequest } from "./middleware.js";
-import { assertWithinRoots, isSensitivePath } from "./path-security.js";
-import { AUDIO_MIME_TYPES, decodeTrackId, getSoundtrack } from "./soundtrack.js";
+import { sanitizeGameId, sensitiveEndpointLimiter, validateRequest } from "./middleware.js";
+import { isSensitivePath } from "./path-security.js";
+import { AUDIO_MIME_TYPES, decodeTrackId, getSoundtrack, openTrack } from "./soundtrack.js";
+import { withTags } from "./soundtrack-tags.js";
 import type { User } from "../shared/schema.js";
 
 const router = Router();
@@ -104,27 +106,15 @@ router.get(
     try {
       const folder = await requireGameFolder(req, res);
       if (!folder) return;
-      res.json({ tracks: await getSoundtrack(folder) });
+      const { id } = req.params as { id: string };
+      const tracks = await getSoundtrack(folder);
+      res.json({ tracks: await withTags(id, folder, tracks, { complete: true }) });
     } catch (error) {
       routesLogger.error({ error }, "Error listing soundtrack");
       res.status(500).json({ error: "Failed to list soundtrack" });
     }
   }
 );
-
-/**
- * True when the track sits inside the game folder and no part of its path is a link, matching the
- * discovery policy that skips symlinks even when they stay inside the game folder.
- */
-async function isUnlinkedTrackPath(filePath: string, root: string): Promise<boolean> {
-  try {
-    await assertWithinRoots(filePath, [root], "Track is outside the game folder");
-    const [realFile, realRoot] = await Promise.all([fs.realpath(filePath), fs.realpath(root)]);
-    return realFile === path.join(realRoot, path.relative(root, filePath));
-  } catch {
-    return false;
-  }
-}
 
 router.get(
   "/api/games/:id/soundtrack/tracks/:trackId/stream",
@@ -143,38 +133,11 @@ router.get(
 
       const root = path.resolve(folder);
       const filePath = path.resolve(root, relative);
-      if (!(await isUnlinkedTrackPath(filePath, root))) {
-        return res.status(404).json({ error: "Track not found" });
-      }
-      // Open once without following a link in the last path segment, then check and stream that
-      // same descriptor, so the file cannot be swapped for a link between the check and the read.
-      let handle: fs.promises.FileHandle;
-      try {
-        handle = await fs.promises.open(
-          filePath,
-          fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0)
-        );
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP" || code === "EACCES") {
-          return res.status(404).json({ error: "Track not found" });
-        }
-        throw error;
-      }
+      const handle = await openTrack(filePath, root);
+      if (!handle) return res.status(404).json({ error: "Track not found" });
       let streaming = false;
       try {
         const stat = await handle.stat();
-        // The descriptor must still be the file the checks above looked at.
-        const onDisk = await fs.lstat(filePath).catch(() => null);
-        if (
-          !stat.isFile() ||
-          !onDisk?.isFile() ||
-          onDisk.ino !== stat.ino ||
-          onDisk.dev !== stat.dev
-        ) {
-          return res.status(404).json({ error: "Track not found" });
-        }
-
         const range = parseByteRange(req.headers.range, stat.size);
         res.type(mime);
         // Not cacheable: a cached copy would be served without the ownership check above.
@@ -208,6 +171,52 @@ router.get(
     } catch (error) {
       routesLogger.error({ error }, "Error streaming soundtrack track");
       return res.status(500).json({ error: "Failed to stream track" });
+    }
+  }
+);
+
+const ENABLED_KEY = "soundtrack.enabled";
+const HOVER_PREVIEW_KEY = "soundtrack.hoverPreview";
+
+const settingsSchema = z
+  .object({ enabled: z.boolean().optional(), hoverPreview: z.boolean().optional() })
+  .strict();
+
+/** Soundtrack features are on unless switched off; the hover preview is off unless switched on. */
+async function readSoundtrackSettings() {
+  const [enabled, hoverPreview] = await Promise.all([
+    storage.getSystemConfig(ENABLED_KEY),
+    storage.getSystemConfig(HOVER_PREVIEW_KEY),
+  ]);
+  return { enabled: enabled !== "false", hoverPreview: hoverPreview === "true" };
+}
+
+router.get("/api/settings/soundtrack", authenticateToken, async (_req, res) => {
+  try {
+    res.json(await readSoundtrackSettings());
+  } catch (error) {
+    routesLogger.error({ error }, "Error reading soundtrack settings");
+    res.status(500).json({ error: "Failed to read soundtrack settings" });
+  }
+});
+
+router.put(
+  "/api/settings/soundtrack",
+  sensitiveEndpointLimiter,
+  authenticateToken,
+  async (req: Request, res: Response) => {
+    const body = settingsSchema.safeParse(req.body);
+    if (!body.success) return res.status(400).json({ error: "Invalid soundtrack settings" });
+    try {
+      const { enabled, hoverPreview } = body.data;
+      if (enabled !== undefined) await storage.setSystemConfig(ENABLED_KEY, String(enabled));
+      if (hoverPreview !== undefined) {
+        await storage.setSystemConfig(HOVER_PREVIEW_KEY, String(hoverPreview));
+      }
+      return res.json(await readSoundtrackSettings());
+    } catch (error) {
+      routesLogger.error({ error }, "Error saving soundtrack settings");
+      return res.status(500).json({ error: "Failed to save soundtrack settings" });
     }
   }
 );

@@ -15,6 +15,18 @@ export function isUsenetDownloaderType(type: string): boolean {
   return (USENET_DOWNLOADER_TYPES as readonly string[]).includes(type);
 }
 
+/** Downloaders that accept NZBs: the usenet clients, plus TorBox which handles both kinds. */
+export function isUsenetCapableDownloaderType(type: string): boolean {
+  return isUsenetDownloaderType(type) || type === "torbox";
+}
+
+/** TorBox keeps torrents and usenet downloads in separate id spaces; usenet ids carry this prefix. */
+export const TORBOX_USENET_ID_PREFIX = "nzb";
+
+export function isTorBoxUsenetId(id: string): boolean {
+  return /^nzb[0-9]+$/.test(id);
+}
+
 export function isTorrentDownloaderType(type: string): boolean {
   return (TORRENT_DOWNLOADER_TYPES as readonly string[]).includes(type);
 }

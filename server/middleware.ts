@@ -338,7 +338,7 @@ export const sanitizeIndexerData = [
   body("protocol")
     .optional()
     .trim()
-    .isIn(["torznab", "newznab", "g4u"])
+    .isIn(["torznab", "newznab", "g4u", "hydra"])
     .withMessage("Invalid protocol"),
   body("enabled").optional().isBoolean().withMessage("Enabled must be a boolean").toBoolean(),
   body("timeoutSeconds")
@@ -382,7 +382,7 @@ export const sanitizeIndexerUpdateData = [
   body("protocol")
     .optional()
     .trim()
-    .isIn(["torznab", "newznab", "g4u"])
+    .isIn(["torznab", "newznab", "g4u", "hydra"])
     .withMessage("Invalid protocol"),
   body("enabled").optional().isBoolean().withMessage("Enabled must be a boolean").toBoolean(),
   body("priority")

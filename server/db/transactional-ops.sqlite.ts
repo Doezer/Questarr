@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { and, count, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "../db.js";
 import {
   EDITABLE_PLAY_SESSION_SOURCES,
@@ -281,4 +281,25 @@ export async function saveDefaultHardwareProfile(
       .run();
     return saved;
   });
+}
+
+/** SQLite has one writer at a time, so a single statement is enough here. */
+export async function linkUnclaimedSteamAppId(
+  id: string,
+  igdbId: number | null,
+  steamAppId: number
+): Promise<Game | undefined> {
+  const [linked] = await db
+    .update(games)
+    .set({ steamAppId })
+    .where(
+      and(
+        eq(games.id, id),
+        igdbId === null ? isNull(games.igdbId) : eq(games.igdbId, igdbId),
+        isNull(games.steamAppId),
+        sql`NOT EXISTS (SELECT 1 FROM games AS claimed WHERE claimed.user_id = ${games.userId} AND claimed.steam_appid = ${steamAppId})`
+      )
+    )
+    .returning();
+  return linked;
 }

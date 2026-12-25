@@ -257,6 +257,18 @@ export type _InsertGameAchievementProgress = Expect<
     typeof pgSchema.gameAchievementProgress.$inferInsert
   >
 >;
+export type _SelectGameSoundtrackTracks = Expect<
+  Equal<
+    typeof sqliteSchema.gameSoundtrackTracks.$inferSelect,
+    typeof pgSchema.gameSoundtrackTracks.$inferSelect
+  >
+>;
+export type _InsertGameSoundtrackTracks = Expect<
+  Equal<
+    typeof sqliteSchema.gameSoundtrackTracks.$inferInsert,
+    typeof pgSchema.gameSoundtrackTracks.$inferInsert
+  >
+>;
 export type _SelectDdlJobs = Expect<
   Equal<typeof sqliteSchema.ddlJobs.$inferSelect, typeof pgSchema.ddlJobs.$inferSelect>
 >;

@@ -22,7 +22,14 @@ export default function ManualSearchDialog({
   gameId,
   open,
   onOpenChange,
-}: Readonly<{ gameId: string; open: boolean; onOpenChange: (open: boolean) => void }>) {
+  onCloseAutoFocus,
+}: Readonly<{
+  gameId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Lets the caller put focus back on the button that opened the dialog. */
+  onCloseAutoFocus?: (event: Event) => void;
+}>) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -116,7 +123,7 @@ export default function ManualSearchDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>Find a manual</DialogTitle>
           <DialogDescription>

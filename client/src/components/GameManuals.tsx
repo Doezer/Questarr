@@ -31,6 +31,12 @@ export default function GameManuals({ gameId }: Readonly<{ gameId: string }>) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [openManual, setOpenManual] = useState<GameManualItem | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  // The dialogs are mounted on demand, so Radix has no trigger to return focus to.
+  const openerRef = useRef<HTMLElement | null>(null);
+  const returnFocus = (event: Event) => {
+    event.preventDefault();
+    openerRef.current?.focus();
+  };
 
   const uploadMutation = useMutation({
     mutationFn: async (file: File) => {
@@ -87,7 +93,10 @@ export default function GameManuals({ gameId }: Readonly<{ gameId: string }>) {
             <button
               type="button"
               className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left"
-              onClick={() => setOpenManual(manual)}
+              onClick={(event) => {
+                openerRef.current = event.currentTarget;
+                setOpenManual(manual);
+              }}
             >
               <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate text-sm font-medium">{manual.title}</span>
@@ -123,7 +132,10 @@ export default function GameManuals({ gameId }: Readonly<{ gameId: string }>) {
             variant="outline"
             size="sm"
             className="gap-1.5"
-            onClick={() => setSearchOpen(true)}
+            onClick={(event) => {
+              openerRef.current = event.currentTarget;
+              setSearchOpen(true);
+            }}
           >
             <Search className="h-3.5 w-3.5" />
             Find manual
@@ -158,7 +170,12 @@ export default function GameManuals({ gameId }: Readonly<{ gameId: string }>) {
       {renderList()}
       {searchOpen && (
         <Suspense fallback={null}>
-          <ManualSearchDialog gameId={gameId} open onOpenChange={setSearchOpen} />
+          <ManualSearchDialog
+            gameId={gameId}
+            open
+            onOpenChange={setSearchOpen}
+            onCloseAutoFocus={returnFocus}
+          />
         </Suspense>
       )}
       {openManual && (
@@ -168,6 +185,7 @@ export default function GameManuals({ gameId }: Readonly<{ gameId: string }>) {
             onOpenChange={(open) => !open && setOpenManual(null)}
             title={openManual.title}
             url={openManual.url}
+            onCloseAutoFocus={returnFocus}
           />
         </Suspense>
       )}

@@ -48,7 +48,13 @@ function PdfPage({
   pdf,
   pageNumber,
   maxWidth,
-}: Readonly<{ pdf: PDFDocumentProxy; pageNumber: number; maxWidth: number }>) {
+  maxHeight,
+}: Readonly<{
+  pdf: PDFDocumentProxy;
+  pageNumber: number;
+  maxWidth: number;
+  maxHeight?: number | undefined;
+}>) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [failed, setFailed] = useState(false);
 
@@ -68,7 +74,9 @@ function PdfPage({
       if (cancelled || !canvas) return;
       const base = page.getViewport({ scale: 1 });
       const ratio = Math.min(globalThis.devicePixelRatio || 1, 2);
-      const viewport = page.getViewport({ scale: (maxWidth / base.width) * ratio });
+      // On wide screens a page must also fit the stage vertically, or the cover overflows it.
+      const fit = Math.min(maxWidth / base.width, maxHeight ? maxHeight / base.height : Infinity);
+      const viewport = page.getViewport({ scale: fit * ratio });
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
       canvas.style.width = `${Math.floor(viewport.width / ratio)}px`;
@@ -80,7 +88,7 @@ function PdfPage({
       cancelled = true;
       task?.cancel();
     };
-  }, [pdf, pageNumber, maxWidth]);
+  }, [pdf, pageNumber, maxWidth, maxHeight]);
 
   if (failed) {
     return (
@@ -109,10 +117,18 @@ interface ManualViewerProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly title: string;
   readonly url: string;
+  /** Called when the dialog has closed, so the caller can put focus back where it came from. */
+  readonly onCloseAutoFocus?: (event: Event) => void;
 }
 
 /** Reads a PDF manual like a booklet: page by page, or as spreads on wide screens. */
-export default function ManualViewer({ open, onOpenChange, title, url }: ManualViewerProps) {
+export default function ManualViewer({
+  open,
+  onOpenChange,
+  title,
+  url,
+  onCloseAutoFocus,
+}: ManualViewerProps) {
   const isMobile = useIsMobile();
   const twoUp = isMobile === false;
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
@@ -120,6 +136,13 @@ export default function ManualViewer({ open, onOpenChange, title, url }: ManualV
   const [position, setPosition] = useState(1);
   const stageRef = useRef<HTMLDivElement>(null);
   const [stageWidth, setStageWidth] = useState(600);
+  const [viewportHeight, setViewportHeight] = useState(() => globalThis.innerHeight);
+
+  useEffect(() => {
+    const onResize = () => setViewportHeight(globalThis.innerHeight);
+    globalThis.addEventListener("resize", onResize);
+    return () => globalThis.removeEventListener("resize", onResize);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -179,6 +202,8 @@ export default function ManualViewer({ open, onOpenChange, title, url }: ManualV
     else if (event.key === "ArrowLeft") go(-1);
   };
 
+  // The dialog is at most 95dvh tall; leave room for its title, padding and the page controls.
+  const pageMaxHeight = Math.max(320, Math.floor(viewportHeight * 0.95 - 150));
   const pageWidth = Math.floor((shown.length > 1 ? stageWidth / 2 : stageWidth) - 8);
 
   return (
@@ -187,6 +212,7 @@ export default function ManualViewer({ open, onOpenChange, title, url }: ManualV
         className="flex max-h-[95dvh] max-w-5xl flex-col gap-3 p-3 sm:p-4"
         aria-describedby={undefined}
         onKeyDown={onKeyDown}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogTitle className="truncate pr-8 text-base">{title}</DialogTitle>
         <div
@@ -204,7 +230,15 @@ export default function ManualViewer({ open, onOpenChange, title, url }: ManualV
             </output>
           )}
           {pdf &&
-            shown.map((n) => <PdfPage key={n} pdf={pdf} pageNumber={n} maxWidth={pageWidth} />)}
+            shown.map((n) => (
+              <PdfPage
+                key={n}
+                pdf={pdf}
+                pageNumber={n}
+                maxWidth={pageWidth}
+                maxHeight={twoUp ? pageMaxHeight : undefined}
+              />
+            ))}
         </div>
         {pdf && (
           <div className="flex items-center justify-between gap-2">

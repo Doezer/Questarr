@@ -11,10 +11,21 @@ import { createTestQueryClient, getRequestUrl } from "./test-utils";
 const toastSpy = vi.fn();
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: toastSpy }) }));
 vi.mock("../src/components/ManualViewer", () => ({
-  default: ({ title, onOpenChange }: { title: string; onOpenChange: (o: boolean) => void }) => (
+  default: ({
+    title,
+    onOpenChange,
+    onCloseAutoFocus,
+  }: {
+    title: string;
+    onOpenChange: (o: boolean) => void;
+    onCloseAutoFocus?: (e: Event) => void;
+  }) => (
     <div data-testid="viewer">
       {title}
       <button onClick={() => onOpenChange(false)}>close viewer</button>
+      <button onClick={() => onCloseAutoFocus?.(new Event("focus", { cancelable: true }))}>
+        finish closing
+      </button>
     </div>
   ),
 }));
@@ -119,6 +130,14 @@ describe("GameManuals", () => {
     expect(await screen.findByTestId("viewer")).toHaveTextContent("Quest Guide");
     fireEvent.click(screen.getByText("close viewer"));
     await waitFor(() => expect(screen.queryByTestId("viewer")).not.toBeInTheDocument());
+  });
+
+  it("puts focus back on the manual that was opened", async () => {
+    renderManuals();
+    const opener = (await screen.findByText("Quest Guide")).closest("button") as HTMLElement;
+    fireEvent.click(opener);
+    fireEvent.click(await screen.findByText("finish closing"));
+    expect(opener).toHaveFocus();
   });
 
   it("shows an empty state", async () => {

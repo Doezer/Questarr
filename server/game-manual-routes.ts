@@ -292,7 +292,8 @@ router.patch(
       if (!gameId) return;
       const user = req.user as User;
       const parsed = updateGameManualSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ error: "A title is required" });
+      if (!parsed.success)
+        return res.status(400).json({ error: "A title of 1 to 200 characters is required" });
 
       const updated = await storage.renameGameManual(
         req.params.manualId as string,

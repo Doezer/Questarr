@@ -255,13 +255,17 @@ describe("checkGameUpdates", () => {
 
   it("should refresh age rating labels and keep stored ones when IGDB has none", async () => {
     const mockGames: Partial<Game>[] = [
-      { id: "game-ar", title: "Rated", igdbId: 3001, ageRatings: null },
+      { id: "game-ar", title: "Rated", igdbId: 3001, userId: "user-1", ageRatings: null },
+      { id: "game-ar2", title: "Rated too", igdbId: 3003, userId: "user-1", ageRatings: null },
+      { id: "game-orphan", title: "No owner", igdbId: 3004, userId: null, ageRatings: null },
       { id: "game-keep", title: "Unrated now", igdbId: 3002, ageRatings: ["PEGI 12"] },
     ];
     vi.mocked(storage.getAllGames).mockResolvedValue(mockGames as Game[]);
     vi.mocked(igdbClient.getGamesByIds).mockResolvedValue([
       { id: 3001, age_ratings: [{ category: 2, rating: 4 }] },
       { id: 3002 },
+      { id: 3003, age_ratings: [{ category: 2, rating: 4 }] },
+      { id: 3004, age_ratings: [{ category: 2, rating: 4 }] },
     ] as never);
     vi.mocked(toAgeRatingLabels).mockImplementation((ratings) =>
       ratings && ratings.length > 0 ? ["PEGI 16"] : []
@@ -271,8 +275,9 @@ describe("checkGameUpdates", () => {
 
     const updates = vi.mocked(storage.updateGamesBatch).mock.calls[0]![0];
     expect(updates.find((u) => u.id === "game-ar")?.data.ageRatings).toEqual(["PEGI 16"]);
-    expect(notifyUser).toHaveBeenCalledWith("gameUpdated", "game-ar", undefined);
-    expect(notifyUser).not.toHaveBeenCalledWith("gameUpdated", "game-keep", undefined);
+    // One event for the owner of the two changed games, none for the game without an owner.
+    const gameUpdated = vi.mocked(notifyUser).mock.calls.filter(([type]) => type === "gameUpdated");
+    expect(gameUpdated).toEqual([["gameUpdated", "age-ratings", "user-1"]]);
     expect(updates.find((u) => u.id === "game-keep")?.data.ageRatings).toBeUndefined();
   });
 

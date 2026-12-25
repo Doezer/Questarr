@@ -1246,7 +1246,12 @@ export async function checkGameUpdates() {
     await storage.updateGamesBatch(batchUpdates);
   }
   // The new labels are saved: tell open game pages to refetch the case back.
-  for (const game of ageRatingChanged) notifyUser("gameUpdated", game.id, game.userId ?? undefined);
+  // One event per owner (the client refetches every game query on it), and none for a game
+  // without a known owner: the fallback would broadcast to every connected client.
+  const ageRatingOwners = new Set(
+    ageRatingChanged.map((game) => game.userId).filter((id): id is string => Boolean(id))
+  );
+  for (const ownerId of ageRatingOwners) notifyUser("gameUpdated", "age-ratings", ownerId);
   // Only now: the transitions are saved, so a receiver never sees one that was lost.
   for (const event of pendingWebhookEvents) {
     emitWebhookEvent(event.type, event.data, event.userId);

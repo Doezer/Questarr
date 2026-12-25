@@ -2747,6 +2747,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       routesLogger.info({ userId, updatedCount, errorCount }, "metadata refresh completed");
 
+      // One signal for this user's other open tabs: the handler refetches every game query.
+      if (updatedCount > 0) {
+        (await import("./socket.js")).notifyUser("gameUpdated", "metadata-refresh", userId);
+      }
+
       res.json({
         success: true,
         message: `Successfully refreshed metadata for ${updatedCount} games.${errorCount > 0 ? ` Failed for ${errorCount} games.` : ""}`,

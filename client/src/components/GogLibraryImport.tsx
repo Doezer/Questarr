@@ -28,9 +28,7 @@ export function GogLibraryImport({ embedded = false }: Readonly<{ embedded?: boo
   // Wait for the account to load, so the first answer is not mistaken for an account change.
   if (isPending) {
     return (
-      <p className="text-sm text-muted-foreground" role="status">
-        Checking your GOG connection…
-      </p>
+      <output className="block text-sm text-muted-foreground">Checking your GOG connection…</output>
     );
   }
   return (

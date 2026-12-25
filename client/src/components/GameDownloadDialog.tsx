@@ -106,6 +106,10 @@ import { isTorrentDownloaderType, isUsenetCapableDownloaderType } from "@shared/
 
 type SortField = "score" | "seeders" | "date" | "size" | "priority";
 
+/** Health used for tie-breaks: grabs for usenet, seeders for torrents (unknown ranks below 0). */
+const healthOf = (item: DownloadItem): number =>
+  isUsenetItem(item) ? (item.grabs ?? 0) : (item.seeders ?? -1);
+
 interface DownloadItem {
   title: string;
   link: string;
@@ -342,7 +346,7 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
   // Filter states
   const [minSeeders, setMinSeeders] = useState<number>(0);
   const meetsSeederThreshold = useCallback(
-    (t: DownloadItem) => isUsenetItem(t) || (t.seeders ?? 0) >= minSeeders,
+    (t: DownloadItem) => isUsenetItem(t) || t.seeders === undefined || t.seeders >= minSeeders,
     [minSeeders]
   );
   const [hideRejected, setHideRejected] = useState(true);
@@ -669,16 +673,19 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
                 }
               }
               if (tie === 0) {
-                const aHealth = isUsenetItem(a) ? (a.grabs ?? 0) : (a.seeders ?? 0);
-                const bHealth = isUsenetItem(b) ? (b.grabs ?? 0) : (b.seeders ?? 0);
-                tie = bHealth - aHealth;
+                tie = healthOf(b) - healthOf(a);
               }
               comparison = sortOrder === "desc" ? tie : -tie;
             }
           } else if (sortBy === "seeders") {
-            const aHealth = isUsenetItem(a) ? (a.grabs ?? 0) : (a.seeders ?? 0);
-            const bHealth = isUsenetItem(b) ? (b.grabs ?? 0) : (b.seeders ?? 0);
-            comparison = bHealth - aHealth;
+            // Unknown seeder counts sort after real values in both directions
+            const aKnown = isUsenetItem(a) || a.seeders !== undefined;
+            const bKnown = isUsenetItem(b) || b.seeders !== undefined;
+            if (!aKnown || !bKnown) {
+              if (!aKnown && !bKnown) return 0;
+              return aKnown ? -1 : 1;
+            }
+            comparison = healthOf(b) - healthOf(a);
           } else if (sortBy === "date") {
             const keyA = a.guid || a.link;
             const keyB = b.guid || b.link;
@@ -1389,8 +1396,9 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
                           else if (grabs > 20) healthColor = "text-amber-500";
                           else healthColor = "text-red-500";
                         } else {
-                          const seeders = download.seeders ?? 0;
-                          if (seeders >= 20) healthColor = "text-green-500";
+                          const seeders = download.seeders;
+                          if (seeders === undefined) healthColor = "text-muted-foreground";
+                          else if (seeders >= 20) healthColor = "text-green-500";
                           else if (seeders >= 5) healthColor = "text-amber-500";
                           else healthColor = "text-red-500";
                         }
@@ -1596,9 +1604,10 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
                                     <span className={cn("flex items-center gap-0.5", healthColor)}>
                                       <Activity className="h-3 w-3" />
                                       {isUsenet
-                                        ? (download.grabs ?? 0)
-                                        : (download.seeders ?? 0)}{" "}
-                                      {isUsenet ? "grabs" : "seeds"}
+                                        ? `${download.grabs ?? 0} grabs`
+                                        : download.seeders === undefined
+                                          ? "Seeds unknown"
+                                          : `${download.seeders} seeds`}
                                     </span>
                                     <span>•</span>
                                     <span>{formatDate(download.pubDate)}</span>
@@ -1741,7 +1750,20 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
                                 >
                                   <div className="flex items-center gap-1 font-bold">
                                     <Activity className="h-3 w-3" />
-                                    {isUsenet ? (download.grabs ?? 0) : (download.seeders ?? 0)}
+                                    {isUsenet ? (
+                                      (download.grabs ?? 0)
+                                    ) : download.seeders === undefined ? (
+                                      <Tooltip>
+                                        <TooltipTrigger asChild>
+                                          <span aria-label="Seeders unknown">?</span>
+                                        </TooltipTrigger>
+                                        <TooltipContent>
+                                          Seeder count not reported by this source
+                                        </TooltipContent>
+                                      </Tooltip>
+                                    ) : (
+                                      download.seeders
+                                    )}
                                   </div>
                                   <div className="text-xs uppercase font-bold opacity-70">
                                     {isUsenet ? "Grabs" : "Seeds"}

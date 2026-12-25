@@ -1,6 +1,6 @@
 {
   "name": "questarr",
-  "version": "1.7.2",
+  "version": "1.7.3",
   "description": "A video game management application inspired by the -Arr apps. Track and organize your video game collection with automated discovery and download management.",
   "type": "module",
   "packageManager": "npm@11.7.0",
@@ -231,7 +231,8 @@
     "fast-copy": "^4.1.0",
     "postcss-selector-parser": "^7.1.6",
     "body-parser": "^2.4.0",
-    "ws": "^8.23.0"
+    "ws": "^8.23.0",
+    "es-toolkit": "^1.53.1"
   },
   "allowScripts": {
     "esbuild@0.25.12": true,

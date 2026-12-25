@@ -40,6 +40,7 @@ export const {
   ddlJobs,
   ddlHosterUsage,
   gameScreenshots,
+  gameManuals,
   gameSoundtrackTracks,
   importTaskItems,
   importTasks,

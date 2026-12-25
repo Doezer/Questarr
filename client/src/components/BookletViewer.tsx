@@ -73,6 +73,16 @@ function PageSheet({
 
 const SAVE_DELAY_MS = 1500;
 
+/** Note state owned by the viewer, so it outlives the notes page while the book stays open. */
+interface NotesStore {
+  /** Last text the server confirmed, once a save has succeeded. */
+  confirmed: string | undefined;
+  /** Text typed but not confirmed saved. */
+  unsaved: string | null;
+  /** Saves run through this chain, so an older request can never land after a newer one. */
+  queue: Promise<void>;
+}
+
 /**
  * The player's own notes. Saves a moment after typing stops, and when the page is left. Saves run
  * one at a time so an older request can never overwrite newer text, and text that could not be
@@ -81,39 +91,46 @@ const SAVE_DELAY_MS = 1500;
 function NotesPage({
   gameId,
   initial,
-  unsaved,
-}: Readonly<{ gameId: string; initial: string; unsaved: { current: string | null } }>) {
-  const start = unsaved.current ?? initial;
+  store,
+}: Readonly<{ gameId: string; initial: string; store: NotesStore }>) {
+  // What the server is known to hold: the last confirmed save, else the booklet as loaded.
+  const confirmed = store.confirmed ?? initial;
+  const start = store.unsaved ?? confirmed;
   const [value, setValue] = useState(start);
   const [status, setStatus] = useState<"saved" | "saving" | "error">(
-    unsaved.current === null ? "saved" : "error"
+    store.unsaved === null ? "saved" : "error"
   );
   const latest = useRef(start);
-  const savedValue = useRef(initial);
+  const savedValue = useRef(confirmed);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const queue = useRef<Promise<void>>(Promise.resolve());
   const mounted = useRef(true);
 
   const save = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    queue.current = queue.current.then(async () => {
+    store.queue = store.queue.then(async () => {
       const body = latest.current;
-      if (body === savedValue.current) return;
+      if (body === savedValue.current) {
+        // Typed and then removed again: nothing to send, and nothing left unsaved.
+        if (latest.current === body) store.unsaved = null;
+        if (mounted.current) setStatus("saved");
+        return;
+      }
       if (mounted.current) setStatus("saving");
       try {
         await apiRequest("PUT", `/api/games/${gameId}/booklet/notes`, { body });
         savedValue.current = body;
-        if (latest.current === body) unsaved.current = null;
+        store.confirmed = body;
+        if (latest.current === body) store.unsaved = null;
         if (mounted.current) setStatus(latest.current === body ? "saved" : "saving");
       } catch {
-        unsaved.current = latest.current;
+        store.unsaved = latest.current;
         if (mounted.current) setStatus("error");
         else toast({ description: "Your notes could not be saved", variant: "destructive" });
       }
     });
-    return queue.current;
-  }, [gameId, unsaved]);
+    return store.queue;
+  }, [gameId, store]);
 
   // Leaving the page (turning it, or closing the book) saves what was typed.
   useEffect(() => {
@@ -126,7 +143,7 @@ function NotesPage({
 
   const onChange = (next: string) => {
     latest.current = next;
-    unsaved.current = next;
+    store.unsaved = next;
     setValue(next);
     setStatus("saving");
     if (timer.current) clearTimeout(timer.current);
@@ -192,13 +209,13 @@ function PageBody({
   pages,
   data,
   gameId,
-  unsavedNotes,
+  notesStore,
 }: Readonly<{
   page: BookletPage;
   pages: BookletPage[];
   data: BookletData;
   gameId: string;
-  unsavedNotes: { current: string | null };
+  notesStore: NotesStore;
 }>) {
   switch (page.kind) {
     case "cover":
@@ -249,7 +266,7 @@ function PageBody({
         </div>
       );
     case "notes":
-      return <NotesPage gameId={gameId} initial={data.notes} unsaved={unsavedNotes} />;
+      return <NotesPage gameId={gameId} initial={data.notes} store={notesStore} />;
   }
 }
 
@@ -269,7 +286,11 @@ export default function BookletViewer({
   title,
   onCloseAutoFocus,
 }: BookletViewerProps) {
-  const unsavedNotes = useRef<string | null>(null);
+  const notesStore = useRef<NotesStore>({
+    confirmed: undefined,
+    unsaved: null,
+    queue: Promise.resolve(),
+  }).current;
   const query = useQuery<BookletData>({
     queryKey: [`/api/games/${gameId}/booklet`],
     enabled: open,
@@ -302,7 +323,7 @@ export default function BookletViewer({
               pages={pages}
               data={data}
               gameId={gameId}
-              unsavedNotes={unsavedNotes}
+              notesStore={notesStore}
             />
           </PageSheet>
         );

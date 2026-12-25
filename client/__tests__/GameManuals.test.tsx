@@ -109,7 +109,11 @@ beforeEach(() => {
       manuals = manuals.filter((m) => m.id !== item[1]);
       return json({}, 204);
     }
-    if (item && method === "PATCH") return json({ ...manuals[0]!, title: "Better title" });
+    if (item && method === "PATCH") {
+      const { title } = JSON.parse(String(init?.body)) as { title: string };
+      manuals = manuals.map((m) => (m.id === item[1] ? { ...m, title } : m));
+      return json(manuals[0]);
+    }
     return json({}, 404);
   }) as typeof fetch;
 });
@@ -205,9 +209,9 @@ describe("GameManuals", () => {
     const input = await screen.findByLabelText("Manual title");
     fireEvent.change(input, { target: { value: "  Better title " } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(requests.some((r) => r.method === "PATCH" && r.url.endsWith("/manuals/m1"))).toBe(true)
-    );
+    expect(await screen.findByText("Better title")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Manual title")).not.toBeInTheDocument();
+    expect(requests.some((r) => r.method === "PATCH" && r.url.endsWith("/manuals/m1"))).toBe(true);
   });
 
   it("finds a manual on the Internet Archive and adds it", async () => {

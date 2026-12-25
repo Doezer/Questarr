@@ -187,4 +187,14 @@ describe("BookletViewer", () => {
     expect(await screen.findByLabelText("Player notes")).toHaveValue("Do not lose me");
     expect(screen.getByText(/Not saved/)).toBeInTheDocument();
   });
+
+  it("shows the confirmed text, not the loaded notes, when the page is opened again", async () => {
+    renderBooklet();
+    const notes = await goToNotes();
+    fireEvent.change(notes, { target: { value: "Saved text" } });
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    await waitFor(() => expect(saves).toEqual(["Saved text"]));
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(await screen.findByLabelText("Player notes")).toHaveValue("Saved text");
+  });
 });

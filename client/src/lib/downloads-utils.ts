@@ -1,4 +1,4 @@
-import { isTorrentDownloaderType, isUsenetDownloaderType } from "@shared/downloader-types";
+import { isTorrentDownloaderType, isUsenetCapableDownloaderType } from "@shared/downloader-types";
 
 /**
  * Download status type for torrent and usenet clients
@@ -296,7 +296,7 @@ export function hasCompatibleDownloader(
 ): boolean {
   const usenet = isUsenetItem(item);
   return downloaders.some((d) =>
-    usenet ? isUsenetDownloaderType(d.type) : isTorrentDownloaderType(d.type)
+    usenet ? isUsenetCapableDownloaderType(d.type) : isTorrentDownloaderType(d.type)
   );
 }
 

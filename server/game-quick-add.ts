@@ -87,6 +87,7 @@ export async function quickAddGameByTitle(
     genres: match.genres,
     themes: match.themes,
     gameModes: match.gameModes,
+    ageRatings: match.ageRatings,
     isAdultContent: match.isAdultContent,
     isAgeRestricted: match.isAgeRestricted,
     coverUrl: match.coverUrl,

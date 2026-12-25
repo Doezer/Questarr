@@ -5,7 +5,9 @@ import {
   getHosterCaps,
   getTorBoxOptions,
   isLinkOnlyDownloader,
+  isTorBoxUsenetId,
   TORBOX_SEED_VALUES,
+  TORBOX_USENET_ID_PREFIX,
 } from "../../shared/downloader-types.js";
 import type { Downloader, DownloadStatus, DownloadDetails, DdlJob } from "../../shared/schema.js";
 import { DDL_MAX_LINKS } from "../../shared/ddl-links.js";
@@ -28,6 +30,7 @@ import type {
 import {
   DOWNLOAD_CLIENT_USER_AGENT,
   fetchWithMagnetDetection,
+  fixNzbUrlEncoding,
   findTorrentByTagNull,
   getErrorMessage,
 } from "./utils.js";
@@ -55,10 +58,32 @@ const REQUEST_SPACING_MS = IS_TEST ? 0 : 250;
 const RATE_LIMIT_BACKOFF_MS = IS_TEST ? 1 : 2_000;
 const MAX_RATE_LIMIT_RETRIES = 3;
 const LIST_PAGE_SIZE = 1000;
+/** NZB files are small text; anything bigger than this is not one. */
+const NZB_MAX_BYTES = 25 * 1024 * 1024;
+
+/** Decodes an NZB for validation only, honouring a UTF-16 byte order mark. The upload keeps the original bytes. */
+function decodeNzbText(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes);
+  return new TextDecoder().decode(bytes);
+}
+
+/** The parsed URL when its query string embeds an API key or token, otherwise null. */
+function credentialUrl(url: string): URL | null {
+  try {
+    const parsed = new URL(url);
+    const hasKey = [...parsed.searchParams.keys()].some((key) =>
+      /^(api_?key|apikey|key|token|r|passkey|rsskey)$/i.test(key)
+    );
+    return hasKey ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 const DDL_POLL_MS = IS_TEST ? 1 : 5_000;
 const HOSTERS_TTL_MS = 60 * 60 * 1000;
 /** Staging folders are TorBox's integer torrent ids, or "ddl" + 32 hex for a link job. */
-const STAGING_ID = /^(?:[0-9]+|ddl[a-f0-9]{32})$/;
+const STAGING_ID = /^(?:(?:nzb)?[0-9]+|ddl[a-f0-9]{32})$/;
 
 /** A web download (hoster link) as `webdl/mylist` returns it (only the fields used here). */
 interface TorBoxWebDownload {
@@ -100,6 +125,8 @@ interface TorBoxTorrent {
   created_at?: string;
   updated_at?: string;
   files?: Array<{ id: number; name: string; short_name?: string; size: number }>;
+  /** Set by this client on usenet downloads (TorBox's torrent and usenet ids overlap). */
+  kind?: "usenet";
 }
 
 /** TorBox wraps every answer as `{ success, error, detail, data }`. */
@@ -124,6 +151,37 @@ const NAMED_ERRORS: Record<string, string> = {
   DOWNLOAD_TOO_LARGE: "This torrent is larger than your TorBox plan allows.",
 };
 
+/** Reads a response body, or returns null as soon as it exceeds `limit` bytes (stops reading). */
+async function readCapped(
+  response: Response,
+  limit: number
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (!response.body) {
+    const whole = new Uint8Array(await response.arrayBuffer());
+    return whole.length > limit ? null : whole;
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const reader = response.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
 const nextRequestSlot = new Map<string, number>();
 
 const NOT_FOUND = /not.?found|no.?torrent|no.?item/i;
@@ -138,6 +196,21 @@ const NOT_FOUND = /not.?found|no.?torrent|no.?item/i;
  */
 export class TorBoxClient implements DownloaderClient {
   constructor(private readonly downloader: Downloader) {}
+
+  // -- Ids ----------------------------------------------------------------
+
+  /** The id Questarr tracks an item under: usenet ids are prefixed, as TorBox's id spaces overlap. */
+  private itemId(item: TorBoxTorrent): string {
+    return item.kind === "usenet" ? `${TORBOX_USENET_ID_PREFIX}${item.id}` : String(item.id);
+  }
+
+  /** Splits a tracked id into the TorBox API family and its numeric id, or null when invalid. */
+  private parseId(id: string): { usenet: boolean; raw: string } | null {
+    if (/^[0-9]+$/.test(id)) return { usenet: false, raw: id };
+    if (isTorBoxUsenetId(id))
+      return { usenet: true, raw: id.slice(TORBOX_USENET_ID_PREFIX.length) };
+    return null;
+  }
 
   // -- HTTP ---------------------------------------------------------------
 
@@ -246,18 +319,23 @@ export class TorBoxClient implements DownloaderClient {
    * direct link, or a zip of the whole torrent when it holds several files.
    */
   async getRemoteDownloadUrl(id: string): Promise<string | null> {
-    if (!/^[0-9]+$/.test(id)) return null;
+    const parsed = this.parseId(id);
+    if (!parsed) return null;
     const torrent = await this.fetchTorrent(id);
     if (!torrent || !this.isReady(torrent)) return null;
     const files = torrent.files ?? [];
     const query: Record<string, string> = {
       // requestdl takes the key as a query parameter instead of a header.
       token: this.apiKey(),
-      torrent_id: id,
+      [parsed.usenet ? "usenet_id" : "torrent_id"]: parsed.raw,
     };
     if (files.length === 1 && files[0]) query.file_id = String(files[0].id);
     else query.zip_link = "true";
-    const link = await this.call<string>("/torrents/requestdl", undefined, { query });
+    const link = await this.call<string>(
+      parsed.usenet ? "/usenet/requestdl" : "/torrents/requestdl",
+      undefined,
+      { query }
+    );
     return typeof link === "string" && link.length > 0 ? link : null;
   }
 
@@ -289,7 +367,7 @@ export class TorBoxClient implements DownloaderClient {
   private startStaging(torrent: TorBoxTorrent): StagingJob {
     return beginStagingJob({
       downloaderId: this.downloader.id,
-      id: String(torrent.id),
+      id: this.itemId(torrent),
       bytesTotal: torrent.size,
       run: (job) => this.stageFiles(torrent, job),
       label: "TorBox",
@@ -297,7 +375,8 @@ export class TorBoxClient implements DownloaderClient {
   }
 
   private async stageFiles(torrent: TorBoxTorrent, job: StagingJob): Promise<void> {
-    const id = String(torrent.id);
+    const id = this.itemId(torrent);
+    const usenet = torrent.kind === "usenet";
     const dir = this.stagingDir(id);
     await fs.mkdir(dir, { recursive: true });
 
@@ -310,15 +389,19 @@ export class TorBoxClient implements DownloaderClient {
 
     for (const [index, file] of files.entries()) {
       job.abort.signal.throwIfAborted();
-      const link = await this.call<string>("/torrents/requestdl", undefined, {
-        query: {
-          // requestdl takes the key as a query parameter instead of a header.
-          token: this.apiKey(),
-          torrent_id: id,
-          file_id: String(file.id),
-        },
-        signal: job.abort.signal,
-      });
+      const link = await this.call<string>(
+        usenet ? "/usenet/requestdl" : "/torrents/requestdl",
+        undefined,
+        {
+          query: {
+            // requestdl takes the key as a query parameter instead of a header.
+            token: this.apiKey(),
+            [usenet ? "usenet_id" : "torrent_id"]: String(torrent.id),
+            file_id: String(file.id),
+          },
+          signal: job.abort.signal,
+        }
+      );
       if (typeof link !== "string" || link.length === 0) {
         throw new Error(`TorBox returned no download link for "${file.short_name ?? file.name}"`);
       }
@@ -344,9 +427,9 @@ export class TorBoxClient implements DownloaderClient {
     const percent = Math.max(0, Math.min(100, Math.round((torrent.progress ?? 0) * 100)));
     const state = (torrent.download_state ?? "").toLowerCase();
     const base = {
-      id: String(torrent.id),
+      id: this.itemId(torrent),
       name: torrent.name,
-      downloadType: "torrent" as const,
+      downloadType: torrent.kind === "usenet" ? ("usenet" as const) : ("torrent" as const),
       size: torrent.size,
       category: this.downloader.category ?? undefined,
       seeders: torrent.seeds,
@@ -393,7 +476,7 @@ export class TorBoxClient implements DownloaderClient {
     return stagedStatus(base, {
       size: torrent.size,
       tracked,
-      isStaged: () => this.isStaged(String(torrent.id)),
+      isStaged: () => this.isStaged(this.itemId(torrent)),
       startStaging: () => this.startStaging(torrent),
     });
   }
@@ -618,9 +701,67 @@ export class TorBoxClient implements DownloaderClient {
     return { body };
   }
 
+  /** Sends an NZB to TorBox's usenet endpoint. Questarr fetches it, so TorBox never sees the indexer URL. */
+  private async addNzb(request: DownloadRequest): Promise<DownloadResult> {
+    const nzbUrl = fixNzbUrlEncoding(request.url);
+    const credentialed = credentialUrl(nzbUrl);
+    if (credentialed && credentialed.protocol !== "https:") {
+      return {
+        success: false,
+        message:
+          "The NZB link carries an API key but is not HTTPS, so Questarr did not fetch it. Use an HTTPS indexer URL.",
+      };
+    }
+    const response = await safeFetch(nzbUrl, {
+      timeoutMs: 30_000,
+      requireHttps: credentialed !== null,
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      return { success: false, message: `Failed to fetch NZB: HTTP ${response.status}` };
+    }
+    const declared = Number(response.headers.get("content-length") ?? 0);
+    if (declared > NZB_MAX_BYTES) {
+      await response.body?.cancel().catch(() => undefined);
+      return { success: false, message: "The NZB is too large" };
+    }
+    const bytes = await readCapped(response, NZB_MAX_BYTES);
+    if (!bytes) return { success: false, message: "The NZB is too large" };
+    // Only something that looks like an NZB is sent on to TorBox.
+    if (!/<nzb[\s>]/i.test(decodeNzbText(bytes))) {
+      return { success: false, message: "The indexer did not return a valid NZB file" };
+    }
+    const fields: Record<string, string> = { as_queued: "false" };
+    if (request.title) fields.name = request.title;
+    if (request.password) fields.password = request.password;
+    if (getTorBoxOptions(this.downloader.settings).cachedOnly) {
+      fields.add_only_if_cached = "true";
+    }
+    const body = this.form(fields);
+    const safeName = (request.title || "release").replace(/[^\w.\- ]+/g, "_").slice(0, 100);
+    body.set("file", new Blob([bytes], { type: "application/x-nzb" }), `${safeName}.nzb`);
+
+    const data = await this.call<{ usenetdownload_id?: number; queued_id?: number }>(
+      "/usenet/createusenetdownload",
+      { method: "POST", body }
+    );
+    if (typeof data?.usenetdownload_id !== "number") {
+      return {
+        success: false,
+        message: "TorBox queued the NZB instead of starting it (active download limit)",
+      };
+    }
+    return {
+      success: true,
+      message: "Added to TorBox",
+      id: `${TORBOX_USENET_ID_PREFIX}${data.usenetdownload_id}`,
+    };
+  }
+
   async addDownload(request: DownloadRequest): Promise<DownloadResult> {
     try {
       if (!this.linkOnly) this.stagingRoot();
+      if (request.downloadType === "usenet") return await this.addNzb(request);
       const built = await this.buildAddBody(
         request.url,
         getTorBoxOptions(this.downloader.settings)
@@ -659,12 +800,13 @@ export class TorBoxClient implements DownloaderClient {
 
   /** One torrent by id, or null when TorBox does not know it. */
   private async fetchTorrent(id: string): Promise<TorBoxTorrent | null> {
-    if (!/^[0-9]+$/.test(id)) return null;
+    const parsed = this.parseId(id);
+    if (!parsed) return null;
     const reply = await this.request<TorBoxTorrent | TorBoxTorrent[] | null>(
-      "/torrents/mylist",
+      parsed.usenet ? "/usenet/mylist" : "/torrents/mylist",
       {},
       {
-        query: { id, bypass_cache: "true" },
+        query: { id: parsed.raw, bypass_cache: "true" },
       }
     );
     if (!reply.body?.success) {
@@ -673,7 +815,8 @@ export class TorBoxClient implements DownloaderClient {
     }
     const data = reply.body.data;
     const torrent = Array.isArray(data) ? data[0] : data;
-    return torrent && typeof torrent === "object" ? torrent : null;
+    if (!torrent || typeof torrent !== "object") return null;
+    return parsed.usenet ? { ...torrent, kind: "usenet" } : torrent;
   }
 
   async getDownloadStatus(
@@ -687,7 +830,7 @@ export class TorBoxClient implements DownloaderClient {
       }
       const torrent = await this.fetchTorrent(id);
       if (!torrent) return null;
-      return await this.toStatus(torrent, await this.isTracked(String(torrent.id)));
+      return await this.toStatus(torrent, await this.isTracked(this.itemId(torrent)));
     } catch (error) {
       if (options?.throwOnError) throw error;
       downloadersLogger.warn({ error, id }, "TorBox status lookup failed");
@@ -702,7 +845,7 @@ export class TorBoxClient implements DownloaderClient {
     }
     const torrent = await this.fetchTorrent(id);
     if (!torrent) return null;
-    const status = await this.toStatus(torrent, await this.isTracked(String(torrent.id)));
+    const status = await this.toStatus(torrent, await this.isTracked(this.itemId(torrent)));
     const staged = status.status === "completed";
     const files = torrent.files ?? [];
     const resolvedPaths = resolveStagedPaths(
@@ -715,7 +858,7 @@ export class TorBoxClient implements DownloaderClient {
       addedDate: torrent.created_at,
       completedDate: staged ? torrent.updated_at : undefined,
       // Only set once the files are really on disk, so nothing is imported half-copied.
-      downloadDir: staged && !this.linkOnly ? this.stagingDir(String(torrent.id)) : undefined,
+      downloadDir: staged && !this.linkOnly ? this.stagingDir(this.itemId(torrent)) : undefined,
       files: files.map((file, index) => ({
         name: (resolvedPaths[index] ?? []).join("/"),
         size: file.size,
@@ -730,13 +873,13 @@ export class TorBoxClient implements DownloaderClient {
 
   async getAllDownloads(options?: { throwOnError?: boolean }): Promise<DownloadStatus[]> {
     try {
-      const torrents = await this.listTorrents();
       const tracked = await this.trackedTorrentIds();
+      const torrents = [...(await this.listTorrents()), ...(await this.listUsenetSafely(tracked))];
       const { storage } = await import("../storage.js");
       const ddlJobs = await storage.getDdlJobsByDownloader(this.downloader.id);
       return [
         ...(await Promise.all(
-          torrents.map((torrent) => this.toStatus(torrent, tracked.has(String(torrent.id))))
+          torrents.map((torrent) => this.toStatus(torrent, tracked.has(this.itemId(torrent))))
         )),
         ...(await Promise.all(ddlJobs.map((ddl) => this.ddlStatus(ddl, tracked.has(ddl.id))))),
       ];
@@ -745,6 +888,47 @@ export class TorBoxClient implements DownloaderClient {
       downloadersLogger.warn({ error }, "TorBox download list failed");
       return [];
     }
+  }
+
+  /**
+   * The usenet list for the merged view. A failing usenet endpoint must not hide healthy torrents,
+   * unless Questarr tracks usenet downloads here: then the list is incomplete and the error is kept.
+   */
+  private async listUsenetSafely(tracked: Set<string>): Promise<TorBoxTorrent[]> {
+    try {
+      return await this.listUsenet(tracked);
+    } catch (error) {
+      if ([...tracked].some((id) => isTorBoxUsenetId(id))) throw error;
+      downloadersLogger.warn({ error }, "TorBox usenet list failed");
+      return [];
+    }
+  }
+
+  /**
+   * Every usenet download in the account. Only a plan without usenet access (a refusal that is not
+   * an auth failure) yields an empty list; any other failure propagates, so tracked downloads are
+   * never mistaken for missing ones.
+   */
+  private async listUsenet(tracked: Set<string>): Promise<TorBoxTorrent[]> {
+    const all: TorBoxTorrent[] = [];
+    for (let page = 0; page < 50; page++) {
+      const reply = await this.request<TorBoxTorrent[] | null>("/usenet/mylist", undefined, {
+        query: {
+          bypass_cache: "true",
+          limit: String(LIST_PAGE_SIZE),
+          offset: String(page * LIST_PAGE_SIZE),
+        },
+      });
+      if (!reply.body?.success) {
+        if (reply.status === 403 && ![...tracked].some((id) => isTorBoxUsenetId(id))) return [];
+        throw new Error(this.describeFailure(reply));
+      }
+      const batch = reply.body.data;
+      const items = Array.isArray(batch) ? batch : [];
+      all.push(...items.map((item) => ({ ...item, kind: "usenet" as const })));
+      if (items.length < LIST_PAGE_SIZE) break;
+    }
+    return all;
   }
 
   /** Every torrent in the account, page by page. */
@@ -793,12 +977,20 @@ export class TorBoxClient implements DownloaderClient {
         }
         return;
       }
-      if (!/^[0-9]+$/.test(id)) throw new Error("Invalid TorBox torrent id");
-      const reply = await this.request("/torrents/controltorrent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ operation: "delete", torrent_id: Number(id) }),
-      });
+      const parsed = this.parseId(id);
+      if (!parsed) throw new Error("Invalid TorBox download id");
+      const reply = await this.request(
+        parsed.usenet ? "/usenet/controlusenetdownload" : "/torrents/controltorrent",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            parsed.usenet
+              ? { operation: "delete", usenet_id: Number(parsed.raw) }
+              : { operation: "delete", torrent_id: Number(parsed.raw) }
+          ),
+        }
+      );
       // A torrent TorBox no longer has is already gone.
       const gone = reply.status === 404 || NOT_FOUND.test(`${reply.body?.error ?? ""}`);
       if (!reply.body?.success && !gone) throw new Error(this.describeFailure(reply));

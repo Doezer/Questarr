@@ -24,6 +24,7 @@ import {
 } from "./fixtures/common-route-mocks.js";
 import { registerRoutes } from "../routes.js";
 import { storage } from "../storage.js";
+import { notifyUser } from "../socket.js";
 import { igdbClient } from "../igdb.js";
 import { torznabClient } from "../torznab.js";
 import { newznabClient } from "../newznab.js";
@@ -718,6 +719,11 @@ describe("API Routes - Additional Coverage", () => {
       const res = await request(app).post("/api/games/refresh-metadata");
       expect(res.status).toBe(200);
       expect(storage.updateGamesBatch).toHaveBeenCalled();
+      expect(notifyUser).toHaveBeenCalledWith(
+        "gameUpdated",
+        "metadata-refresh",
+        expect.any(String)
+      );
     });
 
     it("persists IGDB expansions/DLC metadata returned by formatGameData", async () => {

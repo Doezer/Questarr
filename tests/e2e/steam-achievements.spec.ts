@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openSettingsSection, seedGame, uniqueId, openConnection } from "./helpers";
+import { openSettingsSection, seedGame, uniqueId, openSettingsRow } from "./helpers";
 
 interface Status {
   available: boolean;
@@ -88,7 +88,7 @@ test("turns the Steam achievements sync on and shows progress on the card and St
 
   await page.goto("/settings?tab=integrations");
   await openSettingsSection(page, "Connections");
-  await openConnection(page, "Achievements");
+  await openSettingsRow(page, "Achievements");
   await page.getByRole("tab", { name: "Steam", exact: true }).click();
   const panel = page.getByRole("tabpanel", { name: "Steam", exact: true });
   const toggle = panel.getByRole("switch", { name: "Sync Steam achievements" });

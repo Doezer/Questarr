@@ -62,6 +62,31 @@ function hasEroticTheme(igdbGame: ContentFlagSource): boolean {
   return igdbGame.themes?.some((t) => ADULT_THEME_NAMES.has(t.name)) ?? false;
 }
 
+// IGDB age rating enum -> display label. Only PEGI (category 2) and ESRB (category 1) are shown;
+// other boards are ignored rather than guessed at.
+const PEGI_LABELS: Record<number, string> = { 1: "3", 2: "7", 3: "12", 4: "16", 5: "18" };
+const ESRB_LABELS: Record<number, string> = {
+  6: "RP",
+  7: "EC",
+  8: "E",
+  9: "E10+",
+  10: "T",
+  11: "M",
+  12: "AO",
+};
+
+export function toAgeRatingLabels(ratings: IGDBGame["age_ratings"]): string[] {
+  const labels: string[] = [];
+  for (const r of ratings ?? []) {
+    const label =
+      r.category === 2 ? PEGI_LABELS[r.rating] : r.category === 1 ? ESRB_LABELS[r.rating] : null;
+    if (!label) continue;
+    const full = `${r.category === 2 ? "PEGI" : "ESRB"} ${label}`;
+    if (!labels.includes(full)) labels.push(full);
+  }
+  return labels;
+}
+
 function mapIGDBGameType(gameType?: number): DownloadCategory {
   if (gameType === 14) return "update";
   if ([1, 2, 4, 6, 7, 13].includes(gameType ?? -1)) return "dlc";
@@ -392,6 +417,27 @@ function mergeFranchiseSources(
     byName.set(key, group);
   }
   return byName;
+}
+
+/** Adds each row's numeric Steam app id to the set of its IGDB game. */
+function collectSteamApps(
+  found: Map<number, Set<number>>,
+  rows: { uid: string; game: number }[]
+): void {
+  for (const { game, uid } of rows) {
+    if (!/^[1-9]\d*$/.test(uid)) continue;
+    found.set(game, (found.get(game) ?? new Set()).add(Number(uid)));
+  }
+}
+
+/** The games that list exactly one Steam app. */
+function onlySteamApps(found: Map<number, Set<number>>): Map<number, number> {
+  const single = new Map<number, number>();
+  for (const [game, appIds] of found) {
+    const [appId] = appIds;
+    if (appIds.size === 1 && appId !== undefined) single.set(game, appId);
+  }
+  return single;
 }
 
 class IGDBClient {
@@ -1328,6 +1374,32 @@ class IGDBClient {
   }
 
   /**
+   * The Steam app of each IGDB game that has exactly one. A game with several (editions, a
+   * separate demo) is left out, since picking one would be a guess. Failures propagate.
+   */
+  async getSteamAppIdsByGameIds(gameIds: number[]): Promise<Map<number, number>> {
+    if (gameIds.length === 0 || !(await this.ensureConfigured())) return new Map();
+
+    const found = new Map<number, Set<number>>();
+    const CHUNK_SIZE = 100;
+    const PAGE_SIZE = 500;
+    for (let i = 0; i < gameIds.length; i += CHUNK_SIZE) {
+      const chunk = gameIds.slice(i, i + CHUNK_SIZE);
+      for (let offset = 0; ; offset += PAGE_SIZE) {
+        const rows = await this.makeRequest<{ uid: string; game: number }[]>(
+          "external_games",
+          `fields game, uid; where game = (${chunk.join(",")}) & external_game_source = 1; sort id asc; limit ${PAGE_SIZE}; offset ${offset};`,
+          24 * 60 * 60 * 1000
+        );
+        collectSteamApps(found, rows);
+        if (rows.length < PAGE_SIZE) break;
+      }
+    }
+
+    return onlySteamApps(found);
+  }
+
+  /**
    * Whether IGDB lists a remake of this game as a game of its own. `undefined` when it cannot
    * be told (not configured, request failed): callers then keep their default behavior.
    */
@@ -2066,6 +2138,7 @@ class IGDBClient {
         igdbGame.screenshots?.map((s) => `https:${s.url.replace("t_thumb", "t_screenshot_big")}`) ||
         [],
       gameModes: igdbGame.game_modes?.map((m) => m.name) || [],
+      ageRatings: toAgeRatingLabels(igdbGame.age_ratings),
       videos: toVideos(igdbGame.videos),
       igdbWebsites: igdbWebsiteSchema
         .array()

@@ -2690,6 +2690,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       genres: updatedData.genres as string[],
       themes: updatedData.themes as string[],
       gameModes: updatedData.gameModes as string[],
+      // An empty list means IGDB has no supported rating: keep what is stored, as the
+      // scheduled Game updates task does, so the two refresh paths cannot fight.
+      ...((updatedData.ageRatings as string[] | undefined)?.length
+        ? { ageRatings: updatedData.ageRatings as string[] }
+        : {}),
       isAdultContent: updatedData.isAdultContent as boolean,
       isAgeRestricted: updatedData.isAgeRestricted as boolean,
       platforms: updatedData.platforms as string[],
@@ -2767,6 +2772,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       routesLogger.info({ userId, updatedCount, errorCount }, "metadata refresh completed");
+
+      // One signal for this user's other open tabs: the handler refetches every game query.
+      if (updatedCount > 0) {
+        (await import("./socket.js")).notifyUser("gameUpdated", "metadata-refresh", userId);
+      }
 
       res.json({
         success: true,

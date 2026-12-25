@@ -6,11 +6,11 @@ import { SteamPlaytimeSync } from "@/components/SteamPlaytimeSync";
 import { AchievementsSettings } from "@/components/AchievementsSettings";
 import { PlayniteSyncStatus } from "@/components/PlayniteSyncStatus";
 import {
-  ConnectionGroup,
-  ConnectionRow,
-  useOpenConnection,
-  type ConnectionStatus,
-} from "@/components/ui/connection-row";
+  SettingsRowGroup,
+  SettingsRow,
+  useOpenSettingsRow,
+  type SettingsRowStatus,
+} from "@/components/ui/settings-row";
 import { Link, useLocation, useSearch } from "wouter";
 import { useQuery, useMutation, useQueryClient, useIsMutating } from "@tanstack/react-query";
 import {
@@ -42,6 +42,8 @@ import {
   Filter,
   Trophy,
   Wand2,
+  Scale,
+  Ban,
 } from "lucide-react";
 import { routePaths } from "@/lib/routes";
 import { NexusModsIcon } from "@/components/NexusModsIcon";
@@ -144,6 +146,7 @@ const NOTIFICATION_EVENT_ROWS: { key: NotificationEvent; label: string; group: s
   { key: "achievementUnlocked", label: "Achievements Unlocked", group: "integrations" },
   { key: "errorDetected", label: "Error Detected", group: "system" },
   { key: "libraryIntegrity", label: "Library Integrity Problem", group: "library" },
+  { key: "sessionReminder", label: "Planned Session Reminder", group: "library" },
 ];
 
 function isHttpUrl(value: string): boolean {
@@ -281,8 +284,8 @@ function SettingsEntryIcon({ slug }: Readonly<{ slug: string }>) {
 }
 
 /** One section of the settings, rendered only while its page is the one being viewed. */
-/** Which Connections row holds each anchor, so a link such as #igdb-config opens it. */
-const CONNECTION_ANCHORS: Readonly<Record<string, string>> = {
+/** Which settings row holds each anchor, so a link such as #igdb-config opens it. */
+const ROW_ANCHORS: Readonly<Record<string, string>> = {
   "igdb-config": "connection-igdb",
   "nexusmods-config": "connection-nexusmods",
   "xrel-settings": "connection-xrel",
@@ -295,6 +298,10 @@ const CONNECTION_ANCHORS: Readonly<Record<string, string>> = {
   "music-server-config": "connection-music",
   "spotify-config": "connection-spotify",
   "api-keys": "connection-api-keys",
+  "tags-config": "general-tags",
+  "hardware-config": "general-hardware",
+  "setup-wizard": "general-setup-wizard",
+  "classification-review": "scoring-review",
 };
 
 function SettingsPanel({
@@ -1128,34 +1135,32 @@ export default function SettingsPage() {
   const { data: spotify } = useQuery<{ connected: boolean }>({ queryKey: ["/api/spotify"] });
   const { data: apiKeyList } = useQuery<unknown[]>({ queryKey: ["/api/api-keys"] });
 
-  const notConfigured: ConnectionStatus = { label: "Not configured" };
-  const igdbStatus: ConnectionStatus = config?.igdb.configured
+  const notConfigured: SettingsRowStatus = { label: "Not configured" };
+  const igdbStatus: SettingsRowStatus = config?.igdb.configured
     ? { label: "Connected", tone: "ok" }
     : { label: "Not configured", tone: "warn" };
-  const nexusStatus: ConnectionStatus = nexusmodsSettings?.configured
+  const nexusStatus: SettingsRowStatus = nexusmodsSettings?.configured
     ? { label: "Connected", tone: "ok" }
     : notConfigured;
-  const typesafeStatus: ConnectionStatus = typesafeSettings?.configured
+  const typesafeStatus: SettingsRowStatus = typesafeSettings?.configured
     ? { label: "Enabled", tone: "ok" }
     : { label: "Off" };
-  const steamStatus: ConnectionStatus = steamKeySettings?.apiKeyConfigured
+  const steamStatus: SettingsRowStatus = steamKeySettings?.apiKeyConfigured
     ? { label: "Connected", tone: "ok" }
     : { label: "API key missing", tone: "warn" };
-  const musicStatus: ConnectionStatus = musicServer?.url
+  const musicStatus: SettingsRowStatus = musicServer?.url
     ? { label: "Connected", tone: "ok" }
     : { label: "Off" };
-  const spotifyStatus: ConnectionStatus = spotify?.connected
+  const spotifyStatus: SettingsRowStatus = spotify?.connected
     ? { label: "Connected", tone: "ok" }
     : { label: "Not linked" };
-  const apiKeysStatus: ConnectionStatus = apiKeyList?.length
+  const apiKeysStatus: SettingsRowStatus = apiKeyList?.length
     ? { label: `${apiKeyList.length} active`, tone: "ok" }
     : { label: "None" };
   const xrelSources = [xrelSceneReleases && "scene", xrelP2pReleases && "P2P"].filter(Boolean);
   const xrelSummary = `Alerts for wanted games · ${xrelSources.length ? xrelSources.join(" and ") : "no sources"} releases`;
-  const connections = useOpenConnection(
-    CONNECTION_ANCHORS,
-    !isLoading && activeTab === "integrations"
-  );
+  const rows = useOpenSettingsRow({ anchors: ROW_ANCHORS, ready: !isLoading, scope: activeTab });
+  const themeStatus: SettingsRowStatus = { label: THEME_CONFIGS[effectiveTheme].name };
 
   // A link such as /settings/connections#igdb-config lands on the card it names. Runs
   // once the tab content exists, which is after the loading branch below gives way. The
@@ -1676,625 +1681,792 @@ export default function SettingsPage() {
         )}
 
         <SettingsPanel id="appearance" active={activeTab}>
-          <Card>
-            <CardHeader>
-              <div className="flex items-center space-x-3">
-                <Monitor className="h-5 w-5 text-muted-foreground" />
-                <CardTitle as="h2" className="text-lg">
-                  Theme
-                </CardTitle>
-              </div>
-              <CardDescription>Select the visual theme for Questarr</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="theme-select" className="text-sm font-medium">
-                    Select Theme
-                  </Label>
-                  <Select
-                    value={effectiveTheme}
-                    onValueChange={(value) => handleThemeChange(value as Theme)}
+          <SettingsRowGroup title="Look">
+            <SettingsRow
+              id="general-theme"
+              icon={Monitor}
+              title="Theme"
+              summary="Visual theme for Questarr"
+              status={themeStatus}
+              open={rows.isOpen("general-theme")}
+              onOpenChange={rows.setOpen("general-theme")}
+            >
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center space-x-3">
+                    <Monitor className="h-5 w-5 text-muted-foreground" />
+                    <CardTitle as="h2" className="text-lg">
+                      Theme
+                    </CardTitle>
+                  </div>
+                  <CardDescription>Select the visual theme for Questarr</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="theme-select" className="text-sm font-medium">
+                        Select Theme
+                      </Label>
+                      <Select
+                        value={effectiveTheme}
+                        onValueChange={(value) => handleThemeChange(value as Theme)}
+                      >
+                        <SelectTrigger id="theme-select" className="w-full sm:w-64">
+                          <SelectValue placeholder="Select a theme">
+                            {THEME_CONFIGS[effectiveTheme].name}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {THEMES.map((theme) => {
+                            const config = THEME_CONFIGS[theme];
+                            // Only show Ghost if unlocked
+                            if (theme === "ghost" && !ghostUnlocked) return null;
+                            return (
+                              <SelectItem key={theme} value={theme}>
+                                <div className="flex flex-col">
+                                  <span className="font-medium">{config.name}</span>
+                                  <span className="text-xs text-muted-foreground">
+                                    {config.description}
+                                  </span>
+                                </div>
+                              </SelectItem>
+                            );
+                          })}
+                        </SelectContent>
+                      </Select>
+                      <p className="text-xs text-muted-foreground">
+                        Purely cosmetic &mdash; changes the visual appearance, nothing else changes
+                      </p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            </SettingsRow>
+          </SettingsRowGroup>
+
+          <SettingsRowGroup title="Library">
+            <SettingsRow
+              id="general-content"
+              icon={Filter}
+              title="Content filtering"
+              summary="Hide erotic and age-restricted content"
+              open={rows.isOpen("general-content")}
+              onOpenChange={rows.setOpen("general-content")}
+            >
+              {contentFilteringCard}
+            </SettingsRow>
+            <SettingsRow
+              id="general-library"
+              icon={Filter}
+              title="Library filtering"
+              summary="Hide shelved and owned games by default"
+              open={rows.isOpen("general-library")}
+              onOpenChange={rows.setOpen("general-library")}
+            >
+              {libraryFilteringCard}
+            </SettingsRow>
+            <SettingsRow
+              id="general-quests"
+              icon={Trophy}
+              title="Backlog quests"
+              summary="Weekly and monthly challenges from your backlog"
+              open={rows.isOpen("general-quests")}
+              onOpenChange={rows.setOpen("general-quests")}
+            >
+              {questsCard}
+            </SettingsRow>
+            <SettingsRow
+              id="general-platforms"
+              icon={Monitor}
+              title="Platforms"
+              summary="The platforms you play on"
+              open={rows.isOpen("general-platforms")}
+              onOpenChange={rows.setOpen("general-platforms")}
+            >
+              <PlatformsSettings />
+            </SettingsRow>
+            <SettingsRow
+              id="general-tags"
+              icon={Filter}
+              title="Tags"
+              summary="Your own labels for games"
+              open={rows.isOpen("general-tags")}
+              onOpenChange={rows.setOpen("general-tags")}
+            >
+              <TagsSettings />
+            </SettingsRow>
+            <SettingsRow
+              id="general-hardware"
+              icon={Monitor}
+              title="Hardware"
+              summary="PCs and handhelds for the Steam requirements check"
+              open={rows.isOpen("general-hardware")}
+              onOpenChange={rows.setOpen("general-hardware")}
+            >
+              <HardwareSettings />
+            </SettingsRow>
+          </SettingsRowGroup>
+
+          <SettingsRowGroup title="Help">
+            <SettingsRow
+              id="general-setup-wizard"
+              icon={Wand2}
+              title="Setup wizard"
+              summary="Answer a few questions and see only the settings that matter to you"
+              open={rows.isOpen("general-setup-wizard")}
+              onOpenChange={rows.setOpen("general-setup-wizard")}
+            >
+              <Card id="setup-wizard">
+                <CardHeader>
+                  <div className="flex items-center space-x-3">
+                    <Wand2 className="h-5 w-5 text-muted-foreground" />
+                    <CardTitle as="h2" className="text-lg">
+                      Setup wizard
+                    </CardTitle>
+                  </div>
+                  <CardDescription>
+                    Answer a few questions about your platforms and how you use Questarr, and only
+                    see the settings that matter to you. Services you already configured can be
+                    skipped.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <Button
+                    onClick={() => navigate(routePaths.setupWizard)}
+                    disabled={guardUnload}
+                    aria-describedby={guardUnload ? "setup-wizard-unsaved" : undefined}
                   >
-                    <SelectTrigger id="theme-select" className="w-full sm:w-64">
-                      <SelectValue placeholder="Select a theme">
-                        {THEME_CONFIGS[effectiveTheme].name}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {THEMES.map((theme) => {
-                        const config = THEME_CONFIGS[theme];
-                        // Only show Ghost if unlocked
-                        if (theme === "ghost" && !ghostUnlocked) return null;
-                        return (
-                          <SelectItem key={theme} value={theme}>
-                            <div className="flex flex-col">
-                              <span className="font-medium">{config.name}</span>
-                              <span className="text-xs text-muted-foreground">
-                                {config.description}
-                              </span>
-                            </div>
-                          </SelectItem>
-                        );
-                      })}
-                    </SelectContent>
-                  </Select>
-                  <p className="text-xs text-muted-foreground">
-                    Purely cosmetic &mdash; changes the visual appearance, nothing else changes
-                  </p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {contentFilteringCard}
-
-          {libraryFilteringCard}
-
-          {questsCard}
-
-          <PlatformsSettings />
-
-          <TagsSettings />
-
-          <HardwareSettings />
-
-          <Card id="setup-wizard">
-            <CardHeader>
-              <div className="flex items-center space-x-3">
-                <Wand2 className="h-5 w-5 text-muted-foreground" />
-                <CardTitle as="h2" className="text-lg">
-                  Setup wizard
-                </CardTitle>
-              </div>
-              <CardDescription>
-                Answer a few questions about your platforms and how you use Questarr, and only see
-                the settings that matter to you. Services you already configured can be skipped.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Button
-                onClick={() => navigate(routePaths.setupWizard)}
-                disabled={guardUnload}
-                aria-describedby={guardUnload ? "setup-wizard-unsaved" : undefined}
-              >
-                Run the setup wizard
-              </Button>
-              {guardUnload && (
-                <p id="setup-wizard-unsaved" className="mt-2 text-xs text-muted-foreground">
-                  Save or discard your changes first.
-                </p>
-              )}
-            </CardContent>
-          </Card>
+                    Run the setup wizard
+                  </Button>
+                  {guardUnload && (
+                    <p id="setup-wizard-unsaved" className="mt-2 text-xs text-muted-foreground">
+                      Save or discard your changes first.
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+            </SettingsRow>
+          </SettingsRowGroup>
         </SettingsPanel>
 
         <SettingsPanel id="discovery" active={activeTab}>
-          {/* Auto-Search Settings */}
-          <Card>
-            <CardHeader>
-              <div className="flex items-center space-x-3">
-                <Search className="h-5 w-5 text-muted-foreground" />
-                <CardTitle as="h2" className="text-lg">
-                  Auto-Search & Download
-                </CardTitle>
-              </div>
-              <CardDescription>
-                Automatically search for and download releases for wanted games
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <div className="space-y-4">
-                {/* Auto Search Toggle */}
-                <SettingRow
-                  id="auto-search"
-                  label="Enable Auto-Search"
-                  description="Periodically search indexers for wanted games"
-                  checked={autoSearchEnabled}
-                  onCheckedChange={setAutoSearchEnabled}
-                />
-
-                {/* Search Interval */}
-                {autoSearchEnabled && (
-                  <div className="space-y-2 pl-4 border-l-2">
-                    <Label htmlFor="search-interval" className="text-sm font-medium">
-                      Search Interval (hours)
-                    </Label>
-                    <Input
-                      id="search-interval"
-                      type="number"
-                      min="1"
-                      max="168"
-                      value={searchIntervalHours}
-                      onChange={(e) =>
-                        setSearchIntervalHours(
-                          Math.min(168, Math.max(1, Number.parseInt(e.target.value) || 6))
-                        )
-                      }
-                      className="w-32"
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      How often to search for new releases (1-168 hours)
-                    </p>
+          <SettingsRowGroup title="Search & downloads">
+            <SettingsRow
+              id="search-auto"
+              icon={Search}
+              title="Auto-search & download"
+              summary="When Questarr searches your indexers and what it grabs"
+              open={rows.isOpen("search-auto")}
+              onOpenChange={rows.setOpen("search-auto")}
+            >
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center space-x-3">
+                    <Search className="h-5 w-5 text-muted-foreground" />
+                    <CardTitle as="h2" className="text-lg">
+                      Auto-Search & Download
+                    </CardTitle>
                   </div>
-                )}
+                  <CardDescription>
+                    Automatically search for and download releases for wanted games
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                  <div className="space-y-4">
+                    {/* Auto Search Toggle */}
+                    <SettingRow
+                      id="auto-search"
+                      label="Enable Auto-Search"
+                      description="Periodically search indexers for wanted games"
+                      checked={autoSearchEnabled}
+                      onCheckedChange={setAutoSearchEnabled}
+                    />
 
-                {/* Auto Search Unreleased Toggle */}
-                {autoSearchEnabled && (
-                  <SettingRow
-                    id="auto-search-unreleased"
-                    label="Search Unreleased Games"
-                    description="Include unreleased (upcoming/delayed) games in search"
-                    className="pl-4 border-l-2"
-                    checked={autoSearchUnreleased}
-                    onCheckedChange={setAutoSearchUnreleased}
-                  />
-                )}
+                    {/* Search Interval */}
+                    {autoSearchEnabled && (
+                      <div className="space-y-2 pl-4 border-l-2">
+                        <Label htmlFor="search-interval" className="text-sm font-medium">
+                          Search Interval (hours)
+                        </Label>
+                        <Input
+                          id="search-interval"
+                          type="number"
+                          min="1"
+                          max="168"
+                          value={searchIntervalHours}
+                          onChange={(e) =>
+                            setSearchIntervalHours(
+                              Math.min(168, Math.max(1, Number.parseInt(e.target.value) || 6))
+                            )
+                          }
+                          className="w-32"
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          How often to search for new releases (1-168 hours)
+                        </p>
+                      </div>
+                    )}
 
-                {/* Default policy for newer versions of owned games */}
-                {autoSearchEnabled && (
-                  <div className="flex flex-col gap-2 pl-4 border-l-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                    <div className="space-y-0.5">
-                      <Label htmlFor="upgrade-policy-default" className="text-sm font-medium">
-                        Updates for Owned Games
-                      </Label>
-                      <p className="text-xs text-muted-foreground">
-                        Default for newer versions and repacks. Each game can override it. Download
-                        automatically only takes a release whose name proves a newer version than
-                        the installed one, and needs a scoring profile.
-                      </p>
-                    </div>
+                    {/* Auto Search Unreleased Toggle */}
+                    {autoSearchEnabled && (
+                      <SettingRow
+                        id="auto-search-unreleased"
+                        label="Search Unreleased Games"
+                        description="Include unreleased (upcoming/delayed) games in search"
+                        className="pl-4 border-l-2"
+                        checked={autoSearchUnreleased}
+                        onCheckedChange={setAutoSearchUnreleased}
+                      />
+                    )}
+
+                    {/* Default policy for newer versions of owned games */}
+                    {autoSearchEnabled && (
+                      <div className="flex flex-col gap-2 pl-4 border-l-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                        <div className="space-y-0.5">
+                          <Label htmlFor="upgrade-policy-default" className="text-sm font-medium">
+                            Updates for Owned Games
+                          </Label>
+                          <p className="text-xs text-muted-foreground">
+                            Default for newer versions and repacks. Each game can override it.
+                            Download automatically only takes a release whose name proves a newer
+                            version than the installed one, and needs a scoring profile.
+                          </p>
+                        </div>
+                        <Select
+                          value={upgradePolicy}
+                          onValueChange={(value) => setUpgradePolicy(value as UpgradePolicy)}
+                        >
+                          <SelectTrigger
+                            id="upgrade-policy-default"
+                            className="h-10 w-full sm:h-9 sm:w-56 sm:shrink-0"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="notify">Notify me</SelectItem>
+                            <SelectItem value="auto">Download automatically</SelectItem>
+                            <SelectItem value="off">Off</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+
+                    {/* Auto Download Toggle */}
+                    {autoSearchEnabled && (
+                      <SettingRow
+                        id="auto-download"
+                        label="Auto-Download Single Releases"
+                        description="Automatically download when only one release is found"
+                        className="pl-4 border-l-2"
+                        checked={autoDownloadEnabled}
+                        onCheckedChange={setAutoDownloadEnabled}
+                      />
+                    )}
+                  </div>
+
+                  {/* Preferred Platform */}
+                  <div className="space-y-2 pt-4 border-t">
+                    <Label htmlFor="preferred-platform" className="text-sm font-medium">
+                      Preferred Platform
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      Pre-filter results to this platform in the download dialog and auto-search. PC
+                      also matches releases with no explicit platform tag.
+                    </p>
                     <Select
-                      value={upgradePolicy}
-                      onValueChange={(value) => setUpgradePolicy(value as UpgradePolicy)}
+                      value={preferredPlatform || "__none__"}
+                      onValueChange={(v) => setPreferredPlatform(v === "__none__" ? "" : v)}
                     >
-                      <SelectTrigger
-                        id="upgrade-policy-default"
-                        className="h-10 w-full sm:h-9 sm:w-56 sm:shrink-0"
-                      >
-                        <SelectValue />
+                      <SelectTrigger id="preferred-platform" className="w-full sm:w-48">
+                        <SelectValue placeholder="No preference" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="notify">Notify me</SelectItem>
-                        <SelectItem value="auto">Download automatically</SelectItem>
-                        <SelectItem value="off">Off</SelectItem>
+                        <SelectItem value="__none__">No preference</SelectItem>
+                        {CANONICAL_PLATFORMS.map((p) => (
+                          <SelectItem key={p} value={p}>
+                            {p}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
-                )}
 
-                {/* Auto Download Toggle */}
-                {autoSearchEnabled && (
-                  <SettingRow
-                    id="auto-download"
-                    label="Auto-Download Single Releases"
-                    description="Automatically download when only one release is found"
-                    className="pl-4 border-l-2"
-                    checked={autoDownloadEnabled}
-                    onCheckedChange={setAutoDownloadEnabled}
-                  />
-                )}
-              </div>
+                  {/* Linux compatibility */}
+                  <div className="space-y-2 pt-4 border-t">
+                    <Label htmlFor="linux-auto-search-policy" className="text-sm font-medium">
+                      Linux compatibility
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      Skip wanted games that are not playable on Linux during auto-search. Games
+                      with no platform data are never skipped. Proton-playable means ProtonDB
+                      Platinum or Gold, or Steam Deck Verified or Playable. To prefer Linux releases
+                      of the games that are searched, set the preferred platform above to Linux.
+                    </p>
+                    <Select
+                      value={linuxAutoSearchPolicy}
+                      onValueChange={(v) =>
+                        isLinuxAutoSearchPolicy(v) && setLinuxAutoSearchPolicy(v)
+                      }
+                    >
+                      <SelectTrigger id="linux-auto-search-policy" className="w-full sm:w-96">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {LINUX_AUTO_SEARCH_POLICIES.map((policy) => (
+                          <SelectItem key={policy} value={policy}>
+                            {LINUX_AUTO_SEARCH_POLICY_LABELS[policy]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
 
-              {/* Preferred Platform */}
-              <div className="space-y-2 pt-4 border-t">
-                <Label htmlFor="preferred-platform" className="text-sm font-medium">
-                  Preferred Platform
-                </Label>
-                <p className="text-xs text-muted-foreground">
-                  Pre-filter results to this platform in the download dialog and auto-search. PC
-                  also matches releases with no explicit platform tag.
-                </p>
-                <Select
-                  value={preferredPlatform || "__none__"}
-                  onValueChange={(v) => setPreferredPlatform(v === "__none__" ? "" : v)}
-                >
-                  <SelectTrigger id="preferred-platform" className="w-full sm:w-48">
-                    <SelectValue placeholder="No preference" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__none__">No preference</SelectItem>
-                    {CANONICAL_PLATFORMS.map((p) => (
-                      <SelectItem key={p} value={p}>
-                        {p}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Linux compatibility */}
-              <div className="space-y-2 pt-4 border-t">
-                <Label htmlFor="linux-auto-search-policy" className="text-sm font-medium">
-                  Linux compatibility
-                </Label>
-                <p className="text-xs text-muted-foreground">
-                  Skip wanted games that are not playable on Linux during auto-search. Games with no
-                  platform data are never skipped. Proton-playable means ProtonDB Platinum or Gold,
-                  or Steam Deck Verified or Playable. To prefer Linux releases of the games that are
-                  searched, set the preferred platform above to Linux.
-                </p>
-                <Select
-                  value={linuxAutoSearchPolicy}
-                  onValueChange={(v) => isLinuxAutoSearchPolicy(v) && setLinuxAutoSearchPolicy(v)}
-                >
-                  <SelectTrigger id="linux-auto-search-policy" className="w-full sm:w-96">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {LINUX_AUTO_SEARCH_POLICIES.map((policy) => (
-                      <SelectItem key={policy} value={policy}>
-                        {LINUX_AUTO_SEARCH_POLICY_LABELS[policy]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="flex justify-end pt-4 border-t">
-                <UnsavedHint show={isSectionDirty("auto-search")} />
-                <Button
-                  onClick={handleSaveAutoSearch}
-                  disabled={settingsSavesInFlight > 0}
-                  className="gap-2"
-                >
-                  {isSectionSaving("auto-search") ? (
-                    <>
-                      <RefreshCw className="h-4 w-4 motion-safe:animate-spin" />
-                      Saving...
-                    </>
-                  ) : (
-                    <>
-                      <Download className="h-4 w-4" />
-                      Save Auto-Search
-                    </>
-                  )}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-          <AutoDownloadRulesSettings
-            rules={downloadRules}
-            onChange={setDownloadRules}
-            onReset={() => setDownloadRules(null)}
-          />
-          <ReleaseNameBlacklistSettings
-            blacklistTerms={releaseNameBlacklist}
-            onTermsChange={setReleaseNameBlacklist}
-          />
+                  <div className="flex justify-end pt-4 border-t">
+                    <UnsavedHint show={isSectionDirty("auto-search")} />
+                    <Button
+                      onClick={handleSaveAutoSearch}
+                      disabled={settingsSavesInFlight > 0}
+                      className="gap-2"
+                    >
+                      {isSectionSaving("auto-search") ? (
+                        <>
+                          <RefreshCw className="h-4 w-4 motion-safe:animate-spin" />
+                          Saving...
+                        </>
+                      ) : (
+                        <>
+                          <Download className="h-4 w-4" />
+                          Save Auto-Search
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </SettingsRow>
+            <SettingsRow
+              id="search-rules"
+              icon={Download}
+              title="Download rules"
+              summary="Rules that pick releases for automatic downloads"
+              open={rows.isOpen("search-rules")}
+              onOpenChange={rows.setOpen("search-rules")}
+            >
+              <AutoDownloadRulesSettings
+                rules={downloadRules}
+                onChange={setDownloadRules}
+                onReset={() => setDownloadRules(null)}
+              />
+            </SettingsRow>
+            <SettingsRow
+              id="search-blacklist"
+              icon={Ban}
+              title="Release name blacklist"
+              summary="Words that keep a release from being picked"
+              open={rows.isOpen("search-blacklist")}
+              onOpenChange={rows.setOpen("search-blacklist")}
+            >
+              <ReleaseNameBlacklistSettings
+                blacklistTerms={releaseNameBlacklist}
+                onTermsChange={setReleaseNameBlacklist}
+              />
+            </SettingsRow>
+          </SettingsRowGroup>
         </SettingsPanel>
 
         <SettingsPanel id="scoring" active={activeTab}>
-          <ReleaseScoringSettings />
-          <ClassificationSettings />
-          <ClassificationReviewSettings />
+          <SettingsRowGroup title="Release scoring">
+            <SettingsRow
+              id="scoring-profile"
+              icon={Scale}
+              title="Release scoring"
+              summary="How releases are ranked"
+              open={rows.isOpen("scoring-profile")}
+              onOpenChange={rows.setOpen("scoring-profile")}
+            >
+              <ReleaseScoringSettings />
+            </SettingsRow>
+            <SettingsRow
+              id="scoring-classification"
+              icon={Sparkles}
+              title="Release classification"
+              summary="Detect full games, DLC, updates and repacks"
+              open={rows.isOpen("scoring-classification")}
+              onOpenChange={rows.setOpen("scoring-classification")}
+            >
+              <ClassificationSettings />
+            </SettingsRow>
+            <SettingsRow
+              id="scoring-review"
+              icon={ShieldCheck}
+              title="Classification review"
+              summary="Check releases the classifier was unsure about"
+              open={rows.isOpen("scoring-review")}
+              onOpenChange={rows.setOpen("scoring-review")}
+            >
+              <ClassificationReviewSettings
+                emptyState={
+                  <p className="px-4 py-3 text-sm text-muted-foreground">
+                    Nothing to review yet. Turn on &quot;Collect uncertain releases&quot; in Release
+                    classification above and releases the classifier is unsure about will show up
+                    here.
+                  </p>
+                }
+              />
+            </SettingsRow>
+          </SettingsRowGroup>
         </SettingsPanel>
 
         <SettingsPanel id="notifications" active={activeTab}>
-          {/* Apprise Integration Card */}
-          <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                  <Bell className="h-5 w-5 text-muted-foreground" />
-                  <CardTitle as="h2" className="text-lg">
-                    Apprise Push Notifications
-                  </CardTitle>
-                </div>
-                {appriseSettings?.configured ? (
-                  <Badge
-                    variant="default"
-                    className="bg-emerald-500/20 text-emerald-800 in-[.dark]:text-emerald-400 border-emerald-500/30"
-                  >
-                    Connected
-                  </Badge>
-                ) : (
-                  <Badge variant="outline">Not configured</Badge>
-                )}
-              </div>
-              <CardDescription>
-                Forward notifications through a self-hosted{" "}
-                <span className="font-medium">Apprise API</span> server or the local{" "}
-                <span className="font-medium">Apprise CLI</span>.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="apprise-mode">Mode</Label>
-                <Select
-                  value={appriseMode}
-                  onValueChange={(value) => {
-                    if (value === "api" || value === "cli") setAppriseMode(value);
-                  }}
-                >
-                  <SelectTrigger id="apprise-mode" className="w-full sm:w-56">
-                    <SelectValue placeholder="Select mode" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="api">API</SelectItem>
-                    <SelectItem value="cli">CLI</SelectItem>
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">
-                  API mode sends notifications to a remote Apprise server. CLI mode runs the local{" "}
-                  <code className="px-1">apprise</code> command inside Questarr.
-                </p>
-              </div>
-              {appriseMode === "api" && (
-                <div className="space-y-2">
-                  <Label htmlFor="apprise-api-url">
-                    API URL <span className="text-destructive">*</span>
-                  </Label>
-                  <Input
-                    id="apprise-api-url"
-                    type="text"
-                    placeholder="http://apprise:8000"
-                    value={appriseApiUrl}
-                    onChange={(e) => setAppriseApiUrl(e.target.value)}
-                  />
-                </div>
-              )}
-              {appriseMode === "api" && (
-                <div className="space-y-2">
-                  <Label htmlFor="apprise-key">
-                    Config Key{" "}
-                    <span className="text-xs text-muted-foreground font-normal">(optional)</span>
-                  </Label>
-                  <Input
-                    id="apprise-key"
-                    type="text"
-                    placeholder="my-config-key"
-                    value={appriseKey}
-                    onChange={(e) => setAppriseKey(e.target.value)}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Persistent mode: a config key pre-configured in your Apprise API server.
-                  </p>
-                </div>
-              )}
-              {appriseMode === "api" && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="apprise-username">
-                      Username{" "}
-                      <span className="text-xs text-muted-foreground font-normal">(optional)</span>
-                    </Label>
-                    <Input
-                      id="apprise-username"
-                      type="text"
-                      autoComplete="off"
-                      value={appriseUsername}
-                      onChange={(e) => setAppriseUsername(e.target.value)}
-                    />
+          <SettingsRowGroup title="Notifications">
+            <SettingsRow
+              id="notify-apprise"
+              icon={Bell}
+              title="Apprise push notifications"
+              summary="Send alerts to phones and chat apps"
+              status={
+                appriseSettings?.configured
+                  ? { label: "Connected", tone: "ok" }
+                  : { label: "Not configured" }
+              }
+              open={rows.isOpen("notify-apprise")}
+              onOpenChange={rows.setOpen("notify-apprise")}
+            >
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center space-x-3">
+                      <Bell className="h-5 w-5 text-muted-foreground" />
+                      <CardTitle as="h2" className="text-lg">
+                        Apprise Push Notifications
+                      </CardTitle>
+                    </div>
                   </div>
+                  <CardDescription>
+                    Forward notifications through a self-hosted{" "}
+                    <span className="font-medium">Apprise API</span> server or the local{" "}
+                    <span className="font-medium">Apprise CLI</span>.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
                   <div className="space-y-2">
-                    <Label htmlFor="apprise-password">
-                      Password{" "}
-                      <span className="text-xs text-muted-foreground font-normal">(optional)</span>
-                    </Label>
-                    <Input
-                      id="apprise-password"
-                      type="password"
-                      autoComplete="new-password"
-                      value={apprisePassword}
-                      onChange={(e) => setApprisePassword(e.target.value)}
-                    />
-                  </div>
-                  <p className="text-xs text-muted-foreground sm:col-span-2">
-                    Only needed when your Apprise API server requires a login:{" "}
-                    <code className="px-1">APPRISE_AUTH_REQUIRED=yes</code>.
-                  </p>
-                  {(appriseUsername.trim() || apprisePassword) && isHttpUrl(appriseApiUrl) && (
-                    <p className="text-xs text-amber-700 in-[.dark]:text-amber-500 sm:col-span-2">
-                      This API URL uses http://, so the login is sent unencrypted. Use https://
-                      unless Apprise runs on a network you trust.
+                    <Label htmlFor="apprise-mode">Mode</Label>
+                    <Select
+                      value={appriseMode}
+                      onValueChange={(value) => {
+                        if (value === "api" || value === "cli") setAppriseMode(value);
+                      }}
+                    >
+                      <SelectTrigger id="apprise-mode" className="w-full sm:w-56">
+                        <SelectValue placeholder="Select mode" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="api">API</SelectItem>
+                        <SelectItem value="cli">CLI</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">
+                      API mode sends notifications to a remote Apprise server. CLI mode runs the
+                      local <code className="px-1">apprise</code> command inside Questarr.
                     </p>
+                  </div>
+                  {appriseMode === "api" && (
+                    <div className="space-y-2">
+                      <Label htmlFor="apprise-api-url">
+                        API URL <span className="text-destructive">*</span>
+                      </Label>
+                      <Input
+                        id="apprise-api-url"
+                        type="text"
+                        placeholder="http://apprise:8000"
+                        value={appriseApiUrl}
+                        onChange={(e) => setAppriseApiUrl(e.target.value)}
+                      />
+                    </div>
                   )}
-                </div>
-              )}
-              <div className="space-y-2">
-                <Label htmlFor="apprise-urls">
-                  Notification URLs{" "}
-                  <span className="text-xs text-muted-foreground font-normal">
-                    {appriseMode === "cli" ? "(required)" : "(optional)"}
-                  </span>
-                </Label>
-                <Textarea
-                  id="apprise-urls"
-                  placeholder={"discord://webhook/...\npushover://token@user/"}
-                  value={appriseUrls}
-                  onChange={(e) => setAppriseUrls(e.target.value)}
-                  className="font-mono text-sm"
-                  rows={4}
-                />
-                <p className="text-xs text-muted-foreground">
-                  One Apprise URL per line. Build URLs at{" "}
-                  <a
-                    href="https://appriseit.com/url-builder"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-primary underline underline-offset-2"
+                  {appriseMode === "api" && (
+                    <div className="space-y-2">
+                      <Label htmlFor="apprise-key">
+                        Config Key{" "}
+                        <span className="text-xs text-muted-foreground font-normal">
+                          (optional)
+                        </span>
+                      </Label>
+                      <Input
+                        id="apprise-key"
+                        type="text"
+                        placeholder="my-config-key"
+                        value={appriseKey}
+                        onChange={(e) => setAppriseKey(e.target.value)}
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        Persistent mode: a config key pre-configured in your Apprise API server.
+                      </p>
+                    </div>
+                  )}
+                  {appriseMode === "api" && (
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <Label htmlFor="apprise-username">
+                          Username{" "}
+                          <span className="text-xs text-muted-foreground font-normal">
+                            (optional)
+                          </span>
+                        </Label>
+                        <Input
+                          id="apprise-username"
+                          type="text"
+                          autoComplete="off"
+                          value={appriseUsername}
+                          onChange={(e) => setAppriseUsername(e.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="apprise-password">
+                          Password{" "}
+                          <span className="text-xs text-muted-foreground font-normal">
+                            (optional)
+                          </span>
+                        </Label>
+                        <Input
+                          id="apprise-password"
+                          type="password"
+                          autoComplete="new-password"
+                          value={apprisePassword}
+                          onChange={(e) => setApprisePassword(e.target.value)}
+                        />
+                      </div>
+                      <p className="text-xs text-muted-foreground sm:col-span-2">
+                        Only needed when your Apprise API server requires a login:{" "}
+                        <code className="px-1">APPRISE_AUTH_REQUIRED=yes</code>.
+                      </p>
+                      {(appriseUsername.trim() || apprisePassword) && isHttpUrl(appriseApiUrl) && (
+                        <p className="text-xs text-amber-700 in-[.dark]:text-amber-500 sm:col-span-2">
+                          This API URL uses http://, so the login is sent unencrypted. Use https://
+                          unless Apprise runs on a network you trust.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  <div className="space-y-2">
+                    <Label htmlFor="apprise-urls">
+                      Notification URLs{" "}
+                      <span className="text-xs text-muted-foreground font-normal">
+                        {appriseMode === "cli" ? "(required)" : "(optional)"}
+                      </span>
+                    </Label>
+                    <Textarea
+                      id="apprise-urls"
+                      placeholder={"discord://webhook/...\npushover://token@user/"}
+                      value={appriseUrls}
+                      onChange={(e) => setAppriseUrls(e.target.value)}
+                      className="font-mono text-sm"
+                      rows={4}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      One Apprise URL per line. Build URLs at{" "}
+                      <a
+                        href="https://appriseit.com/url-builder"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-primary underline underline-offset-2"
+                      >
+                        appriseit.com/url-builder
+                      </a>
+                      .
+                    </p>
+                  </div>
+                  <div
+                    className="space-y-1 rounded-md border p-3 text-sm text-muted-foreground"
+                    data-testid="apprise-context-links-help"
                   >
-                    appriseit.com/url-builder
-                  </a>
-                  .
-                </p>
-              </div>
-              <div
-                className="space-y-1 rounded-md border p-3 text-sm text-muted-foreground"
-                data-testid="apprise-context-links-help"
-              >
-                <p className="font-medium text-foreground">Context links</p>
-                {appriseSettings?.contextLinksEnabled ? (
-                  <p>
-                    Alerts tied to a page end with an &ldquo;Open in Questarr&rdquo; link (for
-                    example the game&apos;s details page, where you can download). Error reports
-                    have no page to link to.
-                  </p>
-                ) : (
-                  <p>
-                    Set the <code>APP_URL</code> environment variable (for example{" "}
-                    <code>https://questarr.example.com</code>) to add an &ldquo;Open in
-                    Questarr&rdquo; link to alerts that have a related page (error reports do not).
-                  </p>
-                )}
-                <p>
-                  The link is sent in the message body. Rich cards, buttons or link previews depend
-                  on the target service: set them in its Apprise URL (for example{" "}
-                  <code>format=markdown</code> for Telegram or Discord). See the{" "}
-                  <a
-                    href="https://github.com/caronc/apprise/wiki"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-primary underline underline-offset-2"
-                  >
-                    Apprise service documentation
-                  </a>
-                  .
-                </p>
-              </div>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <Button
-                  onClick={() =>
-                    updateAppriseMutation.mutate(
-                      appriseMode === "cli"
-                        ? { mode: appriseMode, urls: appriseUrls.trim() }
-                        : {
-                            mode: appriseMode,
-                            apiUrl: appriseApiUrl.trim(),
-                            key: appriseKey.trim(),
-                            urls: appriseUrls.trim(),
-                            username: appriseUsername.trim(),
-                            password: apprisePassword,
-                          }
-                    )
-                  }
-                  disabled={appriseSaveDisabled}
-                >
-                  {updateAppriseMutation.isPending ? "Saving..." : "Save"}
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => testAppriseMutation.mutate()}
-                  disabled={testAppriseMutation.isPending || !appriseSettings?.configured}
-                >
-                  {testAppriseMutation.isPending ? "Sending..." : "Send Test Notification"}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-          <WebhookSubscriptionsCard />
-
-          {/* Notification Preferences Card */}
-          <Card>
-            <CardHeader>
-              <CardTitle as="h2" className="text-lg">
-                Notification Preferences
-              </CardTitle>
-              <CardDescription>
-                Control which events create notifications and where they are sent.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr className="border-b">
-                      <th className="text-left text-sm font-medium text-muted-foreground pb-3 pr-2 sm:pr-4">
-                        Event
-                      </th>
-                      <th className="text-center text-sm font-medium text-muted-foreground pb-3 px-3 sm:px-6 w-14 sm:w-24">
-                        In-App
-                      </th>
-                      <th className="text-center text-sm font-medium text-muted-foreground pb-3 pl-3 sm:pl-6 w-14 sm:w-24">
-                        Apprise
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {NOTIFICATION_EVENT_ROWS.map(({ key, label, group }, idx, arr) => {
-                      const isGroupStart = idx > 0 && arr[idx - 1]!.group !== group;
-                      return (
-                        <tr
-                          key={key}
-                          className={`border-b last:border-0 ${isGroupStart ? "border-t-2 border-t-muted" : ""}`}
-                        >
-                          <td className="py-3 pr-2 sm:pr-4 text-sm">{label}</td>
-                          <td className="py-3 px-3 sm:px-6 text-center">
-                            <Switch
-                              aria-label={`In-App: ${label}`}
-                              checked={notifPrefs[key].inApp}
-                              onCheckedChange={(checked) =>
-                                handleNotifPrefChange(key, "inApp", checked)
+                    <p className="font-medium text-foreground">Context links</p>
+                    {appriseSettings?.contextLinksEnabled ? (
+                      <p>
+                        Alerts tied to a page end with an &ldquo;Open in Questarr&rdquo; link (for
+                        example the game&apos;s details page, where you can download). Error reports
+                        have no page to link to.
+                      </p>
+                    ) : (
+                      <p>
+                        Set the <code>APP_URL</code> environment variable (for example{" "}
+                        <code>https://questarr.example.com</code>) to add an &ldquo;Open in
+                        Questarr&rdquo; link to alerts that have a related page (error reports do
+                        not).
+                      </p>
+                    )}
+                    <p>
+                      The link is sent in the message body. Rich cards, buttons or link previews
+                      depend on the target service: set them in its Apprise URL (for example{" "}
+                      <code>format=markdown</code> for Telegram or Discord). See the{" "}
+                      <a
+                        href="https://github.com/caronc/apprise/wiki"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-primary underline underline-offset-2"
+                      >
+                        Apprise service documentation
+                      </a>
+                      .
+                    </p>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <Button
+                      onClick={() =>
+                        updateAppriseMutation.mutate(
+                          appriseMode === "cli"
+                            ? { mode: appriseMode, urls: appriseUrls.trim() }
+                            : {
+                                mode: appriseMode,
+                                apiUrl: appriseApiUrl.trim(),
+                                key: appriseKey.trim(),
+                                urls: appriseUrls.trim(),
+                                username: appriseUsername.trim(),
+                                password: apprisePassword,
                               }
-                            />
-                          </td>
-                          <td className="py-3 pl-3 sm:pl-6 text-center">
-                            <div
-                              title={
-                                !appriseSettings?.configured
-                                  ? "Configure Apprise above to enable"
-                                  : undefined
-                              }
-                            >
-                              <Switch
-                                aria-label={`Apprise: ${label}`}
-                                checked={notifPrefs[key].apprise}
-                                onCheckedChange={(checked) =>
-                                  handleNotifPrefChange(key, "apprise", checked)
-                                }
-                                disabled={!appriseSettings?.configured}
-                              />
-                            </div>
-                          </td>
+                        )
+                      }
+                      disabled={appriseSaveDisabled}
+                    >
+                      {updateAppriseMutation.isPending ? "Saving..." : "Save"}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => testAppriseMutation.mutate()}
+                      disabled={testAppriseMutation.isPending || !appriseSettings?.configured}
+                    >
+                      {testAppriseMutation.isPending ? "Sending..." : "Send Test Notification"}
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </SettingsRow>
+            <SettingsRow
+              id="notify-webhooks"
+              icon={Radio}
+              title="Outbound webhooks"
+              summary="Call your own services on events"
+              open={rows.isOpen("notify-webhooks")}
+              onOpenChange={rows.setOpen("notify-webhooks")}
+            >
+              <WebhookSubscriptionsCard />
+            </SettingsRow>
+            <SettingsRow
+              id="notify-prefs"
+              icon={Bell}
+              title="Notification preferences"
+              summary="Choose which events notify you"
+              open={rows.isOpen("notify-prefs")}
+              onOpenChange={rows.setOpen("notify-prefs")}
+            >
+              <Card>
+                <CardHeader>
+                  <CardTitle as="h2" className="text-lg">
+                    Notification Preferences
+                  </CardTitle>
+                  <CardDescription>
+                    Control which events create notifications and where they are sent.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="overflow-x-auto">
+                    <table className="w-full">
+                      <thead>
+                        <tr className="border-b">
+                          <th className="text-left text-sm font-medium text-muted-foreground pb-3 pr-2 sm:pr-4">
+                            Event
+                          </th>
+                          <th className="text-center text-sm font-medium text-muted-foreground pb-3 px-3 sm:px-6 w-14 sm:w-24">
+                            In-App
+                          </th>
+                          <th className="text-center text-sm font-medium text-muted-foreground pb-3 pl-3 sm:pl-6 w-14 sm:w-24">
+                            Apprise
+                          </th>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <div className="mt-6 space-y-4 border-t pt-4">
-                <div>
-                  <h3 className="text-sm font-medium">Game updates and new packs/add-ons</h3>
-                  <p className="text-sm text-muted-foreground">
-                    Choose whether shelved and completed games send these notifications. Applies to
-                    both In-App and Apprise. Games are still checked for available content.
-                  </p>
-                </div>
-                <SettingRow
-                  id="notify-updates-shelved"
-                  label="Notify for shelved games"
-                  checked={notifPrefs.gameUpdates.includeShelved !== false}
-                  onCheckedChange={(checked) =>
-                    handleNotifPrefChange("gameUpdates", "includeShelved", checked)
-                  }
-                />
-                <SettingRow
-                  id="notify-updates-completed"
-                  label="Notify for completed games"
-                  checked={notifPrefs.gameUpdates.includeCompleted !== false}
-                  onCheckedChange={(checked) =>
-                    handleNotifPrefChange("gameUpdates", "includeCompleted", checked)
-                  }
-                />
-              </div>
-            </CardContent>
-          </Card>
+                      </thead>
+                      <tbody>
+                        {NOTIFICATION_EVENT_ROWS.map(({ key, label, group }, idx, arr) => {
+                          const isGroupStart = idx > 0 && arr[idx - 1]!.group !== group;
+                          return (
+                            <tr
+                              key={key}
+                              className={`border-b last:border-0 ${isGroupStart ? "border-t-2 border-t-muted" : ""}`}
+                            >
+                              <td className="py-3 pr-2 sm:pr-4 text-sm">{label}</td>
+                              <td className="py-3 px-3 sm:px-6 text-center">
+                                <Switch
+                                  aria-label={`In-App: ${label}`}
+                                  checked={notifPrefs[key].inApp}
+                                  onCheckedChange={(checked) =>
+                                    handleNotifPrefChange(key, "inApp", checked)
+                                  }
+                                />
+                              </td>
+                              <td className="py-3 pl-3 sm:pl-6 text-center">
+                                <div
+                                  title={
+                                    !appriseSettings?.configured
+                                      ? "Configure Apprise above to enable"
+                                      : undefined
+                                  }
+                                >
+                                  <Switch
+                                    aria-label={`Apprise: ${label}`}
+                                    checked={notifPrefs[key].apprise}
+                                    onCheckedChange={(checked) =>
+                                      handleNotifPrefChange(key, "apprise", checked)
+                                    }
+                                    disabled={!appriseSettings?.configured}
+                                  />
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="mt-6 space-y-4 border-t pt-4">
+                    <div>
+                      <h3 className="text-sm font-medium">Game updates and new packs/add-ons</h3>
+                      <p className="text-sm text-muted-foreground">
+                        Choose whether shelved and completed games send these notifications. Applies
+                        to both In-App and Apprise. Games are still checked for available content.
+                      </p>
+                    </div>
+                    <SettingRow
+                      id="notify-updates-shelved"
+                      label="Notify for shelved games"
+                      checked={notifPrefs.gameUpdates.includeShelved !== false}
+                      onCheckedChange={(checked) =>
+                        handleNotifPrefChange("gameUpdates", "includeShelved", checked)
+                      }
+                    />
+                    <SettingRow
+                      id="notify-updates-completed"
+                      label="Notify for completed games"
+                      checked={notifPrefs.gameUpdates.includeCompleted !== false}
+                      onCheckedChange={(checked) =>
+                        handleNotifPrefChange("gameUpdates", "includeCompleted", checked)
+                      }
+                    />
+                  </div>
+                </CardContent>
+              </Card>
+            </SettingsRow>
+          </SettingsRowGroup>
         </SettingsPanel>
 
         <SettingsPanel id="integrations" active={activeTab}>
-          <ConnectionGroup title="Metadata & releases">
-            <ConnectionRow
+          <SettingsRowGroup title="Metadata & releases">
+            <SettingsRow
               id="connection-igdb"
               icon={Key}
               title="IGDB"
               summary="Game metadata from Twitch/IGDB credentials"
               status={igdbStatus}
-              accessory={<IgdbHelpPopover />}
-              open={connections.isOpen("connection-igdb")}
-              onOpenChange={connections.setOpen("connection-igdb")}
+              open={rows.isOpen("connection-igdb")}
+              onOpenChange={rows.setOpen("connection-igdb")}
             >
               <Card id="igdb-config">
                 <CardHeader>
@@ -2440,15 +2612,15 @@ export default function SettingsPage() {
                   </div>
                 </CardContent>
               </Card>
-            </ConnectionRow>
-            <ConnectionRow
+            </SettingsRow>
+            <SettingsRow
               id="connection-nexusmods"
               icon={NexusModsIcon}
               title="Nexus Mods"
               summary="Trending mods per game"
               status={nexusStatus}
-              open={connections.isOpen("connection-nexusmods")}
-              onOpenChange={connections.setOpen("connection-nexusmods")}
+              open={rows.isOpen("connection-nexusmods")}
+              onOpenChange={rows.setOpen("connection-nexusmods")}
             >
               <Card id="nexusmods-config">
                 <CardHeader>
@@ -2548,14 +2720,14 @@ export default function SettingsPage() {
                   </div>
                 </CardContent>
               </Card>
-            </ConnectionRow>
-            <ConnectionRow
+            </SettingsRow>
+            <SettingsRow
               id="connection-xrel"
               icon={Newspaper}
               title="xREL.to"
               summary={xrelSummary}
-              open={connections.isOpen("connection-xrel")}
-              onOpenChange={connections.setOpen("connection-xrel")}
+              open={rows.isOpen("connection-xrel")}
+              onOpenChange={rows.setOpen("connection-xrel")}
             >
               <Card id="xrel-settings">
                 <CardHeader>
@@ -2629,15 +2801,15 @@ export default function SettingsPage() {
                   </div>
                 </CardContent>
               </Card>
-            </ConnectionRow>
-            <ConnectionRow
+            </SettingsRow>
+            <SettingsRow
               id="connection-typesafe"
               icon={Sparkles}
               title="AI release analysis (TypeSafe)"
               summary="Experimental · optional release classification"
               status={typesafeStatus}
-              open={connections.isOpen("connection-typesafe")}
-              onOpenChange={connections.setOpen("connection-typesafe")}
+              open={rows.isOpen("connection-typesafe")}
+              onOpenChange={rows.setOpen("connection-typesafe")}
             >
               <Card id="typesafe-config">
                 <CardHeader>
@@ -2772,18 +2944,18 @@ export default function SettingsPage() {
                   </div>
                 </CardContent>
               </Card>
-            </ConnectionRow>
-          </ConnectionGroup>
+            </SettingsRow>
+          </SettingsRowGroup>
 
-          <ConnectionGroup title="Game libraries">
-            <ConnectionRow
+          <SettingsRowGroup title="Game libraries">
+            <SettingsRow
               id="connection-steam"
               icon={Gamepad2}
               title="Steam"
               summary="Account, wishlist sync and play time"
               status={steamStatus}
-              open={connections.isOpen("connection-steam")}
-              onOpenChange={connections.setOpen("connection-steam")}
+              open={rows.isOpen("connection-steam")}
+              onOpenChange={rows.setOpen("connection-steam")}
             >
               <Card id="steam-config">
                 <CardHeader>
@@ -2974,89 +3146,89 @@ export default function SettingsPage() {
               </Card>
 
               <SteamPlaytimeSync />
-            </ConnectionRow>
-            <ConnectionRow
+            </SettingsRow>
+            <SettingsRow
               id="connection-library-import"
               icon={Download}
               title="Library import"
               summary="Bring your owned games in from Steam, itch.io and GOG"
-              open={connections.isOpen("connection-library-import")}
-              onOpenChange={connections.setOpen("connection-library-import")}
+              open={rows.isOpen("connection-library-import")}
+              onOpenChange={rows.setOpen("connection-library-import")}
             >
               <SteamLibraryImport />
 
               <ItchLibraryImport />
-            </ConnectionRow>
-            <ConnectionRow
+            </SettingsRow>
+            <SettingsRow
               id="connection-achievements"
               icon={Trophy}
               title="Achievements"
               summary="Achievement and trophy progress from your accounts"
-              open={connections.isOpen("connection-achievements")}
-              onOpenChange={connections.setOpen("connection-achievements")}
+              open={rows.isOpen("connection-achievements")}
+              onOpenChange={rows.setOpen("connection-achievements")}
             >
               <AchievementsSettings />
-            </ConnectionRow>
-            <ConnectionRow
+            </SettingsRow>
+            <SettingsRow
               id="connection-playnite"
               icon={Gamepad2}
               title="Playnite"
               summary="When the extension last synced"
-              open={connections.isOpen("connection-playnite")}
-              onOpenChange={connections.setOpen("connection-playnite")}
+              open={rows.isOpen("connection-playnite")}
+              onOpenChange={rows.setOpen("connection-playnite")}
             >
               <PlayniteSyncStatus />
-            </ConnectionRow>
-          </ConnectionGroup>
+            </SettingsRow>
+          </SettingsRowGroup>
 
-          <ConnectionGroup title="Media">
-            <ConnectionRow
+          <SettingsRowGroup title="Media">
+            <SettingsRow
               id="connection-soundtracks"
               icon={Music}
               title="Soundtracks"
               summary="Turn music on or off, and preview it on hover"
-              open={connections.isOpen("connection-soundtracks")}
-              onOpenChange={connections.setOpen("connection-soundtracks")}
+              open={rows.isOpen("connection-soundtracks")}
+              onOpenChange={rows.setOpen("connection-soundtracks")}
             >
               <SoundtrackSettingsCard />
-            </ConnectionRow>
-            <ConnectionRow
+            </SettingsRow>
+            <SettingsRow
               id="connection-music"
               icon={Radio}
               title="Music server"
               summary="Soundtracks from a Navidrome, Subsonic or Jellyfin server"
               status={musicStatus}
-              open={connections.isOpen("connection-music")}
-              onOpenChange={connections.setOpen("connection-music")}
+              open={rows.isOpen("connection-music")}
+              onOpenChange={rows.setOpen("connection-music")}
             >
               <MusicServerSettings />
-            </ConnectionRow>
-            <ConnectionRow
+            </SettingsRow>
+            <SettingsRow
               id="connection-spotify"
               icon={Radio}
               title="Spotify"
               summary="Soundtrack playback"
               status={spotifyStatus}
-              open={connections.isOpen("connection-spotify")}
-              onOpenChange={connections.setOpen("connection-spotify")}
+              open={rows.isOpen("connection-spotify")}
+              onOpenChange={rows.setOpen("connection-spotify")}
             >
               <SpotifySettings />
-            </ConnectionRow>
-          </ConnectionGroup>
+            </SettingsRow>
+          </SettingsRowGroup>
 
-          <ConnectionGroup title="Access">
-            <ConnectionRow
+          <SettingsRowGroup title="Access">
+            <SettingsRow
               id="connection-api-keys"
               icon={Lock}
               title="API keys"
               summary="For the Playnite extension and other clients"
               status={apiKeysStatus}
-              open={connections.isOpen("connection-api-keys")}
-              onOpenChange={connections.setOpen("connection-api-keys")}
+              open={rows.isOpen("connection-api-keys")}
+              onOpenChange={rows.setOpen("connection-api-keys")}
             >
               <ApiKeysCard />
-            </ConnectionRow>
-          </ConnectionGroup>
+            </SettingsRow>
+          </SettingsRowGroup>
         </SettingsPanel>
 
         <SettingsPanel id="import" active={activeTab}>

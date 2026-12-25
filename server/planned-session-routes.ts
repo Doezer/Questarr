@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from "express";
 import { param, query } from "express-validator";
 import { z } from "zod";
 
-import { storage } from "./storage.js";
+import { storage, PlannedSessionConflictError } from "./storage.js";
 import { authenticateToken } from "./auth.js";
 import { routesLogger } from "./logger.js";
 import { validateRequest } from "./middleware.js";
@@ -161,6 +161,9 @@ router.patch(
     } catch (error) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.issues[0]?.message ?? "Validation failed" });
+      }
+      if (error instanceof PlannedSessionConflictError) {
+        return res.status(409).json({ error: error.message });
       }
       logger.error({ error }, "Failed to update planned session");
       return res.status(500).json({ error: "Failed to update planned session" });

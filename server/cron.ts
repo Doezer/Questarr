@@ -7,7 +7,7 @@ import {
 } from "./main-release-gate.js";
 import { storage } from "./storage.js";
 import { normalizeDownloadHash } from "./download-hash.js";
-import { igdbClient, IGDB_EARLY_ACCESS_STATUS } from "./igdb.js";
+import { igdbClient, IGDB_EARLY_ACCESS_STATUS, toAgeRatingLabels } from "./igdb.js";
 import { igdbLogger } from "./logger.js";
 import { notifyUser } from "./socket.js";
 import { resolvePrefs } from "./notification-prefs.js";
@@ -40,6 +40,7 @@ import { appriseClient } from "./apprise.js";
 import { emitWebhookEvent, purgeWebhookDeliveries } from "./webhooks.js";
 import { refreshStaleLinuxCompat } from "./linux-compat.js";
 import { refreshStaleRequirements } from "./system-requirements.js";
+import { backfillSteamAppIds } from "./steam-id-backfill.js";
 import { isLinuxAutoSearchPolicy, shouldSkipForLinux } from "../shared/linux-support.js";
 import { importManager } from "./services/index.js";
 import {
@@ -64,6 +65,7 @@ import {
 } from "../shared/version-utils.js";
 import { decideUpgrade, type UpgradeDecision } from "../shared/upgrade-decision.js";
 import { rssService } from "./rss.js";
+import { checkSessionReminders } from "./session-reminders.js";
 import { registerTask, startTaskScheduler, type TaskDefinition } from "./task-registry.js";
 import {
   activePreferredGroupFormat,
@@ -799,6 +801,8 @@ const DOWNLOAD_EVENT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const IMPORT_TASK_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const LINUX_COMPAT_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const SYSTEM_REQUIREMENTS_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const SESSION_REMINDER_CHECK_INTERVAL_MS = 60 * 1000;
+const STEAM_ID_BACKFILL_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const BACKUP_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 const LABEL_SHARE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
@@ -828,6 +832,14 @@ function registerCronTasks(): void {
       intervalMs: AUTO_SEARCH_CHECK_INTERVAL_MS,
       runOnStartup: true,
       run: checkAutoSearch,
+    },
+    {
+      name: "session-reminders",
+      title: "Session reminders",
+      description: "Remind about planned game sessions that are about to start.",
+      intervalMs: SESSION_REMINDER_CHECK_INTERVAL_MS,
+      runOnStartup: false,
+      run: () => checkSessionReminders(),
     },
     {
       name: "xrel-releases",
@@ -982,6 +994,13 @@ function registerCronTasks(): void {
       },
     },
     {
+      name: "steam-id-backfill",
+      title: "Steam app ids",
+      description: "Look up on IGDB the Steam app id of games that do not have one.",
+      intervalMs: STEAM_ID_BACKFILL_INTERVAL_MS,
+      run: backfillSteamAppIds,
+    },
+    {
       name: "linux-compat-refresh",
       title: "Linux compatibility",
       description:
@@ -1085,6 +1104,7 @@ export async function checkGameUpdates() {
     data: Record<string, unknown>;
     userId: string | null | undefined;
   }> = [];
+  const ageRatingChanged: Game[] = [];
   const gameUpdatePrefsCache = new Map<string, NotificationPreferences>();
   const getGameUpdatePrefs = async (userId: string): Promise<NotificationPreferences> => {
     if (!gameUpdatePrefsCache.has(userId)) {
@@ -1109,6 +1129,17 @@ export async function checkGameUpdates() {
     const newEarlyAccess = igdbGame.status === IGDB_EARLY_ACCESS_STATUS;
     if (game.earlyAccess !== newEarlyAccess) {
       queueUpdate({ earlyAccess: newEarlyAccess });
+    }
+
+    // Keep the PEGI/ESRB labels shown on the case back in sync. IGDB returning no
+    // rating leaves any stored labels untouched rather than clearing them.
+    const ageRatingLabels = toAgeRatingLabels(igdbGame.age_ratings);
+    if (
+      ageRatingLabels.length > 0 &&
+      JSON.stringify(ageRatingLabels) !== JSON.stringify(game.ageRatings ?? null)
+    ) {
+      queueUpdate({ ageRatings: ageRatingLabels });
+      ageRatingChanged.push(game);
     }
 
     // Refresh time-to-beat estimates regardless of release-date info; a
@@ -1233,6 +1264,13 @@ export async function checkGameUpdates() {
     const batchUpdates = Array.from(updatesMap.entries()).map(([id, data]) => ({ id, data }));
     await storage.updateGamesBatch(batchUpdates);
   }
+  // The new labels are saved: tell open game pages to refetch the case back.
+  // One event per owner (the client refetches every game query on it), and none for a game
+  // without a known owner: the fallback would broadcast to every connected client.
+  const ageRatingOwners = new Set(
+    ageRatingChanged.map((game) => game.userId).filter((id): id is string => Boolean(id))
+  );
+  for (const ownerId of ageRatingOwners) notifyUser("gameUpdated", "age-ratings", ownerId);
   // Only now: the transitions are saved, so a receiver never sees one that was lost.
   for (const event of pendingWebhookEvents) {
     emitWebhookEvent(event.type, event.data, event.userId);
@@ -3418,6 +3456,7 @@ async function addNewSteamWishlistGames(
       genres: formatted.genres as string[],
       themes: formatted.themes as string[],
       gameModes: formatted.gameModes as string[],
+      ageRatings: formatted.ageRatings as string[],
       isAdultContent: formatted.isAdultContent as boolean,
       isAgeRestricted: formatted.isAgeRestricted as boolean,
       developers: formatted.developers as string[],

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openSettingsSection, openConnection } from "./helpers";
+import { openSettingsSection, openSettingsRow } from "./helpers";
 
 interface Status {
   available: boolean;
@@ -47,7 +47,7 @@ test("saves a RetroAchievements account, turns the sync on and runs it", async (
 
   await page.goto("/settings?tab=integrations");
   await openSettingsSection(page, "Connections");
-  await openConnection(page, "Achievements");
+  await openSettingsRow(page, "Achievements");
   await page.getByRole("tab", { name: "RetroAchievements", exact: true }).click();
   const panel = page.getByRole("tabpanel", { name: "RetroAchievements", exact: true });
   await expect(panel.getByRole("switch", { name: "Sync RetroAchievements" })).toBeDisabled();

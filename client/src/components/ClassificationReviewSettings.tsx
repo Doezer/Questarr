@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Cloud, Download, Eye, HelpCircle, ListChecks, Send, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -219,7 +219,12 @@ function CandidateRow({
  * Review queue for active learning (docs/RELEASE_CLASSIFICATION.md). Shown only while
  * collection is on or candidates exist, so nothing changes for installs that never enable it.
  */
-export default function ClassificationReviewSettings() {
+export default function ClassificationReviewSettings({
+  emptyState = null,
+}: {
+  // Shown in place of the card when there is nothing to review (collection and sharing off)
+  emptyState?: ReactNode;
+}) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { data } = useQuery<CandidatesResponse>({ queryKey: QUERY_KEY });
@@ -326,7 +331,7 @@ export default function ClassificationReviewSettings() {
 
   if (!data?.counts) return null;
   const total = Object.values(data.counts).reduce((sum, n) => sum + n, 0);
-  if (!data.collecting && !data.shareLabels && total === 0) return null;
+  if (!data.collecting && !data.shareLabels && total === 0) return <>{emptyState}</>;
 
   const busy = review.isPending || suggest.isPending;
   return (

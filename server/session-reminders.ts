@@ -13,6 +13,25 @@ function formatLead(minutes: number): string {
   return hours >= 24 ? `${Math.round(hours / 24)} d` : `${hours} h`;
 }
 
+const RELEASE_ATTEMPTS = 3;
+const RELEASE_RETRY_DELAY_MS = 250;
+
+/** Retries the release so a brief database hiccup does not leave the reminder claimed forever. */
+async function releaseClaim(sessionId: string, sentAt: Date): Promise<void> {
+  for (let attempt = 1; attempt <= RELEASE_ATTEMPTS; attempt++) {
+    try {
+      await storage.releaseSessionReminder(sessionId, sentAt);
+      return;
+    } catch (error) {
+      if (attempt === RELEASE_ATTEMPTS) {
+        log.error({ error, sessionId }, "Could not release session reminder claim");
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, RELEASE_RETRY_DELAY_MS * attempt));
+    }
+  }
+}
+
 async function remind(session: PlannedSession, now: Date): Promise<void> {
   // Claimed before sending: the mark only applies while the session still has the schedule that
   // was read, so a deleted, disabled or rescheduled session never produces a stale reminder.
@@ -56,7 +75,7 @@ async function remind(session: PlannedSession, now: Date): Promise<void> {
     }
   } catch (error) {
     // Delivery failed after the claim: release it so the next run retries this reminder.
-    await storage.releaseSessionReminder(session.id, now).catch(() => undefined);
+    await releaseClaim(session.id, now);
     throw error;
   }
 }

@@ -1849,7 +1849,8 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   errorDetected: { inApp: true, apprise: false },
   securityAlert: { inApp: true, apprise: true },
   libraryIntegrity: { inApp: true, apprise: true },
-  sessionReminder: { inApp: true, apprise: true },
+  // Apprise is opt-in: reminders disclose the game, invitees and time to an external service.
+  sessionReminder: { inApp: true, apprise: false },
 };
 
 export interface DownloadSummary {

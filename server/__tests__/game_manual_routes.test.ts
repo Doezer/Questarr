@@ -219,6 +219,20 @@ describe("Game manual routes", () => {
     ).resolves.toEqual(PDF_BYTES);
   });
 
+  it("writes nothing when the game is deleted or reassigned while the upload waits for the lock", async () => {
+    vi.mocked(storage.getGame)
+      .mockResolvedValueOnce(makeGame() as unknown as Awaited<ReturnType<typeof storage.getGame>>)
+      .mockResolvedValueOnce(
+        makeGame({ userId: "other" }) as unknown as Awaited<ReturnType<typeof storage.getGame>>
+      );
+    const response = await request(app)
+      .post(`/api/games/${gameId}/manuals`)
+      .attach("file", PDF_BYTES, { filename: "Guide.pdf", contentType: "application/pdf" });
+    expect(response.status).toBe(404);
+    expect(storage.addGameManual).not.toHaveBeenCalled();
+    await expect(fs.stat(path.join(tempRoot, "screenshots", gameId))).rejects.toThrow();
+  });
+
   it("rejects a file whose bytes are not a PDF", async () => {
     const response = await request(app)
       .post(`/api/games/${gameId}/manuals`)

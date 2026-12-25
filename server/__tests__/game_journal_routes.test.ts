@@ -325,6 +325,17 @@ describe("Game journal routes", () => {
       expect(response.body.url).toBe(`/api/games/${gameId}/screenshots/${screenshotId}/file`);
     });
 
+    it("writes nothing when the game is no longer the user's once the upload holds the lock", async () => {
+      vi.mocked(storage.getGame)
+        .mockResolvedValueOnce(makeGame() as unknown as Awaited<ReturnType<typeof storage.getGame>>)
+        .mockResolvedValueOnce(undefined);
+      const response = await request(app)
+        .post(`/api/games/${gameId}/screenshots`)
+        .attach("file", PNG_BYTES, "screenshot.png");
+      expect(response.status).toBe(404);
+      expect(storage.addGameScreenshot).not.toHaveBeenCalled();
+    });
+
     it("rejects a file whose magic bytes aren't an allowed image type", async () => {
       vi.mocked(fileTypeFromBuffer).mockResolvedValue(undefined);
 

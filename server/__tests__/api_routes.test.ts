@@ -1444,6 +1444,24 @@ describe("API Routes - Extended Coverage", () => {
       expect(storage.removeGame).not.toHaveBeenCalled();
     });
 
+    it("reports an error when the media folder cannot be discarded after the row is deleted", async () => {
+      const gameId = "123e4567-e89b-12d3-a456-426614174000";
+      vi.mocked(storage.getGame).mockResolvedValue({
+        id: gameId,
+        userId: "user-1",
+      } as unknown as Game);
+      vi.mocked(storage.removeGame).mockResolvedValueOnce(true);
+      const rename = vi.spyOn(nodeFs.promises, "rename").mockResolvedValue(undefined);
+      const rm = vi
+        .spyOn(nodeFs.promises, "rm")
+        .mockRejectedValueOnce(Object.assign(new Error("denied"), { code: "EACCES" }));
+
+      const response = await request(app).delete(`/api/games/${gameId}`);
+      rename.mockRestore();
+      rm.mockRestore();
+      expect(response.status).toBe(500);
+    });
+
     it("puts the media directory back when the database delete fails", async () => {
       const gameId = "123e4567-e89b-12d3-a456-426614174000";
       vi.mocked(storage.getGame).mockResolvedValue({

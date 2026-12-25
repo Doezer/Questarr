@@ -3349,11 +3349,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
             }
           }
           if (movedAside && success) {
+            // The row is gone, so a leftover folder can't be retried through the game. Report it
+            // (500) instead of silently succeeding, so the operator knows files remain on disk.
             await fs.promises.rm(trashDir, { recursive: true, force: true }).catch((rmError) => {
-              routesLogger.warn(
+              routesLogger.error(
                 { error: rmError, gameId: id, trashDir },
                 "failed to discard game media after deletion"
               );
+              throw rmError;
             });
           }
           return success;

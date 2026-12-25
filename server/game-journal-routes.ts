@@ -297,7 +297,8 @@ router.post(
       const fileBuffer = req.file.buffer;
       const screenshot = await withGameMediaLock(gameId, async () => {
         // The game may have been deleted while this upload waited for the lock.
-        if (!(await storage.getGame(gameId))) return null;
+        const game = await storage.getGame(gameId);
+        if (game?.userId !== user.id) return null;
         const dir = screenshotDirForGame(gameId);
         await fs.promises.mkdir(dir, { recursive: true });
 

@@ -69,7 +69,8 @@ async function saveManualPdf(
   title: string
 ): Promise<GameManual | null> {
   return withGameMediaLock(gameId, async () => {
-    if (!(await storage.getGame(gameId))) return null;
+    const game = await storage.getGame(gameId);
+    if (game?.userId !== userId) return null;
     return writeManualPdf(gameId, userId, buffer, title);
   });
 }

@@ -62,6 +62,31 @@ function hasEroticTheme(igdbGame: ContentFlagSource): boolean {
   return igdbGame.themes?.some((t) => ADULT_THEME_NAMES.has(t.name)) ?? false;
 }
 
+// IGDB age rating enum -> display label. Only PEGI (category 2) and ESRB (category 1) are shown;
+// other boards are ignored rather than guessed at.
+const PEGI_LABELS: Record<number, string> = { 1: "3", 2: "7", 3: "12", 4: "16", 5: "18" };
+const ESRB_LABELS: Record<number, string> = {
+  6: "RP",
+  7: "EC",
+  8: "E",
+  9: "E10+",
+  10: "T",
+  11: "M",
+  12: "AO",
+};
+
+export function toAgeRatingLabels(ratings: IGDBGame["age_ratings"]): string[] {
+  const labels: string[] = [];
+  for (const r of ratings ?? []) {
+    const label =
+      r.category === 2 ? PEGI_LABELS[r.rating] : r.category === 1 ? ESRB_LABELS[r.rating] : null;
+    if (!label) continue;
+    const full = `${r.category === 2 ? "PEGI" : "ESRB"} ${label}`;
+    if (!labels.includes(full)) labels.push(full);
+  }
+  return labels;
+}
+
 function mapIGDBGameType(gameType?: number): DownloadCategory {
   if (gameType === 14) return "update";
   if ([1, 2, 4, 6, 7, 13].includes(gameType ?? -1)) return "dlc";
@@ -2113,6 +2138,7 @@ class IGDBClient {
         igdbGame.screenshots?.map((s) => `https:${s.url.replace("t_thumb", "t_screenshot_big")}`) ||
         [],
       gameModes: igdbGame.game_modes?.map((m) => m.name) || [],
+      ageRatings: toAgeRatingLabels(igdbGame.age_ratings),
       videos: toVideos(igdbGame.videos),
       igdbWebsites: igdbWebsiteSchema
         .array()

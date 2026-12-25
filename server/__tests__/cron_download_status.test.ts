@@ -80,6 +80,7 @@ vi.mock("../socket.js", () => ({
 }));
 
 vi.mock("../igdb.js", () => ({
+  toAgeRatingLabels: vi.fn(() => [] as string[]),
   igdbClient: { getGamesByIds: vi.fn() },
 }));
 

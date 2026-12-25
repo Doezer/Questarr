@@ -9,6 +9,8 @@ import { storage } from "./storage.js";
 import { authenticateToken } from "./auth.js";
 import { configLoader } from "./config-loader.js";
 import { routesLogger } from "./logger.js";
+import { withGameMediaLock } from "./game-media-lock.js";
+import { requireOwnedGame, resolveWithinDir } from "./game-route-helpers.js";
 import {
   sensitiveEndpointLimiter,
   sanitizeGameId,
@@ -64,34 +66,6 @@ const screenshotUpload = multer({
     cb(new Error("Only JPEG, PNG, and WebP images are allowed"));
   },
 });
-
-/**
- * Resolves `filePath` and asserts it stays within `dir` (also resolved), throwing
- * otherwise. `gameId` is already regex-validated as a UUID by `sanitizeGameId` and
- * filenames are always server-generated, so traversal isn't reachable in practice --
- * this is a defense-in-depth guard against every screenshot filesystem operation
- * being built from request-derived path segments.
- */
-function resolveWithinDir(dir: string, filePath: string): string {
-  const resolvedDir = path.resolve(dir);
-  const resolvedPath = path.resolve(filePath);
-  if (resolvedPath !== resolvedDir && !resolvedPath.startsWith(resolvedDir + path.sep)) {
-    throw new Error("Resolved path escapes the screenshots directory");
-  }
-  return resolvedPath;
-}
-
-/** Verifies the game exists and belongs to the requesting user; returns 404 otherwise. */
-async function requireOwnedGame(req: Request, res: Response): Promise<string | null> {
-  const { id } = req.params as { id: string };
-  const user = req.user as User;
-  const game = await storage.getGame(id);
-  if (!game || game.userId !== user.id) {
-    res.status(404).json({ error: "Game not found" });
-    return null;
-  }
-  return id;
-}
 
 // ─── Journal entries (local-only notes) ─────────────────────────────────────
 
@@ -320,30 +294,37 @@ router.post(
       const caption =
         typeof req.body.caption === "string" ? req.body.caption.trim().slice(0, 300) || null : null;
 
-      const dir = screenshotDirForGame(gameId);
-      await fs.promises.mkdir(dir, { recursive: true });
+      const fileBuffer = req.file.buffer;
+      const screenshot = await withGameMediaLock(gameId, async () => {
+        // The game may have been deleted while this upload waited for the lock.
+        const game = await storage.getGame(gameId);
+        if (game?.userId !== user.id) return null;
+        const dir = screenshotDirForGame(gameId);
+        await fs.promises.mkdir(dir, { recursive: true });
 
-      const extension = ALLOWED_SCREENSHOT_MIME_TYPES[detected.mime];
-      const fileName = `${randomUUID()}${extension}`;
-      const filePath = resolveWithinDir(dir, path.join(dir, fileName));
-      await fs.promises.writeFile(filePath, req.file.buffer);
+        const extension = ALLOWED_SCREENSHOT_MIME_TYPES[detected.mime];
+        const fileName = `${randomUUID()}${extension}`;
+        const filePath = resolveWithinDir(dir, path.join(dir, fileName));
+        await fs.promises.writeFile(filePath, fileBuffer);
 
-      const screenshot = await storage
-        .addGameScreenshot({
-          gameId,
-          userId: user.id,
-          filePath,
-          caption,
-        })
-        .catch(async (error: unknown) => {
-          await fs.promises.unlink(filePath).catch((cleanupError: unknown) => {
-            routesLogger.warn(
-              { error: cleanupError, filePath },
-              "Failed to delete screenshot file after metadata insert failure"
-            );
+        return await storage
+          .addGameScreenshot({
+            gameId,
+            userId: user.id,
+            filePath,
+            caption,
+          })
+          .catch(async (error: unknown) => {
+            await fs.promises.unlink(filePath).catch((cleanupError: unknown) => {
+              routesLogger.warn(
+                { error: cleanupError, filePath },
+                "Failed to delete screenshot file after metadata insert failure"
+              );
+            });
+            throw error;
           });
-          throw error;
-        });
+      });
+      if (!screenshot) return res.status(404).json({ error: "Game not found" });
 
       return res.status(201).json({
         ...screenshot,
@@ -436,13 +417,18 @@ router.delete(
       if (!owned.some((s) => s.id === screenshotId)) {
         return res.status(404).json({ error: "Screenshot not found" });
       }
-      const deleted = await storage.deleteGameScreenshot(screenshotId, user.id);
-      if (!deleted) return res.status(404).json({ error: "Screenshot not found" });
-
-      const filePath = resolveWithinDir(screenshotDirForGame(gameId), deleted.filePath);
-      await fs.promises.unlink(filePath).catch((error) => {
-        routesLogger.warn({ error, filePath }, "Failed to delete screenshot file");
+      // Under the game's media lock, so it can't interleave with a game deletion that has moved
+      // the media folder aside (which could otherwise restore a file whose row is gone).
+      const found = await withGameMediaLock(gameId, async () => {
+        const deleted = await storage.deleteGameScreenshot(screenshotId, user.id);
+        if (!deleted) return false;
+        const filePath = resolveWithinDir(screenshotDirForGame(gameId), deleted.filePath);
+        await fs.promises.unlink(filePath).catch((error) => {
+          routesLogger.warn({ error, filePath }, "Failed to delete screenshot file");
+        });
+        return true;
       });
+      if (!found) return res.status(404).json({ error: "Screenshot not found" });
 
       return res.status(204).send();
     } catch (error) {

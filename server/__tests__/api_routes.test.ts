@@ -53,6 +53,7 @@ import { db } from "../db.js";
 import { appriseClient, readAppriseSettings } from "../apprise.js";
 import { decryptCredential } from "../credential-crypto.js";
 import * as ssrfModule from "../ssrf.js";
+import nodeFs from "fs";
 import fsExtra from "fs-extra";
 import { normalizeTitle } from "../../shared/title-utils.js";
 
@@ -1424,6 +1425,64 @@ describe("API Routes - Extended Coverage", () => {
       const response = await request(app).delete(`/api/games/${gameId}`);
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ success: true, fileDeletion: null });
+    });
+
+    it("keeps the game when its media directory cannot be moved aside, so the delete can be retried", async () => {
+      const gameId = "123e4567-e89b-12d3-a456-426614174000";
+      vi.mocked(storage.getGame).mockResolvedValue({
+        id: gameId,
+        userId: "user-1",
+      } as unknown as Game);
+      vi.mocked(storage.removeGame).mockClear();
+      const rename = vi
+        .spyOn(nodeFs.promises, "rename")
+        .mockRejectedValueOnce(Object.assign(new Error("denied"), { code: "EACCES" }));
+
+      const response = await request(app).delete(`/api/games/${gameId}`);
+      rename.mockRestore();
+      expect(response.status).toBe(500);
+      expect(storage.removeGame).not.toHaveBeenCalled();
+    });
+
+    it("keeps the deletion result and flags it when the media folder cannot be discarded afterwards", async () => {
+      const gameId = "123e4567-e89b-12d3-a456-426614174000";
+      vi.mocked(storage.getGame).mockResolvedValue({
+        id: gameId,
+        userId: "user-1",
+      } as unknown as Game);
+      vi.mocked(storage.removeGame).mockResolvedValueOnce(true);
+      const rename = vi.spyOn(nodeFs.promises, "rename").mockResolvedValue(undefined);
+      const rm = vi
+        .spyOn(nodeFs.promises, "rm")
+        .mockRejectedValueOnce(Object.assign(new Error("denied"), { code: "EACCES" }));
+
+      const response = await request(app).delete(`/api/games/${gameId}`);
+      rename.mockRestore();
+      rm.mockRestore();
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({
+        success: true,
+        fileDeletion: null,
+        mediaCleanupFailed: true,
+      });
+    });
+
+    it("puts the media directory back when the database delete fails", async () => {
+      const gameId = "123e4567-e89b-12d3-a456-426614174000";
+      vi.mocked(storage.getGame).mockResolvedValue({
+        id: gameId,
+        userId: "user-1",
+      } as unknown as Game);
+      vi.mocked(storage.removeGame).mockRejectedValueOnce(new Error("db down"));
+      const rename = vi.spyOn(nodeFs.promises, "rename").mockResolvedValue(undefined);
+
+      const response = await request(app).delete(`/api/games/${gameId}`);
+      const calls = rename.mock.calls.map(([from, to]) => [String(from), String(to)]);
+      rename.mockRestore();
+      expect(response.status).toBe(500);
+      expect(calls).toHaveLength(2);
+      expect(calls[0]?.[1]).toContain(".deleting-");
+      expect(calls[1]).toEqual([calls[0]?.[1], calls[0]?.[0]]);
     });
 
     it("should return 404 if game not found", async () => {

@@ -100,6 +100,7 @@ import GamePlaytime from "./GamePlaytime";
 import { Library } from "lucide-react";
 import GameFranchise, { useGameFranchise } from "./GameFranchise";
 import GameScreenshotGallery, { useGameScreenshots } from "./GameScreenshotGallery";
+import GameManuals from "./GameManuals";
 import FileCategorySelect from "./FileCategorySelect";
 import InstalledVersionField from "./InstalledVersionField";
 import UpgradePolicyField from "./UpgradePolicyField";
@@ -2024,6 +2025,9 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                     key={personalScreenshotGameId}
                     gameId={personalScreenshotGameId}
                   />
+                )}
+                {canShowPersonalScreenshots && (
+                  <GameManuals key={personalScreenshotGameId} gameId={personalScreenshotGameId} />
                 )}
                 {isDiscoveryGame && !libraryGame && libraryLookupPending && (
                   <output className="block text-sm text-muted-foreground">

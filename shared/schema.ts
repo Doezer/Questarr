@@ -799,6 +799,29 @@ export const gameScreenshots = sqliteTable(
   (t) => [index("game_screenshots_game_user_idx").on(t.gameId, t.userId)]
 );
 
+// PDF manuals a user attached to a game. The PDF lives on disk next to the game's screenshots
+// (in a manuals subfolder, so backups and game deletion already cover it); only the path is here.
+export const gameManuals = sqliteTable(
+  "game_manuals",
+  {
+    id: text("id").primaryKey(),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    filePath: text("file_path").notNull(),
+    title: text("title").notNull(),
+    // Byte count: bigint on Postgres (see shared/schema.pg.ts).
+    fileSize: integer("file_size").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).default(
+      sql`(strftime('%s', 'now') * 1000)`
+    ),
+  },
+  (t) => [index("game_manuals_game_user_idx").on(t.gameId, t.userId)]
+);
+
 // Tracks releases the TypeSafe AI auto-download check flagged for human review, so a
 // later cron cycle can't silently auto-download one before anyone looked. Distinct from
 // releaseBlacklist: a held release must stay visible in manual per-game search so the
@@ -1381,6 +1404,9 @@ export const updateGameScreenshotSchema = z.object({
     .transform((val) => val?.trim() || null),
 });
 
+export const updateGameManualSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+});
 /**
  * What makes an indexer's protocol, URL and key inconsistent, if anything: a Hydra catalog is a
  * public file that must be served over HTTPS, every other protocol needs an API key. Used by
@@ -1842,6 +1868,7 @@ export type GameMilestone = typeof gameMilestones.$inferSelect;
 export type InsertGameMilestone = (typeof insertGameMilestoneSchema)["_output"];
 
 export type GameScreenshot = typeof gameScreenshots.$inferSelect;
+export type GameManual = typeof gameManuals.$inferSelect;
 
 export type XrelNotifiedRelease = typeof xrelNotifiedReleases.$inferSelect;
 export type InsertXrelNotifiedRelease = (typeof insertXrelNotifiedReleaseSchema)["_output"];

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openSettingsSection, openConnection } from "./helpers";
+import { openSettingsSection, openSettingsRow } from "./helpers";
 
 interface Status {
   available: boolean;
@@ -42,7 +42,7 @@ test("turns the Steam play-time sync on and runs it from the settings", async ({
 
   await page.goto("/settings?tab=integrations");
   await openSettingsSection(page, "Connections");
-  await openConnection(page, "Steam");
+  await openSettingsRow(page, "Steam");
   const panel = page.getByRole("region", { name: "Steam play time", exact: true });
   const toggle = panel.getByRole("switch", { name: "Sync Steam play time" });
   await expect(toggle).toBeEnabled();

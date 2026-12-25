@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { patchUserSettings, openSettingsSection } from "./helpers";
+import { patchUserSettings, openSettingsSection, openSettingsRow } from "./helpers";
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "../../shared/schema";
 
 test.describe("v1.5 changes since RC1", () => {
@@ -276,6 +276,7 @@ test.describe("v1.5 changes since RC1", () => {
       });
       await page.goto("/settings");
       await openSettingsSection(page, "Notifications");
+      await openSettingsRow(page, "Notification preferences");
       const shelved = page.getByLabel("Notify for shelved games", { exact: true });
       const completed = page.getByLabel("Notify for completed games", { exact: true });
       await expect(shelved).toBeChecked();
@@ -301,6 +302,7 @@ test.describe("v1.5 changes since RC1", () => {
         .toBe(false);
       await page.reload();
       await openSettingsSection(page, "Notifications");
+      await openSettingsRow(page, "Notification preferences");
       await expect(shelved).not.toBeChecked();
       await expect(completed).not.toBeChecked();
       const saved = await (await page.request.get("/api/settings")).json();
@@ -444,6 +446,7 @@ test.describe("v1.5 changes since RC1", () => {
     });
     await page.goto("/settings");
     await openSettingsSection(page, "Notifications");
+    await openSettingsRow(page, "Apprise");
     await expect(page.locator("#apprise-password")).toHaveValue(saved.password);
     await page.locator("#apprise-api-url").fill("http://apprise:8000");
     await expect(page.getByText(/This API URL uses http:\/\//)).toBeVisible();
@@ -453,6 +456,7 @@ test.describe("v1.5 changes since RC1", () => {
     await expect.poll(() => saves).toBe(1);
     await page.reload();
     await openSettingsSection(page, "Notifications");
+    await openSettingsRow(page, "Apprise");
     await expect(page.locator("#apprise-username")).toHaveValue(saved.username);
     await expect(page.locator("#apprise-password")).toHaveValue(saved.password);
     await page.getByLabel("Mode", { exact: true }).click();

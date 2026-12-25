@@ -109,6 +109,7 @@ beforeEach(() => {
       manuals = manuals.filter((m) => m.id !== item[1]);
       return json({}, 204);
     }
+    if (item && method === "PATCH") return json({ ...manuals[0]!, title: "Better title" });
     return json({}, 404);
   }) as typeof fetch;
 });
@@ -191,8 +192,22 @@ describe("GameManuals", () => {
     renderManuals();
     await screen.findByText("Quest Guide");
     fireEvent.click(screen.getByRole("button", { name: "Delete Quest Guide" }));
+    expect(requests.some((r) => r.method === "DELETE")).toBe(false);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.getByText("No manuals yet.")).toBeInTheDocument());
     expect(requests.some((r) => r.method === "DELETE" && r.url.endsWith("/manuals/m1"))).toBe(true);
+  });
+
+  it("renames a manual", async () => {
+    renderManuals();
+    await screen.findByText("Quest Guide");
+    fireEvent.click(screen.getByRole("button", { name: "Rename Quest Guide" }));
+    const input = await screen.findByLabelText("Manual title");
+    fireEvent.change(input, { target: { value: "  Better title " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(requests.some((r) => r.method === "PATCH" && r.url.endsWith("/manuals/m1"))).toBe(true)
+    );
   });
 
   it("finds a manual on the Internet Archive and adds it", async () => {

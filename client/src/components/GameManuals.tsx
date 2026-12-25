@@ -1,9 +1,28 @@
 import { lazy, Suspense, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, Loader2, Search, Trash2, Upload } from "lucide-react";
+import { BookOpen, Loader2, Pencil, Search, Trash2, Upload } from "lucide-react";
 import { apiFetch, apiRequest, throwIfResNotOk } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 const ManualViewer = lazy(() => import("./ManualViewer"));
 const BookletViewer = lazy(() => import("./BookletViewer"));
@@ -36,6 +55,9 @@ export default function GameManuals({
   const [openManual, setOpenManual] = useState<GameManualItem | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [bookletOpen, setBookletOpen] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<GameManualItem | null>(null);
+  const [renaming, setRenaming] = useState<GameManualItem | null>(null);
+  const [renameValue, setRenameValue] = useState("");
   // The dialogs are mounted on demand, so Radix has no trigger to return focus to.
   const openerRef = useRef<HTMLElement | null>(null);
   const returnFocus = (event: Event) => {
@@ -62,9 +84,29 @@ export default function GameManuals({
     mutationFn: async (id: string) => {
       await apiRequest("DELETE", `/api/games/${gameId}/manuals/${id}`);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
+    onSuccess: () => {
+      toast({ description: "Manual deleted" });
+      return queryClient.invalidateQueries({ queryKey });
+    },
     onError: () => toast({ description: "Failed to delete the manual", variant: "destructive" }),
   });
+
+  const renameMutation = useMutation({
+    mutationFn: async ({ id, title }: { id: string; title: string }) => {
+      await apiRequest("PATCH", `/api/games/${gameId}/manuals/${id}`, { title });
+    },
+    onSuccess: () => {
+      setRenaming(null);
+      return queryClient.invalidateQueries({ queryKey });
+    },
+    onError: () => toast({ description: "Failed to rename the manual", variant: "destructive" }),
+  });
+
+  const submitRename = (event: React.FormEvent) => {
+    event.preventDefault();
+    const title = renameValue.trim();
+    if (renaming && title) renameMutation.mutate({ id: renaming.id, title });
+  };
 
   const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -80,7 +122,12 @@ export default function GameManuals({
       return (
         <div role="alert" className="space-y-2 text-sm">
           <p>Could not load your manuals.</p>
-          <Button variant="outline" size="sm" onClick={() => void manualsQuery.refetch()}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="min-h-11 sm:min-h-8"
+            onClick={() => void manualsQuery.refetch()}
+          >
             Retry
           </Button>
         </div>
@@ -113,11 +160,27 @@ export default function GameManuals({
               variant="ghost"
               size="icon"
               className="h-11 w-11 shrink-0"
+              aria-label={`Rename ${manual.title}`}
+              onClick={(event) => {
+                openerRef.current = event.currentTarget;
+                setRenameValue(manual.title);
+                setRenaming(manual);
+              }}
+            >
+              <Pencil className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-11 w-11 shrink-0"
               aria-label={`Delete ${manual.title}`}
-              onClick={() => deleteMutation.mutate(manual.id)}
+              onClick={(event) => {
+                openerRef.current = event.currentTarget;
+                setPendingDelete(manual);
+              }}
               disabled={deleteMutation.isPending}
             >
-              <Trash2 className="h-4 w-4" />
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
             </Button>
           </li>
         ))}
@@ -127,7 +190,7 @@ export default function GameManuals({
 
   return (
     <section aria-label="Manuals">
-      <div className="mb-2 flex items-center justify-between">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 font-semibold">
           <BookOpen className="h-4 w-4" />
           Manuals
@@ -136,7 +199,7 @@ export default function GameManuals({
           <Button
             variant="outline"
             size="sm"
-            className="gap-1.5"
+            className="min-h-11 gap-1.5 sm:min-h-8"
             onClick={(event) => {
               openerRef.current = event.currentTarget;
               setSearchOpen(true);
@@ -148,7 +211,7 @@ export default function GameManuals({
           <Button
             variant="outline"
             size="sm"
-            className="gap-1.5"
+            className="min-h-11 gap-1.5 sm:min-h-8"
             onClick={() => fileInputRef.current?.click()}
             disabled={uploadMutation.isPending}
           >
@@ -187,6 +250,54 @@ export default function GameManuals({
         </span>
       </button>
       {renderList()}
+      <AlertDialog open={pendingDelete !== null} onOpenChange={(o) => !o && setPendingDelete(null)}>
+        <AlertDialogContent onCloseAutoFocus={returnFocus}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this manual?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDelete?.title} will be removed from your server. An uploaded PDF cannot be
+              restored.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-11">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="min-h-11"
+              onClick={() => pendingDelete && deleteMutation.mutate(pendingDelete.id)}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <Dialog open={renaming !== null} onOpenChange={(o) => !o && setRenaming(null)}>
+        <DialogContent onCloseAutoFocus={returnFocus}>
+          <form onSubmit={submitRename} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle>Rename manual</DialogTitle>
+              <DialogDescription>
+                Only the title shown here changes, not the file.
+              </DialogDescription>
+            </DialogHeader>
+            <Input
+              value={renameValue}
+              onChange={(e) => setRenameValue(e.target.value)}
+              maxLength={200}
+              aria-label="Manual title"
+              className="min-h-11"
+            />
+            <DialogFooter>
+              <Button
+                type="submit"
+                className="min-h-11"
+                disabled={renameMutation.isPending || renameValue.trim() === ""}
+              >
+                Save
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
       {bookletOpen && (
         <Suspense fallback={null}>
           <BookletViewer

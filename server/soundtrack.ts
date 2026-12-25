@@ -52,7 +52,7 @@ export function titleFromFileName(fileName: string): string {
   const cleaned = base
     .replace(/^\s*disc\s*\d+[\s\-_.]*(?<=[-_. ])(?=\d{1,3}[\s\-_.)])/i, "")
     .replace(/^\s*\d{1,3}(?:[-_.)]+\s*|\s+(?:[-_.)]+\s*)?)/, "")
-    .replace(/_/g, " ")
+    .replaceAll("_", " ")
     .trim();
   return cleaned || base;
 }
@@ -98,26 +98,49 @@ async function walk(
   entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   for (const entry of entries) {
     if (state.files.length >= limit) return;
-    if (entry.isSymbolicLink()) continue;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (SKIP_DIRS.has(entry.name.toLowerCase())) continue;
-      await walk(
-        root,
-        full,
-        depth + 1,
-        inSoundtrackFolder || SOUNDTRACK_FOLDER_RE.test(entry.name),
-        onlySoundtrackFolders,
-        limit,
-        state
-      );
-    } else if (
-      entry.isFile() &&
-      (inSoundtrackFolder || !onlySoundtrackFolders) &&
-      AUDIO_MIME_TYPES[path.extname(entry.name).toLowerCase()]
-    ) {
-      await recordAudioFile(root, full, state);
-    }
+    await visitEntry(
+      root,
+      dir,
+      entry,
+      depth,
+      inSoundtrackFolder,
+      onlySoundtrackFolders,
+      limit,
+      state
+    );
+  }
+}
+
+/** Handles one directory entry of the walk: descends into folders, records audio files. */
+async function visitEntry(
+  root: string,
+  dir: string,
+  entry: fs.Dirent,
+  depth: number,
+  inSoundtrackFolder: boolean,
+  onlySoundtrackFolders: boolean,
+  limit: number,
+  state: WalkState
+): Promise<void> {
+  if (entry.isSymbolicLink()) return;
+  const full = path.join(dir, entry.name);
+  if (entry.isDirectory()) {
+    if (SKIP_DIRS.has(entry.name.toLowerCase())) return;
+    await walk(
+      root,
+      full,
+      depth + 1,
+      inSoundtrackFolder || SOUNDTRACK_FOLDER_RE.test(entry.name),
+      onlySoundtrackFolders,
+      limit,
+      state
+    );
+  } else if (
+    entry.isFile() &&
+    (inSoundtrackFolder || !onlySoundtrackFolders) &&
+    AUDIO_MIME_TYPES[path.extname(entry.name).toLowerCase()]
+  ) {
+    await recordAudioFile(root, full, state);
   }
 }
 

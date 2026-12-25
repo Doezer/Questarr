@@ -52,6 +52,9 @@ interface SavedSettings {
   passwordStored?: boolean;
 }
 
+/** Thrown by a `write` that finds the save was based on settings that have since changed. */
+export class SettingsConflictError extends Error {}
+
 interface Candidate {
   url?: string | undefined;
   username?: string | undefined;
@@ -130,6 +133,9 @@ export function createCredentialedSettingsRouter<
     } catch (error) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.issues.map((i) => i.message).join(", ") });
+      }
+      if (error instanceof SettingsConflictError) {
+        return res.status(409).json({ error: error.message });
       }
       logger.error({ error }, `Failed to save ${name} settings`);
       return res.status(500).json({ error: `Failed to save ${name} settings` });

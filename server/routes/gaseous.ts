@@ -2,7 +2,12 @@ import z from "zod";
 import { routesLogger as logger } from "../logger.js";
 import { sensitiveEndpointLimiter } from "../middleware.js";
 import { gaseousClient, readGaseousSettings, writeGaseousSettings } from "../gaseous.js";
-import { createCredentialedSettingsRouter, urlSchema } from "./credentialed-settings.js";
+import {
+  createCredentialedSettingsRouter,
+  SettingsConflictError,
+  urlSchema,
+} from "./credentialed-settings.js";
+import { stripTrailingSlashes } from "../retrom.js";
 
 const settingsSchema = z
   .object({
@@ -15,6 +20,9 @@ const settingsSchema = z
       .regex(/^\d{0,9}$/, { message: "Library id must be a number" })
       .optional(),
     scanAfterImport: z.boolean().optional(),
+    // The server URL the form was loaded from: lets the server refuse a save made from a page
+    // that another save has since moved to a different server.
+    loadedUrl: z.string().max(2048).optional(),
   })
   .strict();
 
@@ -31,7 +39,17 @@ export const gaseousRouter = createCredentialedSettingsRouter({
   settingsSchema,
   testSchema,
   read: readGaseousSettings,
-  write: async (values) => {
+  write: async (input) => {
+    const { loadedUrl, ...rest } = input;
+    let values: Record<string, unknown> = rest;
+    if (typeof loadedUrl === "string") {
+      const current = (await readGaseousSettings()).url;
+      if (stripTrailingSlashes(loadedUrl) !== current) {
+        throw new SettingsConflictError(
+          "The Gaseous settings changed since this page was loaded. Reload them and try again."
+        );
+      }
+    }
     // A library id belongs to one server: forget it when the URL changes, unless the caller
     // sends a different id than the one saved for the old server. A blank id means "every
     // library", so moving to another server also switches the integration off until the

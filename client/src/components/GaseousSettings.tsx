@@ -61,12 +61,16 @@ export function GaseousSettings() {
   const [initialized, setInitialized] = useState(false);
   // Set after a failed save until the stored library id and enabled state are back in the form.
   const [needsResync, setNeedsResync] = useState(false);
+  // The server URL the stored settings had when the form last took them over: sent with every
+  // save so the server can refuse one made from a page another save has since moved.
+  const [loadedUrl, setLoadedUrl] = useState("");
 
   // Fill the form from the first settled load only: a refetch after a save must not replace what
   // the user has typed since.
   useEffect(() => {
     if (data && !initialized && (!isFetching || isError)) {
       setForm({ ...EMPTY, ...data });
+      setLoadedUrl(data.url);
       setInitialized(true);
     }
   }, [data, initialized, isFetching, isError]);
@@ -76,12 +80,13 @@ export function GaseousSettings() {
 
   const save = useMutation({
     mutationFn: async (values: GaseousSettingsView) => {
-      const res = await apiRequest("POST", "/api/settings/gaseous", values);
+      const res = await apiRequest("POST", "/api/settings/gaseous", { ...values, loadedUrl });
       // The server forgets the library id and switches the integration off when the URL
       // changed: take what it stored.
       return (await res.json()) as { libraryId?: string; enabled?: boolean };
     },
-    onSuccess: ({ libraryId, enabled }) => {
+    onSuccess: ({ libraryId, enabled }, saved) => {
+      setLoadedUrl(saved.url);
       setForm((current) => ({
         ...current,
         ...(libraryId !== undefined ? { libraryId } : {}),
@@ -109,6 +114,7 @@ export function GaseousSettings() {
         libraryId: stored.libraryId,
         enabled: stored.enabled,
       }));
+      setLoadedUrl(stored.url);
       setNeedsResync(false);
     }
   };
@@ -198,7 +204,7 @@ export function GaseousSettings() {
           description={<>Needed to trigger a scan after imports.</>}
           checked={form.enabled}
           onCheckedChange={(value) => set("enabled", value)}
-          disabled={save.isPending}
+          disabled={save.isPending || (needsResync && isFetching)}
         />
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -235,7 +241,7 @@ export function GaseousSettings() {
             <Label htmlFor="gaseous-library">Library id (optional)</Label>
             <Input
               id="gaseous-library"
-              disabled={save.isPending}
+              disabled={save.isPending || (needsResync && isFetching)}
               inputMode="numeric"
               placeholder="All libraries"
               value={form.libraryId}
@@ -290,6 +296,7 @@ export function GaseousSettings() {
             disabled={
               scan.isPending ||
               isFetching ||
+              needsResync ||
               !data?.enabled ||
               data.enabled !== form.enabled ||
               !data.url ||

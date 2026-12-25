@@ -324,6 +324,32 @@ describe("routes", () => {
     expect(store.get("gaseous.enabled")).toBe("false");
   });
 
+  it("refuses a save made from a page loaded before the server moved", async () => {
+    await configure({ enabled: true, libraryId: "4" });
+    await request(app)
+      .post("/api/settings/gaseous")
+      .send({ url: "http://other.lan:5198", password: "new", enabled: true })
+      .expect(200);
+    // A second page still holds the old URL and the old enabled state.
+    await request(app)
+      .post("/api/settings/gaseous")
+      .send({
+        url: "http://other.lan:5198",
+        password: "new",
+        enabled: true,
+        libraryId: "4",
+        loadedUrl: "http://g.lan:5198/",
+      })
+      .expect(409);
+    expect(store.get("gaseous.enabled")).toBe("false");
+    // A page that loaded the current URL may save.
+    await request(app)
+      .post("/api/settings/gaseous")
+      .send({ url: "http://other.lan:5198", enabled: true, loadedUrl: "http://other.lan:5198/" })
+      .expect(200);
+    expect(store.get("gaseous.enabled")).toBe("true");
+  });
+
   it("does not switch it off on first setup", async () => {
     store.clear();
     await request(app)

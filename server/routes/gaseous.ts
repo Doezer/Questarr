@@ -39,17 +39,18 @@ export const gaseousRouter = createCredentialedSettingsRouter({
   settingsSchema,
   testSchema,
   read: readGaseousSettings,
-  write: async (input) => {
-    const { loadedUrl, ...rest } = input;
-    let values: Record<string, unknown> = rest;
-    if (typeof loadedUrl === "string") {
-      const current = (await readGaseousSettings()).url;
-      if (stripTrailingSlashes(loadedUrl.trim()) !== current) {
-        throw new SettingsConflictError(
-          "The Gaseous settings changed since this page was loaded. Reload them and try again."
-        );
-      }
+  checkFresh: async ({ loadedUrl }) => {
+    if (typeof loadedUrl !== "string") return;
+    const current = (await readGaseousSettings()).url;
+    if (stripTrailingSlashes(loadedUrl.trim()) !== current) {
+      throw new SettingsConflictError(
+        "The Gaseous settings changed since this page was loaded. Reload them and try again."
+      );
     }
+  },
+  write: async (input) => {
+    const { loadedUrl: _loadedUrl, ...rest } = input;
+    let values: Record<string, unknown> = rest;
     // A library id belongs to one server: forget it when the URL changes, unless the caller
     // sends a different id than the one saved for the old server. A blank id means "every
     // library", so moving to another server also switches the integration off until the

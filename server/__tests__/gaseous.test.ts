@@ -325,7 +325,7 @@ describe("routes", () => {
   });
 
   it("refuses a save made from a page loaded before the server moved", async () => {
-    await configure({ enabled: true, libraryId: "4" });
+    await configure({ enabled: "true", libraryId: "4" });
     await request(app)
       .post("/api/settings/gaseous")
       .send({ url: "http://other.lan:5198", password: "new", enabled: true })
@@ -342,6 +342,11 @@ describe("routes", () => {
       })
       .expect(409);
     expect(store.get("gaseous.enabled")).toBe("false");
+    // The same stale page without a new password is told to reload, not to retype the password.
+    await request(app)
+      .post("/api/settings/gaseous")
+      .send({ url: "http://g.lan:5198", password: "********", loadedUrl: "http://g.lan:5198" })
+      .expect(409);
     // A page that loaded the current URL may save.
     await request(app)
       .post("/api/settings/gaseous")

@@ -86,7 +86,7 @@ export function GaseousSettings() {
       return (await res.json()) as { libraryId?: string; enabled?: boolean };
     },
     onSuccess: ({ libraryId, enabled }, saved) => {
-      setLoadedUrl(saved.url);
+      setLoadedUrl(saved.url.trim());
       setForm((current) => ({
         ...current,
         ...(libraryId !== undefined ? { libraryId } : {}),

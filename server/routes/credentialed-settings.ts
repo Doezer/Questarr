@@ -67,6 +67,8 @@ interface Options<Saved extends SavedSettings, Cand extends Candidate> {
   settingsSchema: z.ZodType<Candidate & Record<string, unknown>>;
   testSchema: z.ZodType<Cand>;
   read: () => Promise<Saved>;
+  /** Runs before the password check; throws a SettingsConflictError for a save made from stale settings. */
+  checkFresh?: (values: Record<string, unknown>) => Promise<void>;
   /** Saves the values; what it returns is merged into the save answer (values it settled on). */
   write: (values: Record<string, unknown>) => Promise<Record<string, unknown> | void>;
   /** Tests the connection; the returned object is merged into the JSON answer. */
@@ -86,7 +88,7 @@ export function createCredentialedSettingsRouter<
   Saved extends SavedSettings,
   Cand extends Candidate,
 >(options: Options<Saved, Cand>): Router {
-  const { name, read, write } = options;
+  const { name, read, write, checkFresh } = options;
   const router = Router();
   const serialized = createSerializer();
 
@@ -110,6 +112,7 @@ export function createCredentialedSettingsRouter<
     try {
       return await serialized(async () => {
         const { password, ...rest } = options.settingsSchema.parse(req.body);
+        await checkFresh?.(rest);
         const keepsPassword = password === undefined || password === REDACTED || password === "";
         const url = rest.url !== undefined ? stripTrailingSlashes(rest.url) : undefined;
         if (keepsPassword && (url !== undefined || rest.username !== undefined)) {

@@ -26,7 +26,13 @@ export function GogLibraryImport({ embedded = false }: Readonly<{ embedded?: boo
     queryFn: async () => (await apiRequest("GET", "/api/gog-achievements")).json(),
   });
   // Wait for the account to load, so the first answer is not mistaken for an account change.
-  if (isPending) return null;
+  if (isPending) {
+    return (
+      <p className="text-sm text-muted-foreground" role="status">
+        Checking your GOG connection…
+      </p>
+    );
+  }
   return (
     <LibraryImportPanel
       key={account?.username ?? "no-account"}

@@ -427,7 +427,9 @@ describe("integration API", () => {
         { title: "Celeste", steamAppId: 999 },
       ]);
 
-      expect((storage.linkSteamAppId as Mock).mock.calls).toEqual([["g1", null, 504230]]);
+      expect((storage.linkSteamAppId as Mock).mock.calls).toEqual([
+        ["g1", null, 504230, { unclaimedOnly: true }],
+      ]);
       expect(notifyUser).toHaveBeenCalledWith("gameUpdated", "g1", USER.id);
     });
 
@@ -486,9 +488,88 @@ describe("integration API", () => {
 
       expect(res.body).toMatchObject({ added: 1, existing: 1 });
       expect((storage.linkSteamAppId as Mock).mock.calls).toEqual([
-        ["g1", null, 504230],
-        ["new-game", 113112, 1145360],
+        ["g1", null, 504230, { unclaimedOnly: true }],
+        ["new-game", 113112, 1145360, { unclaimedOnly: true }],
       ]);
+    });
+
+    it("matches a later entry through the id just stored", async () => {
+      (storage.getUserGames as Mock).mockResolvedValue([game("g1", "Celeste")]);
+
+      const res = await sync([
+        { title: "Celeste", steamAppId: 504230 },
+        { title: "Celeste (Steam)", steamAppId: 504230 },
+      ]);
+
+      expect(res.body.matched).toHaveLength(2);
+    });
+
+    const importing = async (games: object[], unreadable = false) => {
+      const { igdbClient } = await import("../igdb.js");
+      (igdbClient.searchGames as Mock).mockResolvedValue([{ id: 1 }]);
+      (igdbClient.formatGameData as Mock).mockReturnValue({ title: "Hades", igdbId: 113112 });
+      (storage.addGame as Mock).mockImplementation(async (added: object) => ({
+        ...added,
+        id: "new-game",
+      }));
+      if (!unreadable) {
+        (storage.getGame as Mock).mockResolvedValue({
+          ...game("new-game", "Hades"),
+          igdbId: 113112,
+        });
+      }
+      return withKey(request(app).post("/api/integration/library/import")).send({ games });
+    };
+
+    it("links a game added earlier in the same import", async () => {
+      (storage.getUserGames as Mock).mockResolvedValue([]);
+
+      const res = await importing([{ title: "Hades" }, { title: "Hades", steamAppId: 1145360 }]);
+
+      expect(res.body).toMatchObject({ added: 1, existing: 1 });
+      expect((storage.linkSteamAppId as Mock).mock.calls).toEqual([
+        ["new-game", 113112, 1145360, { unclaimedOnly: true }],
+      ]);
+    });
+
+    it("does not add a second game for an id just stored", async () => {
+      (storage.getUserGames as Mock).mockResolvedValue([game("g1", "Celeste")]);
+
+      const res = await importing([
+        { title: "Celeste", steamAppId: 504230 },
+        { title: "Celeste Classic Collection", steamAppId: 504230 },
+      ]);
+
+      expect(res.body).toMatchObject({ added: 0, existing: 2 });
+      expect(storage.addGame).not.toHaveBeenCalled();
+    });
+
+    it("counts a game added by the import when the title is shared", async () => {
+      (storage.getUserGames as Mock).mockResolvedValue([game("g1", "Hades")]);
+      // The added game has another IGDB id than g1, so both are now called "Hades".
+      const res = await importing([
+        { title: "Hades - Enhanced Edition" },
+        { title: "Hades", steamAppId: 1145360 },
+      ]);
+
+      expect(res.body).toMatchObject({ added: 1, existing: 1 });
+      expect(storage.linkSteamAppId).not.toHaveBeenCalled();
+    });
+
+    it("keeps the import going when the game cannot be read or written", async () => {
+      (storage.getUserGames as Mock).mockResolvedValue([game("g1", "Celeste")]);
+      (storage.linkSteamAppId as Mock).mockRejectedValue(new Error("database is locked"));
+      (storage.getGame as Mock).mockRejectedValue(new Error("database is locked"));
+
+      const res = await importing(
+        [
+          { title: "Celeste", steamAppId: 504230 },
+          { title: "Hades", steamAppId: 1145360 },
+        ],
+        true
+      );
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ added: 1, existing: 1 });
     });
   });
 

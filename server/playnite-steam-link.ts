@@ -17,27 +17,34 @@ import type { Game } from "../shared/schema.js";
 export function createSteamAppIdLinker(library: Game[], userId: string) {
   const taken = new Set<number>();
   const titleCounts = new Map<string, number>();
-  for (const game of library) {
+  /** Counts a game, including one added while the request runs. */
+  const add = (game: Game): void => {
     if (game.steamAppId) taken.add(game.steamAppId);
     const key = normalizeTitle(game.title);
     if (key) titleCounts.set(key, (titleCounts.get(key) ?? 0) + 1);
-  }
+  };
+  library.forEach(add);
 
-  return async (game: Game | undefined, steamAppId: number | undefined): Promise<void> => {
-    if (!game || !steamAppId || game.steamAppId != null || taken.has(steamAppId)) return;
-    if ((titleCounts.get(normalizeTitle(game.title)) ?? 0) > 1) return;
+  /** True when the id was stored on the game. */
+  const link = async (game: Game | undefined, steamAppId: number | undefined): Promise<boolean> => {
+    if (!game || !steamAppId || game.steamAppId != null || taken.has(steamAppId)) return false;
+    if ((titleCounts.get(normalizeTitle(game.title)) ?? 0) > 1) return false;
 
-    let linked: Game | undefined;
     try {
-      linked = await storage.linkSteamAppId(game.id, game.igdbId ?? null, steamAppId);
+      const linked = await storage.linkSteamAppId(game.id, game.igdbId ?? null, steamAppId, {
+        unclaimedOnly: true,
+      });
+      if (!linked) return false;
     } catch (error) {
       routesLogger.warn({ error, gameId: game.id }, "Could not store the Steam app id");
-      return;
+      return false;
     }
-    if (!linked) return;
     taken.add(steamAppId);
     // The caller's copy, so a second entry for the same game in this request sees the id.
     game.steamAppId = steamAppId;
     notifyUser("gameUpdated", game.id, userId);
+    return true;
   };
+
+  return { add, link };
 }

@@ -21,10 +21,12 @@ const GOG_IMPORT: LibraryImportConfig = {
 export function GogLibraryImport({ embedded = false }: Readonly<{ embedded?: boolean }>) {
   // The panel keeps its preview and selection in local state: start over when the connected GOG
   // account changes, so a selection made for the old account is never submitted for the new one.
-  const { data: account } = useQuery<AchievementAccountStatus>({
+  const { data: account, isPending } = useQuery<AchievementAccountStatus>({
     queryKey: ["/api/gog-achievements"],
     queryFn: async () => (await apiRequest("GET", "/api/gog-achievements")).json(),
   });
+  // Wait for the account to load, so the first answer is not mistaken for an account change.
+  if (isPending) return null;
   return (
     <LibraryImportPanel
       key={account?.username ?? "no-account"}

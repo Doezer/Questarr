@@ -57,6 +57,7 @@ All notable changes to this project will be documented in this file.
 
 **Game page and calendar**
 
+- **PDF manuals and booklet viewer**: each game page has a **Manuals** block to upload, rename and delete PDF manuals (40 MB limit). Uploads are checked by their content, not their name, and the viewer shows two-page spreads on wide screens and one page at a time on phones. Manuals are kept with the game's screenshots, so backup, restore and game deletion cover them (Questarr-mgmt#129, #1627). The **Find manual** button searches the Internet Archive and imports the PDFs it has (Questarr-mgmt#129). See [Backups](BACKUPS.md).
 - **Flippable case cover**: the cover on a game page can be flipped like a physical case. The back shows the summary, up to three screenshots, game modes, genres and platforms from data Questarr already has (sections without data are hidden). PEGI and ESRB age ratings are shown on the back (#1618). Controller icons come in a later phase (Questarr-mgmt#129, #1607, #1618).
 - **Solo session planner**: plan a gaming session on a library game from the Calendar, see it in the Month and Week views, and download it as an `.ics` file. Invitees are free-text names for now, and each session can send a reminder (none, 15 minutes, 1 hour, 3 hours or 1 day before) through in-app and Apprise notifications, and a co-op or multiplayer filter narrows the game picker (Questarr-mgmt#73, #1611, #1617).
 
@@ -98,7 +99,6 @@ All notable changes to this project will be documented in this file.
 
 #### Production dependencies
 
-- **es-toolkit** 1.49.0 → 1.54.0 — fixes **CVE-2026-144776** (HIGH, CWE-94, CWE-95, CWE-1336): `compat` `template` compiled attacker-controlled options into executable source.
 - **axios** 1.21.1 → 1.22.0 — fixes **CVE-2026-144616** (MODERATE, CWE-918, server-side request forgery): `allowAbsoluteUrls` could be bypassed to redirect requests from a slash-only base URL.
 
 #### Development dependencies

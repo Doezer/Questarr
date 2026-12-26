@@ -235,7 +235,6 @@ export async function syncAchievements(
     const previous = new Map(
       stored.filter((r) => r.provider === provider.id).map((r) => [r.gameId, r])
     );
-    const unlocks = createUnlockTracker(stored);
 
     const collected = await provider.collect(userId, games);
     const { entries, failed, dropped: dropIds } = collected;
@@ -253,6 +252,9 @@ export async function syncAchievements(
       // The sync was turned on or off, or the account changed meanwhile: the user's choice wins.
       if (latest.epoch !== state.epoch) stale = true;
       if (stale) return;
+      // Sibling sources (Playnite) may have written while the provider was read: compare against
+      // the counts stored now, not the ones from before the run.
+      const unlocks = createUnlockTracker(await storage.getUserAchievementProgress(userId));
       const dropped = (dropIds ?? []).filter((id) => previous.has(id));
       if (dropped.length > 0) {
         await storage.deleteAchievementProgress(userId, provider.id, dropped);

@@ -48,6 +48,20 @@ const SELF_SIGNED_TLS_ERROR_CODES = new Set([
   "UNABLE_TO_GET_ISSUER_CERT",
 ]);
 
+/**
+ * Converts SABnzbd's `avg_age` ("2d", "5h", "12m", "30s", or "-" when unknown) to days, the unit
+ * the rest of the app shows ages in. Reading only the number would mix up days, hours and minutes.
+ */
+export function parseSabnzbdAge(raw: string | undefined): number | undefined {
+  const match = /^\s*(\d+(?:\.\d+)?)\s*([dhms])?\s*$/i.exec(raw ?? "");
+  if (!match) return undefined;
+  const value = Number(match[1]);
+  // A bare number (no unit suffix) is read as days.
+  const unit = (match[2] ?? "d").toLowerCase() as "d" | "h" | "m" | "s";
+  const perDay = { d: 1, h: 24, m: 1440, s: 86400 }[unit];
+  return value / perDay;
+}
+
 interface SABnzbdQueue {
   slots: Array<{
     nzo_id: string;
@@ -522,7 +536,7 @@ export class SABnzbdClient implements DownloaderClient {
         category: item.cat,
         repairStatus,
         unpackStatus,
-        age: parseFloat(item.avg_age) || undefined,
+        age: parseSabnzbdAge(item.avg_age),
       };
     } catch (error) {
       downloadersLogger.error({ error }, "Failed to get SABnzbd status");

@@ -24,7 +24,6 @@ interface NZBGetListResult {
   RemainingSizeMB: number;
   DownloadedSizeMB: number;
   Category: string;
-  DownloadRate: number;
   PostInfoText: string;
   PostStageProgress: number;
   PostStageTimeSec: number;
@@ -324,11 +323,9 @@ export class NZBGetClient implements DownloaderClient {
           ? ((item.FileSizeMB - item.RemainingSizeMB) / item.FileSizeMB) * 100
           : 0;
 
-      // Calculate ETA
-      let eta: number | undefined;
-      if (item.DownloadRate > 0 && item.RemainingSizeMB > 0) {
-        eta = (item.RemainingSizeMB * 1024 * 1024) / item.DownloadRate;
-      }
+      // NZBGet only reports a global download rate (`status.DownloadRate`), shared by every job
+      // in the queue, so there is no honest per-job speed or ETA: both stay empty.
+      const eta: number | undefined = undefined;
 
       // Map NZBGet status
       let status: DownloadStatus["status"];
@@ -384,7 +381,6 @@ export class NZBGetClient implements DownloaderClient {
         downloadType: "usenet",
         status,
         progress,
-        downloadSpeed: item.DownloadRate,
         eta,
         size: item.FileSizeMB * 1024 * 1024,
         downloaded: item.DownloadedSizeMB * 1024 * 1024,

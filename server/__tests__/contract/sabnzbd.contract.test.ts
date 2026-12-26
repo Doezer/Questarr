@@ -236,3 +236,17 @@ describe("SABnzbd contract (recorded responses)", () => {
     expect(status?.downloadSpeed).toBe(512 * 1024);
   });
 });
+
+describe("SABnzbd average age", () => {
+  it.each([
+    ["2d", 2],
+    ["12h", 0.5],
+    ["36m", 36 / 1440],
+    ["-", undefined],
+  ])("reports avg_age %s in days", async (raw, expected) => {
+    serve({ queue: () => sabQueue([sabQueueSlot({ avg_age: raw })]) });
+    const status = await client().getDownloadStatus("SABnzbd_nzo_abc123");
+    if (expected === undefined) expect(status?.age).toBeUndefined();
+    else expect(status?.age).toBeCloseTo(expected, 5);
+  });
+});

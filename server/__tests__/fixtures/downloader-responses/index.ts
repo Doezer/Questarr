@@ -511,3 +511,138 @@ export const rdTorrentInfo = (overrides: Record<string, unknown> = {}) => ({
   ],
   ...overrides,
 });
+
+// -- Transmission ---------------------------------------------------------------------------
+
+export const TRANSMISSION_HASH = "0123456789abcdef0123456789abcdef01234567";
+
+/** A full torrent-get row, as Transmission 4 returns it when every field is requested. */
+export const transmissionTorrent = (overrides: Record<string, unknown> = {}) => ({
+  id: 7,
+  hashString: TRANSMISSION_HASH,
+  name: "Some.Game-GRP",
+  status: 4,
+  percentDone: 0.425,
+  rateDownload: 2097152,
+  rateUpload: 65536,
+  eta: 1800,
+  totalSize: 4294967296,
+  downloadedEver: 1825361100,
+  peersSendingToUs: 4,
+  peersGettingFromUs: 1,
+  uploadRatio: 0.03,
+  errorString: "",
+  error: 0,
+  labels: ["games"],
+  trackerStats: [
+    {
+      announce: "udp://tracker.example:1337/announce",
+      tier: 0,
+      isBackup: false,
+      announceState: 1,
+      lastAnnounceSucceeded: true,
+      lastAnnounceResult: "Success",
+      lastAnnounceTime: 1766000000,
+      nextAnnounceTime: 1766001800,
+      seederCount: 25,
+      leecherCount: 6,
+    },
+  ],
+  ...overrides,
+});
+
+export const transmissionOk = (args: Record<string, unknown> = {}) => ({
+  arguments: args,
+  result: "success",
+});
+
+// -- qBittorrent ----------------------------------------------------------------------------
+
+export const QB_HASH = "0123456789abcdef0123456789abcdef01234567";
+
+/** One `torrents/info` entry from qBittorrent 5.x (fields Questarr ignores are kept). */
+export const qbTorrent = (overrides: Record<string, unknown> = {}) => ({
+  added_on: 1766000000,
+  amount_left: 2469606196,
+  auto_tmm: false,
+  availability: 1.2,
+  category: "games",
+  comment: "",
+  completed: 1825361100,
+  completion_on: -1,
+  content_path: "/downloads/games/Some.Game-GRP",
+  dl_limit: -1,
+  dlspeed: 2097152,
+  download_path: "",
+  downloaded: 1825361100,
+  downloaded_session: 1825361100,
+  eta: 1800,
+  f_l_piece_prio: false,
+  force_start: false,
+  has_metadata: true,
+  inactive_seeding_time_limit: -2,
+  infohash_v1: QB_HASH,
+  infohash_v2: "",
+  last_activity: 1766000900,
+  magnet_uri: `magnet:?xt=urn:btih:${QB_HASH}`,
+  max_inactive_seeding_time: -1,
+  max_ratio: -1,
+  max_seeding_time: -1,
+  name: "Some.Game-GRP",
+  num_complete: 25,
+  num_incomplete: 6,
+  num_leechs: 1,
+  num_seeds: 4,
+  priority: 1,
+  progress: 0.425,
+  ratio: 0.03,
+  ratio_limit: -2,
+  save_path: "/downloads/games",
+  seeding_time: 0,
+  seeding_time_limit: -2,
+  seen_complete: 0,
+  seq_dl: false,
+  size: 4294967296,
+  state: "downloading",
+  super_seeding: false,
+  tags: "",
+  time_active: 600,
+  total_size: 4294967296,
+  tracker: "udp://tracker.example:1337/announce",
+  trackers_count: 1,
+  up_limit: -1,
+  uploaded: 54760833,
+  uploaded_session: 54760833,
+  upspeed: 65536,
+  hash: QB_HASH,
+  ...overrides,
+});
+
+// -- rTorrent (d.multicall2 rows) -----------------------------------------------------------
+
+export const RT_HASH = "0123456789ABCDEF0123456789ABCDEF01234567";
+
+/**
+ * One `d.multicall2` row in the order Questarr requests: hash, name, state, complete, size,
+ * completed bytes, down rate, up rate, ratio (x1000), peers connected, peers complete,
+ * message, custom1. rTorrent reports the info hash in upper case.
+ */
+export const rtRow = (overrides: Partial<Record<string, unknown>> = {}): unknown[] => {
+  const base: Record<string, unknown> = {
+    hash: RT_HASH,
+    name: "Some.Game-GRP",
+    state: 1,
+    complete: 0,
+    size: 4294967296,
+    completed: 1825361100,
+    down: 2097152,
+    up: 65536,
+    ratio: 30,
+    connected: 5,
+    peersComplete: 4,
+    message: "",
+    custom1: "games",
+    ...overrides,
+  };
+  return Object.values(base);
+};

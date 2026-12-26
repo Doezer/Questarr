@@ -353,6 +353,8 @@ export class TransmissionClient implements DownloaderClient {
           "trackerStats",
           "uploadRatio",
           "errorString",
+          "hashString", // Transmission only returns requested fields; the id is the hash
+          "labels",
         ],
       });
 
@@ -398,6 +400,7 @@ export class TransmissionClient implements DownloaderClient {
           "trackers",
           "trackerStats",
           "peersConnected",
+          "labels",
         ],
       });
 

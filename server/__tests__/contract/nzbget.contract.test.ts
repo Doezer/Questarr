@@ -95,9 +95,10 @@ describe("NZBGet contract (recorded responses)", () => {
       downloaded: 2048 * MB,
       category: "games",
     });
-    // listgroups has no DownloadRate field; the speed must be absent, not NaN.
-    expect(status?.downloadSpeed ?? 0).not.toBeNaN();
-    expect(status?.eta ?? 0).not.toBeNaN();
+    // NZBGet only reports a global rate (status.DownloadRate), so there is no honest per-job
+    // speed or ETA: both stay empty rather than showing the shared rate on every job.
+    expect(status?.downloadSpeed).toBeUndefined();
+    expect(status?.eta).toBeUndefined();
   });
 
   it("maps a paused group", async () => {

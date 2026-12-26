@@ -220,6 +220,49 @@ describe("settings routes", () => {
       .expect(400);
   });
 
+  it("hides a rescan result that belongs to another address", async () => {
+    await request(app).post("/api/settings/media-servers/plex").send(body).expect(200);
+    store.set(
+      "mediaserver.plex.status",
+      JSON.stringify({
+        url: "http://plex:32400",
+        at: "2026-12-26T10:00:00Z",
+        ok: false,
+        error: "x",
+      })
+    );
+    const same = await request(app).get("/api/settings/media-servers/plex").expect(200);
+    expect(same.body.status).toMatchObject({ ok: false, error: "x" });
+    await request(app)
+      .post("/api/settings/media-servers/plex")
+      .send({ ...body, url: "http://other:32400" })
+      .expect(200);
+    const moved = await request(app).get("/api/settings/media-servers/plex").expect(200);
+    expect(moved.body.status.at).toBeNull();
+  });
+
+  it("does not let an overlapping save put back an older credential", async () => {
+    await request(app).post("/api/settings/media-servers/plex").send(body).expect(200);
+    // A masked save and a save with a new token, sent together.
+    await Promise.all([
+      request(app)
+        .post("/api/settings/media-servers/plex")
+        .send({ ...body, secret: "********", libraries: ["A"] }),
+      request(app)
+        .post("/api/settings/media-servers/plex")
+        .send({ ...body, secret: "newer" }),
+    ]);
+    expect((await readMediaServerSettings("plex")).secret).toBe("newer");
+  });
+
+  it("keeps a library name with a comma whole", async () => {
+    await request(app)
+      .post("/api/settings/media-servers/plex")
+      .send({ ...body, libraries: ["Music, Concerts"] })
+      .expect(200);
+    expect((await readMediaServerSettings("plex")).libraries).toEqual(["Music, Concerts"]);
+  });
+
   it("rejects an unknown server and a bad address", async () => {
     await request(app).get("/api/settings/media-servers/emby").expect(404);
     await request(app)

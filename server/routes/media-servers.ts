@@ -77,10 +77,8 @@ function fail(res: import("express").Response, error: unknown, message: string) 
 mediaServersRouter.get("/:kind", async (req, res) => {
   const kind = req.params["kind"] as MediaServerKind;
   try {
-    const [settings, status] = await Promise.all([
-      readMediaServerSettings(kind),
-      readMediaServerStatus(kind),
-    ]);
+    const settings = await readMediaServerSettings(kind);
+    const status = await readMediaServerStatus(kind, settings.url);
     res.json({ ...settings, secret: settings.secret ? REDACTED : "", status });
   } catch (error) {
     fail(res, error, "Failed to read media server settings");
@@ -90,14 +88,27 @@ mediaServersRouter.get("/:kind", async (req, res) => {
 mediaServersRouter.post("/:kind", async (req, res) => {
   const kind = req.params["kind"] as MediaServerKind;
   try {
-    const candidate = await resolveCandidate(kind, req.body);
-    if (typeof candidate === "string") return res.status(400).json({ error: candidate });
-    await writeMediaServerSettings(kind, candidate);
+    const problem = await inTurn(async () => {
+      const candidate = await resolveCandidate(kind, req.body);
+      if (typeof candidate === "string") return candidate;
+      await writeMediaServerSettings(kind, candidate);
+      return null;
+    });
+    if (problem) return res.status(400).json({ error: problem });
     return res.json({ success: true });
   } catch (error) {
     return fail(res, error, "Failed to save media server settings");
   }
 });
+
+// One save at a time: "keep the saved secret" is resolved and written in the same turn, so an
+// overlapping save cannot put back a credential that a newer save just replaced.
+let saving: Promise<unknown> = Promise.resolve();
+function inTurn<T>(task: () => Promise<T>): Promise<T> {
+  const result = saving.then(task);
+  saving = result.catch(() => undefined);
+  return result;
+}
 
 // Checks the credential and the library names as typed, without saving and without scanning.
 mediaServersRouter.post("/:kind/test", sensitiveEndpointLimiter, async (req, res) => {

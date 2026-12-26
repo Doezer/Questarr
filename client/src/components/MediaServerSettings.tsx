@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { SettingRow } from "@/components/ui/setting-row";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 
 type Kind = "plex" | "jellyfin";
 
@@ -43,6 +44,9 @@ function MediaServerCard({ kind }: Readonly<{ kind: Kind }>) {
   const queryClient = useQueryClient();
   const { data, isLoading, isError, isFetching, refetch } = useQuery<MediaServerView>({
     queryKey: [path],
+    // The rescan result is written by a background task, so keep it fresh while the page is open.
+    // The form is filled once, so a refetch never replaces what was typed.
+    refetchInterval: 15_000,
   });
   const [form, setForm] = useState<MediaServerView>(EMPTY);
   // The libraries are edited as one comma-separated line.
@@ -52,7 +56,7 @@ function MediaServerCard({ kind }: Readonly<{ kind: Kind }>) {
   useEffect(() => {
     if (data && !initialized && (!isFetching || isError)) {
       setForm({ ...EMPTY, ...data });
-      setLibraryText((data.libraries ?? []).join(", "));
+      setLibraryText((data.libraries ?? []).join("\n"));
       setInitialized(true);
     }
   }, [data, initialized, isFetching, isError]);
@@ -61,7 +65,7 @@ function MediaServerCard({ kind }: Readonly<{ kind: Kind }>) {
     enabled: form.enabled,
     url: form.url,
     secret: form.secret,
-    libraries: libraryText.split(","),
+    libraries: libraryText.split("\n"),
   });
   const fail = (title: string) => async (error: unknown) =>
     toast({ title, description: await errorMessage(error), variant: "destructive" });
@@ -156,14 +160,15 @@ function MediaServerCard({ kind }: Readonly<{ kind: Kind }>) {
           </div>
           <div className="space-y-1.5">
             <Label htmlFor={`${kind}-libraries`}>Libraries (optional)</Label>
-            <Input
+            <Textarea
               id={`${kind}-libraries`}
-              placeholder="Music, Game soundtracks"
+              rows={3}
+              placeholder={"Music\nGame soundtracks"}
               value={libraryText}
               onChange={(e) => setLibraryText(e.target.value)}
             />
             <p className="text-xs text-muted-foreground">
-              Library names, separated by commas. Empty rescans every library.
+              One library name per line. Empty rescans every library.
             </p>
           </div>
         </div>

@@ -115,6 +115,20 @@ describe("against stub servers", () => {
     expect(hits).toContain("GET /library/sections/2/refresh");
   });
 
+  it("says so when the server has no library to rescan", async () => {
+    mode = "ok";
+    server.removeAllListeners("request");
+    server.on("request", (req, res) => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify(req.url === "/library/sections" ? { MediaContainer: { Directory: [] } } : {})
+      );
+    });
+    await expect(refreshMediaServer("plex", settings())).rejects.toThrow(
+      "Plex has no libraries to rescan"
+    );
+  });
+
   it("an outage after an import is recorded and never thrown", async () => {
     mode = "slow";
     await writeMediaServerSettings("plex", settings());

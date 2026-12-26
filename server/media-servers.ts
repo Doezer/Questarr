@@ -174,6 +174,8 @@ function plexClient(settings: MediaServerSettings): MediaServerClient {
     },
     async refresh(only) {
       const targets = only ?? (await this.libraries());
+      // Nothing to ask is not a success: say so instead of reporting a sent request.
+      if (targets.length === 0) throw new MediaServerError("Plex has no libraries to rescan");
       for (const library of targets) {
         await call(
           `${settings.url}/library/sections/${encodeURIComponent(library.id)}/refresh`,
@@ -260,6 +262,8 @@ export async function testMediaServer(
 }
 
 export interface MediaServerStatus {
+  /** The address the request went to: a status for another address is not shown. */
+  url: string;
   /** ISO time of the last automatic refresh, or null when none ran yet. */
   at: string | null;
   ok: boolean;
@@ -268,13 +272,17 @@ export interface MediaServerStatus {
 
 const statusKey = (kind: MediaServerKind) => `mediaserver.${kind}.status`;
 
-export async function readMediaServerStatus(kind: MediaServerKind): Promise<MediaServerStatus> {
-  const none = { at: null, ok: true, error: null };
+export async function readMediaServerStatus(
+  kind: MediaServerKind,
+  currentUrl: string
+): Promise<MediaServerStatus> {
+  const none = { url: currentUrl, at: null, ok: true, error: null };
   try {
     const raw = await storage.getSystemConfig(statusKey(kind));
     const saved = (raw ? JSON.parse(raw) : null) as Partial<MediaServerStatus> | null;
-    if (!saved || typeof saved.at !== "string") return none;
+    if (!saved || typeof saved.at !== "string" || saved.url !== currentUrl) return none;
     return {
+      url: currentUrl,
       at: saved.at,
       ok: saved.ok !== false,
       error: typeof saved.error === "string" ? saved.error : null,
@@ -284,8 +292,9 @@ export async function readMediaServerStatus(kind: MediaServerKind): Promise<Medi
   }
 }
 
-async function recordStatus(kind: MediaServerKind, error: unknown): Promise<void> {
+async function recordStatus(kind: MediaServerKind, url: string, error: unknown): Promise<void> {
   const status: MediaServerStatus = {
+    url,
     at: new Date().toISOString(),
     ok: error === null,
     error: error === null ? null : error instanceof Error ? error.message : "Refresh failed",
@@ -336,10 +345,10 @@ export function requestMediaServerRefreshAfterImport(libraryPath: string): void 
       for (const [kind, settings] of enabled) {
         try {
           await refreshMediaServer(kind, settings);
-          await recordStatus(kind, null);
+          await recordStatus(kind, settings.url, null);
           logger.info({ kind }, "Asked the media server to rescan after a soundtrack import");
         } catch (error) {
-          await recordStatus(kind, error);
+          await recordStatus(kind, settings.url, error);
           logger.warn({ kind, error }, "Could not ask the media server to rescan");
         }
       }

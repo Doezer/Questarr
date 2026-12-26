@@ -228,6 +228,44 @@ describe("DiscoverPage", () => {
     delete storedValues.discoverPlatform;
   });
 
+  it("shows the rows unfiltered when /api/config fails with a remembered platform", async () => {
+    storedValues.discoverPlatform = "Nintendo Switch";
+    globalThis.fetch = vi.fn(async (url: RequestInfo | URL) => {
+      const u = getRequestUrl(url);
+      if (u.includes("/api/config")) {
+        return {
+          ok: false,
+          status: 500,
+          statusText: "Server Error",
+          text: async () => "",
+        } as Response;
+      }
+      if (u.includes("/api/settings")) {
+        return { ok: true, json: async () => ({ importPlatformIds: [] }) } as Response;
+      }
+      return { ok: true, json: async () => [] } as Response;
+    }) as typeof fetch;
+    vi.mocked(apiRequest).mockImplementation(() =>
+      Promise.resolve({ json: async () => [] } as Response)
+    );
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <DiscoverPage />
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("discover-rows-pending")).not.toBeInTheDocument();
+      const recent = screen
+        .getAllByTestId("carousel-section")
+        .find((el) => el.textContent === "Recent Releases");
+      expect(recent).toBeDefined();
+      expect(recent?.getAttribute("data-query-key")).not.toContain("Nintendo Switch");
+    });
+    delete storedValues.discoverPlatform;
+  });
+
   it("renders when fetching fails", async () => {
     vi.mocked(apiRequest).mockImplementation((method: string, url: string) => {
       return Promise.reject(new Error("Network Error"));

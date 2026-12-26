@@ -145,7 +145,7 @@ export default function DiscoverPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const { data: config } = useQuery<Config>({
+  const { data: config, isError: configError } = useQuery<Config>({
     queryKey: ["/api/config"],
   });
 
@@ -320,7 +320,10 @@ export default function DiscoverPage() {
 
   // The lists are "settled" once loaded or failed; before that only the defaults are known.
   const genresSettled = genresLoaded || genresError;
-  const platformsSettled = platformsLoaded || platformsError;
+  // A failed config request or an unconfigured IGDB never starts the catalog query, so those
+  // also count as settled; otherwise a remembered filter would leave the rows on skeletons.
+  const platformsSettled =
+    platformsLoaded || platformsError || configError || (!!config && !config.igdb.configured);
 
   // Handle errors with toast notifications
 
@@ -337,14 +340,17 @@ export default function DiscoverPage() {
   useEffect(() => {
     if (platformsError) {
       toast({
-        description: platformFilter
-          ? "Failed to load platforms, so the platform filter is off for now"
-          : "Failed to load platforms, using defaults",
+        description:
+          platforms.length > 0
+            ? "Failed to refresh platforms, using the last loaded list"
+            : platformFilter
+              ? "Failed to load platforms, so the platform filter is off for now"
+              : "Failed to load platforms, using defaults",
 
         variant: "destructive",
       });
     }
-  }, [platformsError, platformFilter, toast]);
+  }, [platformsError, platformFilter, platforms.length, toast]);
 
   // Track game mutation (for Discovery games)
 

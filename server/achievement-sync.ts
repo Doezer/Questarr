@@ -235,6 +235,7 @@ export async function syncAchievements(
     const previous = new Map(
       stored.filter((r) => r.provider === provider.id).map((r) => [r.gameId, r])
     );
+    const bestUnlocked = bestUnlockedByGame(stored);
 
     const collected = await provider.collect(userId, games);
     const { entries, failed, dropped: dropIds } = collected;
@@ -272,10 +273,13 @@ export async function syncAchievements(
         }
         changed = true;
         gamesSynced++;
-        const before = previous.get(game.id);
-        if (before && summary.unlocked > before.unlocked) {
-          unlockedNow.push({ title: game.title, added: summary.unlocked - before.unlocked });
-        }
+        const added = takeNewUnlocks(
+          bestUnlocked,
+          game.id,
+          summary.unlocked,
+          previous.has(game.id)
+        );
+        if (added > 0) unlockedNow.push({ title: game.title, added });
       }
       await writeState(provider, userId, {
         ...latest,
@@ -295,6 +299,35 @@ export async function syncAchievements(
     running.delete(lock);
     if (changed) notifyUser("achievementsUpdated", { source: provider.id }, userId);
   }
+}
+
+/**
+ * The highest unlocked count stored for each game, whatever the provider. Sources keep their own
+ * rows (Steam, direct GOG, Playnite), so one real unlock can be reported by two of them.
+ */
+export function bestUnlockedByGame(
+  stored: { gameId: string; unlocked: number }[]
+): Map<string, number> {
+  const best = new Map<string, number>();
+  for (const row of stored) {
+    if (row.unlocked > (best.get(row.gameId) ?? -1)) best.set(row.gameId, row.unlocked);
+  }
+  return best;
+}
+
+/**
+ * New unlocks to announce for a game: the growth past what any source had already reported.
+ * Raises the running best, so a second source reporting the same unlock adds nothing.
+ */
+export function takeNewUnlocks(
+  best: Map<string, number>,
+  gameId: string,
+  unlocked: number,
+  hadBaseline: boolean
+): number {
+  const known = best.get(gameId) ?? 0;
+  if (unlocked > known) best.set(gameId, unlocked);
+  return hadBaseline ? Math.max(0, unlocked - known) : 0;
 }
 
 export async function notifyUnlocks(

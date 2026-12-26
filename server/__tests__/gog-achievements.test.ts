@@ -345,11 +345,52 @@ describe.each(activeTestDialects())("GOG achievements sync (%s)", (dialect) => {
     ]);
   });
 
-  it("records every game that was asked for, also those without achievements", async () => {
+  it("records every product that was asked for, also those without achievements", async () => {
     await connect();
     await gog.gogAccount.sync(userId, { now: T0 });
     const raw = await ctx.storage.getSystemConfig(`gog.achievements.reads.${userId}`);
-    expect(Object.keys(JSON.parse(raw ?? "{}")).sort()).toEqual([gameId, noAchievementsId].sort());
+    expect(Object.keys(JSON.parse(raw ?? "{}")).sort()).toEqual(["111", "222"]);
+  });
+
+  it("asks first for the product of a game that was not read last time", async () => {
+    world.products.push({ id: 444, title: "Gwent" });
+    world.achievements["444"] = [item(null), item(null)];
+    await connect();
+    // Edition 111 was read last run; 444 was cut by the cap and never asked for.
+    await ctx.storage.setSystemConfig(
+      `gog.achievements.reads.${userId}`,
+      JSON.stringify({ "111": hours(1).getTime(), "222": hours(1).getTime() })
+    );
+    await gog.gogAccount.sync(userId, { now: T0 });
+    const asked = fixtures.safeFetch.mock.calls
+      .map(([url]) => String(url).match(/\/(?:user\/)?(\d+)(?:\/|\?|$)/)?.[1])
+      .filter((id) => id === "111" || id === "444");
+    expect(asked[0]).toBe("444");
+  });
+
+  it("does not notify twice for an unlock Playnite already reported", async () => {
+    await connect();
+    await ctx.storage.upsertAchievementProgress({
+      gameId,
+      userId,
+      provider: "gog",
+      unlocked: 1,
+      total: 4,
+      syncedAt: T0,
+    });
+    // Playnite saw the new unlock first and stored the higher total.
+    await ctx.storage.upsertAchievementProgress({
+      gameId,
+      userId,
+      provider: "playnite-gog",
+      unlocked: 2,
+      total: 4,
+      syncedAt: T0,
+    });
+    expect(await gog.gogAccount.sync(userId, { now: hours(13) })).toEqual({
+      gamesSynced: 1,
+      newUnlocks: 0,
+    });
   });
 
   it("reports a refused sign-in without leaking a token", async () => {

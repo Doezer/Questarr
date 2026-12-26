@@ -986,6 +986,22 @@ describe("integration API", () => {
       expect(storage.addNotification).toHaveBeenCalledTimes(1);
     });
 
+    it("does not notify for an unlock another source already reported", async () => {
+      (storage.getUserAchievementProgress as Mock).mockResolvedValue([
+        {
+          gameId: "game-1",
+          provider: "playnite-gog",
+          unlocked: 8,
+          total: 49,
+          lastUnlockedAt: null,
+        },
+        { gameId: "game-1", provider: "gog", unlocked: 10, total: 49, lastUnlockedAt: null },
+      ]);
+      const res = await post({ games: [entry] });
+      expect(res.body).toMatchObject({ updated: 1, newUnlocks: 0 });
+      expect(storage.addNotification).not.toHaveBeenCalled();
+    });
+
     it("leaves an unchanged game alone and keeps the stores apart", async () => {
       (storage.getUserAchievementProgress as Mock).mockResolvedValue([
         {

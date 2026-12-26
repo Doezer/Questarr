@@ -1656,11 +1656,35 @@ export class ImportManager {
     // Before even probing for existence: verifyLocalPath's fs.pathExists() call
     // below would otherwise leak whether an out-of-root path exists on disk to
     // an import flow that should never have been allowed to look at it at all.
-    await assertWithinRoots(
-      localPath,
-      await this.pathService.getConfiguredRoots(),
-      "Refusing to process a path outside the configured downloader roots"
-    );
+    const roots = await this.pathService.getConfiguredRoots();
+    try {
+      await assertWithinRoots(
+        localPath,
+        roots,
+        "Refusing to process a path outside the configured downloader roots"
+      );
+    } catch (err) {
+      // An unchanged path that already sits lexically inside a root (an identity mapping, or a
+      // symlink that leaves it) was matched: keep the real containment error for those.
+      const resolvedLocal = path.resolve(localPath);
+      const insideARoot = roots.some((root) => {
+        const relative = path.relative(root, resolvedLocal);
+        return (
+          relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative)
+        );
+      });
+      if (localPath === remoteDownloadPath && roots.length > 0 && !insideARoot) {
+        // Path mappings exist but none matched, so the client's own path went through
+        // untouched. Say so: the bare "outside the roots" message hides the real cause.
+        throw new Error(
+          `Refusing to process a path outside the configured downloader roots: no path mapping ` +
+            `matches the path reported by ${downloaderName} ("${remoteDownloadPath}"). ` +
+            `Check that a path mapping's remote path is a parent of it.`,
+          { cause: err }
+        );
+      }
+      throw err;
+    }
 
     logger.debug({ localPath }, "[ImportManager] Checking path accessibility");
     if (

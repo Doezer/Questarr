@@ -3,6 +3,53 @@ import { InsertPathMapping, PathMapping } from "../../shared/schema.js";
 import { logger } from "../logger.js";
 import path from "node:path";
 
+// Drive-letter and UNC paths use "\\" as a separator. On POSIX a backslash is an ordinary
+// file-name character, so it is only treated as a separator for paths that look Windows-style.
+function isWindowsStylePath(value: string): boolean {
+  return /^(?:[A-Za-z]:(?:[\\/]|$)|\\\\)/.test(value);
+}
+
+function isSeparator(char: string | undefined, windowsStyle: boolean): boolean {
+  return char === "/" || (windowsStyle && char === "\\");
+}
+
+/** Removes the given separators from both ends with a linear scan (no regex backtracking). */
+function trimSeparators(value: string, windowsStyle: boolean, keepRoot = false): string {
+  let start = 0;
+  let end = value.length;
+  if (!keepRoot) {
+    while (start < end && isSeparator(value[start], windowsStyle)) start++;
+  }
+  while (end > start + (keepRoot ? 1 : 0) && isSeparator(value[end - 1], windowsStyle)) end--;
+  return value.substring(start, end);
+}
+
+/** Collapses repeated separators and drops a trailing one (the root "/" stays). */
+function normalizeRemotePath(value: string): string {
+  const windowsStyle = isWindowsStylePath(value);
+  const unified = value.replace(windowsStyle ? /[\\/]+/g : /\/+/g, "/");
+  return trimSeparators(unified, false, true);
+}
+
+/**
+ * The part of `original` left after the first `normalizedLength` characters of its normalized
+ * form. Only the matched prefix is compared leniently: the rest is a file name chosen by the
+ * client and is kept as reported (for POSIX paths that includes any backslash).
+ */
+function remainderAfterNormalizedPrefix(original: string, normalizedLength: number): string {
+  const windowsStyle = isWindowsStylePath(original);
+  let emitted = 0;
+  let inSeparatorRun = false;
+  for (let i = 0; i < original.length; i++) {
+    if (emitted === normalizedLength) return original.substring(i);
+    const separator = isSeparator(original[i], windowsStyle);
+    if (separator && inSeparatorRun) continue;
+    inSeparatorRun = separator;
+    emitted++;
+  }
+  return "";
+}
+
 export class PathMappingService {
   constructor(private readonly storage: IStorage) {}
 
@@ -38,8 +85,12 @@ export class PathMappingService {
   async translatePath(remotePath: string, remoteHost?: string | null): Promise<string> {
     const mappings = await this.storage.getPathMappings();
     // Find the mapping with the longest matching remotePath prefix (most specific match wins).
-    // No path normalization is applied; mappings must use the exact path format reported by the downloader.
+    // Separators are compared leniently (see normalizeRemotePath): clients such as rTorrent
+    // report paths with doubled or trailing slashes, and users type mappings with a trailing
+    // slash, so a strict string prefix test silently failed to match and let the untranslated
+    // remote path through to the "outside the configured downloader roots" check.
     let bestMatch: PathMapping | null = null;
+    const normalizedRemote = normalizeRemotePath(remotePath);
 
     const candidates = mappings.filter((m) => {
       if (!m.remoteHost) return true; // Generic mapping applies to all
@@ -47,21 +98,35 @@ export class PathMappingService {
       return false; // Host defined but doesn't match
     });
 
+    let bestMatchLength = -1;
+    let bestRawRemote = "";
     for (const mapping of candidates) {
-      const prefix = mapping.remotePath.endsWith("/")
-        ? mapping.remotePath
-        : mapping.remotePath + "/";
-      if (remotePath === mapping.remotePath || remotePath.startsWith(prefix)) {
-        if (!bestMatch || mapping.remotePath.length > bestMatch.remotePath.length) {
+      const normalizedMapping = normalizeRemotePath(mapping.remotePath);
+      const prefix = normalizedMapping.endsWith("/") ? normalizedMapping : normalizedMapping + "/";
+      if (normalizedRemote === normalizedMapping || normalizedRemote.startsWith(prefix)) {
+        // Longest prefix wins; mappings that normalize to the same prefix fall back to a plain
+        // string comparison of the literal text, so the choice never depends on row order.
+        if (
+          normalizedMapping.length > bestMatchLength ||
+          (normalizedMapping.length === bestMatchLength && mapping.remotePath > bestRawRemote)
+        ) {
           bestMatch = mapping;
+          bestMatchLength = normalizedMapping.length;
+          bestRawRemote = mapping.remotePath;
         }
       }
     }
 
     if (bestMatch) {
       // Replace the matched remote prefix with the local path, using OS-native path separators.
-      const relative = remotePath.substring(bestMatch.remotePath.length);
-      const cleanRelative = relative.replace(/^[/\\]/, "");
+      const relative = remainderAfterNormalizedPrefix(remotePath, bestMatchLength);
+      const windowsStyle = isWindowsStylePath(remotePath);
+      // A Windows-style tail is a nested path: its separators become "/" so the local
+      // path has real directories. A POSIX tail keeps backslashes as file-name characters.
+      const cleanRelative = trimSeparators(
+        windowsStyle ? relative.replace(/[\\/]+/g, "/") : relative,
+        windowsStyle
+      );
       const localBasePath = path.resolve(bestMatch.localPath);
       const localPath = path.join(localBasePath, cleanRelative);
 
@@ -71,11 +136,13 @@ export class PathMappingService {
       const isWithinBase =
         localPath === localBasePath || localPath.startsWith(localBasePath + path.sep);
       if (!isWithinBase) {
+        // Importing the whole mapped directory instead would hand the pipeline far more than
+        // the download the client reported, so refuse the path.
         logger.warn(
           { remotePath, remoteHost, localPath, localBasePath },
-          "[PathMappingService] Translated path escaped mapping base — falling back to base path"
+          "[PathMappingService] Translated path escaped mapping base — refusing it"
         );
-        return localBasePath;
+        throw new Error("Refusing to process a path that escapes its downloader path mapping");
       }
 
       logger.debug(

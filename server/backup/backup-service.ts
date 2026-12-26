@@ -23,7 +23,7 @@ import {
   type BackupSettings,
   type BackupSummary,
 } from "./types.js";
-import { readZipText } from "./zip-utils.js";
+import { MAX_ZIP_ENTRIES, MAX_ZIP_UNCOMPRESSED_BYTES, readZipText } from "./zip-utils.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SETTINGS_KEY = {
@@ -215,12 +215,50 @@ async function snapshotDatabase(
   }
 }
 
+export interface RestoreLimits {
+  maxEntries: number;
+  maxBytes: number;
+}
+const RESTORE_LIMITS: RestoreLimits = {
+  maxEntries: MAX_ZIP_ENTRIES,
+  maxBytes: MAX_ZIP_UNCOMPRESSED_BYTES,
+};
+
+/** Slack for the manifest, which is written into the archive after the sizes are checked. */
+const MANIFEST_RESERVE_BYTES = 16 * 1024 * 1024;
+
+function limitError(what: string): Error {
+  return new Error(
+    `The backup would be refused by Restore (${what}). ` +
+      "Turn off screenshots and manuals in the backup settings, or free up space in the media folder."
+  );
+}
+
+/** The restore reader's limits, applied while writing so a backup never ends up unrestorable. */
+function assertWithinRestoreLimits(count: number, bytes: number, limits: RestoreLimits): void {
+  if (count > limits.maxEntries) throw limitError("too many files");
+  if (bytes > limits.maxBytes - MANIFEST_RESERVE_BYTES)
+    throw limitError("more than 20 GiB once extracted");
+}
+
 /** Copy screenshots into the work dir; returns whether any were included. */
-async function copyScreenshots(work: string, files: BackupSourceFile[]): Promise<boolean> {
+async function copyScreenshots(
+  work: string,
+  files: BackupSourceFile[],
+  limits: RestoreLimits
+): Promise<boolean> {
   const root = getScreenshotsDir();
   let included = false;
   let index = 0;
-  for (const rel of await listFilesRecursive(root)) {
+  let bytes = 0;
+  for (const f of files) bytes += (await fs.promises.stat(f.source)).size;
+  const rels = await listFilesRecursive(root);
+  assertWithinRestoreLimits(files.length + rels.length + 1, bytes, limits);
+  for (const rel of rels) {
+    // Checked before copying so an oversized media tree fails fast instead of filling the disk.
+    const size = (await fs.promises.stat(path.join(root, rel)).catch(() => null))?.size ?? 0;
+    bytes += size;
+    assertWithinRestoreLimits(files.length + 1, bytes, limits);
     // Folders parked by an in-flight game deletion (`<id>.deleting-<uuid>`) are copied too: if the
     // deletion is rolled back they hold a live game's media, and a stray folder is harmless.
     const copy = path.join(work, "screenshots", String(index++));
@@ -243,7 +281,10 @@ async function copyScreenshots(work: string, files: BackupSourceFile[]): Promise
  * Create a backup archive. Only one runs at a time (a second call rejects), so two
  * clicks or a click during the scheduled run cannot interleave.
  */
-export async function createBackup(kind: BackupKind): Promise<CreatedBackup> {
+export async function createBackup(
+  kind: BackupKind,
+  limits: RestoreLimits = RESTORE_LIMITS
+): Promise<CreatedBackup> {
   if (state.running) throw new Error("A backup is already running");
   state.running = true;
   state.lastError = null;
@@ -269,8 +310,13 @@ export async function createBackup(kind: BackupKind): Promise<CreatedBackup> {
     }
 
     const includesScreenshots = settings.includeScreenshots
-      ? await copyScreenshots(work, files)
+      ? await copyScreenshots(work, files, limits)
       : false;
+
+    // Final check on the real sizes (a file may have grown since it was listed).
+    let totalBytes = 0;
+    for (const f of files) totalBytes += (await fs.promises.stat(f.source)).size;
+    assertWithinRestoreLimits(files.length + 1, totalBytes, limits);
 
     const manifestFiles: BackupManifestFile[] = await Promise.all(
       files.map(async (f) => ({

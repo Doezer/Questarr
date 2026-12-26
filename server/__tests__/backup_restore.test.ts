@@ -232,6 +232,22 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
     expect(entries.some((e) => e.includes(".deleting-"))).toBe(true);
   });
 
+  it("fails a backup whose media would exceed the restore limit, instead of saving it", async () => {
+    await seed();
+    const shots = path.join(process.env.TEST_CONFIG_DIR!, "screenshots", "g1");
+    fs.mkdirSync(shots, { recursive: true });
+    fs.writeFileSync(path.join(shots, "big.bin"), Buffer.alloc(2 * 1024 * 1024));
+    const svc = await import("../backup/backup-service.js");
+    // Room for the database and the manifest reserve, but not for 2 MiB of media.
+    const limits = { maxEntries: 1000, maxBytes: 16 * 1024 * 1024 + 1024 * 1024 };
+    await svc.saveBackupSettings({ ...(await svc.getBackupSettings()), includeScreenshots: true });
+    await expect(svc.createBackup("manual", limits)).rejects.toThrow(/refused by Restore/);
+    expect(await svc.listBackups()).toEqual([]);
+    // Without media the same data fits.
+    await svc.saveBackupSettings({ ...(await svc.getBackupSettings()), includeScreenshots: false });
+    await expect(svc.createBackup("manual", limits)).resolves.toBeDefined();
+  });
+
   it("refuses a backup from a newer Questarr and a tampered one", async () => {
     await seed();
     const svc = await import("../backup/backup-service.js");

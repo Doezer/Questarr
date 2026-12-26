@@ -112,6 +112,29 @@ function manualFilePath(gameId: string, storedName: string): string {
   return resolveWithinDir(dir, path.join(dir, storedName));
 }
 
+/**
+ * Removes PDFs in the game's manuals folder that no row points to, e.g. one whose unlink failed
+ * after its row was deleted. Runs under the game's media lock (uploads write the file and insert
+ * the row inside that lock, so a fresh upload is never mistaken for an orphan). Best effort.
+ */
+async function sweepOrphanManuals(gameId: string, userId: string): Promise<void> {
+  try {
+    await withGameMediaLock(gameId, async () => {
+      const dir = manualDirForGame(gameId);
+      const names = await fs.promises.readdir(dir).catch(() => [] as string[]);
+      if (names.length === 0) return;
+      const known = new Set((await storage.getGameManuals(gameId, userId)).map((m) => m.filePath));
+      for (const name of names) {
+        if (known.has(name)) continue;
+        await fs.promises.rm(resolveWithinDir(dir, path.join(dir, name)), { force: true });
+        routesLogger.info({ gameId, name }, "Removed an untracked manual file");
+      }
+    });
+  } catch (error) {
+    routesLogger.warn({ error, gameId }, "Could not sweep untracked manual files");
+  }
+}
+
 const manualUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_MANUAL_BYTES, files: 1, fields: 1, fieldSize: 1024 },
@@ -132,6 +155,7 @@ router.get(
       const gameId = await requireOwnedGame(req, res);
       if (!gameId) return;
       const user = req.user as User;
+      await sweepOrphanManuals(gameId, user.id);
       const manuals = await storage.getGameManuals(gameId, user.id);
       return res.json(
         manuals.map(({ filePath: _filePath, ...m }) => ({
@@ -356,6 +380,8 @@ router.delete(
               routesLogger.warn({ error, manualId: manual.id }, "Failed to delete manual file");
           });
       });
+      // A PDF whose unlink failed (or an earlier one that did) is retried here.
+      await sweepOrphanManuals(gameId, user.id);
       return res.status(204).send();
     } catch (error) {
       routesLogger.error({ error }, "Error deleting manual");

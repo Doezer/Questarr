@@ -444,7 +444,8 @@ export async function runScheduledBackup(): Promise<void> {
       try {
         await createBackup("scheduled");
       } catch (err) {
-        await applyRetention(settings.retentionDays);
+        // The backup error is the one the user needs to see, even if pruning fails too.
+        await applyRetention(settings.retentionDays).catch(() => undefined);
         throw err;
       }
     }

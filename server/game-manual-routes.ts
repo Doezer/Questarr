@@ -121,16 +121,16 @@ async function sweepOrphanManuals(gameId: string, userId: string): Promise<void>
   try {
     await withGameMediaLock(gameId, async () => {
       const dir = manualDirForGame(gameId);
-      const names = await fs.promises.readdir(dir).catch(() => [] as string[]);
-      if (names.length === 0) return;
+      const entries = await fs.promises
+        .readdir(dir, { withFileTypes: true })
+        .catch(() => [] as fs.Dirent[]);
+      if (entries.length === 0) return;
       const known = new Set((await storage.getGameManuals(gameId, userId)).map((m) => m.filePath));
-      for (const name of names) {
-        if (known.has(name)) continue;
-        await fs.promises.rm(resolveWithinDir(dir, path.join(dir, name)), {
-          recursive: true,
-          force: true,
-        });
-        routesLogger.info({ gameId, name }, "Removed an untracked manual file");
+      for (const entry of entries) {
+        // Only regular PDFs we could have written; never directories or anything else.
+        if (!entry.isFile() || !/\.pdf$/i.test(entry.name) || known.has(entry.name)) continue;
+        await fs.promises.rm(resolveWithinDir(dir, path.join(dir, entry.name)), { force: true });
+        routesLogger.info({ gameId, name: entry.name }, "Removed an untracked manual file");
       }
     });
   } catch (error) {

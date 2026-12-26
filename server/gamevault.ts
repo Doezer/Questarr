@@ -193,7 +193,7 @@ export type SourceResult =
  */
 export async function findGameVaultSource(
   folder: string,
-  /** Count only this extension (".zip" for LANCommander); other archives and installers are ignored. */
+  /** Count only this extension (".zip" for LANCommander); other archives and installers are ignored. Multi-part archives still block. */
   onlyExtension?: string
 ): Promise<SourceResult> {
   const found: string[] = [];

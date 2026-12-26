@@ -167,7 +167,8 @@ to that game (`/api/Games/UploadArchive`) with the imported version (or `1.0`).
 LANCommander's API has no call that creates a game, so the game must already exist there. The
 upload is skipped and logged when the title matches no game or more than one, or when the import
 folder does not hold exactly one `.zip` (turn auto-unpack off to keep the archive). Other archives
-or installers next to the zip are ignored. Add-on imports (updates, DLC and extras) are not uploaded. The saved
+or installers next to the zip are ignored, but multi-part archives (`.part1.rar`, `.z01`) still
+prevent the upload. Add-on imports (updates, DLC and extras) are not uploaded. The saved
 password is only sent to the saved URL, and a LANCommander outage never fails an import. This
 integration uploads over HTTP, so it works across machines and does not need a shared folder.
 

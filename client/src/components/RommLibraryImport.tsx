@@ -23,6 +23,9 @@ export function RommLibraryImport({ embedded = false }: Readonly<{ embedded?: bo
     queryKey: ["/api/romm/library/status"],
     queryFn: async () => (await apiRequest("GET", "/api/romm/library/status")).json(),
     retry: false,
+    // Saving the RomM settings elsewhere must be seen on the next visit to this tab.
+    staleTime: 0,
+    refetchOnWindowFocus: true,
   });
   if (isPending) {
     return (

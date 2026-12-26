@@ -3671,7 +3671,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
             if (scanned) files.push(scanned);
           }
         };
-        await walk(scanRoot);
+        // A game linked to a single loose file (a ROM) has that file as its only content.
+        if ((await statOrNull(scanRoot))?.isFile()) {
+          const single = await scanFileEntry(path.basename(scanRoot), scanRoot);
+          if (single) files.push(single);
+        } else {
+          await walk(scanRoot);
+        }
         // A category the user picked by hand wins over the folder/filename guess.
         await applyCategoryOverrides(files, gameId);
         return res.json({ files, truncated });

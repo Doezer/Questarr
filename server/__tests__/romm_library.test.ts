@@ -164,6 +164,29 @@ describe.each(activeTestDialects())("RomM library import (%s)", (dialect) => {
     expect(await waitForJob()).toMatchObject({ added: 0, duplicates: 1 });
   });
 
+  it("repairs a missing link on a rerun and keeps duplicates when IGDB fails", async () => {
+    const { importRommLibraryBatch, groupRoms } = await import("../romm-library-import.js");
+    const group = groupRoms([rom(30, 30, "Batman Returns")])[0]!;
+    const game = await ctx.storage.addGame({
+      userId,
+      igdbId: 30,
+      title: "Batman Returns",
+      status: "owned",
+      source: "romm",
+    } as Parameters<typeof ctx.storage.addGame>[0]);
+    // IGDB is down: the game already in the library is still a duplicate, not a failure.
+    fixtures.byIds.mockRejectedValueOnce(new Error("down"));
+    const other = groupRoms([rom(31, 31, "Other")])[0]!;
+    const down = await importRommLibraryBatch(userId, [group, other]);
+    expect(down.map((r) => r.outcome)).toEqual(["duplicate", "failed"]);
+    // The rerun links the files the first run could not.
+    const rerun = await importRommLibraryBatch(userId, [group]);
+    expect(rerun[0]?.outcome).toBe("duplicate");
+    expect((await ctx.storage.getGame(game.id))?.libraryPath).toBe(
+      path.join(root, "lynx", "Batman Returns.lnx")
+    );
+  });
+
   it("reports the connection, and answers 400 on a retry with nothing to retry", async () => {
     expect((await request(app).get("/api/romm/library/status")).body).toEqual({ connected: true });
     fixtures.igdbConfigured.mockResolvedValueOnce(false);

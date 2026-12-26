@@ -1,4 +1,5 @@
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { stat } from "node:fs/promises";
 import { storage } from "./storage.js";
 import { withLibraryWriteLock } from "./library-write-lock.js";
@@ -67,7 +68,10 @@ export async function getRommOwnedGames(): Promise<RommGroup[] | null> {
 /** Identity of the RomM connection, so a job stops when RomM is pointed elsewhere. */
 export async function rommAccountKey(): Promise<string | null> {
   const settings = await readRommSettings();
-  return settings.enabled && settings.url && settings.apiToken ? settings.url : null;
+  if (!settings.enabled || !settings.url || !settings.apiToken) return null;
+  // The token is part of the identity: another RomM account on the same URL is another connection.
+  const tokenId = createHash("sha256").update(settings.apiToken).digest("hex").slice(0, 16);
+  return `${settings.url}#${tokenId}`;
 }
 
 const exists = (target: string) =>
@@ -90,12 +94,17 @@ export async function findRomPath(roms: RommRom[], roots: string[]): Promise<str
     const rommFolder = (rom.fs_path ?? "").split(/[\\/]/).filter(Boolean);
     const safeFolder = rommFolder.length > 0 && rommFolder.every(isValidRommSlug);
     for (const root of roots) {
-      const candidates = [path.join(root, folder, name), path.join(root, "roms", folder, name)];
-      if (safeFolder) {
+      // The folder RomM reported is the only authority; a platform-and-name guess is used only
+      // when RomM sent no folder, so two lookalike paths can never be mixed up.
+      const candidates: string[] = [];
+      if (rommFolder.length > 0) {
+        if (!safeFolder) continue;
         candidates.push(path.join(root, ...rommFolder, name));
         // The library root may already be RomM's `roms` folder.
         if (rommFolder[0] === "roms")
           candidates.push(path.join(root, ...rommFolder.slice(1), name));
+      } else {
+        candidates.push(path.join(root, folder, name), path.join(root, "roms", folder, name));
       }
       for (const candidate of candidates) {
         if (await exists(candidate)) return candidate;
@@ -132,7 +141,19 @@ async function importRommLibraryBatchUnlocked(
   const library = await storage.getUserGames(userId, true);
   const known = new Set(library.filter((g) => g.igdbId != null).map((g) => g.igdbId!));
   const filterFlags = await getContentFilterFlags(userId);
-  const roots = (await storage.getAllRootFolders()).map((folder) => folder.path);
+  const importConfig = await storage.getImportConfig(userId);
+  const roots = [
+    ...new Set([
+      importConfig.libraryRoot,
+      ...(await storage.getAllRootFolders()).map((folder) => folder.path),
+    ]),
+  ].filter(Boolean);
+  // Games an earlier run of this import created whose file link did not save.
+  const unlinked = new Map(
+    library
+      .filter((g) => g.source === "romm" && g.igdbId != null && !g.libraryPath)
+      .map((g) => [g.igdbId!, g.id])
+  );
   const results: RommBatchResult[] = [];
   let changedGameId: string | undefined;
   let igdbGames: Map<number, IGDBGame>;
@@ -143,16 +164,23 @@ async function importRommLibraryBatchUnlocked(
     );
     igdbGames = new Map(found.map((g) => [g.id, g]));
   } catch {
+    // A game that is already in the library needs no IGDB answer: only the others failed.
     return selected.map((g) => ({
       rommGameId: g.rommGameId,
       title: g.title,
-      outcome: "failed" as const,
+      outcome: known.has(g.rommGameId) ? ("duplicate" as const) : ("failed" as const),
     }));
   }
   for (const group of selected) {
     const base = { rommGameId: group.rommGameId, title: group.title };
     try {
       if (known.has(group.rommGameId)) {
+        // Repair the link of a game this import created when it could not be saved then.
+        const unlinkedId = unlinked.get(group.rommGameId);
+        if (unlinkedId) {
+          const repaired = await findRomPath(group.roms, roots);
+          if (repaired) await storage.updateGame(unlinkedId, { libraryPath: repaired });
+        }
         results.push({ ...base, outcome: "duplicate" });
         continue;
       }

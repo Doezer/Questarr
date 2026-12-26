@@ -179,7 +179,7 @@ unencrypted. The token is encrypted at rest and never returned by the API.
 
 ### Import a RomM library
 
-If RomM already holds your collection, open **Settings → Import → Import your library → RomM**, choose **Preview owned games**, and import. This needs the RomM API connection above and a configured IGDB.
+If RomM already holds your collection, open **Settings → Connections → Library import → RomM**, choose **Preview owned games**, and import. This needs the RomM API connection above and a configured IGDB.
 
 - Games come from the RomM API, not from file names. Every ROM RomM matched to IGDB counts; regional and revision duplicates of the same IGDB game become one Questarr game. ROMs RomM has not matched to IGDB are skipped.
 - New games are added as **Owned**. Games already in your library are left unchanged. When a game's ROMs sit on a single platform, that platform becomes its target platform.

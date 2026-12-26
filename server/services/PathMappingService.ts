@@ -9,6 +9,24 @@ function normalizeRemotePath(value: string): string {
   return unified.length > 1 ? unified.replace(/\/+$/, "") : unified;
 }
 
+/**
+ * The part of `original` left after the first `normalizedLength` characters of its normalized
+ * form. Only the matched prefix is compared leniently: the tail is a file name chosen by the
+ * client, where a backslash is a legal character on POSIX, so it is kept verbatim.
+ */
+function remainderAfterNormalizedPrefix(original: string, normalizedLength: number): string {
+  let emitted = 0;
+  let inSeparatorRun = false;
+  for (let i = 0; i < original.length; i++) {
+    if (emitted === normalizedLength) return original.substring(i);
+    const isSeparator = original[i] === "/" || original[i] === "\\";
+    if (isSeparator && inSeparatorRun) continue;
+    inSeparatorRun = isSeparator;
+    emitted++;
+  }
+  return "";
+}
+
 export class PathMappingService {
   constructor(private readonly storage: IStorage) {}
 
@@ -71,8 +89,8 @@ export class PathMappingService {
 
     if (bestMatch) {
       // Replace the matched remote prefix with the local path, using OS-native path separators.
-      const relative = normalizedRemote.substring(bestMatchLength);
-      const cleanRelative = relative.replace(/^\/+/, "");
+      const relative = remainderAfterNormalizedPrefix(remotePath, bestMatchLength);
+      const cleanRelative = relative.replace(/^[/\\]+|[/\\]+$/g, "");
       const localBasePath = path.resolve(bestMatch.localPath);
       const localPath = path.join(localBasePath, cleanRelative);
 

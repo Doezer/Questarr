@@ -383,8 +383,20 @@ describe("PathMappingService", () => {
 
     it("keeps '../' escapes confined to the mapped base", async () => {
       await expect(run([["/data/games", L]], "/data/games/../../etc/passwd")).resolves.toBe(L);
-      await expect(run([["C:\\Downloads", L]], "C:\\Downloads\\..\\..\\x")).resolves.toBe(L);
+      // Backslashes are file-name characters on POSIX, so this stays inside the base either way.
+      const windowsEscape = await run([["C:\\Downloads", L]], "C:\\Downloads\\..\\..\\x");
+      expect(windowsEscape === L || windowsEscape.startsWith(L + path.sep)).toBe(true);
       await expect(run([["/", L]], "/../../etc")).resolves.toBe(L);
     });
+  });
+
+  it("keeps a backslash in the file-name tail verbatim", async () => {
+    storage.getPathMappings.mockResolvedValue([
+      { id: "m1", remotePath: "/downloads/", localPath: "/data/dl", remoteHost: null },
+    ]);
+    const service = new PathMappingService(storage as never);
+    await expect(service.translatePath("/downloads//Game\\Part1")).resolves.toBe(
+      path.join(path.resolve("/data/dl"), "Game\\Part1")
+    );
   });
 });

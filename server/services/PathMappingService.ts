@@ -2,6 +2,7 @@ import { IStorage } from "../storage.js";
 import { InsertPathMapping, PathMapping } from "../../shared/schema.js";
 import { logger } from "../logger.js";
 import path from "node:path";
+import { assertWithinRoots } from "../path-security.js";
 
 // Drive-letter and UNC paths use "\\" as a separator. On POSIX a backslash is an ordinary
 // file-name character, so it is only treated as a separator for paths that look Windows-style.
@@ -97,6 +98,18 @@ export class PathMappingService {
     return [...new Set(mappings.map((m) => path.resolve(m.localPath)))];
   }
 
+  /** True when a POSIX path already sits inside one of the mappings' local folders. */
+  private isInsideLocalRoot(value: string, mappings: PathMapping[]): boolean {
+    if (pathKind(value) !== "posix" || !path.isAbsolute(value)) return false;
+    const resolved = path.resolve(value);
+    return mappings.some((m) => {
+      const relative = path.relative(path.resolve(m.localPath), resolved);
+      return (
+        relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative)
+      );
+    });
+  }
+
   async addMapping(mapping: InsertPathMapping): Promise<PathMapping> {
     return this.storage.addPathMapping(mapping);
   }
@@ -142,7 +155,11 @@ export class PathMappingService {
     }
 
     let bestMatchLength = bestMatch ? normalizeRemotePath(bestMatch.remotePath).length : -1;
-    if (!bestMatch) {
+    const matchedLiterally = bestMatch !== null;
+    // A path that already names a place inside a configured local root is usable as reported
+    // (the downloader and Questarr share that mount). The lenient pass must not swap it for a
+    // different item under a mapping's local folder, so it only runs for paths outside every root.
+    if (!bestMatch && !this.isInsideLocalRoot(remotePath, mappings)) {
       for (const mapping of candidates) {
         // A POSIX, drive-letter and UNC path are different namespaces: never match across.
         if (pathKind(mapping.remotePath) !== pathKind(remotePath)) continue;
@@ -194,6 +211,15 @@ export class PathMappingService {
           "[PathMappingService] Translated path escaped mapping base — refusing it"
         );
         throw new Error("Refusing to process a path that escapes its downloader path mapping");
+      }
+      if (!matchedLiterally) {
+        // Newly admitted by the lenient pass: a symlink inside the mapped folder must not lead
+        // to another configured mount. The mapped folder itself may be a symlink (a NAS mount).
+        await assertWithinRoots(
+          localPath,
+          [localBasePath],
+          "Refusing to process a path that escapes its downloader path mapping"
+        );
       }
 
       logger.debug(

@@ -521,3 +521,53 @@ describe("PathMappingService", () => {
     });
   });
 });
+
+describe("PathMappingService lenient matching and the filesystem", () => {
+  const storage = { getPathMappings: vi.fn() };
+  const service = new PathMappingService(storage as never);
+
+  it("leaves a path that already sits inside a local root untouched", async () => {
+    // The downloader sees the same mount as Questarr: a doubled slash must not make the
+    // lenient pass swap the item for one under another mapping's folder.
+    storage.getPathMappings.mockResolvedValue([
+      { id: "a", remotePath: "/data/games", localPath: "/data/other", remoteHost: null },
+      { id: "b", remotePath: "/mnt/x", localPath: "/data", remoteHost: null },
+    ]);
+    await expect(service.translatePath("/data//games/X")).resolves.toBe("/data//games/X");
+  });
+
+  it("refuses a lenient match whose mapped folder links to another mount, but allows a linked mapped folder", async () => {
+    const fs = await import("node:fs/promises");
+    const os = await import("node:os");
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "pms-"));
+    try {
+      const base = path.join(tmp, "base");
+      const other = path.join(tmp, "other");
+      await fs.mkdir(path.join(other, "Game"), { recursive: true });
+      await fs.mkdir(base);
+      await fs.symlink(other, path.join(base, "link"));
+      // The mapped folder itself may be a symlink (a NAS mount).
+      const linkedBase = path.join(tmp, "linked-base");
+      await fs.mkdir(path.join(other, "inner"), { recursive: true });
+      await fs.symlink(path.join(other, "inner"), linkedBase);
+      await fs.mkdir(path.join(other, "inner", "Game"));
+
+      storage.getPathMappings.mockResolvedValue([
+        { id: "a", remotePath: "/downloads//", localPath: base, remoteHost: null },
+        { id: "b", remotePath: "/nas/", localPath: linkedBase, remoteHost: null },
+      ]);
+      await expect(service.translatePath("/downloads/link/Game")).rejects.toThrow(
+        "escapes its downloader path mapping"
+      );
+      // A literal match keeps resolving as before, whatever the folder links to.
+      await expect(service.translatePath("/downloads//link/Game")).resolves.toBe(
+        path.join(base, "link", "Game")
+      );
+      await expect(service.translatePath("/nas//Game")).resolves.toBe(
+        path.join(linkedBase, "Game")
+      );
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
+});

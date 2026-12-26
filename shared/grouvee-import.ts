@@ -1,9 +1,12 @@
 /**
  * Reads a Grouvee library export (the CSV from the profile's export page) and keeps the games.
- * The format is not documented and Grouvee has changed it before, so columns are found by name
- * (case-insensitive) and every cell is read defensively: a row that cannot be understood is
- * skipped rather than failing the whole file. The result has the same shape as other list
- * imports, so the server side is shared with them.
+ * The format is not documented by Grouvee; it is taken from public parsers of the same export
+ * (Ryot's importer, connorshea's Grouvee-to-vglist script, purarue/grouvee_export): columns `id`,
+ * `name`, `dates`, `shelves`, `statuses`, `review`, `rating`, `platforms`, `giantbomb_id`, where
+ * `shelves` is a JSON object keyed by shelf name and `rating` is 1-5. There is no IGDB id column.
+ * Columns are found by name (case-insensitive) and every cell is read defensively: a row that
+ * cannot be understood is skipped, but a file without the Grouvee columns is rejected whole.
+ * The result has the same shape as other list imports, so the server side is shared with them.
  */
 import type { GameStatus } from "./schema.js";
 
@@ -90,6 +93,21 @@ function shelfNames(cell: string): string[] {
   return trimmed.split(/[,;|]/).map((s) => s.trim());
 }
 
+/** Status texts of the `statuses` column: a JSON list of `{status, date}` objects. */
+function statusNames(cell: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(cell.trim());
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((item) => {
+      const status =
+        item && typeof item === "object" ? (item as Record<string, unknown>).status : item;
+      return typeof status === "string" ? [status] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
 export function statusFromShelves(shelves: string[]): GameStatus {
   const found = new Set<GameStatus>();
   for (const shelf of shelves) {
@@ -119,8 +137,12 @@ export function parseGrouveeExport(csv: string): GrouveeParseResult {
   const header = rows.shift()?.map((h) => h.trim().toLowerCase()) ?? [];
   const col = (...names: string[]) => header.findIndex((h) => names.includes(h));
   const nameCol = col("name", "title", "game");
-  if (nameCol < 0) throw new Error("Not a Grouvee export: no name column");
   const shelvesCol = col("shelves", "shelf");
+  // `name` and `shelves` together are what marks a Grouvee export; any other CSV is refused.
+  if (nameCol < 0 || shelvesCol < 0) {
+    throw new Error("Not a Grouvee export: expected the name and shelves columns");
+  }
+  const statusesCol = col("statuses");
   const ratingCol = col("rating", "my rating");
   const igdbCol = col("igdb_id", "igdb id", "igdbid");
 
@@ -135,7 +157,10 @@ export function parseGrouveeExport(csv: string): GrouveeParseResult {
     games.push({
       title: title.slice(0, 500),
       igdbId: igdbCol >= 0 ? positiveInt(row[igdbCol]) : undefined,
-      status: shelvesCol >= 0 ? statusFromShelves(shelfNames(row[shelvesCol] ?? "")) : "owned",
+      status: statusFromShelves([
+        ...shelfNames(row[shelvesCol] ?? ""),
+        ...(statusesCol >= 0 ? statusNames(row[statusesCol] ?? "") : []),
+      ]),
       rating: ratingCol >= 0 ? ratingFromGrouvee(row[ratingCol] ?? "") : undefined,
     });
   }

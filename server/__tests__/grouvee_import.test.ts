@@ -30,6 +30,15 @@ describe("parseGrouveeExport", () => {
 
   it("rejects a file without a name column", () => {
     expect(() => parseGrouveeExport("a,b\n1,2")).toThrow(/Grouvee export/);
+    // A CSV with a name column but no shelves is some other list, not a Grouvee export.
+    expect(() => parseGrouveeExport("name,year\nHades,2020")).toThrow(/Grouvee export/);
+  });
+
+  it("reads the statuses column too", () => {
+    const { games } = parseGrouveeExport(
+      'name,shelves,statuses\nFoo,"{}","[{""status"": ""Dropped"", ""date"": ""2024-01-01""}]"\n'
+    );
+    expect(games[0]?.status).toBe("shelved");
   });
 
   it("parses CRLF and BOM", () => {

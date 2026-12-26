@@ -159,7 +159,9 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
     } catch {
       if (generation !== grouveeReadGeneration.current) return;
       setGrouveeGames([]);
-      setGrouveeError("This file is not a Grouvee export (CSV from your Grouvee export page).");
+      setGrouveeError(
+        "This file is not a Grouvee export. Nothing was imported. Use the CSV from your Grouvee export page."
+      );
     }
   };
   const grouveeMutation = useMutation({
@@ -202,7 +204,7 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
         </DialogHeader>
 
         <Tabs defaultValue="gog" onValueChange={() => setResult(null)}>
-          <TabsList className="grid w-full grid-cols-4">
+          <TabsList className="grid h-auto w-full grid-cols-2 sm:grid-cols-4">
             <TabsTrigger value="gog">GOG profile</TabsTrigger>
             <TabsTrigger value="paste">Paste or file</TabsTrigger>
             <TabsTrigger value="watcharr">Watcharr</TabsTrigger>
@@ -314,6 +316,7 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
               Import {watcharrGames.length > 0 ? `${watcharrGames.length} games` : ""}
             </Button>
           </TabsContent>
+
           <TabsContent value="grouvee" className="space-y-3">
             <div className="space-y-1.5">
               <Label htmlFor="grouvee-file">Grouvee export file</Label>

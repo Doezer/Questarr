@@ -185,7 +185,8 @@ If a game sits in a RomM platform folder that none of its platforms belongs to (
 
 On the Wishlist page, **Import** has a **Grouvee** tab. Export your library from
 your Grouvee profile (CSV), pick the file, and Questarr matches each game to IGDB
-(by the `igdb_id` column when the export has one, otherwise by title).
+by title (the export carries a Giant Bomb id, not an IGDB one; an `igdb_id`
+column is used if present).
 
 | Grouvee shelf                   | Questarr status |
 | ------------------------------- | --------------- |
@@ -198,8 +199,9 @@ your Grouvee profile (CSV), pick the file, and Questarr matches each game to IGD
 A game on several shelves takes the most advanced status. Ratings (1-5 stars)
 are doubled to Questarr's 0.5-10 scale. Games already in your library are left
 as they are, and rows IGDB cannot match are reported as not found. Play dates
-and reviews are not imported. The Grouvee export format is not documented, so
-columns are found by name and unknown ones are ignored.
+and reviews are not imported. A file without the `name` and `shelves` columns is refused and nothing is
+imported. Grouvee does not document its export; the columns follow the public
+parsers of it (Ryot's importer, purarue/grouvee_export, the vglist importer).
 
 ## How completed downloads are imported
 

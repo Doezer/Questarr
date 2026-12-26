@@ -1,8 +1,18 @@
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { test, expect } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { patchUserSettings, openSettingsSection, openSettingsRow } from "./helpers";
+import {
+  apiSend,
+  patchUserSettings,
+  openSettingsSection,
+  openSettingsRow,
+  seedGame,
+  uniqueId,
+  uniqueWord,
+} from "./helpers";
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "../../shared/schema";
 
 test.describe("v1.5 changes since RC1", () => {
@@ -18,48 +28,47 @@ test.describe("v1.5 changes since RC1", () => {
     await page.screenshot({ path: testInfo.outputPath("security-scan-guidance.png") });
   });
   test("refreshes RSS releases without losing the enabled feed configuration", async ({ page }) => {
-    const feed = {
-      id: "release-feed",
-      name: "Release feed",
-      url: "https://feed.example/rss",
+    // The feed is the outside service: a tiny RSS server that gains an item after the first read.
+    const word = uniqueWord();
+    const itemTitle = `Portal Release ${word}`;
+    const itemLink = `https://feed.example/portal-${word}`;
+    let published = false;
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "application/rss+xml" });
+      const item = published
+        ? `<item><title>${itemTitle}</title><link>${itemLink}</link><guid>${itemLink}</guid><pubDate>${new Date().toUTCString()}</pubDate></item>`
+        : "";
+      res.end(
+        `<?xml version="1.0"?><rss version="2.0"><channel><title>Feed</title>${item}</channel></rss>`
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const feedName = `Release feed ${word}`;
+    await page.goto("/");
+    const created = await apiSend(page, "POST", "/api/rss/feeds", {
+      name: feedName,
+      url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/rss`,
       type: "custom",
       enabled: true,
-      status: "ok",
-    };
-    let refreshed = false;
-    await page.route("/api/rss/feeds", (route) => route.fulfill({ json: [feed] }));
-    await page.route("/api/rss/items", (route) =>
-      route.fulfill({
-        json: refreshed
-          ? [
-              {
-                id: "rss-release",
-                title: "Portal Release",
-                sourceName: feed.name,
-                link: "https://feed.example/portal",
-                pubDate: new Date().toISOString(),
-              },
-            ]
-          : [],
-      })
-    );
-    await page.route("/api/rss/refresh", async (route) => {
-      expect(route.request().method()).toBe("POST");
-      refreshed = true;
-      await route.fulfill({ json: { success: true } });
     });
-    await page.goto("/rss");
-    await expect(
-      page.getByText("No RSS items found. Make sure you have enabled feeds and refreshed.")
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Refresh Feeds", exact: true }).click();
-    await expect(page.getByText("Portal Release", { exact: true })).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: "View original article for Portal Release" })
-    ).toHaveAttribute("href", "https://feed.example/portal");
-    await page.getByRole("button", { name: "Manage Feeds", exact: true }).click();
-    const row = page.getByRole("dialog").getByRole("row").filter({ hasText: feed.name });
-    await expect(row.getByRole("switch", { name: `Enable feed ${feed.name}` })).toBeChecked();
+    expect(created.ok(), await created.text()).toBe(true);
+    const feed = (await created.json()) as { id: string };
+    try {
+      await page.goto("/rss");
+      await expect(page.getByText(itemTitle, { exact: true })).toHaveCount(0);
+      published = true;
+      await page.getByRole("button", { name: "Refresh Feeds", exact: true }).click();
+      await expect(page.getByText(itemTitle, { exact: true })).toBeVisible();
+      await expect(
+        page.getByRole("link", { name: `View original article for ${itemTitle}` })
+      ).toHaveAttribute("href", itemLink);
+      await page.getByRole("button", { name: "Manage Feeds", exact: true }).click();
+      const row = page.getByRole("dialog").getByRole("row").filter({ hasText: feedName });
+      await expect(row.getByRole("switch", { name: `Enable feed ${feedName}` })).toBeChecked();
+    } finally {
+      await apiSend(page, "DELETE", `/api/rss/feeds/${feed.id}`);
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   test.describe("viewer timezone", () => {
@@ -69,44 +78,43 @@ test.describe("v1.5 changes since RC1", () => {
       page,
     }) => {
       await page.clock.setFixedTime(new Date("2026-05-29T12:00:00Z"));
-      const base = {
-        status: "wanted",
-        addedAt: "2026-01-01",
-        platforms: [],
-        genres: [],
-        hidden: false,
-      };
-      await page.route("/api/games*", (route) =>
-        route.fulfill({
-          json: [
-            { ...base, id: "past-month", title: "April Release", releaseDate: "2026-04-10" },
-            {
-              ...base,
-              id: "past-day",
-              title: "Yesterday Release",
-              releaseDate: "2026-05-29T08:00:00Z",
-            },
-            { ...base, id: "today", title: "Today Release", releaseDate: "2026-05-30T01:00:00Z" },
-            { ...base, id: "future", title: "Future Release", releaseDate: "2026-06-10" },
-          ],
-        })
-      );
-      await page.goto("/calendar");
-      await expect(
-        page.getByRole("heading", { name: "April", exact: true }).locator("../..")
-      ).toHaveClass(/opacity-50/);
-      await expect(page.getByRole("button", { name: /Yesterday Release/ })).toHaveClass(
-        /opacity-50/
-      );
-      await expect(page.getByRole("button", { name: /Today Release/ })).not.toHaveClass(
-        /opacity-50/
-      );
-      await expect(page.getByRole("button", { name: /Future Release/ })).not.toHaveClass(
-        /opacity-50/
-      );
-      await expect(
-        page.getByRole("heading", { name: "June", exact: true }).locator("../..")
-      ).not.toHaveClass(/opacity-50/);
+      await page.goto("/");
+      const word = uniqueWord();
+      const seeded = [];
+      for (const [title, releaseDate] of [
+        ["April Release", "2026-04-10"],
+        ["Yesterday Release", "2026-05-28"],
+        ["Today Release", "2026-05-29"],
+        ["Future Release", "2026-06-10"],
+      ] as const) {
+        seeded.push(
+          await seedGame(page, {
+            title: `${title} ${word}`,
+            igdbId: uniqueId(),
+            extra: { releaseDate },
+          })
+        );
+      }
+      try {
+        await page.goto("/calendar");
+        await expect(
+          page.getByRole("heading", { name: "April", exact: true }).locator("../..")
+        ).toHaveClass(/opacity-50/);
+        await expect(page.getByRole("button", { name: /Yesterday Release/ })).toHaveClass(
+          /opacity-50/
+        );
+        await expect(page.getByRole("button", { name: /Today Release/ })).not.toHaveClass(
+          /opacity-50/
+        );
+        await expect(page.getByRole("button", { name: /Future Release/ })).not.toHaveClass(
+          /opacity-50/
+        );
+        await expect(
+          page.getByRole("heading", { name: "June", exact: true }).locator("../..")
+        ).not.toHaveClass(/opacity-50/);
+      } finally {
+        for (const game of seeded) await apiSend(page, "DELETE", `/api/games/${game.id}`);
+      }
     });
   });
 
@@ -422,48 +430,55 @@ test.describe("v1.5 changes since RC1", () => {
 
   test("round-trips masked Apprise login credentials and warns about HTTP", async ({ page }) => {
     const saved = {
-      configured: true,
       mode: "api",
       apiUrl: "https://apprise.example",
       key: "test-config",
-      urls: "",
       username: "questarr",
       password: "********",
     };
-    let saves = 0;
-    await page.route("/api/settings/apprise", async (route) => {
-      if (route.request().method() === "POST") {
-        expect(route.request().postDataJSON()).toMatchObject({
-          mode: "api",
-          username: "questarr",
-          password: saved.password,
-        });
-        saves += 1;
-        await route.fulfill({ json: { success: true } });
-      } else {
-        await route.fulfill({ json: saved });
-      }
+    await page.goto("/");
+    const previous = await (await page.request.get("/api/settings/apprise")).json();
+    // Saving is real: the password is stored and only ever read back masked.
+    const seeded = await apiSend(page, "POST", "/api/settings/apprise", {
+      ...saved,
+      urls: "",
+      password: "real-secret",
     });
-    await page.goto("/settings");
-    await openSettingsSection(page, "Notifications");
-    await openSettingsRow(page, "Apprise");
-    await expect(page.locator("#apprise-password")).toHaveValue(saved.password);
-    await page.locator("#apprise-api-url").fill("http://apprise:8000");
-    await expect(page.getByText(/This API URL uses http:\/\//)).toBeVisible();
-    await page.locator("#apprise-api-url").fill(saved.apiUrl);
-    await expect(page.getByText(/This API URL uses http:\/\//)).toHaveCount(0);
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect.poll(() => saves).toBe(1);
-    await page.reload();
-    await openSettingsSection(page, "Notifications");
-    await openSettingsRow(page, "Apprise");
-    await expect(page.locator("#apprise-username")).toHaveValue(saved.username);
-    await expect(page.locator("#apprise-password")).toHaveValue(saved.password);
-    await page.getByLabel("Mode", { exact: true }).click();
-    await page.getByRole("option", { name: "CLI", exact: true }).click();
-    await expect(page.locator("#apprise-password")).toHaveCount(0);
-    await page.getByLabel("Mode", { exact: true }).click();
-    await page.getByRole("option", { name: "API", exact: true }).click();
-    await expect(page.locator("#apprise-password")).toHaveValue(saved.password);
+    expect(seeded.ok(), await seeded.text()).toBe(true);
+    try {
+      await page.goto("/settings");
+      await openSettingsSection(page, "Notifications");
+      await openSettingsRow(page, "Apprise");
+      await expect(page.locator("#apprise-password")).toHaveValue(saved.password);
+      await page.locator("#apprise-api-url").fill("http://apprise:8000");
+      await expect(page.getByText(/This API URL uses http:\/\//)).toBeVisible();
+      await page.locator("#apprise-api-url").fill(saved.apiUrl);
+      await expect(page.getByText(/This API URL uses http:\/\//)).toHaveCount(0);
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect
+        .poll(async () => (await (await page.request.get("/api/settings/apprise")).json()).apiUrl)
+        .toBe(saved.apiUrl);
+      await page.reload();
+      await openSettingsSection(page, "Notifications");
+      await openSettingsRow(page, "Apprise");
+      await expect(page.locator("#apprise-username")).toHaveValue(saved.username);
+      await expect(page.locator("#apprise-password")).toHaveValue(saved.password);
+      await page.getByLabel("Mode", { exact: true }).click();
+      await page.getByRole("option", { name: "CLI", exact: true }).click();
+      await expect(page.locator("#apprise-password")).toHaveCount(0);
+      await page.getByLabel("Mode", { exact: true }).click();
+      await page.getByRole("option", { name: "API", exact: true }).click();
+      await expect(page.locator("#apprise-password")).toHaveValue(saved.password);
+    } finally {
+      // The stored password cannot be read back, so the test database must start without one.
+      await apiSend(page, "POST", "/api/settings/apprise", {
+        mode: previous.mode,
+        apiUrl: previous.apiUrl,
+        key: previous.key,
+        urls: previous.urls,
+        username: previous.username,
+        password: "",
+      });
+    }
   });
 });

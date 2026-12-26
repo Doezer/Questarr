@@ -1,45 +1,56 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test, expect } from "@playwright/test";
-import { patchUserSettings, openSettingsSection, openSettingsRow } from "./helpers";
+import {
+  apiSend,
+  patchUserSettings,
+  openSettingsSection,
+  openSettingsRow,
+  seedGame,
+  uniqueId,
+  uniqueWord,
+} from "./helpers";
 
 test.describe("v1.5 release feature journeys", () => {
   test.describe.configure({ mode: "serial" });
 
   test("shows persisted DLC and expansion metadata in game details", async ({ page }) => {
-    await page.route("/api/games*", async (route) => {
-      await route.fulfill({
-        json: [
+    await page.goto("/");
+    const title = `Base Quest ${uniqueWord()}`;
+    const game = await seedGame(page, {
+      title,
+      igdbId: uniqueId(),
+      status: "owned",
+      extra: {
+        expansions: [
           {
-            id: "expansion-game",
-            title: "Base Quest",
-            status: "owned",
-            addedAt: new Date().toISOString(),
-            platforms: ["PC"],
-            genres: [],
-            hidden: false,
-            expansions: [
-              {
-                id: 42,
-                name: "Base Quest: Winter Expansion",
-                coverUrl: "",
-                releaseDate: "2025-02-01",
-                category: "dlc",
-                igdbUrl: "https://www.igdb.com/games/base-quest-winter",
-              },
-            ],
+            id: 42,
+            name: "Base Quest: Winter Expansion",
+            coverUrl: "",
+            releaseDate: "2025-02-01",
+            category: "dlc",
+            igdbUrl: "https://www.igdb.com/games/base-quest-winter",
           },
         ],
-      });
+      },
     });
-
-    await page.goto("/");
-    await page.getByTestId("card-game-expansion-game").click();
-    await expect(page).toHaveURL(/\/games\/expansion-game$/);
-    const expansion = page.getByTestId("dlc-42");
-    await expect(expansion).toBeVisible();
-    await expect(expansion).toContainText("Base Quest: Winter Expansion");
-    await expect(expansion).toContainText("2025");
-    await expect(expansion).toContainText("DLC");
-    await expect(expansion).toHaveAttribute("href", "https://www.igdb.com/games/base-quest-winter");
+    try {
+      await page.reload();
+      await page.getByTestId(`card-game-${game.id}`).click();
+      await expect(page).toHaveURL(new RegExp(`/games/${game.id}$`));
+      const expansion = page.getByTestId("dlc-42");
+      await expect(expansion).toBeVisible();
+      await expect(expansion).toContainText("Base Quest: Winter Expansion");
+      await expect(expansion).toContainText("2025");
+      await expect(expansion).toContainText("DLC");
+      await expect(expansion).toHaveAttribute(
+        "href",
+        "https://www.igdb.com/games/base-quest-winter"
+      );
+    } finally {
+      await apiSend(page, "DELETE", `/api/games/${game.id}`);
+    }
   });
 
   test("saves platform preference and content filters", async ({ page }) => {
@@ -139,45 +150,27 @@ test.describe("v1.5 release feature journeys", () => {
   });
 
   test("adds a root folder and starts its scan", async ({ page }) => {
-    const rootFolder = {
-      id: "root-folder",
-      path: "/tmp/questarr-e2e-library",
-      name: "E2E library",
-      enabled: true,
-      allowDelete: false,
-      accessible: true,
-      diskFreeBytes: 1024,
-      diskTotalBytes: 2048,
-    };
-    let folders: (typeof rootFolder)[] = [];
-    await page.route("/api/root-folders", async (route) => {
-      if (route.request().method() === "POST") {
-        expect(route.request().postDataJSON()).toMatchObject({
-          path: rootFolder.path,
-          name: rootFolder.name,
-        });
-        folders = [rootFolder];
-        await route.fulfill({ status: 201, json: rootFolder });
-        return;
+    // A real, empty folder: Questarr checks that it exists and scans it for real.
+    const folder = mkdtempSync(path.join(os.tmpdir(), "questarr-e2e-library-"));
+    const label = `E2E library ${uniqueWord()}`;
+    try {
+      await page.goto("/library-import");
+      await page.getByRole("button", { name: "Add Folder" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel("Path").fill(folder);
+      await dialog.getByLabel("Label (optional)").fill(label);
+      await dialog.getByRole("button", { name: "Add Root Folder" }).click();
+      await expect(page.getByText("Root Folder Added", { exact: true })).toBeVisible();
+      await expect(page.getByRole("table").getByText(folder, { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: `Scan ${folder}` }).click();
+      await expect(page.getByText("Scan Started", { exact: true })).toBeVisible();
+    } finally {
+      const response = await page.request.get("/api/root-folders");
+      const folders = (await response.json()) as { id: string; path: string }[];
+      for (const row of folders.filter((f) => f.path === folder)) {
+        await apiSend(page, "DELETE", `/api/root-folders/${row.id}`);
       }
-      await route.fulfill({ json: folders });
-    });
-    await page.route("/api/library/scan/status", async (route) => route.fulfill({ json: [] }));
-    await page.route("/api/library/scan/unmatched", async (route) => route.fulfill({ json: [] }));
-    await page.route("/api/library/scan", async (route) => {
-      expect(route.request().postDataJSON()).toEqual({ rootFolderId: rootFolder.id });
-      await route.fulfill({ status: 202, json: { accepted: true, rootFolderId: rootFolder.id } });
-    });
-
-    await page.goto("/library-import");
-    await page.getByRole("button", { name: "Add Folder" }).click();
-    const dialog = page.getByRole("dialog");
-    await dialog.getByLabel("Path").fill(rootFolder.path);
-    await dialog.getByLabel("Label (optional)").fill(rootFolder.name);
-    await dialog.getByRole("button", { name: "Add Root Folder" }).click();
-    await expect(page.getByText("Root Folder Added", { exact: true })).toBeVisible();
-    await expect(page.getByText(rootFolder.path, { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: `Scan ${rootFolder.path}` }).click();
-    await expect(page.getByText("Scan Started", { exact: true })).toBeVisible();
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });

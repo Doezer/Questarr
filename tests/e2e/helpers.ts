@@ -7,7 +7,14 @@ import { expect, type Page } from "@playwright/test";
  */
 export async function seedGame(
   page: Page,
-  game: { title: string; igdbId: number; status?: string; timeToBeatNormally?: number }
+  game: {
+    title: string;
+    igdbId: number;
+    status?: string;
+    timeToBeatNormally?: number;
+    /** Any other game field the create endpoint accepts, such as `expansions`. */
+    extra?: Record<string, unknown>;
+  }
 ): Promise<{ id: string; title: string }> {
   const cookies = await page.context().cookies();
   const csrf = cookies.find((c) => c.name === "questarr_csrf")?.value ?? "";
@@ -21,6 +28,7 @@ export async function seedGame(
       platforms: ["PC (Microsoft Windows)"],
       genres: ["Adventure"],
       releaseDate: "2020-01-15",
+      ...game.extra,
     },
   });
   if (!response.ok()) {
@@ -101,4 +109,12 @@ export async function apiSend(
   const cookies = await page.context().cookies();
   const csrf = cookies.find((c) => c.name === "questarr_csrf")?.value ?? "";
   return page.request.fetch(url, { method, headers: { "X-CSRF-Token": csrf }, data });
+}
+
+/** A short letters-only token to put in a title, so a journey's data never matches another's. */
+export function uniqueWord(): string {
+  return `Zq${Math.random()
+    .toString(36)
+    .replace(/[^a-z]/g, "")
+    .slice(0, 6)}`;
 }

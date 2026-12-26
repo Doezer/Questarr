@@ -330,5 +330,61 @@ describe("PathMappingService", () => {
         "/torrents/completed-old/Game"
       );
     });
+
+    const L = path.resolve("/mnt/sync/rutorrent");
+    const run = async (mappings: Array<[string, string]>, client: string) => {
+      storage.getPathMappings.mockResolvedValue(
+        mappings.map(([r, l], i) => ({
+          id: `m${i}`,
+          remotePath: r,
+          localPath: l,
+          remoteHost: null,
+        }))
+      );
+      return new PathMappingService(storage as never).translatePath(client);
+    };
+
+    it("maps Windows-style remote paths (backslashes, mixed, backslash mapping)", async () => {
+      const expected = path.join(L, "Game");
+      await expect(run([["C:\\Downloads", L]], "C:\\Downloads\\Game")).resolves.toBe(expected);
+      await expect(run([["C:/Downloads", L]], "C:\\Downloads\\Game")).resolves.toBe(expected);
+      await expect(run([["C:\\Downloads\\", L]], "C:/Downloads/Game")).resolves.toBe(expected);
+      await expect(run([["C:\\Downloads", L]], "C:\\Downloads/\\Game\\")).resolves.toBe(expected);
+    });
+
+    it("does not match a Windows sibling folder", async () => {
+      await expect(run([["C:\\Downloads", L]], "C:\\Downloads2\\Game")).resolves.toBe(
+        "C:\\Downloads2\\Game"
+      );
+    });
+
+    it("does not match /data/games2/x for mapping /data/games", async () => {
+      await expect(run([["/data/games", L]], "/data/games2/x")).resolves.toBe("/data/games2/x");
+    });
+
+    it("root mapping '/' maps everything and stays confined", async () => {
+      await expect(run([["/", L]], "/a/b")).resolves.toBe(path.join(L, "a", "b"));
+      await expect(run([["/", L]], "//a//b/")).resolves.toBe(path.join(L, "a", "b"));
+      await expect(run([["/", L]], "/")).resolves.toBe(L);
+    });
+
+    it("longest prefix wins even with trailing slashes on mappings", async () => {
+      const L2 = path.resolve("/mnt/other");
+      await expect(
+        run(
+          [
+            ["/downloads/", L],
+            ["/downloads/games/", L2],
+          ],
+          "/downloads//games/X"
+        )
+      ).resolves.toBe(path.join(L2, "X"));
+    });
+
+    it("keeps '../' escapes confined to the mapped base", async () => {
+      await expect(run([["/data/games", L]], "/data/games/../../etc/passwd")).resolves.toBe(L);
+      await expect(run([["C:\\Downloads", L]], "C:\\Downloads\\..\\..\\x")).resolves.toBe(L);
+      await expect(run([["/", L]], "/../../etc")).resolves.toBe(L);
+    });
   });
 });

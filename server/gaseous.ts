@@ -211,7 +211,6 @@ async function authed(
   }
   let cached = sessions.get(key);
   if (cached && cached.password !== password) cached = undefined;
-  const payload = body === undefined ? {} : { body };
   for (let attempt = 0; attempt < 2; attempt++) {
     const usedCache = cached !== undefined;
     const session = cached ?? {
@@ -223,7 +222,7 @@ async function authed(
     const response = await request(`${credentials.url}${path}`, {
       method,
       cookie: session.cookie,
-      ...payload,
+      body,
     });
     if (response.status !== 401 && response.status !== 403) return response;
     sessions.delete(key);

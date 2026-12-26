@@ -523,6 +523,30 @@ describe("POST /api/downloads — async qBittorrent tracking", () => {
       );
     });
 
+    it("tells a TorBox usenet id from a torrent when downloadType is omitted", async () => {
+      vi.mocked(storage.getDownloader).mockResolvedValue(torboxRow as never);
+      vi.mocked(storage.getGame).mockResolvedValue({
+        id: gameId,
+        title: "TorBox Game",
+        userId: "user-1",
+        status: "wanted",
+      } as never);
+      vi.mocked(storage.addGameDownload).mockResolvedValue({ id: "gd" } as never);
+      vi.mocked(DownloaderManager.addDownload).mockResolvedValue({
+        success: true,
+        id: "nzb77",
+        message: "ok",
+      } as never);
+
+      await request(app)
+        .post("/api/downloaders/tb-1/downloads")
+        .send({ url: "https://example.com/game.nzb", title: "TorBox Game", gameId });
+
+      expect(storage.addGameDownload).toHaveBeenCalledWith(
+        expect.objectContaining({ downloadHash: "nzb77", downloadType: "usenet" })
+      );
+    });
+
     it("does not track anything without a gameId", async () => {
       vi.mocked(storage.getDownloader).mockResolvedValue(torboxRow as never);
       vi.mocked(DownloaderManager.addDownload).mockResolvedValue({

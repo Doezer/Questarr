@@ -4962,9 +4962,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
           result: { success: result.success, downloaderId: downloader.id },
           downloadHash: rawDownloadHash ? normalizeDownloadHash(rawDownloadHash) : undefined,
           title,
-          // Keep an explicit type (TorBox does both); otherwise the downloader decides.
+          // Keep an explicit type; otherwise the downloader decides. TorBox does both, so its
+          // returned id tells them apart (usenet ids carry a prefix).
           downloadType:
-            downloadType ?? (isUsenetDownloaderType(downloader.type) ? "usenet" : "torrent"),
+            downloadType ??
+            (isUsenetDownloaderType(downloader.type) ||
+            (!!rawDownloadHash && isTorBoxUsenetId(rawDownloadHash))
+              ? "usenet"
+              : "torrent"),
           releaseCategory,
           userId: req.user!.id,
         });

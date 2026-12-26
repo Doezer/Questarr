@@ -1885,7 +1885,15 @@ async function handleCompletedDownload(
     } else {
       // Patches delivered locally while this main was in flight waited for it: replay them
       // now that it settled, without taking its own version.
-      await replayAfterMainFailure(storage, download);
+      // Only onto a version that is really installed: the link-only main itself put nothing
+      // on disk, so without a known version there is no baseline to replay onto.
+      if (game?.installedVersion?.trim()) {
+        // Only onto a version that is really installed: the link-only main itself put nothing
+        // on disk, so without a known version there is no baseline to replay onto.
+        if (game?.installedVersion?.trim()) {
+          await replayAfterMainFailure(storage, download);
+        }
+      }
     }
 
     // Update Game status to 'owned' (which means we have the files), unless

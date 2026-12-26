@@ -4870,9 +4870,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
     downloadType?: string;
     releaseCategory?: string;
   }): Promise<void> => {
-    if (!gameId || !result.success || !downloadHash || !result.downloaderId) return;
+    if (!gameId || !result.success) return;
+    // The user just reviewed and chose this release directly, so any AI hold on it is
+    // resolved -- independent of whether the tracking writes below succeed, so a failure
+    // there can't leave a stale hold blocking auto-download for up to 7 days. Best-effort:
+    // never fail the request over this. Holds are keyed by normalized title (see cron.ts).
+    storage.clearAiAutoDownloadHold(gameId, normalizeTitle(title)).catch((error) => {
+      routesLogger.warn({ error, gameId }, "Failed to clear AI auto-download hold");
+    });
+    if (!downloadHash || !result.downloaderId) return;
     try {
-      await storage.addGameDownload({
+      const tracked = await storage.addGameDownload({
         gameId,
         downloaderId: result.downloaderId,
         downloadHash,
@@ -4881,6 +4889,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         downloadType: downloadType || "torrent",
         category: releaseCategory ?? null,
       });
+      // Already tracked (same downloader id, possibly for another game): the insert did
+      // nothing, so do not flip the game to "downloading" without a row that backs it.
+      if (!tracked) return;
 
       // An update/DLC grabbed for a game the user is playing (or has
       // finished/shelved) must not knock it out of that status. The
@@ -5725,16 +5736,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const downloadHash = rawDownloadHash
           ? normalizeDownloadHash(rawDownloadHash)
           : rawDownloadHash;
-        if (gameId && result.success) {
-          // The user just reviewed and chose this release directly, so any AI hold on it
-          // is resolved -- independent of whether the tracking writes below succeed, so a
-          // failure there can't leave a stale hold blocking auto-download for up to 7 days.
-          // Best-effort: never fail the request over this. Holds are keyed by normalized
-          // title (see cron.ts), so clear using the same normalization.
-          storage.clearAiAutoDownloadHold(gameId, normalizeTitle(title)).catch((error) => {
-            routesLogger.warn({ error, gameId }, "Failed to clear AI auto-download hold");
-          });
-        }
         await trackAddedDownload({
           gameId,
           result,

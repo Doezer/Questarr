@@ -844,6 +844,11 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
         title: download.title,
         gameId,
         downloadType: isUsenetItem(download) ? "usenet" : "torrent",
+        releaseCategory: inferReleaseCategory(
+          download.title,
+          download.aiReleaseType,
+          download.aiReleaseTypeConfidence
+        ),
       });
       return response.json();
     },

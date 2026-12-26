@@ -112,29 +112,48 @@ function manualFilePath(gameId: string, storedName: string): string {
   return resolveWithinDir(dir, path.join(dir, storedName));
 }
 
+/** Names of PDFs whose removal failed after their row was deleted; retried by the sweep. */
+const PENDING_DELETE_FILE = ".pending-delete";
+
+async function readPendingDeletes(dir: string): Promise<string[]> {
+  const raw = await fs.promises
+    .readFile(path.join(dir, PENDING_DELETE_FILE), "utf8")
+    .catch(() => "");
+  return raw.split("\n").filter((name) => /^[\w-]+\.pdf$/i.test(name));
+}
+
+async function writePendingDeletes(dir: string, names: string[]): Promise<void> {
+  const file = path.join(dir, PENDING_DELETE_FILE);
+  if (names.length === 0) await fs.promises.rm(file, { force: true });
+  else await fs.promises.writeFile(file, names.join("\n") + "\n");
+}
+
 /**
- * Removes PDFs in the game's manuals folder that no row points to, e.g. one whose unlink failed
- * after its row was deleted. Runs under the game's media lock (uploads write the file and insert
- * the row inside that lock, so a fresh upload is never mistaken for an orphan). Best effort.
+ * Removes the PDFs whose deletion failed earlier. Only files recorded as pending are touched, so a
+ * PDF that merely has no row (for example after restoring an older database) is never deleted.
+ * Runs under the game's media lock; best effort.
  */
-async function sweepOrphanManuals(gameId: string, userId: string): Promise<void> {
+async function sweepPendingManualDeletes(gameId: string, userId: string): Promise<void> {
   try {
     await withGameMediaLock(gameId, async () => {
       const dir = manualDirForGame(gameId);
-      const entries = await fs.promises
-        .readdir(dir, { withFileTypes: true })
-        .catch(() => [] as fs.Dirent[]);
-      if (entries.length === 0) return;
+      const pending = await readPendingDeletes(dir);
+      if (pending.length === 0) return;
       const known = new Set((await storage.getGameManuals(gameId, userId)).map((m) => m.filePath));
-      for (const entry of entries) {
-        // Only regular PDFs we could have written; never directories or anything else.
-        if (!entry.isFile() || !/\.pdf$/i.test(entry.name) || known.has(entry.name)) continue;
-        await fs.promises.rm(resolveWithinDir(dir, path.join(dir, entry.name)), { force: true });
-        routesLogger.info({ gameId, name: entry.name }, "Removed an untracked manual file");
+      const stillPending: string[] = [];
+      for (const name of pending) {
+        if (known.has(name)) continue; // A row points at it again: keep the file.
+        try {
+          await fs.promises.rm(resolveWithinDir(dir, path.join(dir, name)), { force: true });
+        } catch (error) {
+          routesLogger.warn({ error, gameId, name }, "Manual file is still not removable");
+          stillPending.push(name);
+        }
       }
+      await writePendingDeletes(dir, stillPending);
     });
   } catch (error) {
-    routesLogger.warn({ error, gameId }, "Could not sweep untracked manual files");
+    routesLogger.warn({ error, gameId }, "Could not retry pending manual deletions");
   }
 }
 
@@ -158,7 +177,7 @@ router.get(
       const gameId = await requireOwnedGame(req, res);
       if (!gameId) return;
       const user = req.user as User;
-      await sweepOrphanManuals(gameId, user.id);
+      await sweepPendingManualDeletes(gameId, user.id);
       const manuals = await storage.getGameManuals(gameId, user.id);
       return res.json(
         manuals.map(({ filePath: _filePath, ...m }) => ({
@@ -379,12 +398,18 @@ router.delete(
         await fs.promises
           .unlink(manualFilePath(gameId, manual.filePath))
           .catch((error: unknown) => {
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-              routesLogger.warn({ error, manualId: manual.id }, "Failed to delete manual file");
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+            routesLogger.warn({ error, manualId: manual.id }, "Failed to delete manual file");
+            // Remembered so a later list or delete retries it.
+            return readPendingDeletes(manualDirForGame(gameId))
+              .then((names) =>
+                writePendingDeletes(manualDirForGame(gameId), [...names, manual.filePath])
+              )
+              .catch(() => undefined);
           });
       });
-      // A PDF whose unlink failed (or an earlier one that did) is retried here.
-      await sweepOrphanManuals(gameId, user.id);
+      // PDFs whose unlink failed earlier are retried here.
+      await sweepPendingManualDeletes(gameId, user.id);
       return res.status(204).send();
     } catch (error) {
       routesLogger.error({ error }, "Error deleting manual");

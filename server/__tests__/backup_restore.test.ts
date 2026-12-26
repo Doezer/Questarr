@@ -236,10 +236,10 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
     await seed();
     const shots = path.join(process.env.TEST_CONFIG_DIR!, "screenshots", "g1");
     fs.mkdirSync(shots, { recursive: true });
-    fs.writeFileSync(path.join(shots, "big.bin"), Buffer.alloc(2 * 1024 * 1024));
+    fs.writeFileSync(path.join(shots, "big.bin"), Buffer.alloc(8 * 1024 * 1024));
     const svc = await import("../backup/backup-service.js");
-    // Room for the database and the manifest reserve, but not for 2 MiB of media.
-    const limits = { maxEntries: 1000, maxBytes: 16 * 1024 * 1024 + 1024 * 1024 };
+    // Room for the database, but not for 8 MiB of media.
+    const limits = { maxEntries: 1000, maxBytes: 6 * 1024 * 1024 };
     await svc.saveBackupSettings({ ...(await svc.getBackupSettings()), includeScreenshots: true });
     await expect(svc.createBackup("manual", limits)).rejects.toThrow(/refused by Restore/);
     expect(await svc.listBackups()).toEqual([]);

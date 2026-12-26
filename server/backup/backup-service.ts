@@ -23,7 +23,12 @@ import {
   type BackupSettings,
   type BackupSummary,
 } from "./types.js";
-import { MAX_ZIP_ENTRIES, MAX_ZIP_UNCOMPRESSED_BYTES, readZipText } from "./zip-utils.js";
+import {
+  MAX_MANIFEST_BYTES,
+  MAX_ZIP_ENTRIES,
+  MAX_ZIP_UNCOMPRESSED_BYTES,
+  readZipText,
+} from "./zip-utils.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SETTINGS_KEY = {
@@ -224,8 +229,8 @@ const RESTORE_LIMITS: RestoreLimits = {
   maxBytes: MAX_ZIP_UNCOMPRESSED_BYTES,
 };
 
-/** Slack for the manifest, which is written into the archive after the sizes are checked. */
-const MANIFEST_RESERVE_BYTES = 16 * 1024 * 1024;
+/** Rough size of one manifest record, to leave room for the manifest before it exists. */
+const MANIFEST_BYTES_PER_FILE = 300;
 
 function limitError(what: string): Error {
   return new Error(
@@ -235,9 +240,14 @@ function limitError(what: string): Error {
 }
 
 /** The restore reader's limits, applied while writing so a backup never ends up unrestorable. */
-function assertWithinRestoreLimits(count: number, bytes: number, limits: RestoreLimits): void {
+function assertWithinRestoreLimits(
+  count: number,
+  bytes: number,
+  limits: RestoreLimits,
+  estimateManifest = true
+): void {
   if (count > limits.maxEntries) throw limitError("too many files");
-  if (bytes > limits.maxBytes - MANIFEST_RESERVE_BYTES)
+  if (bytes + (estimateManifest ? count * MANIFEST_BYTES_PER_FILE : 0) > limits.maxBytes)
     throw limitError("more than 20 GiB once extracted");
 }
 
@@ -253,12 +263,13 @@ async function copyScreenshots(
   let bytes = 0;
   for (const f of files) bytes += (await fs.promises.stat(f.source)).size;
   const rels = await listFilesRecursive(root);
+  // The whole tree is sized and checked before the first copy, so an oversized one fails fast
+  // instead of filling the disk; files that change meanwhile are caught by the final check.
+  for (const rel of rels) {
+    bytes += (await fs.promises.stat(path.join(root, rel)).catch(() => null))?.size ?? 0;
+  }
   assertWithinRestoreLimits(files.length + rels.length + 1, bytes, limits);
   for (const rel of rels) {
-    // Checked before copying so an oversized media tree fails fast instead of filling the disk.
-    const size = (await fs.promises.stat(path.join(root, rel)).catch(() => null))?.size ?? 0;
-    bytes += size;
-    assertWithinRestoreLimits(files.length + 1, bytes, limits);
     // Folders parked by an in-flight game deletion (`<id>.deleting-<uuid>`) are copied too: if the
     // deletion is rolled back they hold a live game's media, and a stray folder is harmless.
     const copy = path.join(work, "screenshots", String(index++));
@@ -313,11 +324,6 @@ export async function createBackup(
       ? await copyScreenshots(work, files, limits)
       : false;
 
-    // Final check on the real sizes (a file may have grown since it was listed).
-    let totalBytes = 0;
-    for (const f of files) totalBytes += (await fs.promises.stat(f.source)).size;
-    assertWithinRestoreLimits(files.length + 1, totalBytes, limits);
-
     const manifestFiles: BackupManifestFile[] = await Promise.all(
       files.map(async (f) => ({
         path: f.entry,
@@ -340,6 +346,17 @@ export async function createBackup(
       files: manifestFiles,
     };
 
+    // Final check on the real sizes, with the manifest's actual size (Restore reads it whole).
+    const manifestJson = JSON.stringify(manifest, null, 2);
+    const manifestBytes = Buffer.byteLength(manifestJson);
+    if (manifestBytes > MAX_MANIFEST_BYTES) throw limitError("too many files for its manifest");
+    assertWithinRestoreLimits(
+      files.length + 1,
+      manifestFiles.reduce((sum, f) => sum + f.size, 0) + manifestBytes,
+      limits,
+      false
+    );
+
     let name = backupFileName(kind);
     if (fs.existsSync(path.join(backupDir, name))) name = backupFileName(kind, new Date(), true);
     const finalPath = path.join(backupDir, name);
@@ -352,7 +369,7 @@ export async function createBackup(
       output.on("error", reject);
       archive.on("error", reject);
       archive.pipe(output);
-      archive.append(JSON.stringify(manifest, null, 2), { name: "manifest.json" });
+      archive.append(manifestJson, { name: "manifest.json" });
       for (const f of files) archive.file(f.source, { name: f.entry });
       void archive.finalize();
     });
@@ -439,16 +456,7 @@ export async function runScheduledBackup(): Promise<void> {
     const last = (await listBackups()).find((b) => b.kind === "scheduled");
     // A little slack so an hourly check does not skip a backup that is a minute early.
     const due = !last || Date.now() - last.createdAt >= settings.intervalDays * DAY_MS - 5 * 60_000;
-    // Retention runs even when the backup fails, so old archives are still pruned.
-    if (due) {
-      try {
-        await createBackup("scheduled");
-      } catch (err) {
-        // The backup error is the one the user needs to see, even if pruning fails too.
-        await applyRetention(settings.retentionDays).catch(() => undefined);
-        throw err;
-      }
-    }
+    if (due) await createBackup("scheduled");
   }
   await applyRetention(settings.retentionDays);
 }

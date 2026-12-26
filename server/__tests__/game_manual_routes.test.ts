@@ -335,18 +335,36 @@ describe("Game manual routes", () => {
     expect(storage.deleteGameManual).toHaveBeenCalled();
   });
 
-  it("removes PDFs without a row on the next delete and list", async () => {
+  it("retries a failed file removal on the next list and leaves other PDFs alone", async () => {
     const dir = path.join(tempRoot, "screenshots", gameId, "manuals");
     await fs.mkdir(dir, { recursive: true });
-    await fs.writeFile(path.join(dir, "orphan1.pdf"), PDF_BYTES);
-    await fs.writeFile(path.join(dir, "orphan2.pdf"), PDF_BYTES);
+    await fs.writeFile(path.join(dir, "failed.pdf"), PDF_BYTES);
+    await fs.writeFile(path.join(dir, "no-row-but-not-pending.pdf"), PDF_BYTES);
     await fs.writeFile(path.join(dir, "kept.pdf"), PDF_BYTES);
+    await fs.writeFile(path.join(dir, ".pending-delete"), "failed.pdf\nkept.pdf\n");
     vi.mocked(storage.getGameManuals).mockResolvedValue([makeManual({ filePath: "kept.pdf" })]);
     const list = await request(app).get(`/api/games/${gameId}/manuals`);
     expect(list.status).toBe(200);
-    await expect(fs.access(path.join(dir, "orphan1.pdf"))).rejects.toThrow();
-    await expect(fs.access(path.join(dir, "orphan2.pdf"))).rejects.toThrow();
+    await expect(fs.access(path.join(dir, "failed.pdf"))).rejects.toThrow();
+    // A PDF that merely has no row is never deleted, and a pending name with a row is kept.
+    await expect(fs.readFile(path.join(dir, "no-row-but-not-pending.pdf"))).resolves.toEqual(
+      PDF_BYTES
+    );
     await expect(fs.readFile(path.join(dir, "kept.pdf"))).resolves.toEqual(PDF_BYTES);
+  });
+
+  it("remembers a file that could not be removed so it is retried later", async () => {
+    const dir = path.join(tempRoot, "screenshots", gameId, "manuals");
+    await fs.mkdir(path.join(dir, "stuck.pdf"), { recursive: true });
+    // The row exists for the lookup, then no row points at the file once it is deleted.
+    vi.mocked(storage.getGameManuals)
+      .mockResolvedValueOnce([makeManual({ filePath: "stuck.pdf" })])
+      .mockResolvedValue([]);
+    const response = await request(app).delete(`/api/games/${gameId}/manuals/${manualId}`);
+    expect(response.status).toBe(204);
+    await expect(fs.readFile(path.join(dir, ".pending-delete"), "utf8")).resolves.toContain(
+      "stuck.pdf"
+    );
   });
 
   it("returns 404 when deleting an unknown manual", async () => {

@@ -3150,7 +3150,7 @@ export default function SettingsPage() {
               id="connection-library-import"
               icon={Download}
               title="Library import"
-              summary="Bring your owned games in from Steam, itch.io and GOG"
+              summary="Bring your owned games in from Steam, itch.io, GOG and RomM"
               open={rows.isOpen("connection-library-import")}
               onOpenChange={rows.setOpen("connection-library-import")}
             >

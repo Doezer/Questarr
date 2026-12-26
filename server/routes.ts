@@ -363,6 +363,7 @@ import { wishlistRoutes } from "./wishlist-routes.js";
 import { steamLibraryRoutes } from "./steam-library-routes.js";
 import { itchLibraryRoutes } from "./itch-library-routes.js";
 import { gogLibraryRoutes } from "./gog-library-routes.js";
+import { rommLibraryRoutes } from "./romm-library-routes.js";
 import { steamPlaytimeRoutes } from "./steam-playtime-routes.js";
 import { steamAchievementsRoutes } from "./steam-achievements-routes.js";
 import { retroAchievementsRoutes } from "./retroachievements-routes.js";
@@ -1514,6 +1515,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use(steamLibraryRoutes);
   app.use(itchLibraryRoutes);
   app.use(gogLibraryRoutes);
+  app.use(rommLibraryRoutes);
   app.use(steamPlaytimeRoutes);
   app.use(steamAchievementsRoutes);
   app.use(retroAchievementsRoutes);

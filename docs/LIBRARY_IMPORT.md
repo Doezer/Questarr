@@ -177,6 +177,15 @@ sent to the saved URL, so changing the URL means entering the token again.
 Questarr warns when the URL uses `http://`, because the token then travels
 unencrypted. The token is encrypted at rest and never returned by the API.
 
+### Import a RomM library
+
+If RomM already holds your collection, open **Settings → Import → Import your library → RomM**, choose **Preview owned games**, and import. This needs the RomM API connection above and a configured IGDB.
+
+- Games come from the RomM API, not from file names. Every ROM RomM matched to IGDB counts; regional and revision duplicates of the same IGDB game become one Questarr game. ROMs RomM has not matched to IGDB are skipped.
+- New games are added as **Owned**. Games already in your library are left unchanged. When a game's ROMs sit on a single platform, that platform becomes its target platform.
+- Each game is linked to its ROM file or folder when it exists under one of your library root folders (`<root>/<platform folder>/<file>` or `<root>/roms/<platform folder>/<file>`). Nothing is moved, renamed or downloaded.
+- The import runs in the background and resumes after a restart. Retry only redoes the failed games.
+
 ### Fix games in the wrong platform folder
 
 If a game sits in a RomM platform folder that none of its platforms belongs to (for example a Switch 2 game in `win/`), choose **Check library folders** in **Settings → Import → RomM**. The list shows each game with its current and expected folder. Confirm the move and Questarr moves each game and updates its path and file records. It never overwrites an existing destination folder and refuses links that lead outside your library. If the database update fails, Questarr tries to roll the move back: after a failure, check your files and the server log. A RomM rescan is requested only when the RomM API and **Rescan RomM after an import** are on. This needs **RomM platform folders** to be on.

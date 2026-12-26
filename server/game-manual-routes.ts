@@ -128,6 +128,15 @@ async function writePendingDeletes(dir: string, names: string[]): Promise<void> 
   else await fs.promises.writeFile(file, names.join("\n") + "\n");
 }
 
+async function rememberPendingDelete(gameId: string, name: string): Promise<void> {
+  try {
+    const dir = manualDirForGame(gameId);
+    await writePendingDeletes(dir, [...(await readPendingDeletes(dir)), name]);
+  } catch (error) {
+    routesLogger.warn({ error, gameId, name }, "Could not record a pending manual deletion");
+  }
+}
+
 /**
  * Removes the PDFs whose deletion failed earlier. Only files recorded as pending are touched, so a
  * PDF that merely has no row (for example after restoring an older database) is never deleted.
@@ -395,18 +404,14 @@ router.delete(
       // entry and its PDF intact, and a leftover file after a successful delete is only logged.
       await withGameMediaLock(gameId, async () => {
         await storage.deleteGameManual(manual.id, gameId, user.id);
-        await fs.promises
-          .unlink(manualFilePath(gameId, manual.filePath))
-          .catch((error: unknown) => {
-            if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-            routesLogger.warn({ error, manualId: manual.id }, "Failed to delete manual file");
-            // Remembered so a later list or delete retries it.
-            return readPendingDeletes(manualDirForGame(gameId))
-              .then((names) =>
-                writePendingDeletes(manualDirForGame(gameId), [...names, manual.filePath])
-              )
-              .catch(() => undefined);
-          });
+        try {
+          await fs.promises.unlink(manualFilePath(gameId, manual.filePath));
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+          routesLogger.warn({ error, manualId: manual.id }, "Failed to delete manual file");
+          // Remembered so a later list or delete retries it.
+          await rememberPendingDelete(gameId, manual.filePath);
+        }
       });
       // PDFs whose unlink failed earlier are retried here.
       await sweepPendingManualDeletes(gameId, user.id);

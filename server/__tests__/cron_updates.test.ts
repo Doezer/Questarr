@@ -191,6 +191,37 @@ describe("checkGameUpdates", () => {
     expect(game2Update).toBeUndefined();
   });
 
+  it("releases manual games whose date has passed and notifies, leaving the rest alone", async () => {
+    const base = { releaseStatus: "upcoming", userId: "user-1", hidden: false };
+    const mockGames: Partial<Game>[] = [
+      { ...base, id: "past-manual", title: "Past", igdbId: null, releaseDate: "2000-01-01" },
+      { ...base, id: "future-manual", title: "Future", igdbId: null, releaseDate: "2999-01-01" },
+      { ...base, id: "past-igdb", title: "Igdb", igdbId: 5, releaseDate: "2000-01-01" },
+      {
+        ...base,
+        id: "done-manual",
+        title: "Done",
+        igdbId: null,
+        releaseDate: "2000-01-01",
+        releaseStatus: "released",
+      },
+    ];
+    vi.mocked(storage.getAllGames).mockResolvedValue(mockGames as Game[]);
+    vi.mocked(storage.updateGame).mockResolvedValue({} as Game);
+    vi.mocked(storage.addNotificationsBatch).mockResolvedValue([
+      { id: "n1", userId: "user-1", title: "Game Released" },
+    ] as never);
+    vi.mocked(igdbClient.getGamesByIds).mockResolvedValue([] as never);
+
+    await checkGameUpdates();
+
+    expect(storage.updateGame).toHaveBeenCalledTimes(1);
+    expect(storage.updateGame).toHaveBeenCalledWith("past-manual", { releaseStatus: "released" });
+    const sent = vi.mocked(storage.addNotificationsBatch).mock.calls[0]![0];
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ title: "Game Released", link: "/games/past-manual" });
+  });
+
   it("should initialize originalReleaseDate if missing", async () => {
     const mockGames: Partial<Game>[] = [
       {

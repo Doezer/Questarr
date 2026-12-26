@@ -1074,24 +1074,70 @@ async function logClientVersions(): Promise<void> {
 }
 
 /** Refreshes tracked game metadata and queues notifications for release changes. */
+
+/**
+ * Manual games (no IGDB id) are never refreshed from IGDB, so flip them to "released" once their
+ * typed release date has passed, and raise the same release webhook and notification the IGDB
+ * path does, only after the status write succeeded.
+ */
+async function releaseDueManualGames(allGames: Game[]): Promise<void> {
+  const today = new Date().toISOString().slice(0, 10);
+  const notifications: InsertNotification[] = [];
+  const gameUpdatePrefsCache = new Map<string, NotificationPreferences>();
+  const getGameUpdatePrefs = async (userId: string): Promise<NotificationPreferences> => {
+    if (!gameUpdatePrefsCache.has(userId)) {
+      gameUpdatePrefsCache.set(userId, resolvePrefs(await storage.getUserSettings(userId)));
+    }
+    return gameUpdatePrefsCache.get(userId)!;
+  };
+  for (const game of allGames) {
+    if (
+      game.igdbId != null ||
+      game.releaseStatus === "released" ||
+      !game.releaseDate ||
+      game.releaseDate.slice(0, 10) > today
+    ) {
+      continue;
+    }
+    const updated = await storage.updateGame(game.id, { releaseStatus: "released" });
+    if (!updated || !game.userId) continue;
+    emitWebhookEvent(
+      "game.released",
+      { gameId: game.id, gameTitle: game.title, releaseDate: game.releaseDate },
+      game.userId
+    );
+    const prefs = await getGameUpdatePrefs(game.userId);
+    if (prefs.gameReleased.inApp) {
+      notifications.push({
+        type: "success",
+        title: "Game Released" satisfies keyof typeof GAME_UPDATE_TITLE_TO_EVENT,
+        message: `${game.title} has been released!`,
+        link: `/games/${encodeURIComponent(game.id)}`,
+        userId: game.userId,
+      });
+    }
+  }
+  if (notifications.length === 0) return;
+  try {
+    const added = await storage.addNotificationsBatch(notifications);
+    for (const notification of added) {
+      notifyUser("notification", notification, notification.userId);
+      const prefs =
+        gameUpdatePrefsCache.get(notification.userId ?? "") ?? DEFAULT_NOTIFICATION_PREFERENCES;
+      const eventKey = GAME_UPDATE_TITLE_TO_EVENT[notification.title];
+      if (eventKey && prefs[eventKey].apprise) void appriseClient.send(notification);
+    }
+  } catch (error) {
+    igdbLogger.error({ error }, "Failed to add manual game release notifications");
+  }
+}
+
 export async function checkGameUpdates() {
   igdbLogger.info("Checking for game updates...");
 
   const allGames = await storage.getAllGames();
 
-  // Manual games (no IGDB id) are never refreshed from IGDB, so flip them to "released" here once
-  // their typed release date has passed.
-  const today = new Date().toISOString().slice(0, 10);
-  for (const g of allGames) {
-    if (
-      g.igdbId == null &&
-      g.releaseStatus !== "released" &&
-      g.releaseDate &&
-      g.releaseDate.slice(0, 10) <= today
-    ) {
-      await storage.updateGame(g.id, { releaseStatus: "released" });
-    }
-  }
+  await releaseDueManualGames(allGames);
 
   // Filter games that are tracked (have IGDB ID) and not hidden
   const gamesToCheck = allGames.filter((g) => g.igdbId !== null && !g.hidden);

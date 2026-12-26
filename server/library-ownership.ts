@@ -55,32 +55,50 @@ export async function runScheduledOwnershipSync(): Promise<void> {
   if (syncRunning) return;
   syncRunning = true;
   try {
-    const [retrom, gaseous] = await Promise.all([readRetromSettings(), readGaseousSettings()]);
-    const sources: { source: string; list: () => Promise<Set<number>> }[] = [];
-    if (retrom.enabled && retrom.syncOwned && retrom.url) {
-      sources.push({ source: "retrom", list: () => retromClient.listIgdbIds(retrom) });
-    }
-    if (gaseous.enabled && gaseous.syncOwned && gaseous.url && gaseous.password) {
-      sources.push({ source: "gaseous", list: () => gaseousClient.listIgdbIds(gaseous) });
-    }
+    const sources = await enabledSources();
     if (sources.length === 0) return;
     const users = await storage.getAllUsers();
-    for (const { source, list } of sources) {
-      try {
-        const ids = await list();
-        for (const user of users) {
-          try {
-            const result = await markOwnedFromLibrary(user.id, source, ids);
-            if (result.marked > 0) logger.info({ source, ...result }, "Marked games as owned");
-          } catch (error) {
-            logger.warn({ source, error }, "Ownership sync failed for one user");
-          }
-        }
-      } catch (error) {
-        logger.warn({ source, error }, "Scheduled ownership sync failed");
-      }
-    }
+    for (const source of sources) await syncSourceForUsers(source, users);
   } finally {
     syncRunning = false;
+  }
+}
+
+interface OwnershipSource {
+  source: string;
+  list: () => Promise<Set<number>>;
+}
+
+async function enabledSources(): Promise<OwnershipSource[]> {
+  const [retrom, gaseous] = await Promise.all([readRetromSettings(), readGaseousSettings()]);
+  const sources: OwnershipSource[] = [];
+  if (retrom.enabled && retrom.syncOwned && retrom.url) {
+    sources.push({ source: "retrom", list: () => retromClient.listIgdbIds(retrom) });
+  }
+  if (gaseous.enabled && gaseous.syncOwned && gaseous.url && gaseous.password) {
+    sources.push({ source: "gaseous", list: () => gaseousClient.listIgdbIds(gaseous) });
+  }
+  return sources;
+}
+
+/** One library being down, or failing for one user, never stops the rest. */
+async function syncSourceForUsers(
+  { source, list }: OwnershipSource,
+  users: { id: string }[]
+): Promise<void> {
+  let ids: Set<number>;
+  try {
+    ids = await list();
+  } catch (error) {
+    logger.warn({ source, error }, "Scheduled ownership sync failed");
+    return;
+  }
+  for (const user of users) {
+    try {
+      const result = await markOwnedFromLibrary(user.id, source, ids);
+      if (result.marked > 0) logger.info({ source, ...result }, "Marked games as owned");
+    } catch (error) {
+      logger.warn({ source, error }, "Ownership sync failed for one user");
+    }
   }
 }

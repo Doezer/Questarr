@@ -211,6 +211,7 @@ async function authed(
   }
   let cached = sessions.get(key);
   if (cached && cached.password !== password) cached = undefined;
+  const payload = body === undefined ? {} : { body };
   for (let attempt = 0; attempt < 2; attempt++) {
     const usedCache = cached !== undefined;
     const session = cached ?? {
@@ -222,7 +223,7 @@ async function authed(
     const response = await request(`${credentials.url}${path}`, {
       method,
       cookie: session.cookie,
-      ...(body === undefined ? {} : { body }),
+      ...payload,
     });
     if (response.status !== 401 && response.status !== 403) return response;
     sessions.delete(key);
@@ -231,6 +232,17 @@ async function authed(
     if (!usedCache) break;
   }
   throw new GaseousError("This Gaseous account is not an administrator");
+}
+
+interface GaseousGameItem {
+  id?: unknown;
+  metadataSource?: unknown;
+}
+
+/** The games of one `POST /Games` answer; anything that is not a list of games is empty. */
+function readGamesPage(result: unknown): GaseousGameItem[] {
+  const games = (result as { games?: unknown } | null)?.games;
+  return Array.isArray(games) ? (games as GaseousGameItem[]) : [];
 }
 
 export const gaseousClient = {
@@ -259,17 +271,13 @@ export const gaseousClient = {
       );
       if (!response.ok)
         throw new GaseousError(`Gaseous answered HTTP ${response.status}`, response.status);
-      const result = (await response.json().catch(() => null)) as {
-        games?: { id?: unknown; metadataSource?: unknown }[];
-      } | null;
-      const games = Array.isArray(result?.games) ? result.games : [];
+      const games = readGamesPage(await response.json().catch(() => null));
       let fresh = 0;
       for (const game of games) {
         const key = `${String(game.metadataSource)}:${String(game.id)}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          fresh++;
-        }
+        if (seen.has(key)) continue;
+        seen.add(key);
+        fresh++;
         if (isIgdbSource(game.metadataSource) && typeof game.id === "number" && game.id > 0) {
           ids.add(game.id);
         }

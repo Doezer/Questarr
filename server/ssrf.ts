@@ -1,6 +1,11 @@
 import dns from "dns/promises";
 import { isIP, type LookupFunction } from "net";
-import { Agent, fetch as undiciFetch, type RequestInit as UndiciRequestInit } from "undici";
+import {
+  Agent,
+  FormData as UndiciFormData,
+  fetch as undiciFetch,
+  type RequestInit as UndiciRequestInit,
+} from "undici";
 
 const DEFAULT_SAFE_FETCH_TIMEOUT_MS = 30000;
 const DEFAULT_SAFE_FETCH_MAX_REDIRECTS = 5;
@@ -201,17 +206,23 @@ async function resolveSafeFetchTarget(url: URL, allowPrivate = true): Promise<Sa
 
 /**
  * undici's own fetch doesn't recognise Node's global FormData (it would send the literal
- * "[object FormData]" as text/plain), so serialise one into bytes plus its multipart
- * content-type before handing the request over.
+ * "[object FormData]" as text/plain), so rebuild one as undici's FormData and let undici
+ * encode the multipart body and its content-type itself.
  */
-async function normalizeRequestBody(fetchOptions: RequestInit): Promise<RequestInit> {
-  if (!(fetchOptions.body instanceof FormData)) {
+function normalizeRequestBody(fetchOptions: RequestInit): RequestInit {
+  const { body } = fetchOptions;
+  if (!(body instanceof FormData)) {
     return fetchOptions;
   }
-  const encoded = new Response(fetchOptions.body);
-  const headers = new Headers(fetchOptions.headers ?? {});
-  headers.set("content-type", encoded.headers.get("content-type") ?? "");
-  return { ...fetchOptions, body: await encoded.arrayBuffer(), headers };
+  const form = new UndiciFormData();
+  for (const [name, value] of body.entries()) {
+    if (typeof value === "string") {
+      form.append(name, value);
+    } else {
+      form.append(name, value, value.name);
+    }
+  }
+  return { ...fetchOptions, body: form as unknown as BodyInit };
 }
 
 async function fetchValidatedOnce(
@@ -251,7 +262,7 @@ async function fetchValidatedOnce(
   const agent = new Agent({ pipelining: 0, connect: { lookup: pinnedLookup } });
 
   return undiciFetch(url.toString(), {
-    ...(await normalizeRequestBody(fetchOptions)),
+    ...normalizeRequestBody(fetchOptions),
     dispatcher: agent,
   } as UndiciRequestInit) as unknown as Response;
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { isSafeUrl, safeFetch, resolveSafeAddress, describeUnsafeUrl } from "../ssrf";
 import dns from "dns/promises";
-import { Agent, fetch as undiciFetch } from "undici";
+import { Agent, FormData as UndiciFormData, fetch as undiciFetch } from "undici";
 import type { LookupFunction } from "net";
 
 // Mock dns module
@@ -297,19 +297,18 @@ describe("safeFetch", () => {
     expect(callback).toHaveBeenCalledWith(null, [{ address: "192.168.1.50", family: 4 }]);
   });
 
-  it("serialises a global FormData body for the undici transport", async () => {
+  it("rebuilds a global FormData body as an undici FormData", async () => {
     mockDnsResolvesOnce("142.250.185.46");
     vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok") as never);
     const form = new FormData();
-    form.append("file", "data");
+    form.append("name", "value");
 
     await safeFetch("https://example.com/upload", { method: "POST", body: form });
 
-    const init = vi.mocked(undiciFetch).mock.calls[0][1] as { body: unknown; headers: Headers };
-    expect(init.body).toBeInstanceOf(ArrayBuffer);
-    expect(new Headers(init.headers).get("content-type")).toMatch(
-      /^multipart\/form-data; boundary=/
-    );
+    const init = vi.mocked(undiciFetch).mock.calls[0][1] as { body: unknown };
+    expect(init.body).toBeInstanceOf(UndiciFormData);
+    const sent = init.body as InstanceType<typeof UndiciFormData>;
+    expect(sent.get("name")).toBe("value");
   });
 
   it("should reject URLs that resolve to metadata service IPs", async () => {

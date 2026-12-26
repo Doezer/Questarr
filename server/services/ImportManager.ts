@@ -31,6 +31,7 @@ import { resolvePrefs } from "../notification-prefs.js";
 import { appriseClient } from "../apprise.js";
 import { isRommPlatformFoldersEnabled } from "../romm.js";
 import { requestLibraryTargetScans } from "../library-targets.js";
+import { requestMediaServerRefreshAfterImport } from "../media-servers.js";
 import {
   isValidRommSlug,
   ROMM_SLUG_BY_IGDB_PLATFORM_ID,
@@ -797,6 +798,8 @@ export class ImportManager {
     // the new version must not stay recorded for it.
     await this.recordInstalledVersion(download.id, game, libraryPath);
     await this.notifyLibraryTargets(download, game, libraryPath, addon);
+    // A soundtrack can arrive in any import, add-ons included, so this is not part of the game-only targets.
+    requestMediaServerRefreshAfterImport(libraryPath);
   }
 
   /** Tells the library targets about the import; the version is read back after it was recorded. */

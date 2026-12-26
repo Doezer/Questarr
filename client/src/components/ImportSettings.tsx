@@ -24,6 +24,7 @@ import { PathMappingSettings } from "./PathMappingSettings";
 import { FileBrowser } from "./FileBrowser";
 import { RommSettings } from "./RommSettings";
 import { RetromSettings } from "./RetromSettings";
+import { MediaServerSettings } from "./MediaServerSettings";
 import { GaseousSettings } from "./GaseousSettings";
 import { GameVaultSettings } from "./GameVaultSettings";
 import { validatePattern } from "@shared/naming";
@@ -453,6 +454,8 @@ export default function ImportSettings() {
           <GaseousSettings />
 
           <GameVaultSettings />
+
+          <MediaServerSettings />
         </TabsContent>
 
         <TabsContent value="paths" className="space-y-4">

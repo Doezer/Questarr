@@ -338,11 +338,13 @@ export function requestLanCommanderUploadAfterImport(game?: ImportedGame): void 
         );
         return;
       }
-      const source = await findGameVaultSource(game.libraryPath);
+      const source = await findGameVaultSource(game.libraryPath, ".zip");
       if (source.kind !== "file" || source.extension !== ".zip") {
         logger.warn(
           { title: game.title },
-          `Not uploading "${game.title}" to LANCommander: it needs exactly one .zip in the import folder`
+          `Not uploading "${game.title}" to LANCommander: it needs exactly one .zip in the import folder${
+            source.kind === "file" ? "" : ` (${source.detail})`
+          }`
         );
         return;
       }

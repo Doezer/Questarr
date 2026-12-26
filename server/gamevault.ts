@@ -191,7 +191,11 @@ export type SourceResult =
  * The one archive or installer a game folder holds (the folder itself and one level below), or why
  * there is not exactly one. Links and anything GameVault would not recognise are ignored.
  */
-export async function findGameVaultSource(folder: string): Promise<SourceResult> {
+export async function findGameVaultSource(
+  folder: string,
+  /** Count only this extension (".zip" for LANCommander); other archives and installers are ignored. */
+  onlyExtension?: string
+): Promise<SourceResult> {
   const found: string[] = [];
   // Files that ride along with a release and say nothing about whether it is an extracted game.
   const otherFiles: string[] = [];
@@ -203,11 +207,12 @@ export async function findGameVaultSource(folder: string): Promise<SourceResult>
       return;
     }
     const ext = extensionOf(name);
-    if (
+    const wanted = !onlyExtension || ext === onlyExtension;
+    const candidate =
       (ARCHIVE_EXTENSIONS as readonly string[]).includes(ext) ||
       (INSTALLER_EXTENSIONS as readonly string[]).includes(ext) ||
-      (COMPOUND_EXTENSIONS as readonly string[]).includes(ext)
-    ) {
+      (COMPOUND_EXTENSIONS as readonly string[]).includes(ext);
+    if (wanted && candidate) {
       found.push(full);
     } else if (!IGNORED_EXTENSIONS.includes(ext) && !IGNORED_NAMES.includes(name.toLowerCase())) {
       otherFiles.push(full);

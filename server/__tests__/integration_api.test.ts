@@ -1018,6 +1018,33 @@ describe("integration API", () => {
       expect(res.body).toMatchObject({ updated: 1, newUnlocks: 2 });
     });
 
+    it("refreshes the baseline when a source goes down in the same batch", async () => {
+      (storage.getUserAchievementProgress as Mock).mockResolvedValue([
+        {
+          gameId: "game-1",
+          provider: "playnite-gog",
+          unlocked: 10,
+          total: 49,
+          lastUnlockedAt: null,
+        },
+        {
+          gameId: "game-1",
+          provider: "playnite-epic",
+          unlocked: 5,
+          total: 49,
+          lastUnlockedAt: null,
+        },
+      ]);
+      (storage.addNotification as Mock).mockResolvedValue({ id: "n1", userId: USER.id });
+      const res = await post({
+        games: [
+          { ...entry, unlocked: 2 },
+          { ...entry, store: "epic", unlocked: 6 },
+        ],
+      });
+      expect(res.body).toMatchObject({ updated: 2, newUnlocks: 1 });
+    });
+
     it("leaves an unchanged game alone and keeps the stores apart", async () => {
       (storage.getUserAchievementProgress as Mock).mockResolvedValue([
         {

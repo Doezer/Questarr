@@ -35,6 +35,8 @@ export interface GameVaultSettings {
   url: string;
   username: string;
   password: string | null;
+  /** A password is stored, even if it cannot be decrypted right now (wrong key). */
+  passwordStored: boolean;
   /** GameVault's `/files` folder as Questarr sees it. */
   filesFolder: string;
   /** Hardlink falls back to a copy when the folders are on different volumes. */
@@ -73,6 +75,7 @@ export async function readGameVaultSettings(): Promise<GameVaultSettings> {
     url: stripTrailingSlashes(url ?? ""),
     username: username ?? "",
     password: plainPassword,
+    passwordStored: Boolean(password),
     filesFolder: filesFolder ?? "",
     placement: placement === "copy" ? "copy" : "hardlink",
     syncAfterImport: syncAfterImport !== "false",

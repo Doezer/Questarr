@@ -98,7 +98,12 @@ async function readPostgresMigrations(): Promise<BackupManifest["migrations"]> {
   ).execute(sql`SELECT count(*) AS n FROM drizzle.__drizzle_migrations`)) as {
     rows: Array<{ n: number | string }>;
   };
-  return { applied: Number(result.rows[0]?.n ?? 0), latest: null };
+  const last = (await (
+    db as unknown as { execute(q: unknown): Promise<{ rows: Array<{ hash: string }> }> }
+  ).execute(sql`SELECT hash FROM drizzle.__drizzle_migrations ORDER BY id DESC LIMIT 1`)) as {
+    rows: Array<{ hash: string }>;
+  };
+  return { applied: Number(result.rows[0]?.n ?? 0), latest: last.rows[0]?.hash ?? null };
 }
 
 export function readSqliteMigrations(file: Database.Database): BackupManifest["migrations"] {

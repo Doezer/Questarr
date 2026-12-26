@@ -4557,7 +4557,7 @@ describe("API Routes - Extended Coverage", () => {
       "data:image/png;base64," + Buffer.from("fake-png-data").toString("base64");
 
     beforeEach(() => {
-      vi.stubGlobal("fetch", vi.fn());
+      vi.spyOn(ssrfModule, "safeFetch").mockReset();
     });
 
     it("should return 400 when no webhook is configured", async () => {
@@ -4602,7 +4602,7 @@ describe("API Routes - Extended Coverage", () => {
       vi.mocked(storage.getSystemConfig).mockResolvedValue(
         "https://discord.com/api/webhooks/123/abc"
       );
-      vi.mocked(fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      vi.mocked(ssrfModule.safeFetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
         ok: true,
       });
       const response = await request(app)
@@ -4610,7 +4610,7 @@ describe("API Routes - Extended Coverage", () => {
         .send({ image: validImageDataUrl, message: "My stats" });
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ success: true });
-      expect(fetch).toHaveBeenCalledWith(
+      expect(ssrfModule.safeFetch).toHaveBeenCalledWith(
         "https://discord.com/api/webhooks/123/abc",
         expect.objectContaining({ method: "POST" })
       );
@@ -4620,7 +4620,7 @@ describe("API Routes - Extended Coverage", () => {
       vi.mocked(storage.getSystemConfig).mockResolvedValue(
         "https://discord.com/api/webhooks/123/abc"
       );
-      vi.mocked(fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      vi.mocked(ssrfModule.safeFetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
         ok: false,
         status: 400,
         text: vi.fn().mockResolvedValue("Bad Request"),

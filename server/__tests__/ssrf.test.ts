@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { isSafeUrl, safeFetch, resolveSafeAddress, describeUnsafeUrl } from "../ssrf";
 import dns from "dns/promises";
-import { Agent, fetch as undiciFetch } from "undici";
+import { Agent, FormData as UndiciFormData, fetch as undiciFetch } from "undici";
 import type { LookupFunction } from "net";
 
 // Mock dns module
@@ -149,12 +149,12 @@ describe("safeFetch", () => {
     vi.mocked(dns.lookup as unknown as import("node:dns").LookupAddress[]).mockResolvedValueOnce([
       { address: "142.250.185.46", family: 4 },
     ]);
-    vi.mocked(fetch).mockResolvedValueOnce(new Response("ok"));
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok"));
 
     await safeFetch("https://example.com/api");
 
     // For HTTPS, should use the original URL (not rewritten to IP)
-    expect(fetch).toHaveBeenCalledWith("https://example.com/api", expect.any(Object));
+    expect(undiciFetch).toHaveBeenCalledWith("https://example.com/api", expect.any(Object));
   });
 
   it("should pin the connection to the resolved IP while preserving the original Host", async () => {
@@ -177,8 +177,138 @@ describe("safeFetch", () => {
     // lookup, rather than rewriting the URL to the IP.
     const lookup = capturedLookup();
     const callback = vi.fn();
-    lookup("example.com", {}, callback);
+    lookup("example.com", { all: true }, callback);
     expect(callback).toHaveBeenCalledWith(null, [{ address: "142.250.185.46", family: 4 }]);
+  });
+
+  it("pins HTTPS connections to the validated address and keeps the original URL", async () => {
+    mockDnsResolvesOnce("142.250.185.46");
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok") as never);
+
+    await safeFetch("https://example.com/api");
+
+    expect(undiciFetch).toHaveBeenCalledWith(
+      "https://example.com/api",
+      expect.objectContaining({ dispatcher: expect.anything() })
+    );
+    const callback = vi.fn();
+    capturedLookup()("example.com", { all: true }, callback);
+    expect(callback).toHaveBeenCalledWith(null, [{ address: "142.250.185.46", family: 4 }]);
+  });
+
+  it("keeps normal TLS certificate checks on the pinned HTTPS dispatcher", async () => {
+    mockDnsResolvesOnce("142.250.185.46");
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok") as never);
+
+    await safeFetch("https://example.com/api");
+
+    // Only the lookup is customised: no rejectUnauthorized override and no servername
+    // override, so the certificate is still verified against the requested hostname.
+    const connect = (vi.mocked(Agent).mock.calls[0][0] as AgentOptions).connect as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(connect)).toEqual(["lookup"]);
+  });
+
+  it("does not keep the single-use dispatcher's connection alive", async () => {
+    mockDnsResolvesOnce("142.250.185.46");
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok") as never);
+
+    await safeFetch("https://example.com/api");
+
+    expect(vi.mocked(Agent).mock.calls[0][0]).toMatchObject({ pipelining: 0 });
+  });
+
+  it("does not re-resolve the hostname when connecting (DNS rebinding)", async () => {
+    mockDnsResolvesOnce("142.250.185.46");
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok") as never);
+
+    await safeFetch("https://example.com/api");
+
+    // The hostname is resolved exactly once; a later DNS answer pointing somewhere else
+    // cannot influence the connection because the lookup always returns the checked address.
+    vi.mocked(dns.lookup).mockResolvedValue([{ address: "169.254.169.254", family: 4 }] as never);
+    const callback = vi.fn();
+    capturedLookup()("example.com", { all: true }, callback);
+    expect(callback).toHaveBeenCalledWith(null, [{ address: "142.250.185.46", family: 4 }]);
+    expect(dns.lookup).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers single-address lookups with the validated address", async () => {
+    mockDnsResolvesOnce("142.250.185.46");
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok") as never);
+
+    await safeFetch("https://example.com/api");
+
+    const callback = vi.fn();
+    capturedLookup()("example.com", {}, callback);
+    expect(callback).toHaveBeenCalledWith(null, "142.250.185.46", 4);
+  });
+
+  it("pins every HTTPS redirect hop to its own validated address", async () => {
+    mockDnsResolvesOnce("142.250.185.46");
+    mockDnsResolvesOnce("93.184.216.34");
+    vi.mocked(undiciFetch).mockResolvedValueOnce(
+      new Response(null, {
+        status: 302,
+        headers: { location: "https://other.example.org/x" },
+      }) as never
+    );
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok") as never);
+
+    await safeFetch("https://example.com/api");
+
+    expect(Agent).toHaveBeenCalledTimes(2);
+    const lookups = vi.mocked(Agent).mock.calls.map((c) => (c[0] as AgentOptions).connect?.lookup);
+    const first = vi.fn();
+    const second = vi.fn();
+    lookups[0]?.("example.com", { all: true }, first);
+    lookups[1]?.("other.example.org", { all: true }, second);
+    expect(first).toHaveBeenCalledWith(null, [{ address: "142.250.185.46", family: 4 }]);
+    expect(second).toHaveBeenCalledWith(null, [{ address: "93.184.216.34", family: 4 }]);
+  });
+
+  it("refuses an HTTPS redirect hop that rebinds to a blocked address", async () => {
+    mockDnsResolvesOnce("142.250.185.46");
+    mockDnsResolvesOnce("169.254.169.254");
+    vi.mocked(undiciFetch).mockResolvedValueOnce(
+      new Response(null, {
+        status: 302,
+        headers: { location: "https://other.example.org/x" },
+      }) as never
+    );
+
+    await expect(safeFetch("https://example.com/api")).rejects.toThrow("Invalid or unsafe URL");
+    expect(undiciFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("still reaches self-hosted HTTPS services on a private network", async () => {
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok") as never);
+
+    await safeFetch("https://192.168.1.50:8443/api");
+
+    expect(undiciFetch).toHaveBeenCalledWith(
+      "https://192.168.1.50:8443/api",
+      expect.objectContaining({ dispatcher: expect.anything() })
+    );
+    const callback = vi.fn();
+    capturedLookup()("192.168.1.50", { all: true }, callback);
+    expect(callback).toHaveBeenCalledWith(null, [{ address: "192.168.1.50", family: 4 }]);
+  });
+
+  it("rebuilds a global FormData body as an undici FormData", async () => {
+    mockDnsResolvesOnce("142.250.185.46");
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok") as never);
+    const form = new FormData();
+    form.append("name", "value");
+
+    await safeFetch("https://example.com/upload", { method: "POST", body: form });
+
+    const init = vi.mocked(undiciFetch).mock.calls[0][1] as { body: unknown };
+    expect(init.body).toBeInstanceOf(UndiciFormData);
+    const sent = init.body as InstanceType<typeof UndiciFormData>;
+    expect(sent.get("name")).toBe("value");
   });
 
   it("should reject URLs that resolve to metadata service IPs", async () => {
@@ -197,7 +327,7 @@ describe("safeFetch", () => {
     vi.mocked(dns.lookup as unknown as import("node:dns").LookupAddress[]).mockResolvedValueOnce([
       { address: "169.254.169.254", family: 4 }, // NOSONAR
     ]);
-    vi.mocked(fetch).mockResolvedValueOnce(
+    vi.mocked(undiciFetch).mockResolvedValueOnce(
       new Response(null, {
         status: 302,
         headers: { location: "https://metadata-redirect.example.com/" },
@@ -207,19 +337,19 @@ describe("safeFetch", () => {
     await expect(safeFetch("https://example.com/download")).rejects.toThrow(
       "Invalid or unsafe URL"
     );
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(undiciFetch).toHaveBeenCalledTimes(1);
   });
 
   it("should refuse a credential-bearing request to a plain-HTTP URL with requireHttps", async () => {
     await expect(safeFetch("http://example.com/rpc", { requireHttps: true })).rejects.toThrow(
       "non-HTTPS"
     );
-    expect(fetch).not.toHaveBeenCalled();
+    expect(undiciFetch).not.toHaveBeenCalled();
   });
 
   it("should refuse to follow a redirect to a plain-HTTP hop with requireHttps", async () => {
     mockDnsResolvesOnce();
-    vi.mocked(fetch).mockResolvedValueOnce(
+    vi.mocked(undiciFetch).mockResolvedValueOnce(
       new Response(null, {
         status: 307,
         headers: { location: "http://downgraded.example.com/rpc" },
@@ -230,46 +360,46 @@ describe("safeFetch", () => {
       "non-HTTPS"
     );
     // The insecure hop is never dialed -- only the first, HTTPS leg was fetched.
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(undiciFetch).toHaveBeenCalledTimes(1);
   });
 
   it("should allow an all-HTTPS redirect chain with requireHttps", async () => {
     mockDnsResolvesOnce();
-    vi.mocked(fetch).mockResolvedValueOnce(
+    vi.mocked(undiciFetch).mockResolvedValueOnce(
       new Response(null, { status: 307, headers: { location: "https://example.com/rpc2" } })
     );
     mockDnsResolvesOnce();
-    vi.mocked(fetch).mockResolvedValueOnce(new Response("ok"));
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok"));
 
     const response = await safeFetch("https://example.com/rpc", { requireHttps: true });
     expect(await response.text()).toBe("ok");
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(undiciFetch).toHaveBeenCalledTimes(2);
   });
 
   it("httpsOnly follows a redirect to another HTTPS origin but refuses a plaintext hop", async () => {
     mockDnsResolvesOnce();
-    vi.mocked(fetch).mockResolvedValueOnce(
+    vi.mocked(undiciFetch).mockResolvedValueOnce(
       new Response(null, { status: 302, headers: { location: "https://ia800.us.archive.org/f" } })
     );
     mockDnsResolvesOnce();
-    vi.mocked(fetch).mockResolvedValueOnce(new Response("ok"));
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok"));
     const ok = await safeFetch("https://example.com/d", { httpsOnly: true });
     expect(await ok.text()).toBe("ok");
 
-    vi.mocked(fetch).mockClear();
+    vi.mocked(undiciFetch).mockClear();
     mockDnsResolvesOnce();
-    vi.mocked(fetch).mockResolvedValueOnce(
+    vi.mocked(undiciFetch).mockResolvedValueOnce(
       new Response(null, { status: 302, headers: { location: "http://plain.example.com/f" } })
     );
     await expect(safeFetch("https://example.com/d", { httpsOnly: true })).rejects.toThrow(
       "non-HTTPS"
     );
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(undiciFetch).toHaveBeenCalledTimes(1);
   });
 
   it("should refuse to follow a same-scheme redirect to a different origin with requireHttps", async () => {
     mockDnsResolvesOnce();
-    vi.mocked(fetch).mockResolvedValueOnce(
+    vi.mocked(undiciFetch).mockResolvedValueOnce(
       new Response(null, {
         status: 307,
         headers: { location: "https://attacker.example/rpc" },
@@ -282,29 +412,29 @@ describe("safeFetch", () => {
     // The 307 preserves the request body, so a redirect to another HTTPS origin would
     // still hand a credential-bearing request to a host never validated as the target --
     // only the first, same-origin leg should ever be dialed.
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(undiciFetch).toHaveBeenCalledTimes(1);
   });
 
   it("should follow a redirect to another HTTPS origin with httpsOnly, but not to plain HTTP", async () => {
     mockDnsResolvesOnce();
-    vi.mocked(fetch).mockResolvedValueOnce(
+    vi.mocked(undiciFetch).mockResolvedValueOnce(
       new Response(null, { status: 302, headers: { location: "https://cdn.example.net/a.json" } })
     );
     mockDnsResolvesOnce();
-    vi.mocked(fetch).mockResolvedValueOnce(new Response("ok"));
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok"));
     const response = await safeFetch("https://example.com/a.json", { httpsOnly: true });
     expect(await response.text()).toBe("ok");
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(undiciFetch).toHaveBeenCalledTimes(2);
 
-    vi.mocked(fetch).mockClear();
+    vi.mocked(undiciFetch).mockClear();
     mockDnsResolvesOnce();
-    vi.mocked(fetch).mockResolvedValueOnce(
+    vi.mocked(undiciFetch).mockResolvedValueOnce(
       new Response(null, { status: 302, headers: { location: "http://downgraded.example.com/a" } })
     );
     await expect(safeFetch("https://example.com/a.json", { httpsOnly: true })).rejects.toThrow(
       "non-HTTPS"
     );
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(undiciFetch).toHaveBeenCalledTimes(1);
   });
 
   it("should refuse a cross-origin redirect over plain HTTP with pinOrigin", async () => {
@@ -344,14 +474,14 @@ describe("safeFetch", () => {
       }) as never
     );
     mockDnsResolvesOnce();
-    vi.mocked(fetch).mockResolvedValueOnce(new Response("ok"));
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok"));
 
     const response = await safeFetch("http://example.com/rpc", {
       pinOrigin: true,
       headers: { Authorization: "Basic abc" },
     });
     expect(await response.text()).toBe("ok");
-    const secondCall = vi.mocked(fetch).mock.calls.at(-1)?.[1];
+    const secondCall = vi.mocked(undiciFetch).mock.calls.at(-1)?.[1];
     expect(new Headers(secondCall?.headers).get("authorization")).toBe("Basic abc");
   });
 
@@ -360,7 +490,7 @@ describe("safeFetch", () => {
     vi.mocked(dns.lookup as unknown as import("node:dns").LookupAddress[]).mockResolvedValueOnce([
       { address: "1.2.3.4", family: 4 },
     ]);
-    vi.mocked(fetch).mockResolvedValueOnce(
+    vi.mocked(undiciFetch).mockResolvedValueOnce(
       new Response(null, {
         status: 302,
         headers: { location: "https://attacker.example/steal" },
@@ -370,7 +500,7 @@ describe("safeFetch", () => {
     vi.mocked(dns.lookup as unknown as import("node:dns").LookupAddress[]).mockResolvedValueOnce([
       { address: "5.6.7.8", family: 4 },
     ]);
-    vi.mocked(fetch).mockResolvedValueOnce(new Response("ok"));
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok"));
 
     await safeFetch("https://example.com/rpc", {
       headers: {
@@ -381,8 +511,8 @@ describe("safeFetch", () => {
       },
     });
 
-    expect(fetch).toHaveBeenCalledTimes(2);
-    const redirectedHeaders = new Headers(vi.mocked(fetch).mock.calls[1][1]?.headers);
+    expect(undiciFetch).toHaveBeenCalledTimes(2);
+    const redirectedHeaders = new Headers(vi.mocked(undiciFetch).mock.calls[1][1]?.headers);
     expect(redirectedHeaders.get("authorization")).toBeNull();
     expect(redirectedHeaders.get("cookie")).toBeNull();
     expect(redirectedHeaders.get("proxy-authorization")).toBeNull();
@@ -393,7 +523,7 @@ describe("safeFetch", () => {
     vi.mocked(dns.lookup as unknown as import("node:dns").LookupAddress[]).mockResolvedValueOnce([
       { address: "1.2.3.4", family: 4 },
     ]);
-    vi.mocked(fetch).mockResolvedValueOnce(
+    vi.mocked(undiciFetch).mockResolvedValueOnce(
       new Response(null, {
         status: 302,
         headers: { location: "https://example.com/rpc2" },
@@ -402,14 +532,14 @@ describe("safeFetch", () => {
     vi.mocked(dns.lookup as unknown as import("node:dns").LookupAddress[]).mockResolvedValueOnce([
       { address: "1.2.3.4", family: 4 },
     ]);
-    vi.mocked(fetch).mockResolvedValueOnce(new Response("ok"));
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok"));
 
     await safeFetch("https://example.com/rpc", {
       headers: { Authorization: "Basic secret", Cookie: "SID=secret" },
     });
 
-    expect(fetch).toHaveBeenCalledTimes(2);
-    const redirectedHeaders = new Headers(vi.mocked(fetch).mock.calls[1][1]?.headers);
+    expect(undiciFetch).toHaveBeenCalledTimes(2);
+    const redirectedHeaders = new Headers(vi.mocked(undiciFetch).mock.calls[1][1]?.headers);
     expect(redirectedHeaders.get("authorization")).toBe("Basic secret");
     expect(redirectedHeaders.get("cookie")).toBe("SID=secret");
   });
@@ -424,18 +554,18 @@ describe("safeFetch", () => {
     vi.mocked(dns.lookup as unknown as import("node:dns").LookupAddress[]).mockResolvedValueOnce([
       { address: "1.2.3.4", family: 4 },
     ]);
-    vi.mocked(fetch).mockResolvedValueOnce(
+    vi.mocked(undiciFetch).mockResolvedValueOnce(
       new Response(null, { status, headers: { location: "https://example.com/rpc2" } })
     );
     vi.mocked(dns.lookup as unknown as import("node:dns").LookupAddress[]).mockResolvedValueOnce([
       { address: "1.2.3.4", family: 4 },
     ]);
-    vi.mocked(fetch).mockResolvedValueOnce(new Response("ok"));
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok"));
 
     await safeFetch("https://example.com/rpc", { method, body });
 
-    expect(fetch).toHaveBeenCalledTimes(2);
-    return vi.mocked(fetch).mock.calls[1][1];
+    expect(undiciFetch).toHaveBeenCalledTimes(2);
+    return vi.mocked(undiciFetch).mock.calls[1][1];
   }
 
   it.each([
@@ -476,17 +606,17 @@ describe("safeFetch", () => {
 
   it("should allow private IPs by default for HTTPS", async () => {
     // Direct IP URL (no DNS lookup needed)
-    vi.mocked(fetch).mockResolvedValueOnce(new Response("ok"));
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok"));
     await safeFetch("https://192.168.1.1:8080/api");
-    expect(fetch).toHaveBeenCalledWith("https://192.168.1.1:8080/api", expect.any(Object));
+    expect(undiciFetch).toHaveBeenCalledWith("https://192.168.1.1:8080/api", expect.any(Object));
   });
 
   it("should allow private IPs for HTTPS when allowPrivate is true", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(new Response("ok"));
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok"));
 
     await safeFetch("https://192.168.1.1:8080/api", { allowPrivate: true });
 
-    expect(fetch).toHaveBeenCalledWith("https://192.168.1.1:8080/api", expect.any(Object));
+    expect(undiciFetch).toHaveBeenCalledWith("https://192.168.1.1:8080/api", expect.any(Object));
   });
 
   it("should reject if any resolved IP is unsafe (DNS Rebinding prevention)", async () => {
@@ -505,11 +635,11 @@ describe("safeFetch", () => {
   });
 
   it("should allow bracketed IPv6 literals for HTTPS", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(new Response("ok"));
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok"));
 
     await safeFetch("https://[::1]:8080/api");
 
-    expect(fetch).toHaveBeenCalledWith("https://[::1]:8080/api", expect.any(Object));
+    expect(undiciFetch).toHaveBeenCalledWith("https://[::1]:8080/api", expect.any(Object));
   });
 
   it("should allow bracketed IPv6 literals for HTTP and preserve the original URL", async () => {
@@ -525,7 +655,7 @@ describe("safeFetch", () => {
 
     const lookup = capturedLookup();
     const callback = vi.fn();
-    lookup("[::1]", {}, callback);
+    lookup("[::1]", { all: true }, callback);
     expect(callback).toHaveBeenCalledWith(null, [{ address: "::1", family: 6 }]);
   });
 });

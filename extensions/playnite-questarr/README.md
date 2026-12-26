@@ -230,3 +230,13 @@ After each sync the log lists the games Questarr left alone, one `Questarr: left
 | `stored API key could not be decrypted`                 | `config.json` was copied from another Windows account or machine. Reconnect.                                                                                                 |
 | `Questarr is rate limiting this client (429)`           | Too many requests in a short window; retry shortly.                                                                                                                          |
 | `a background sync is already running` (log only)       | A sync is in flight, so the new request was skipped. If the skipped request covered library changes made after the active sync started, run the sync again once it finishes. |
+
+## Checks for contributors
+
+`tests/RecentStops.Checks.ps1` runs scenario checks for the play-time hold-back markers (queue lock held by another process, fallback files, folding, startup cleanup, concurrent writers) against a temporary directory, outside Playnite:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\RecentStops.Checks.ps1
+```
+
+It exits with 1 when a check fails.

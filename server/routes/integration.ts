@@ -19,7 +19,7 @@ import {
   type LibraryImportResult,
 } from "../library-import.js";
 import { notifyUser } from "../socket.js";
-import { createUnlockTracker, notifyUnlocks } from "../achievement-sync.js";
+import { createUnlockTracker, notifyUnlocks, withFamilyLock } from "../achievement-sync.js";
 import { recordPlayniteSync, recordPlayniteSyncError } from "../playnite-sync-state.js";
 import {
   decidePlayStatus,
@@ -959,7 +959,13 @@ integrationRouter.post(
       }
       const { games: incoming } = parsed.data;
       const userId = req.user!.id;
-      const counts = await withAchievementLock(userId, () => applyAchievements(userId, incoming));
+      // The same locks as the direct syncs of these stores (fixed order), so a Playnite write and a
+      // direct commit never compare against each other's half-written counts.
+      const counts = await withAchievementLock(userId, () =>
+        withFamilyLock("gog", userId, () =>
+          withFamilyLock("epic", userId, () => applyAchievements(userId, incoming))
+        )
+      );
 
       logger.info(
         { userId, received: incoming.length, ...counts },

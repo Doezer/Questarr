@@ -173,14 +173,24 @@ const commitLocks = new Map<string, Promise<unknown>>();
 
 /**
  * Run `task` while no other commit or account change of the same user and provider runs. Sync
- * runs hold it only while they write, never while they wait for the provider.
+ * runs hold it only while they write, never while they wait for the provider. The Playnite upload
+ * shares the lock of its direct provider (see `withFamilyLock`), so their commits never overlap.
  */
 export function withCommitLock<T>(
   provider: AchievementProvider,
   userId: string,
   task: () => Promise<T>
 ): Promise<T> {
-  const key = `${provider.id}:${userId}`;
+  return withFamilyLock(provider.id, userId, task);
+}
+
+/** The commit lock of an achievement family ("gog" for direct GOG and "playnite-gog" alike). */
+export function withFamilyLock<T>(
+  providerId: string,
+  userId: string,
+  task: () => Promise<T>
+): Promise<T> {
+  const key = `${achievementFamily(providerId)}:${userId}`;
   const result = (commitLocks.get(key) ?? Promise.resolve()).then(task, task);
   const tail = result.catch(() => undefined);
   commitLocks.set(key, tail);

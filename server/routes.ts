@@ -4852,6 +4852,47 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Links a download that was just accepted by a downloader to its game: stores the tracking
+  // row (with the downloader's id, or the temporary correlation tag for async qBittorrent
+  // adds) and moves the game to "downloading". Never throws: the download itself succeeded.
+  const trackAddedDownload = async ({
+    gameId,
+    result,
+    downloadHash,
+    title,
+    downloadType,
+    releaseCategory,
+  }: {
+    gameId: string | undefined;
+    result: { success?: boolean; downloaderId?: string };
+    downloadHash: string | undefined;
+    title: string;
+    downloadType?: string;
+    releaseCategory?: string;
+  }): Promise<void> => {
+    if (!gameId || !result.success || !downloadHash || !result.downloaderId) return;
+    try {
+      await storage.addGameDownload({
+        gameId,
+        downloaderId: result.downloaderId,
+        downloadHash,
+        downloadTitle: title,
+        status: "downloading",
+        downloadType: downloadType || "torrent",
+        category: releaseCategory ?? null,
+      });
+
+      // An update/DLC grabbed for a game the user is playing (or has
+      // finished/shelved) must not knock it out of that status. The
+      // guard is part of the UPDATE, so a status picked mid-request holds.
+      await storage.updateGameStatus(gameId, { status: "downloading" }, { preserveCurated: true });
+      await storage.updateGameSearchResultsAvailable(gameId, false);
+    } catch (error) {
+      routesLogger.error({ error, gameId }, "Failed to link download to game");
+      // We don't fail the whole request since the download was added successfully
+    }
+  };
+
   // Add download to downloader
   app.post(
     "/api/downloaders/:id/downloads",
@@ -4861,11 +4902,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
     async (req: Request, res: Response) => {
       try {
         const { id } = req.params as { id: string };
-        const { url, title, category, downloadPath, priority, downloadType, password } = req.body;
+        const {
+          url,
+          title,
+          category,
+          downloadPath,
+          priority,
+          downloadType,
+          password,
+          gameId,
+          releaseCategory,
+        } = req.body;
 
         if (!url || !title) {
           return res.status(400).json({ error: "URL and title are required" });
         }
+
+        // Same ownership check as POST /api/downloads: gameId comes from the request body.
+        if (gameId && !(await resolveOwnedGame(gameId, req.user!.id, res))) return;
 
         const downloader = await storage.getDownloader(id);
         if (!downloader) {
@@ -4884,6 +4938,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
           priority,
           downloadType,
           password,
+        });
+
+        // The dialog knows the game: hand the id the downloader returned to the tracker now,
+        // otherwise a finished remote download (e.g. TorBox local copy) is never staged.
+        const rawDownloadHash = result.id ?? result.correlationTag;
+        await trackAddedDownload({
+          gameId,
+          result: { success: result.success, downloaderId: downloader.id },
+          downloadHash: rawDownloadHash ? normalizeDownloadHash(rawDownloadHash) : undefined,
+          title,
+          downloadType,
+          releaseCategory,
         });
 
         return res.json(result);
@@ -5669,32 +5735,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
             routesLogger.warn({ error, gameId }, "Failed to clear AI auto-download hold");
           });
         }
-        if (gameId && result.success && downloadHash && result.downloaderId) {
-          try {
-            await storage.addGameDownload({
-              gameId,
-              downloaderId: result.downloaderId,
-              downloadHash,
-              downloadTitle: title,
-              status: "downloading",
-              downloadType: downloadType || "torrent",
-              category: releaseCategory ?? null,
-            });
-
-            // An update/DLC grabbed for a game the user is playing (or has
-            // finished/shelved) must not knock it out of that status. The
-            // guard is part of the UPDATE, so a status picked mid-request holds.
-            await storage.updateGameStatus(
-              gameId,
-              { status: "downloading" },
-              { preserveCurated: true }
-            );
-            await storage.updateGameSearchResultsAvailable(gameId, false);
-          } catch (error) {
-            routesLogger.error({ error, gameId }, "Failed to link download to game");
-            // We don't fail the whole request since the download was added successfully
-          }
-        }
+        await trackAddedDownload({
+          gameId,
+          result,
+          downloadHash,
+          title,
+          downloadType,
+          releaseCategory,
+        });
 
         return res.json(result);
       } catch (error) {

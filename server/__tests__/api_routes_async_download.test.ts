@@ -420,4 +420,83 @@ describe("POST /api/downloads — async qBittorrent tracking", () => {
     expect(res.body.success).toBe(false);
     expect(storage.addGameDownload).not.toHaveBeenCalled();
   });
+
+  describe("POST /api/downloaders/:id/downloads — explicit downloader from the game dialog", () => {
+    const gameId = "123e4567-e89b-12d3-a456-426614174010";
+    const torboxRow = {
+      id: "tb-1",
+      name: "TorBox",
+      type: "torbox",
+      url: "https://api.torbox.app",
+      enabled: true,
+      priority: 1,
+    };
+
+    it("hands the returned id to the tracker when a gameId is given", async () => {
+      vi.mocked(storage.getDownloader).mockResolvedValue(torboxRow as never);
+      vi.mocked(storage.getGame).mockResolvedValue({
+        id: gameId,
+        title: "TorBox Game",
+        userId: "user-1",
+        status: "wanted",
+      } as never);
+      vi.mocked(DownloaderManager.addDownload).mockResolvedValue({
+        success: true,
+        id: "nzb42",
+        message: "ok",
+      } as never);
+
+      const res = await request(app).post("/api/downloaders/tb-1/downloads").send({
+        url: "https://example.com/game.nzb",
+        title: "TorBox Game",
+        gameId,
+        downloadType: "usenet",
+      });
+
+      expect(res.status).toBe(200);
+      expect(storage.addGameDownload).toHaveBeenCalledWith(
+        expect.objectContaining({
+          gameId,
+          downloaderId: "tb-1",
+          downloadHash: "nzb42",
+          downloadType: "usenet",
+          status: "downloading",
+        })
+      );
+    });
+
+    it("does not track anything without a gameId", async () => {
+      vi.mocked(storage.getDownloader).mockResolvedValue(torboxRow as never);
+      vi.mocked(DownloaderManager.addDownload).mockResolvedValue({
+        success: true,
+        id: "nzb43",
+        message: "ok",
+      } as never);
+
+      const res = await request(app)
+        .post("/api/downloaders/tb-1/downloads")
+        .send({ url: "https://example.com/game.nzb", title: "No Game" });
+
+      expect(res.status).toBe(200);
+      expect(storage.addGameDownload).not.toHaveBeenCalled();
+    });
+
+    it("rejects a game owned by another user", async () => {
+      vi.mocked(storage.getDownloader).mockResolvedValue(torboxRow as never);
+      vi.mocked(storage.getGame).mockResolvedValue({
+        id: gameId,
+        title: "Other",
+        userId: "user-2",
+        status: "wanted",
+      } as never);
+
+      const res = await request(app)
+        .post("/api/downloaders/tb-1/downloads")
+        .send({ url: "https://example.com/game.nzb", title: "Other", gameId });
+
+      expect(res.status).toBeGreaterThanOrEqual(400);
+      expect(DownloaderManager.addDownload).not.toHaveBeenCalled();
+      expect(storage.addGameDownload).not.toHaveBeenCalled();
+    });
+  });
 });

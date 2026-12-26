@@ -156,7 +156,10 @@ async function importRommLibraryBatchUnlocked(
       }
       const added = await storage.addGame(normalizeInitialReleaseStatus(data));
       // The insert schema leaves the path out: link the files once the game exists.
-      if (libraryPath) await storage.updateGame(added.id, { libraryPath });
+      if (libraryPath) {
+        // The game is saved: a failed link must not turn it into a failure a retry cannot repair.
+        await storage.updateGame(added.id, { libraryPath }).catch(() => undefined);
+      }
       changedGameId ??= added.id;
       known.add(igdb.id);
       results.push({ ...base, outcome: "added" });

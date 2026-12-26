@@ -182,6 +182,14 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
 
   it("round-trips the data through a staged restore", async () => {
     const { db, tables } = await seed();
+    // A manual game: no IGDB id, no cover, no metadata.
+    await db.insert(tables.games).values({
+      id: "g2",
+      userId: "u1",
+      title: "Not On IGDB",
+      source: "manual",
+      status: "wanted",
+    } as never);
     const svc = await import("../backup/backup-service.js");
     const restore = await import("../backup/restore.js");
     const { eq } = await import("drizzle-orm");
@@ -190,6 +198,7 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
 
     // Change the data after the backup.
     await db.delete(tables.games).where(eq(tables.games.id, "g1"));
+    await db.delete(tables.games).where(eq(tables.games.id, "g2"));
     await db.delete(tables.users).where(eq(tables.users.id, "u1"));
 
     await restore.stageRestore(path.join(process.env.BACKUP_DIR!, created.name), created.name);
@@ -203,9 +212,12 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
       const boot = await import("../backup/restore-boot.js");
       expect(boot.applyPendingSqliteRestore()).toBe(true);
       const file = new Database(process.env.TEST_DB_FILE!, { readonly: true });
-      const rows = file.prepare("SELECT id, title, hidden FROM games").all();
+      const rows = file.prepare("SELECT id, title, hidden, igdb_id FROM games ORDER BY id").all();
       file.close();
-      expect(rows).toEqual([{ id: "g1", title: "Zelda Breath", hidden: 1 }]);
+      expect(rows).toEqual([
+        { id: "g1", title: "Zelda Breath", hidden: 1, igdb_id: 7346 },
+        { id: "g2", title: "Not On IGDB", hidden: 0, igdb_id: null },
+      ]);
       expect(fs.existsSync(`${process.env.TEST_DB_FILE}.pre-restore`)).toBe(true);
       expect(boot.readPendingRestore()).toBeNull();
     } else {

@@ -342,6 +342,27 @@ describe("AddGameModal", () => {
     });
   });
 
+  it("keeps an add-manually button below the results and opens the manual form", async () => {
+    setupFetch({ searchResults: [makeSearchResult("God of War", "2005-03-22")] });
+    renderModal({ initialQuery: "God of War" });
+    fireEvent.click(screen.getByTestId("open-btn"));
+
+    await screen.findByText("God of War");
+    fireEvent.click(await screen.findByTestId("button-add-manually"));
+
+    expect(await screen.findByTestId("form-manual-game")).toBeInTheDocument();
+    expect(screen.getByTestId("input-manual-title")).toHaveValue("God of War");
+  });
+
+  it("offers manual add when IGDB is not configured", async () => {
+    setupFetch({ configured: false });
+    renderModal();
+    fireEvent.click(screen.getByTestId("open-btn"));
+
+    fireEvent.click(await screen.findByTestId("button-add-manually"));
+    expect(await screen.findByTestId("form-manual-game")).toBeInTheDocument();
+  });
+
   it("shows the mobile configuration prompt when IGDB is not configured", async () => {
     mockIsMobile = true;
     setupFetch({ configured: false });

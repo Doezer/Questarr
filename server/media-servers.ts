@@ -25,7 +25,8 @@ export interface MediaServerSettings {
 
 export class MediaServerError extends Error {}
 
-const REQUEST_TIMEOUT_MS = 15_000;
+/** A server that does not answer must not hold a detached task for long. Tests shorten it. */
+export const mediaServerTimeouts = { requestMs: 15_000 };
 const MAX_LIBRARIES = 50;
 
 export const EMPTY_MEDIA_SERVER: MediaServerSettings = {
@@ -107,11 +108,17 @@ async function call(
       allowPrivate: true,
       // The credential must not follow a redirect to another address.
       redirect: "error",
-      timeoutMs: REQUEST_TIMEOUT_MS,
+      timeoutMs: mediaServerTimeouts.requestMs,
       ...init,
     });
   } catch (error) {
-    const code = (error as { cause?: { code?: unknown } }).cause?.code;
+    const cause = (error as { cause?: { code?: unknown; message?: unknown } }).cause;
+    if (/redirect/i.test(String(cause?.message ?? (error as Error).message))) {
+      throw new MediaServerError(
+        `${what} redirected the request. Use the address it redirects to (for example its https address)`
+      );
+    }
+    const code = cause?.code;
     throw new MediaServerError(
       `Could not reach ${what}${typeof code === "string" ? ` (${code})` : ""}`
     );
@@ -295,10 +302,15 @@ export async function refreshMediaServer(
     return;
   }
   const { found, missing } = pickLibraries(await client.libraries(), settings.libraries);
-  if (missing.length > 0) {
-    logger.warn({ kind, missing }, "Media server libraries not found; skipped");
-  }
+  // Reported, not skipped: a misspelled name must show in the settings, not look like success.
   if (found.length > 0) await client.refresh(found);
+  if (missing.length > 0) {
+    throw new MediaServerError(
+      `No library named ${missing.map((n) => `"${n}"`).join(", ")}${
+        found.length > 0 ? " (the others were rescanned)" : ""
+      }`
+    );
+  }
 }
 
 /**

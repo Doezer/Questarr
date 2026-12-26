@@ -107,6 +107,7 @@ function MediaServerCard({ kind }: Readonly<{ kind: Kind }>) {
   }
 
   const status = data?.status;
+  const insecure = /^http:\/\//i.test(form.url);
   return (
     <Card>
       <CardContent className="pt-6 space-y-5">
@@ -116,15 +117,14 @@ function MediaServerCard({ kind }: Readonly<{ kind: Kind }>) {
           </p>
           <p className="text-xs text-muted-foreground">
             When an import brings a soundtrack into your library, Questarr asks {copy.name} to
-            rescan, so the album appears without a manual scan. A {copy.name} outage never fails an
-            import.
+            rescan, so the album appears without a manual scan.
           </p>
         </div>
 
         <SettingRow
           id={`${kind}-enabled`}
           label={`Rescan ${copy.name} after a soundtrack import`}
-          description={<>Off by default.</>}
+          description={<>A {copy.name} outage never fails or delays an import.</>}
           checked={form.enabled}
           onCheckedChange={(value) => setForm((f) => ({ ...f, enabled: value }))}
         />
@@ -148,6 +148,11 @@ function MediaServerCard({ kind }: Readonly<{ kind: Kind }>) {
               value={form.secret}
               onChange={(e) => setForm((f) => ({ ...f, secret: e.target.value }))}
             />
+            <p className="text-xs text-muted-foreground">
+              {kind === "plex"
+                ? "Your Plex token (X-Plex-Token)."
+                : "Create one in the Jellyfin dashboard under API Keys."}
+            </p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor={`${kind}-libraries`}>Libraries (optional)</Label>
@@ -163,13 +168,20 @@ function MediaServerCard({ kind }: Readonly<{ kind: Kind }>) {
           </div>
         </div>
 
+        {insecure && (
+          <p className="text-xs text-amber-500" role="alert">
+            This address uses http, so the {copy.secret} travels unencrypted. Only do this on a
+            network you trust.
+          </p>
+        )}
+
         {status?.at && (
           <p
             className={`text-xs ${status.ok ? "text-muted-foreground" : "text-destructive"}`}
-            role={status.ok ? undefined : "alert"}
+            role="status"
           >
             Last rescan {new Date(status.at).toLocaleString()}:{" "}
-            {status.ok ? "requested" : `failed (${status.error ?? "unknown error"})`}
+            {status.ok ? "rescan request sent" : `failed (${status.error ?? "unknown error"})`}
           </p>
         )}
 

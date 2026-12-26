@@ -3,6 +3,7 @@ import type { Game } from "@shared/schema";
 import { coverSrc } from "@/lib/cover";
 import { cn } from "@/lib/utils";
 import { useGameDetailsLink } from "@/hooks/use-game-details-link";
+import { findScrollParent } from "./WindowedRows";
 
 /** Narrowest case we are willing to draw, in px (including the gap between cases). */
 const MIN_CASE_WIDTH = 120;
@@ -37,15 +38,6 @@ export function chunkIntoShelves<T>(items: readonly T[], perRow: number): T[][] 
   const rows: T[][] = [];
   for (let i = 0; i < items.length; i += size) rows.push(items.slice(i, i + size));
   return rows;
-}
-
-/** The nearest ancestor that scrolls, so shelves are measured against it and not the page. */
-function findScrollParent(node: HTMLElement): HTMLElement | null {
-  for (let parent = node.parentElement; parent; parent = parent.parentElement) {
-    const { overflowY } = getComputedStyle(parent);
-    if (overflowY === "auto" || overflowY === "scroll") return parent;
-  }
-  return null;
 }
 
 const ShelfCase = memo(function ShelfCase({ game }: { readonly game: Game }) {

@@ -6,6 +6,15 @@ import { type GameStatus } from "./StatusBadge";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import GameShelf from "./GameShelf";
+import WindowedRows from "./WindowedRows";
+import { columnsAtWidth, gridColumnClasses } from "@/lib/grid-columns";
+import { useViewportWidth } from "@/hooks/use-viewport-width";
+
+/** Below this many games every card is drawn; above it only the ones near the screen are. */
+export const WINDOWING_THRESHOLD = 100;
+const GRID_ROW_ESTIMATE = 440;
+const LIST_ROW_ESTIMATE = { comfortable: 85, compact: 36 } as const;
+const MOBILE_LIST_ROW_ESTIMATE = 112;
 
 interface GameGridProps {
   games: Game[];
@@ -37,34 +46,19 @@ export default function GameGrid({
   downloadSummaries,
 }: GameGridProps) {
   const isMobile = useIsMobile();
+  const viewportWidth = useViewportWidth();
+  const windowed = games.length > WINDOWING_THRESHOLD;
 
   // Map column count to tailwind classes
   const gridColsClass = useMemo(() => {
     if (viewMode === "list") return "grid-cols-1";
-
-    switch (columns) {
-      case 2:
-        return "grid-cols-2";
-      case 3:
-        return "grid-cols-2 sm:grid-cols-3";
-      case 4:
-        return "grid-cols-2 sm:grid-cols-3 md:grid-cols-4";
-      case 5:
-        return "grid-cols-2 sm:grid-cols-3 md:grid-cols-5";
-      case 6:
-        return "grid-cols-2 sm:grid-cols-3 md:grid-cols-6";
-      case 7:
-        return "grid-cols-2 sm:grid-cols-4 md:grid-cols-7";
-      case 8:
-        return "grid-cols-2 sm:grid-cols-4 md:grid-cols-8";
-      case 9:
-        return "grid-cols-2 sm:grid-cols-4 md:grid-cols-9";
-      case 10:
-        return "grid-cols-2 sm:grid-cols-4 md:grid-cols-10";
-      default:
-        return "grid-cols-2 sm:grid-cols-3 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10";
-    }
+    return gridColumnClasses(columns);
   }, [columns, viewMode]);
+
+  const perRow = useMemo(
+    () => columnsAtWidth(gridColsClass, viewportWidth),
+    [gridColsClass, viewportWidth]
+  );
 
   if (isLoading) {
     return (
@@ -105,33 +99,51 @@ export default function GameGrid({
 
   if (viewMode === "list") {
     if (isMobile) {
+      const renderMobileCard = (game: Game) => (
+        <CompactGameCard
+          key={game.id}
+          game={game}
+          onStatusChange={onStatusChange}
+          onViewDetails={onViewDetails}
+          onToggleHidden={onToggleHidden}
+          isDiscovery={isDiscovery}
+          density={density}
+          downloadSummary={downloadSummaries?.[game.id]}
+          mobileLayout={true}
+        />
+      );
+      const mobileClass = cn(
+        "transition-opacity duration-200",
+        isFetching && "opacity-50 pointer-events-none"
+      );
+      if (windowed) {
+        return (
+          <WindowedRows
+            count={games.length}
+            estimateRowHeight={MOBILE_LIST_ROW_ESTIMATE}
+            renderRow={(index) => {
+              const game = games[index];
+              return game ? renderMobileCard(game) : null;
+            }}
+            rowClassName="pb-3"
+            className={mobileClass}
+            data-testid="grid-games"
+            aria-busy={isFetching}
+          />
+        );
+      }
       return (
         <div
-          className={cn(
-            "space-y-3 transition-opacity duration-200",
-            isFetching && "opacity-50 pointer-events-none"
-          )}
+          className={cn("space-y-3", mobileClass)}
           data-testid="grid-games"
           aria-busy={isFetching}
         >
-          {games.map((game) => (
-            <CompactGameCard
-              key={game.id}
-              game={game}
-              onStatusChange={onStatusChange}
-              onViewDetails={onViewDetails}
-              onToggleHidden={onToggleHidden}
-              isDiscovery={isDiscovery}
-              density={density}
-              downloadSummary={downloadSummaries?.[game.id]}
-              mobileLayout={true}
-            />
-          ))}
+          {games.map(renderMobileCard)}
         </div>
       );
     }
 
-    const rows = games.map((game) => (
+    const renderRow = (game: Game) => (
       <CompactGameCard
         key={game.id}
         game={game}
@@ -143,7 +155,8 @@ export default function GameGrid({
         downloadSummary={downloadSummaries?.[game.id]}
         useSubgrid={true}
       />
-    ));
+    );
+    const rows = windowed ? null : games.map(renderRow);
 
     const listContainerClass = cn(
       "grid rounded-lg border border-border bg-card overflow-hidden transition-opacity duration-200",
@@ -153,79 +166,119 @@ export default function GameGrid({
     const headerCellClass =
       "text-[10px] uppercase tracking-widest text-muted-foreground font-medium";
 
-    if (density === "comfortable") {
+    const comfortable = density === "comfortable";
+    const containerClass = cn(listContainerClass, comfortable ? "gap-x-3 px-3" : "gap-x-2 px-2");
+    const containerStyle = {
+      gridTemplateColumns: comfortable
+        ? "52px 1fr 180px 64px 64px 76px 90px 90px auto"
+        : "1fr 180px 64px 64px 76px 90px 90px auto",
+    };
+    const header = comfortable ? (
+      <div
+        className="col-span-full grid items-center py-2 border-b border-border bg-muted/40"
+        style={{ gridTemplateColumns: "subgrid" }}
+      >
+        <div />
+        <span className={headerCellClass}>Title</span>
+        <span className={headerCellClass}>Genres</span>
+        <span className={cn(headerCellClass, "text-center")}>Score</span>
+        <span className={cn(headerCellClass, "text-center")}>My Score</span>
+        <span className={cn(headerCellClass, "text-center")}>Release</span>
+        <span className={cn(headerCellClass, "text-center")}>Status</span>
+        <span className={cn(headerCellClass, "text-center")}>Type</span>
+        <div />
+      </div>
+    ) : (
+      <div
+        className="col-span-full grid items-center py-1 border-b border-border bg-muted/40"
+        style={{ gridTemplateColumns: "subgrid" }}
+      >
+        <span className={headerCellClass}>Title</span>
+        <span className={headerCellClass}>Genres</span>
+        <span className={cn(headerCellClass, "text-center")}>Score</span>
+        <span className={cn(headerCellClass, "text-center")}>My Score</span>
+        <span className={cn(headerCellClass, "text-center")}>Release</span>
+        <span className={cn(headerCellClass, "text-center")}>Status</span>
+        <span className={cn(headerCellClass, "text-center")}>Type</span>
+        <div />
+      </div>
+    );
+
+    if (windowed) {
       return (
-        <div
-          className={cn(listContainerClass, "gap-x-3 px-3")}
-          style={{ gridTemplateColumns: "52px 1fr 180px 64px 64px 76px 90px 90px auto" }}
+        <WindowedRows
+          count={games.length}
+          estimateRowHeight={LIST_ROW_ESTIMATE[density]}
+          renderRow={(index) => {
+            const game = games[index];
+            return game ? renderRow(game) : null;
+          }}
+          rowStyle={{ gridColumn: "1 / -1", display: "grid", gridTemplateColumns: "subgrid" }}
+          className={containerClass}
+          style={containerStyle}
+          header={header}
           data-testid="grid-games"
           aria-busy={isFetching}
-        >
-          <div
-            className="col-span-full grid items-center py-2 border-b border-border bg-muted/40"
-            style={{ gridTemplateColumns: "subgrid" }}
-          >
-            <div />
-            <span className={headerCellClass}>Title</span>
-            <span className={headerCellClass}>Genres</span>
-            <span className={cn(headerCellClass, "text-center")}>Score</span>
-            <span className={cn(headerCellClass, "text-center")}>My Score</span>
-            <span className={cn(headerCellClass, "text-center")}>Release</span>
-            <span className={cn(headerCellClass, "text-center")}>Status</span>
-            <span className={cn(headerCellClass, "text-center")}>Type</span>
-            <div />
-          </div>
-          {rows}
-        </div>
+        />
       );
     }
 
     return (
       <div
-        className={cn(listContainerClass, "gap-x-2 px-2")}
-        style={{ gridTemplateColumns: "1fr 180px 64px 64px 76px 90px 90px auto" }}
+        className={containerClass}
+        style={containerStyle}
         data-testid="grid-games"
         aria-busy={isFetching}
       >
-        <div
-          className="col-span-full grid items-center py-1 border-b border-border bg-muted/40"
-          style={{ gridTemplateColumns: "subgrid" }}
-        >
-          <span className={headerCellClass}>Title</span>
-          <span className={headerCellClass}>Genres</span>
-          <span className={cn(headerCellClass, "text-center")}>Score</span>
-          <span className={cn(headerCellClass, "text-center")}>My Score</span>
-          <span className={cn(headerCellClass, "text-center")}>Release</span>
-          <span className={cn(headerCellClass, "text-center")}>Status</span>
-          <span className={cn(headerCellClass, "text-center")}>Type</span>
-          <div />
-        </div>
+        {header}
         {rows}
       </div>
     );
   }
+  const renderCard = (game: Game) => (
+    <GameCard
+      key={game.id}
+      game={game}
+      onStatusChange={onStatusChange}
+      onViewDetails={onViewDetails}
+      onTrackGame={onTrackGame}
+      onToggleHidden={onToggleHidden}
+      isDiscovery={isDiscovery}
+      downloadSummary={downloadSummaries?.[game.id]}
+    />
+  );
+  const fetchingClass = isFetching ? "opacity-50 pointer-events-none" : "";
+
+  if (windowed) {
+    const rowCount = Math.ceil(games.length / perRow);
+    return (
+      <WindowedRows
+        count={rowCount}
+        estimateRowHeight={GRID_ROW_ESTIMATE}
+        renderRow={(index) => (
+          <div className={cn("grid min-w-0 gap-2 sm:gap-4", gridColsClass)}>
+            {games.slice(index * perRow, (index + 1) * perRow).map(renderCard)}
+          </div>
+        )}
+        rowClassName="pb-2 sm:pb-4"
+        className={cn("min-w-0 transition-opacity duration-200", fetchingClass)}
+        data-testid="grid-games"
+        aria-busy={isFetching}
+      />
+    );
+  }
+
   return (
     <div
       className={cn(
         "grid min-w-0 gap-2 sm:gap-4 transition-opacity duration-200",
         gridColsClass,
-        isFetching ? "opacity-50 pointer-events-none" : ""
+        fetchingClass
       )}
       data-testid="grid-games"
       aria-busy={isFetching}
     >
-      {games.map((game) => (
-        <GameCard
-          key={game.id}
-          game={game}
-          onStatusChange={onStatusChange}
-          onViewDetails={onViewDetails}
-          onTrackGame={onTrackGame}
-          onToggleHidden={onToggleHidden}
-          isDiscovery={isDiscovery}
-          downloadSummary={downloadSummaries?.[game.id]}
-        />
-      ))}
+      {games.map(renderCard)}
     </div>
   );
 }

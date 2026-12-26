@@ -1,80 +1,40 @@
 import { test, expect, type Page } from "@playwright/test";
+import { connectFakes, startFakeIndexer, startFakeQbittorrent, type FakeRelease } from "./fakes";
+import { apiSend, seedGame, uniqueId, uniqueWord } from "./helpers";
 
 // The download dialog marks releases already grabbed for the game and releases newer than the
-// installed version. Library, search results and tracked downloads are stubbed.
-
-const GAME = {
-  id: "marker-game",
-  title: "Demo Quest",
-  status: "owned",
-  installedVersion: "v1.5",
-  addedAt: new Date().toISOString(),
-  platforms: ["PC"],
-  genres: [],
-  hidden: false,
-};
+// installed version. Questarr runs for real: the game, its installed version, the grabs and the
+// tracked downloads are real records. Only the indexer and the torrent client are fakes.
 
 const HASH = "21E6994EC05175DD0B48AED6F64ED7F63C75ED57";
-const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toUTCString();
+const OTHER_HASH = "0123456789ABCDEF0123456789ABCDEF01234567";
 
-function release(title: string, extra: Record<string, unknown> = {}) {
-  return {
+function releases(word: string): FakeRelease[] {
+  const make = (title: string, link?: string): FakeRelease => ({
     title,
-    link: `https://indexer.example/download/${encodeURIComponent(title)}.torrent`,
-    guid: `guid-${title}`,
-    pubDate: daysAgo(30),
-    size: 12_000_000_000,
+    link,
     seeders: 120,
     leechers: 4,
-    indexerName: "Demo Indexer",
-    indexerId: "demo-indexer",
-    downloadType: "torrent",
-    ...extra,
-  };
+    ageDays: 30,
+  });
+  return [
+    make(`Harbor.Quest.${word}.v1.6-GROUP`),
+    make(`Harbor.Quest.${word}.v1.5-GROUP`, `magnet:?xt=urn:btih:${HASH}&dn=Harbor.Quest`),
+    make(`Harbor.Quest.${word}.Update.v1.4-GROUP`),
+    make(`Harbor.Quest.${word}.Update.v1.6-GROUP`),
+    make(`Harbor.Quest.${word}.v1.5.Hotfix.Update-GROUP`),
+    make(`Harbor.Quest.${word}.Update.v1.6.1-OTHER`, `magnet:?xt=urn:btih:${OTHER_HASH}`),
+  ];
 }
 
-const RESULTS = [
-  release("Demo.Quest.v1.6-GROUP"),
-  release("Demo.Quest.v1.5-GROUP", { link: `magnet:?xt=urn:btih:${HASH}&dn=Demo.Quest` }),
-  release("Demo.Quest.Update.v1.4-GROUP"),
-  release("Demo.Quest.Update.v1.6-GROUP"),
-  release("Demo.Quest.v1.5.Hotfix.Update-GROUP"),
-  release("Demo.Quest.Update.v1.6.1-OTHER"),
-];
-
-const TRACKED = [
-  // matched by hash, under a different title than the search result
-  {
-    id: "d1",
-    gameId: GAME.id,
-    downloadTitle: "Demo Quest v1.5",
-    downloadHash: HASH,
-    status: "imported",
+async function grab(page: Page, gameId: string, title: string, hash: string) {
+  const response = await apiSend(page, "POST", "/api/downloads", {
+    url: `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(title)}`,
+    title,
+    gameId,
     downloadType: "torrent",
-  },
-  // matched by title
-  {
-    id: "d2",
-    gameId: GAME.id,
-    downloadTitle: "Demo.Quest.Update.v1.6.1-OTHER",
-    downloadHash: "abc",
-    status: "downloading",
-    downloadType: "torrent",
-  },
-];
-
-async function stubApis(page: Page) {
-  await page.route("/api/games*", (route) => route.fulfill({ json: [GAME] }));
-  await page.route(`/api/games/${GAME.id}`, (route) => route.fulfill({ json: GAME }));
-  await page.route(`/api/games/${GAME.id}/downloads`, (route) => route.fulfill({ json: TRACKED }));
-  await page.route("/api/search?*", (route) =>
-    route.fulfill({ json: { items: RESULTS, total: RESULTS.length, offset: 0 } })
-  );
-  await page.route("/api/downloaders/enabled", (route) =>
-    route.fulfill({
-      json: [{ id: "qbit", name: "qBittorrent", type: "qbittorrent", enabled: true }],
-    })
-  );
+  });
+  expect(response.ok(), await response.text()).toBe(true);
 }
 
 function row(page: Page, title: string) {
@@ -85,23 +45,53 @@ test.describe("Download dialog release markers", () => {
   test("marks grabbed releases and releases newer than the installed version", async ({
     page,
   }, testInfo) => {
-    await stubApis(page);
-    await page.setViewportSize({ width: 1400, height: 1000 });
+    await page.goto("/");
+    const word = uniqueWord();
+    const game = await seedGame(page, {
+      title: `Harbor Quest ${word}`,
+      igdbId: uniqueId(),
+      status: "owned",
+    });
+    const indexer = await startFakeIndexer(word, releases(word));
+    const qbittorrent = await startFakeQbittorrent();
+    const disconnect = await connectFakes(page, { indexer, qbittorrent });
+    try {
+      expect(
+        (
+          await apiSend(page, "PATCH", `/api/games/${game.id}/installed-version`, {
+            installedVersion: "v1.5",
+          })
+        ).ok()
+      ).toBe(true);
+      // Grabbed through Questarr, so the tracked downloads come from its own endpoint: one
+      // under a different title than the search result (matched by hash), one matched by title.
+      await grab(page, game.id, `Harbor Quest ${word} v1.5`, HASH);
+      await grab(page, game.id, `Harbor.Quest.${word}.Update.v1.6.1-OTHER`, OTHER_HASH);
+      await page.setViewportSize({ width: 1400, height: 1000 });
 
-    await page.goto(`/games/${GAME.id}`);
-    await page.getByTestId("button-download-game").click();
+      await page.goto(`/games/${game.id}`);
+      await page.getByTestId("button-download-game").click();
 
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByText("Demo.Quest.v1.6-GROUP")).toBeVisible({ timeout: 15_000 });
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByText(`Harbor.Quest.${word}.v1.6-GROUP`)).toBeVisible({
+        timeout: 15_000,
+      });
 
-    await expect(row(page, "Demo.Quest.v1.6-GROUP")).toContainText("Newer");
-    await expect(row(page, "Demo.Quest.v1.5-GROUP")).toContainText("Downloaded");
-    await expect(row(page, "Demo.Quest.v1.5-GROUP")).not.toContainText("Newer");
-    await expect(row(page, "Demo.Quest.Update.v1.4-GROUP")).not.toContainText("Newer");
-    await expect(row(page, "Demo.Quest.Update.v1.6-GROUP")).toContainText("Newer");
-    await expect(row(page, "Demo.Quest.v1.5.Hotfix.Update-GROUP")).toContainText("Maybe newer");
-    await expect(row(page, "Demo.Quest.Update.v1.6.1-OTHER")).toContainText("Downloading");
+      const at = (suffix: string) => row(page, `Harbor.Quest.${word}.${suffix}`);
+      await expect(at("v1.6-GROUP")).toContainText("Newer");
+      await expect(at("v1.5-GROUP")).toContainText("Downloading");
+      await expect(at("v1.5-GROUP")).not.toContainText("Newer");
+      await expect(at("Update.v1.4-GROUP")).not.toContainText("Newer");
+      await expect(at("Update.v1.6-GROUP")).toContainText("Newer");
+      await expect(at("v1.5.Hotfix.Update-GROUP")).toContainText("Maybe newer");
+      await expect(at("Update.v1.6.1-OTHER")).toContainText("Downloading");
 
-    await page.screenshot({ path: testInfo.outputPath("download-dialog-markers.png") });
+      await page.screenshot({ path: testInfo.outputPath("download-dialog-markers.png") });
+    } finally {
+      await disconnect();
+      await apiSend(page, "DELETE", `/api/games/${game.id}`);
+      await indexer.close();
+      await qbittorrent.close();
+    }
   });
 });

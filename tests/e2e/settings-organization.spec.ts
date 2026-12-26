@@ -1,20 +1,21 @@
 import { test, expect } from "@playwright/test";
-import { openSettingsSection, openSettingsRow } from "./helpers";
+import {
+  apiSend,
+  openSettingsRow,
+  openSettingsSection,
+  patchUserSettings,
+  seedGame,
+  uniqueId,
+  uniqueWord,
+} from "./helpers";
 
 test.describe("Settings organization", () => {
   test("saves platform preferences from Appearance", async ({ page }) => {
     const response = await page.request.get("/api/settings");
     expect(response.ok()).toBe(true);
-    const settings = { ...(await response.json()), importPlatformIds: [6] };
-    let saves = 0;
-    await page.route("/api/settings", async (route) => {
-      if (route.request().method() === "PATCH") {
-        expect(route.request().postDataJSON()).toEqual({ importPlatformIds: [6, 41] });
-        settings.importPlatformIds = [6, 41];
-        saves++;
-      }
-      await route.fulfill({ json: settings });
-    });
+    const initial = (await response.json()) as { importPlatformIds: number[] | null };
+    await patchUserSettings(page, { importPlatformIds: [6] });
+    // IGDB is the outside service: only its platform list is stubbed. Saving is real.
     await page.route("/api/igdb/platforms", (route) =>
       route.fulfill({
         json: [
@@ -23,82 +24,86 @@ test.describe("Settings organization", () => {
         ],
       })
     );
-    await page.goto("/settings");
-    await expect(page.getByRole("tab", { name: "Platforms", exact: true })).toHaveCount(0);
-    await openSettingsSection(page, "General");
-    await openSettingsRow(page, "Platforms");
-    const platforms = page.getByText("Platforms", { exact: true }).locator("../../..");
-    await expect(platforms.getByRole("checkbox", { name: "PC", exact: true })).toBeChecked();
-    await platforms.getByRole("checkbox", { name: "Wii U", exact: true }).click();
-    await platforms.getByRole("button", { name: "Save Changes", exact: true }).click();
-    await expect.poll(() => saves).toBe(1);
-    await page.reload();
-    await openSettingsSection(page, "General");
-    await openSettingsRow(page, "Platforms");
-    await expect(page.getByRole("checkbox", { name: "Wii U", exact: true })).toBeChecked();
+    try {
+      await page.goto("/settings");
+      await expect(page.getByRole("tab", { name: "Platforms", exact: true })).toHaveCount(0);
+      await openSettingsSection(page, "General");
+      await openSettingsRow(page, "Platforms");
+      const platforms = page.getByText("Platforms", { exact: true }).locator("../../..");
+      await expect(platforms.getByRole("checkbox", { name: "PC", exact: true })).toBeChecked();
+      await platforms.getByRole("checkbox", { name: "Wii U", exact: true }).click();
+      await platforms.getByRole("button", { name: "Save Changes", exact: true }).click();
+      await expect
+        .poll(
+          async () => (await (await page.request.get("/api/settings")).json()).importPlatformIds
+        )
+        .toEqual([6, 41]);
+      await page.reload();
+      await openSettingsSection(page, "General");
+      await openSettingsRow(page, "Platforms");
+      await expect(page.getByRole("checkbox", { name: "Wii U", exact: true })).toBeChecked();
+    } finally {
+      await patchUserSettings(page, { importPlatformIds: initial.importPlatformIds });
+    }
   });
 
   test("retries release loading and removes a release without saving term edits", async ({
     page,
   }, testInfo) => {
-    const response = await page.request.get("/api/settings");
-    expect(response.ok()).toBe(true);
-    let terms = "[]";
-    let termSaves = 0;
-    await page.route("/api/settings", async (route) => {
-      if (route.request().method() === "PATCH") {
-        terms = route.request().postDataJSON().releaseNameBlacklist;
-        termSaves++;
-      }
-      await route.fulfill({ json: { ...(await response.json()), releaseNameBlacklist: terms } });
+    const initial = (await (await page.request.get("/api/settings")).json()) as {
+      releaseNameBlacklist: string[] | string | null;
+    };
+    await page.goto("/");
+    const word = uniqueWord();
+    const game = await seedGame(page, { title: `Space Quest ${word}`, igdbId: uniqueId() });
+    const releaseTitle = `Space.Quest.${word}-GROUP`;
+    const added = await apiSend(page, "POST", `/api/games/${game.id}/blacklist`, {
+      releaseTitle,
+      indexerName: "Test indexer",
     });
+    expect(added.ok()).toBe(true);
+    const savedTerms = () =>
+      page.request
+        .get("/api/settings")
+        .then((r) => r.json())
+        .then((s) => s.releaseNameBlacklist);
+    const termsBefore = JSON.stringify(await savedTerms());
+    // The only injected fault: the first read of the list fails, to exercise the retry button.
     let reads = 0;
-    let removed = false;
     await page.route("/api/blacklist", (route) => {
       reads++;
-      return route.fulfill(
-        reads === 1
-          ? { status: 500, json: { error: "Fixture failure" } }
-          : {
-              json: removed
-                ? []
-                : [
-                    {
-                      id: "release-1",
-                      gameId: "game-1",
-                      gameTitle: "Space Quest",
-                      releaseTitle: "Space.Quest-GROUP",
-                      indexerName: "Test indexer",
-                      createdAt: null,
-                    },
-                  ],
-            }
-      );
+      return reads === 1
+        ? route.fulfill({ status: 500, json: { error: "Fixture failure" } })
+        : route.fallback();
     });
-    await page.route("/api/games/game-1/blacklist/release-1", async (route) => {
-      expect(route.request().method()).toBe("DELETE");
-      removed = true;
-      await route.fulfill({ status: 204 });
-    });
-    await page.goto("/settings");
-    await openSettingsSection(page, "Search & Downloads");
-    await openSettingsRow(page, "Release name blacklist");
-    await expect(page.getByText("Release Blacklist", { exact: true })).toBeVisible();
-    await expect(page.getByText("Could not load blacklisted releases.")).toBeVisible();
-    await expect(page.getByText("No blacklisted releases.")).toHaveCount(0);
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
-    await expect(page.getByText("Space.Quest-GROUP", { exact: true })).toBeVisible();
-    await page.getByPlaceholder("e.g. HYPERVISOR, CAM, SAMPLE...").fill("unwanted");
-    await page.getByPlaceholder("e.g. HYPERVISOR, CAM, SAMPLE...").press("Enter");
-    await page.getByText("Release Blacklist", { exact: true }).scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath("settings-release-blacklist.png") });
-    await page.getByRole("button", { name: "Remove Space.Quest-GROUP from blacklist" }).click();
-    await expect(page.getByText("No blacklisted releases.")).toBeVisible();
-    expect(termSaves).toBe(0);
-    await expect(page.getByText("unwanted", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Save Blacklist", exact: true }).click();
-    await expect.poll(() => termSaves).toBe(1);
-    expect(JSON.parse(terms)).toEqual(["unwanted"]);
+    try {
+      await page.goto("/settings");
+      await openSettingsSection(page, "Search & Downloads");
+      await openSettingsRow(page, "Release name blacklist");
+      await expect(page.getByText("Release Blacklist", { exact: true })).toBeVisible();
+      await expect(page.getByText("Could not load blacklisted releases.")).toBeVisible();
+      await expect(page.getByText("No blacklisted releases.")).toHaveCount(0);
+      await page.getByRole("button", { name: "Retry", exact: true }).click();
+      await expect(page.getByText(releaseTitle, { exact: true })).toBeVisible();
+      await page.getByPlaceholder("e.g. HYPERVISOR, CAM, SAMPLE...").fill("unwanted");
+      await page.getByPlaceholder("e.g. HYPERVISOR, CAM, SAMPLE...").press("Enter");
+      await page.getByText("Release Blacklist", { exact: true }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath("settings-release-blacklist.png") });
+      await page.getByRole("button", { name: `Remove ${releaseTitle} from blacklist` }).click();
+      await expect(page.getByText(releaseTitle, { exact: true })).toHaveCount(0);
+      // Removing a release is real, and it did not save the pending term edit.
+      expect(JSON.stringify(await savedTerms())).toBe(termsBefore);
+      const remaining = (await (await page.request.get("/api/blacklist")).json()) as {
+        releaseTitle: string;
+      }[];
+      expect(remaining.map((r) => r.releaseTitle)).not.toContain(releaseTitle);
+      await expect(page.getByText("unwanted", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Save Blacklist", exact: true }).click();
+      await expect.poll(async () => JSON.stringify(await savedTerms())).toContain("unwanted");
+    } finally {
+      await patchUserSettings(page, { releaseNameBlacklist: initial.releaseNameBlacklist });
+      await apiSend(page, "DELETE", `/api/games/${game.id}`);
+    }
   });
 
   test("keeps all Import sub-tabs on screen at phone width", async ({ page }, testInfo) => {

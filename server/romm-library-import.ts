@@ -1,5 +1,5 @@
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { scryptSync } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { storage } from "./storage.js";
 import { withLibraryWriteLock } from "./library-write-lock.js";
@@ -70,7 +70,8 @@ export async function rommAccountKey(): Promise<string | null> {
   const settings = await readRommSettings();
   if (!settings.enabled || !settings.url || !settings.apiToken) return null;
   // The token is part of the identity: another RomM account on the same URL is another connection.
-  const tokenId = createHash("sha256").update(settings.apiToken).digest("hex").slice(0, 16);
+  // Only used to tell connections apart, never stored; scrypt keeps the token un-hashed-cheaply.
+  const tokenId = scryptSync(settings.apiToken, settings.url, 12).toString("hex");
   return `${settings.url}#${tokenId}`;
 }
 

@@ -44,11 +44,23 @@ export function groupRoms(roms: RommRom[]): RommGroup[] {
   return [...groups.values()];
 }
 
+/** ROMs without an IGDB id: they cannot be matched exactly, so they are never imported. */
+export const countUnmatchedRoms = (roms: RommRom[]) =>
+  roms.filter((rom) => rom.igdb_id == null || rom.igdb_id <= 0).length;
+
 /** Every RomM game with an IGDB id, or null when RomM is not connected. */
-export async function getRommOwnedGames(): Promise<RommGroup[] | null> {
+export async function getRommLibrary(): Promise<{
+  groups: RommGroup[];
+  unmatchedRoms: number;
+} | null> {
   const settings = await readRommSettings();
   if (!settings.enabled || !settings.url || !settings.apiToken) return null;
-  return groupRoms(await rommClient.listAllRoms(settings));
+  const roms = await rommClient.listAllRoms(settings);
+  return { groups: groupRoms(roms), unmatchedRoms: countUnmatchedRoms(roms) };
+}
+
+export async function getRommOwnedGames(): Promise<RommGroup[] | null> {
+  return (await getRommLibrary())?.groups ?? null;
 }
 
 /** Identity of the RomM connection, so a job stops when RomM is pointed elsewhere. */
@@ -73,11 +85,18 @@ export async function findRomPath(roms: RommRom[], roots: string[]): Promise<str
     const name = rom.fs_name;
     if (!folder || !name || !isValidRommSlug(folder)) continue;
     if (name.includes("/") || name.includes("\\") || name === "." || name === "..") continue;
+    // `fs_path` is the folder holding the ROM, relative to RomM's library (e.g. `roms/lynx`).
+    const rommFolder = (rom.fs_path ?? "").split(/[\\/]/).filter(Boolean);
+    const safeFolder = rommFolder.length > 0 && rommFolder.every(isValidRommSlug);
     for (const root of roots) {
-      for (const candidate of [
-        path.join(root, folder, name),
-        path.join(root, "roms", folder, name),
-      ]) {
+      const candidates = [path.join(root, folder, name), path.join(root, "roms", folder, name)];
+      if (safeFolder) {
+        candidates.push(path.join(root, ...rommFolder, name));
+        // The library root may already be RomM's `roms` folder.
+        if (rommFolder[0] === "roms")
+          candidates.push(path.join(root, ...rommFolder.slice(1), name));
+      }
+      for (const candidate of candidates) {
         if (await exists(candidate)) return candidate;
       }
     }

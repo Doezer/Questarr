@@ -43,6 +43,8 @@ export interface RommRom {
   platform_display_name?: string;
   /** File or folder name of the ROM inside its platform folder. */
   fs_name?: string;
+  /** Folder holding the ROM, relative to the RomM library (e.g. `roms/lynx`). */
+  fs_path?: string;
   igdb_id?: number | null;
 }
 
@@ -174,7 +176,7 @@ export const rommClient = {
       const page = await rommRequest<{ items?: RommRom[]; total?: number } | RommRom[]>(
         settings,
         "GET",
-        `/api/roms?limit=${pageSize}&offset=${offset}&with_char_index=false&with_filter_values=false&with_rom_id_index=false`
+        `/api/roms?limit=${pageSize}&offset=${offset}&with_char_index=false&with_filter_values=false&with_rom_id_index=false&with_total=true`
       );
       // A RomM that predates paging answers with the whole list at once.
       if (Array.isArray(page)) return page;
@@ -184,7 +186,8 @@ export const rommClient = {
       }
       const items = page.items;
       roms.push(...items);
-      if (items.length < pageSize || roms.length >= (page.total ?? 0)) break;
+      // `total` can be null: only a short page then ends the walk.
+      if (items.length < pageSize || (page.total != null && roms.length >= page.total)) break;
     }
     return roms;
   },

@@ -78,6 +78,16 @@ describe("RomM grouping and file linking", () => {
       expect(await findRomPath([rom(1, 1, "A")], [root])).toBe(path.join(root, "lynx", "A.lnx"));
       expect(await findRomPath([rom(2, 2, "B")], [root])).toBeNull();
       expect(await findRomPath([rom(3, 3, "C", "../x")], [root])).toBeNull();
+      // `fs_path` is relative to RomM's library; the root may be RomM's roms folder itself.
+      await mkdir(path.join(root, "other"));
+      await writeFile(path.join(root, "other", "D.lnx"), "x");
+      expect(
+        await findRomPath(
+          [{ ...rom(4, 4, "D"), platform_fs_slug: "zzz", fs_path: "roms/other" }],
+          [root]
+        )
+      ).toBe(path.join(root, "other", "D.lnx"));
+      expect(await findRomPath([{ ...rom(5, 5, "D"), fs_path: "roms/../etc" }], [root])).toBeNull();
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -133,6 +143,7 @@ describe.each(activeTestDialects())("RomM library import (%s)", (dialect) => {
 
   it("previews one game per IGDB id and imports it as Owned, linked in place", async () => {
     const preview = await request(app).get("/api/romm/library");
+    expect(preview.body.note).toMatch(/1 ROMs skipped/);
     expect(preview.body.games).toEqual([
       expect.objectContaining({ rommGameId: 10, romCount: 2, alreadyTracked: false }),
     ]);

@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { authenticateToken } from "./auth.js";
 import { RommError, readRommSettings } from "./romm.js";
-import { getRommOwnedGames } from "./romm-library-import.js";
+import { getRommLibrary } from "./romm-library-import.js";
 import {
   getRommLibraryJob,
   retryRommLibraryJob,
@@ -42,13 +42,18 @@ rommLibraryRoutes.get("/api/romm/library/import/jobs/current", async (req, res) 
 rommLibraryRoutes.get("/api/romm/library", async (req, res) => {
   const user = req.user as User;
   try {
-    const [groups, library] = await Promise.all([
-      getRommOwnedGames(),
+    const [romm, library] = await Promise.all([
+      getRommLibrary(),
       storage.getUserGames(user.id, true),
     ]);
-    if (!groups) return res.status(400).json({ error: notConnected });
+    if (!romm) return res.status(400).json({ error: notConnected });
     const tracked = new Set(library.flatMap((game) => (game.igdbId == null ? [] : [game.igdbId])));
+    const { groups, unmatchedRoms } = romm;
     return res.json({
+      note:
+        unmatchedRoms > 0
+          ? `${unmatchedRoms.toLocaleString("en-US")} ROMs skipped: RomM has not matched them to IGDB, so they cannot be imported exactly.`
+          : undefined,
       games: groups.map(({ roms: _roms, ...game }) => ({
         ...game,
         alreadyTracked: tracked.has(game.rommGameId),

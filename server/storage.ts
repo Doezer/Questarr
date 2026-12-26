@@ -587,6 +587,16 @@ export interface IStorage {
 
   getGameNote(gameId: string, userId: string): Promise<GameNote | undefined>;
   saveGameNote(gameId: string, userId: string, body: string): Promise<GameNote>;
+  /**
+   * Saves only if the stored note is still at `revision` (its `updatedAt` in ms; null means no
+   * note yet). Returns null when someone else saved in between, so the caller can report it.
+   */
+  saveGameNoteIfRevision(
+    gameId: string,
+    userId: string,
+    body: string,
+    revision: number | null
+  ): Promise<GameNote | null>;
 
   // Indexer methods
   getAllIndexers(): Promise<Indexer[]>;
@@ -2038,6 +2048,17 @@ export class MemStorage implements IStorage {
     };
     this.gameNotes.set(note.id, note);
     return note;
+  }
+
+  async saveGameNoteIfRevision(
+    gameId: string,
+    userId: string,
+    body: string,
+    revision: number | null
+  ): Promise<GameNote | null> {
+    const existing = await this.getGameNote(gameId, userId);
+    if ((existing?.updatedAt?.getTime() ?? null) !== revision) return null;
+    return this.saveGameNote(gameId, userId, body);
   }
 
   async updateGameSearchResultsAvailable(gameId: string, available: boolean): Promise<void> {
@@ -5063,6 +5084,36 @@ export class DatabaseStorage implements IStorage {
       })
       .returning();
     return firstOrThrow(rows);
+  }
+
+  async saveGameNoteIfRevision(
+    gameId: string,
+    userId: string,
+    body: string,
+    revision: number | null
+  ): Promise<GameNote | null> {
+    const now = new Date();
+    if (revision === null) {
+      // No note yet: lose the race gracefully if another tab inserted one first.
+      const rows = await db
+        .insert(gameNotes)
+        .values({ id: randomUUID(), gameId, userId, body, updatedAt: now })
+        .onConflictDoNothing()
+        .returning();
+      return rows[0] ?? null;
+    }
+    const rows = await db
+      .update(gameNotes)
+      .set({ body, updatedAt: now })
+      .where(
+        and(
+          eq(gameNotes.gameId, gameId),
+          eq(gameNotes.userId, userId),
+          eq(gameNotes.updatedAt, new Date(revision))
+        )
+      )
+      .returning();
+    return rows[0] ?? null;
   }
 
   async updateGameSearchResultsAvailable(gameId: string, available: boolean): Promise<void> {

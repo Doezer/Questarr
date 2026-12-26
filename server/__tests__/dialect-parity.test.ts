@@ -837,6 +837,20 @@ describe.each(activeTestDialects())("storage behaviour on %s", (dialect) => {
       const second = await storage().saveGameNote(game.id, user.id, "second\nline");
       expect(second.id).toBe(first.id);
       expect((await storage().getGameNote(game.id, user.id))?.body).toBe("second\nline");
+
+      // Revision-checked saves: a stale revision loses, the current one wins.
+      const fresh = await storage().addGame({
+        userId: user.id,
+        title: "Revision Game",
+        status: "wanted",
+      } as never);
+      const created = await storage().saveGameNoteIfRevision(fresh.id, user.id, "a", null);
+      expect(created?.body).toBe("a");
+      expect(await storage().saveGameNoteIfRevision(fresh.id, user.id, "b", null)).toBeNull();
+      const rev = created?.updatedAt?.getTime() ?? 0;
+      expect(await storage().saveGameNoteIfRevision(fresh.id, user.id, "c", rev - 1)).toBeNull();
+      expect((await storage().saveGameNoteIfRevision(fresh.id, user.id, "d", rev))?.body).toBe("d");
+      expect((await storage().getGameNote(fresh.id, user.id))?.body).toBe("d");
     });
 
     it("lists, renames and deletes a user's manuals, with byte sizes above 2 GB", async () => {

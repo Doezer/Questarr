@@ -4,7 +4,7 @@ import { BookViewer, type BookPageBox } from "@/components/BookViewer";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { apiRequest } from "@/lib/queryClient";
+import { ApiError, apiRequest } from "@/lib/queryClient";
 import { toast } from "@/hooks/use-toast";
 import { MAX_GAME_NOTE_LENGTH } from "@shared/schema";
 
@@ -15,6 +15,8 @@ export interface BookletData {
   summary: string | null;
   screenshots: string[];
   notes: string;
+  /** Version of the stored note (ms), null while there is none. Sent back to detect conflicts. */
+  notesRevision?: number | null;
 }
 
 type BookletPage =
@@ -84,11 +86,26 @@ interface NotesStore {
   /** Saves run through this chain, so an older request can never land after a newer one. */
   queue: Promise<void>;
   /** Status setter of the notes page that is on screen now, if any. */
-  setStatus: ((status: "saved" | "saving" | "error") => void) | undefined;
+  setStatus: ((status: NoteStatus) => void) | undefined;
   /** A save failed, so the server may or may not hold the confirmed text. */
   uncertain: boolean;
   /** Saves queued or running. */
   pending: number;
+  /** Version of the note the server holds, as last seen; undefined until a save has returned. */
+  revision: number | null | undefined;
+  /** Another tab changed the note after this one loaded it; saving stops until the user picks. */
+  conflict: { notes: string; revision: number | null } | null;
+}
+
+type NoteStatus = "saved" | "saving" | "error" | "conflict";
+
+function parseConflict(error: unknown): NotesStore["conflict"] {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const data = error.data as { notes?: unknown; revision?: unknown } | null;
+  return {
+    notes: typeof data?.notes === "string" ? data.notes : "",
+    revision: typeof data?.revision === "number" ? data.revision : null,
+  };
 }
 
 /**
@@ -99,14 +116,26 @@ interface NotesStore {
 function NotesPage({
   gameId,
   initial,
+  initialRevision,
   store,
-}: Readonly<{ gameId: string; initial: string; store: NotesStore }>) {
+}: Readonly<{
+  gameId: string;
+  initial: string;
+  initialRevision: number | null;
+  store: NotesStore;
+}>) {
   // What the server is known to hold: the last confirmed save, else the booklet as loaded.
   const confirmed = store.confirmed ?? initial;
   const start = store.unsaved ?? confirmed;
   const [value, setValue] = useState(start);
-  const [status, setStatus] = useState<"saved" | "saving" | "error">(
-    store.unsaved === null ? "saved" : store.pending > 0 ? "saving" : "error"
+  const [status, setStatus] = useState<NoteStatus>(
+    store.conflict
+      ? "conflict"
+      : store.unsaved === null
+        ? "saved"
+        : store.pending > 0
+          ? "saving"
+          : "error"
   );
   store.latest ??= start;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -118,6 +147,11 @@ function NotesPage({
     store.queue = store.queue.then(async () => {
       const body = store.latest ?? "";
       try {
+        if (store.conflict) {
+          // Sending again would only be refused again; the user has to pick a version first.
+          store.setStatus?.("conflict");
+          return;
+        }
         if (!store.uncertain && body === (store.confirmed ?? initial)) {
           // Typed and then removed again: nothing to send, and nothing left unsaved.
           if (store.latest === body) store.unsaved = null;
@@ -126,12 +160,29 @@ function NotesPage({
         }
         store.setStatus?.("saving");
         try {
-          await apiRequest("PUT", `/api/games/${gameId}/booklet/notes`, { body });
+          const res = await apiRequest("PUT", `/api/games/${gameId}/booklet/notes`, {
+            body,
+            baseRevision: store.revision === undefined ? initialRevision : store.revision,
+          });
+          const saved = (await res.json().catch(() => null)) as { revision?: unknown } | null;
+          store.revision = typeof saved?.revision === "number" ? saved.revision : store.revision;
           store.confirmed = body;
           store.uncertain = false;
           if (store.latest === body) store.unsaved = null;
           store.setStatus?.(store.latest === body ? "saved" : "saving");
-        } catch {
+        } catch (error) {
+          const conflict = parseConflict(error);
+          if (conflict) {
+            store.conflict = conflict;
+            store.setStatus?.("conflict");
+            if (!store.setStatus) {
+              toast({
+                description: "Your notes were changed in another tab and were not saved",
+                variant: "destructive",
+              });
+            }
+            return;
+          }
           // The server may or may not have stored it, so a later revert must still be sent.
           store.uncertain = true;
           store.unsaved = store.latest ?? null;
@@ -143,7 +194,7 @@ function NotesPage({
       }
     });
     return store.queue;
-  }, [gameId, initial, store]);
+  }, [gameId, initial, initialRevision, store]);
 
   // Leaving the page (turning it, or closing the book) saves what was typed.
   useEffect(() => {
@@ -163,6 +214,26 @@ function NotesPage({
     timer.current = setTimeout(() => void save(), SAVE_DELAY_MS);
   };
 
+  /** Resolve a conflict: write over the other tab's text, or take it and drop what was typed. */
+  const resolveConflict = (keepMine: boolean) => {
+    const theirs = store.conflict;
+    if (!theirs) return;
+    store.conflict = null;
+    store.revision = theirs.revision;
+    if (keepMine) {
+      store.uncertain = true; // the server text differs from ours, so the next save must be sent
+      setStatus("saving");
+      void save();
+      return;
+    }
+    store.confirmed = theirs.notes;
+    store.latest = theirs.notes;
+    store.unsaved = null;
+    store.uncertain = false;
+    setValue(theirs.notes);
+    setStatus("saved");
+  };
+
   const nearLimit = value.length >= MAX_GAME_NOTE_LENGTH * 0.9;
 
   return (
@@ -180,9 +251,9 @@ function NotesPage({
         onChange={(e) => onChange(e.target.value)}
         onBlur={() => void save()}
       />
-      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>Only you can see these notes.</span>
-        <output aria-live="polite" className="flex items-center gap-2">
+        <output aria-live="polite" className="flex flex-wrap items-center justify-end gap-2">
           {nearLimit &&
             `${value.length.toLocaleString()} / ${MAX_GAME_NOTE_LENGTH.toLocaleString()}`}
           {status === "saved" && "Saved"}
@@ -190,10 +261,38 @@ function NotesPage({
           {status === "error" && (
             <>
               Not saved.
-              <Button variant="link" size="sm" className="h-auto p-0" onClick={() => void save()}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="min-h-11 min-w-11"
+                onClick={() => void save()}
+              >
                 Retry
               </Button>
             </>
+          )}
+          {status === "conflict" && (
+            <span className="flex w-full flex-col gap-2">
+              Changed in another tab.
+              <span className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11 flex-1"
+                  onClick={() => resolveConflict(true)}
+                >
+                  Keep mine
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11 flex-1"
+                  onClick={() => resolveConflict(false)}
+                >
+                  Use theirs
+                </Button>
+              </span>
+            </span>
           )}
         </output>
       </div>
@@ -279,7 +378,14 @@ function PageBody({
         </div>
       );
     case "notes":
-      return <NotesPage gameId={gameId} initial={data.notes} store={notesStore} />;
+      return (
+        <NotesPage
+          gameId={gameId}
+          initial={data.notes}
+          initialRevision={data.notesRevision ?? null}
+          store={notesStore}
+        />
+      );
   }
 }
 
@@ -306,6 +412,8 @@ export default function BookletViewer({
     setStatus: undefined,
     uncertain: false,
     pending: 0,
+    revision: undefined,
+    conflict: null,
     queue: Promise.resolve(),
   }).current;
   const query = useQuery<BookletData>({
@@ -328,6 +436,7 @@ export default function BookletViewer({
       error={query.isError}
       loadingText="Building your booklet…"
       errorText="Could not build the booklet."
+      onRetry={() => void query.refetch()}
       resetKey={gameId}
       onCloseAutoFocus={onCloseAutoFocus}
       renderPage={(n, box) => {

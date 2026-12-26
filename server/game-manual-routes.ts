@@ -154,7 +154,10 @@ async function rememberPendingDelete(gameId: string, name: string): Promise<void
     const dir = manualDirForGame(gameId);
     await writePendingDeletes(dir, [...(await readPendingDeletes(dir)), name]);
   } catch (error) {
-    routesLogger.warn({ error, gameId, name }, "Could not record a pending manual deletion");
+    routesLogger.error(
+      { error, gameId, name },
+      "Could not record a pending manual deletion; remove the PDF by hand"
+    );
   }
 }
 

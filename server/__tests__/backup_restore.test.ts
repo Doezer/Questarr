@@ -248,7 +248,7 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
     await expect(svc.createBackup("manual", limits)).resolves.toBeDefined();
   });
 
-  it("leaves media out of a pre-restore backup instead of blocking the restore", async () => {
+  it("never refuses a pre-restore backup for its size, and keeps the media a restore overwrites", async () => {
     await seed();
     const shots = path.join(process.env.TEST_CONFIG_DIR!, "screenshots", "g1");
     fs.mkdirSync(shots, { recursive: true });
@@ -258,14 +258,15 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
     await svc.saveBackupSettings({ ...(await svc.getBackupSettings()), includeScreenshots: true });
     const limits = { maxEntries: 1000, maxBytes: 6 * 1024 * 1024 };
     const created = await svc.createBackup("pre-restore", limits);
-    expect(created.manifest.includesScreenshots).toBe(false);
+    expect(created.manifest.includesScreenshots).toBe(true);
     // The retry list is local state and never goes into a backup, even when media does.
-    // And the restore reports it, so the person is told the safety copy has no media.
+    expect(created.manifest.files.some((f) => f.path.endsWith(".pending-delete"))).toBe(false);
+    // Media switched off in the settings is the one case where the safety copy has none.
+    await svc.saveBackupSettings({ ...(await svc.getBackupSettings()), includeScreenshots: false });
     const restore = await import("../backup/restore.js");
     const small = await svc.createBackup("manual");
     const staged = await restore.stageRestore(path.join(process.env.BACKUP_DIR!, small.name), "t");
-    expect(staged.safetyCopyIncludesMedia).toBe(true);
-    expect(small.manifest.files.some((f) => f.path.endsWith(".pending-delete"))).toBe(false);
+    expect(staged.safetyCopyIncludesMedia).toBe(false);
   });
 
   it("refuses a backup from a newer Questarr and a tampered one", async () => {

@@ -139,11 +139,31 @@ export function applyAuxiliaryFiles(): () => void {
  * in place: it only adds or overwrites cover images, so a failure is reported as a warning
  * rather than undoing a restore that otherwise succeeded. Returns the warning, if any.
  */
+const PENDING_DELETE_FILE = ".pending-delete";
+
+function dropPendingDeletes(root: string): void {
+  try {
+    for (const game of fs.readdirSync(root, { withFileTypes: true })) {
+      if (!game.isDirectory()) continue;
+      fs.rmSync(path.join(root, game.name, "manuals", PENDING_DELETE_FILE), { force: true });
+    }
+  } catch (err) {
+    logger.warn({ err }, "Could not clear the pending manual deletions");
+  }
+}
+
 export function applyScreenshots(): string | undefined {
   const stagedShots = path.join(getRestoreDir(), STAGED_SCREENSHOTS);
   if (!fs.existsSync(stagedShots)) return undefined;
   try {
-    fs.cpSync(stagedShots, getScreenshotsDir(), { recursive: true, force: true });
+    // `.pending-delete` is local state (retried file removals), never taken from a backup, and
+    // any left from before the swap refers to a database that is gone: drop them all.
+    fs.cpSync(stagedShots, getScreenshotsDir(), {
+      recursive: true,
+      force: true,
+      filter: (src) => path.basename(src) !== PENDING_DELETE_FILE,
+    });
+    dropPendingDeletes(getScreenshotsDir());
     return undefined;
   } catch (err) {
     logger.warn({ err }, "Could not copy the screenshots from the backup");

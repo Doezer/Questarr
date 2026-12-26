@@ -255,32 +255,24 @@ function assertWithinRestoreLimits(
 async function copyScreenshots(
   work: string,
   files: BackupSourceFile[],
-  limits: RestoreLimits,
-  skipIfOversized: boolean
+  limits: RestoreLimits
 ): Promise<boolean> {
   const root = getScreenshotsDir();
   let included = false;
   let index = 0;
   let bytes = 0;
   for (const f of files) bytes += (await fs.promises.stat(f.source)).size;
-  const rels = await listFilesRecursive(root);
+  // Local runtime state (retried file removals), not media: never part of a backup.
+  const rels = (await listFilesRecursive(root)).filter(
+    (r) => path.basename(r) !== ".pending-delete"
+  );
   // The whole tree is sized and checked before the first copy, so an oversized one fails fast
   // instead of filling the disk; files that change meanwhile are caught by the final check.
   for (const rel of rels) {
     bytes += (await fs.promises.stat(path.join(root, rel)).catch(() => null))?.size ?? 0;
   }
-  try {
-    assertWithinRestoreLimits(files.length + rels.length + 1, bytes, limits);
-  } catch (err) {
-    // A restore must stay possible: its safety copy goes without media (a restore only adds or
-    // overwrites media, it never removes any) rather than blocking the restore.
-    if (!skipIfOversized) throw err;
-    logger.warn({ err }, "Leaving the media out of this backup: it is over Restore's limits");
-    return false;
-  }
+  assertWithinRestoreLimits(files.length + rels.length + 1, bytes, limits);
   for (const rel of rels) {
-    // Local runtime state (retried file removals), not media: never part of a backup.
-    if (path.basename(rel) === ".pending-delete") continue;
     // Folders parked by an in-flight game deletion (`<id>.deleting-<uuid>`) are copied too: if the
     // deletion is rolled back they hold a live game's media, and a stray folder is harmless.
     const copy = path.join(work, "screenshots", String(index++));
@@ -305,8 +297,13 @@ async function copyScreenshots(
  */
 export async function createBackup(
   kind: BackupKind,
-  limits: RestoreLimits = RESTORE_LIMITS
+  requested: RestoreLimits = RESTORE_LIMITS
 ): Promise<CreatedBackup> {
+  // The safety copy taken before a restore is never refused for its size: it keeps the media a
+  // restore is about to overwrite, even if that makes it too big for Restore to read back in the
+  // app (it can still be unpacked by hand).
+  const limits: RestoreLimits =
+    kind === "pre-restore" ? { maxEntries: Infinity, maxBytes: Infinity } : requested;
   if (state.running) throw new Error("A backup is already running");
   state.running = true;
   state.lastError = null;
@@ -332,7 +329,7 @@ export async function createBackup(
     }
 
     const includesScreenshots = settings.includeScreenshots
-      ? await copyScreenshots(work, files, limits, kind === "pre-restore")
+      ? await copyScreenshots(work, files, limits)
       : false;
 
     const manifestFiles: BackupManifestFile[] = await Promise.all(
@@ -360,7 +357,8 @@ export async function createBackup(
     // Final check on the real sizes, with the manifest's actual size (Restore reads it whole).
     const manifestJson = JSON.stringify(manifest, null, 2);
     const manifestBytes = Buffer.byteLength(manifestJson);
-    if (manifestBytes > MAX_MANIFEST_BYTES) throw limitError("too many files for its manifest");
+    if (limits.maxBytes !== Infinity && manifestBytes > MAX_MANIFEST_BYTES)
+      throw limitError("too many files for its manifest");
     assertWithinRestoreLimits(
       files.length + 1,
       manifestFiles.reduce((sum, f) => sum + f.size, 0) + manifestBytes,

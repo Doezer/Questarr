@@ -513,9 +513,9 @@ export default function SystemBackupsPage() {
                 applied when Questarr restarts.
                 {env && !env.restartsAutomatically && " You will need to restart it yourself."}
                 <span className="mt-2 block">
-                  That safety copy may leave out screenshots and manuals, if they are switched off
-                  in the backup settings or too large. Any with the same names as ones in the backup
-                  are then replaced for good.
+                  That safety copy leaves out screenshots and manuals if they are switched off in
+                  the backup settings. Any with the same names as ones in the backup are then
+                  replaced for good.
                 </span>
               </AlertDialogDescription>
             </AlertDialogHeader>

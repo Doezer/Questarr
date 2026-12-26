@@ -255,7 +255,8 @@ function assertWithinRestoreLimits(
 async function copyScreenshots(
   work: string,
   files: BackupSourceFile[],
-  limits: RestoreLimits
+  limits: RestoreLimits,
+  skipIfOversized: boolean
 ): Promise<boolean> {
   const root = getScreenshotsDir();
   let included = false;
@@ -268,8 +269,18 @@ async function copyScreenshots(
   for (const rel of rels) {
     bytes += (await fs.promises.stat(path.join(root, rel)).catch(() => null))?.size ?? 0;
   }
-  assertWithinRestoreLimits(files.length + rels.length + 1, bytes, limits);
+  try {
+    assertWithinRestoreLimits(files.length + rels.length + 1, bytes, limits);
+  } catch (err) {
+    // A restore must stay possible: its safety copy goes without media (a restore only adds or
+    // overwrites media, it never removes any) rather than blocking the restore.
+    if (!skipIfOversized) throw err;
+    logger.warn({ err }, "Leaving the media out of this backup: it is over Restore's limits");
+    return false;
+  }
   for (const rel of rels) {
+    // Local runtime state (retried file removals), not media: never part of a backup.
+    if (path.basename(rel) === ".pending-delete") continue;
     // Folders parked by an in-flight game deletion (`<id>.deleting-<uuid>`) are copied too: if the
     // deletion is rolled back they hold a live game's media, and a stray folder is harmless.
     const copy = path.join(work, "screenshots", String(index++));
@@ -321,7 +332,7 @@ export async function createBackup(
     }
 
     const includesScreenshots = settings.includeScreenshots
-      ? await copyScreenshots(work, files, limits)
+      ? await copyScreenshots(work, files, limits, kind === "pre-restore")
       : false;
 
     const manifestFiles: BackupManifestFile[] = await Promise.all(
@@ -437,17 +448,13 @@ export async function deleteBackup(name: string): Promise<boolean> {
 
 /**
  * Delete scheduled backups older than the retention window. Manual and pre-restore
- * backups are never pruned, and the newest readable scheduled one is always kept.
+ * backups are never pruned, and the newest scheduled one is always kept.
  */
 export async function applyRetention(retentionDays: number): Promise<string[]> {
   const scheduled = (await listBackups()).filter((b) => b.kind === "scheduled");
   const cutoff = Date.now() - retentionDays * DAY_MS;
   const removed: string[] = [];
-  // The newest archive that can actually be read is the recovery point to keep: a newer corrupt
-  // one must not shield it from pruning, nor take its place.
-  const keep = scheduled.find((b) => b.manifest) ?? scheduled[0];
-  for (const backup of scheduled) {
-    if (backup === keep) continue;
+  for (const backup of scheduled.slice(1)) {
     if (backup.createdAt < cutoff && (await deleteBackup(backup.name))) removed.push(backup.name);
   }
   return removed;
@@ -460,15 +467,7 @@ export async function runScheduledBackup(): Promise<void> {
     const last = (await listBackups()).find((b) => b.kind === "scheduled");
     // A little slack so an hourly check does not skip a backup that is a minute early.
     const due = !last || Date.now() - last.createdAt >= settings.intervalDays * DAY_MS - 5 * 60_000;
-    if (due) {
-      try {
-        await createBackup("scheduled");
-      } catch (err) {
-        // Old archives are still pruned when a backup fails; the backup error is the one reported.
-        await applyRetention(settings.retentionDays).catch(() => undefined);
-        throw err;
-      }
-    }
+    if (due) await createBackup("scheduled");
   }
   await applyRetention(settings.retentionDays);
 }

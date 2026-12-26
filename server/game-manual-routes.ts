@@ -98,10 +98,15 @@ async function writeManualPdf(
     });
   } catch (error) {
     // A failed write can leave a partial file, and a failed insert leaves an unrecorded one.
-    await fs.promises.unlink(filePath).catch((cleanupError: unknown) => {
-      if ((cleanupError as NodeJS.ErrnoException).code !== "ENOENT")
+    try {
+      await fs.promises.unlink(filePath);
+    } catch (cleanupError) {
+      if ((cleanupError as NodeJS.ErrnoException).code !== "ENOENT") {
         routesLogger.warn({ error: cleanupError, filePath }, "Failed to remove orphaned manual");
-    });
+        // Under the game's media lock already; remembered so a later list or delete retries it.
+        await rememberPendingDelete(gameId, fileName);
+      }
+    }
     throw error;
   }
 }
@@ -116,16 +121,32 @@ function manualFilePath(gameId: string, storedName: string): string {
 const PENDING_DELETE_FILE = ".pending-delete";
 
 async function readPendingDeletes(dir: string): Promise<string[]> {
-  const raw = await fs.promises
-    .readFile(path.join(dir, PENDING_DELETE_FILE), "utf8")
-    .catch(() => "");
+  let raw: string;
+  try {
+    raw = await fs.promises.readFile(path.join(dir, PENDING_DELETE_FILE), "utf8");
+  } catch (error) {
+    // Only a missing file means "nothing pending"; anything else must not look like an empty list.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
   return raw.split("\n").filter((name) => /^[\w-]+\.pdf$/i.test(name));
 }
 
 async function writePendingDeletes(dir: string, names: string[]): Promise<void> {
   const file = path.join(dir, PENDING_DELETE_FILE);
-  if (names.length === 0) await fs.promises.rm(file, { force: true });
-  else await fs.promises.writeFile(file, names.join("\n") + "\n");
+  if (names.length === 0) {
+    await fs.promises.rm(file, { force: true });
+    return;
+  }
+  // Written beside the list and renamed over it, so a failed write keeps the old list intact.
+  const temp = `${file}.${randomUUID()}.tmp`;
+  try {
+    await fs.promises.writeFile(temp, names.join("\n") + "\n");
+    await fs.promises.rename(temp, file);
+  } catch (error) {
+    await fs.promises.rm(temp, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }
 
 async function rememberPendingDelete(gameId: string, name: string): Promise<void> {

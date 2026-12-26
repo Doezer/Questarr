@@ -279,7 +279,6 @@ function NotesPage({
                   variant="outline"
                   size="sm"
                   className="min-h-11 flex-1"
-                  aria-label="Keep my version"
                   onClick={() => resolveConflict(true)}
                 >
                   Keep mine
@@ -288,7 +287,6 @@ function NotesPage({
                   variant="outline"
                   size="sm"
                   className="min-h-11 flex-1"
-                  aria-label="Use the other tab's version"
                   onClick={() => resolveConflict(false)}
                 >
                   Use theirs

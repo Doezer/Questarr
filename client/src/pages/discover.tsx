@@ -78,11 +78,11 @@ const DEFAULT_GENRES: Genre[] = [
   { id: 10, name: "Fighting" },
 ];
 
-// Default platforms used as fallback when API fails or returns empty
-// These represent the major gaming platforms
 /** Select value for "no platform filter" (an empty string is not a valid item value). */
 const ALL_PLATFORMS = "__all__";
 
+// Default platforms used as fallback when API fails or returns empty
+// These represent the major gaming platforms
 const DEFAULT_PLATFORMS: Platform[] = [
   { id: 1, name: "PC" },
   { id: 2, name: "PlayStation" },
@@ -374,13 +374,17 @@ export default function DiscoverPage() {
   }, [config, platformsSettled, displayPlatforms, selectedPlatform]);
 
   // A remembered platform the Platforms setting no longer lists must not keep filtering the rows.
+  // The fallback list has no exact IGDB names, so the filter needs the real list.
   const activePlatform =
-    platformFilter && (!platformsSettled || displayPlatforms.some((p) => p.name === platformFilter))
+    platformFilter &&
+    platforms.length > 0 &&
+    displayPlatforms.some((p) => p.name === platformFilter)
       ? platformFilter
       : "";
   const platformParam = activePlatform ? `&platform=${encodeURIComponent(activePlatform)}` : "";
 
-  // Picking a platform on top also points "By platform" at it.
+  // Picking a platform on top also points "By platform" at it. The reverse is deliberate: changing
+  // "By platform" afterwards only browses that row and leaves the top filter alone.
   useEffect(() => {
     if (activePlatform) setSelectedPlatform(activePlatform);
   }, [activePlatform]);
@@ -727,27 +731,29 @@ export default function DiscoverPage() {
 
           <TabsContent value="igdb" className="space-y-8">
             <div className="-mt-4 flex flex-wrap items-center gap-2 sm:justify-end">
-              <Select
-                value={activePlatform || ALL_PLATFORMS}
-                onValueChange={(v) => setPlatformFilter(v === ALL_PLATFORMS ? "" : v)}
-              >
-                <SelectTriggerWithSpinner
-                  className="h-9 w-auto max-w-[14rem] gap-2"
-                  aria-label="Platform filter"
-                  data-testid="select-platform-filter"
-                  loading={isFetchingPlatforms}
+              {platforms.length > 0 && (
+                <Select
+                  value={activePlatform || ALL_PLATFORMS}
+                  onValueChange={(v) => setPlatformFilter(v === ALL_PLATFORMS ? "" : v)}
                 >
-                  <SelectValue />
-                </SelectTriggerWithSpinner>
-                <SelectContent>
-                  <SelectItem value={ALL_PLATFORMS}>All platforms</SelectItem>
-                  {displayPlatforms.map((platform: Platform) => (
-                    <SelectItem key={platform.id} value={platform.name}>
-                      {platform.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                  <SelectTriggerWithSpinner
+                    className="h-9 w-auto max-w-[14rem] gap-2"
+                    aria-label="Platform filter"
+                    data-testid="select-platform-filter"
+                    loading={isFetchingPlatforms}
+                  >
+                    <SelectValue />
+                  </SelectTriggerWithSpinner>
+                  <SelectContent>
+                    <SelectItem value={ALL_PLATFORMS}>All platforms</SelectItem>
+                    {displayPlatforms.map((platform: Platform) => (
+                      <SelectItem key={platform.id} value={platform.name}>
+                        {platform.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
               <LinuxFilterSelect
                 value={linuxFilter}
                 onChange={setLinuxFilter}

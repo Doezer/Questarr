@@ -3,6 +3,12 @@ import { InsertPathMapping, PathMapping } from "../../shared/schema.js";
 import { logger } from "../logger.js";
 import path from "node:path";
 
+/** Unifies separators, collapses repeated ones and drops a trailing one (the root "/" stays). */
+function normalizeRemotePath(value: string): string {
+  const unified = value.replace(/[\\/]+/g, "/");
+  return unified.length > 1 ? unified.replace(/\/+$/, "") : unified;
+}
+
 export class PathMappingService {
   constructor(private readonly storage: IStorage) {}
 
@@ -38,8 +44,12 @@ export class PathMappingService {
   async translatePath(remotePath: string, remoteHost?: string | null): Promise<string> {
     const mappings = await this.storage.getPathMappings();
     // Find the mapping with the longest matching remotePath prefix (most specific match wins).
-    // No path normalization is applied; mappings must use the exact path format reported by the downloader.
+    // Separators are compared leniently (see normalizeRemotePath): clients such as rTorrent
+    // report paths with doubled or trailing slashes, and users type mappings with a trailing
+    // slash, so a strict string prefix test silently failed to match and let the untranslated
+    // remote path through to the "outside the configured downloader roots" check.
     let bestMatch: PathMapping | null = null;
+    const normalizedRemote = normalizeRemotePath(remotePath);
 
     const candidates = mappings.filter((m) => {
       if (!m.remoteHost) return true; // Generic mapping applies to all
@@ -47,21 +57,22 @@ export class PathMappingService {
       return false; // Host defined but doesn't match
     });
 
+    let bestMatchLength = -1;
     for (const mapping of candidates) {
-      const prefix = mapping.remotePath.endsWith("/")
-        ? mapping.remotePath
-        : mapping.remotePath + "/";
-      if (remotePath === mapping.remotePath || remotePath.startsWith(prefix)) {
-        if (!bestMatch || mapping.remotePath.length > bestMatch.remotePath.length) {
+      const normalizedMapping = normalizeRemotePath(mapping.remotePath);
+      const prefix = normalizedMapping.endsWith("/") ? normalizedMapping : normalizedMapping + "/";
+      if (normalizedRemote === normalizedMapping || normalizedRemote.startsWith(prefix)) {
+        if (normalizedMapping.length > bestMatchLength) {
           bestMatch = mapping;
+          bestMatchLength = normalizedMapping.length;
         }
       }
     }
 
     if (bestMatch) {
       // Replace the matched remote prefix with the local path, using OS-native path separators.
-      const relative = remotePath.substring(bestMatch.remotePath.length);
-      const cleanRelative = relative.replace(/^[/\\]/, "");
+      const relative = normalizedRemote.substring(bestMatchLength);
+      const cleanRelative = relative.replace(/^\/+/, "");
       const localBasePath = path.resolve(bestMatch.localPath);
       const localPath = path.join(localBasePath, cleanRelative);
 

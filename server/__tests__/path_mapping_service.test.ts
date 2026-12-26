@@ -302,4 +302,33 @@ describe("PathMappingService", () => {
       expect(result).toBe("/Users/Vincent/Repos/Downloads/game");
     }
   });
+
+  describe("separator tolerance (rTorrent remote paths)", () => {
+    const mk = (remotePath: string) => ({
+      id: "m1",
+      remotePath,
+      localPath: "/mnt/sync/rutorrent",
+      remoteHost: null,
+    });
+
+    it.each([
+      ["/torrents/completed/", "/torrents/completed/Game"],
+      ["/torrents/completed", "/torrents/completed//Game"],
+      ["/torrents/completed/", "/torrents/completed"],
+      ["/torrents/completed", "/torrents/completed/Game/"],
+    ])("maps remote %s for client path %s", async (mappingRemote, clientPath) => {
+      storage.getPathMappings.mockResolvedValue([mk(mappingRemote)]);
+      const service = new PathMappingService(storage as never);
+      const result = await service.translatePath(clientPath);
+      expect(result.startsWith(path.resolve("/mnt/sync/rutorrent"))).toBe(true);
+    });
+
+    it("still does not match a sibling directory sharing the prefix", async () => {
+      storage.getPathMappings.mockResolvedValue([mk("/torrents/completed")]);
+      const service = new PathMappingService(storage as never);
+      await expect(service.translatePath("/torrents/completed-old/Game")).resolves.toBe(
+        "/torrents/completed-old/Game"
+      );
+    });
+  });
 });

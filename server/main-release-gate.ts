@@ -1,4 +1,5 @@
 import { categorizeDownload } from "../shared/download-categorizer.js";
+import { isLinkOnlyDownloader } from "../shared/downloader-types.js";
 import { isUserCuratedGameStatus } from "../shared/schema.js";
 import { extractPatchBaseVersion } from "../shared/upgrade-decision.js";
 import { compareVersions } from "../shared/version-utils.js";
@@ -113,8 +114,21 @@ export async function hasMainReleaseInFlight(
 
 type VersionStorage = Pick<
   IStorage,
-  "getGame" | "replaceGameInstalledVersion" | "getDownloadsByGameId"
+  "getGame" | "replaceGameInstalledVersion" | "getDownloadsByGameId" | "getDownloader"
 >;
+
+/**
+ * Whether a completed row sits on a link-only downloader (TorBox in link mode): its files stay
+ * on the remote side, so it never describes what is installed. Rows only carry the downloader id,
+ * so the mode is read from the downloader as configured now.
+ */
+async function isLinkOnlyRow(
+  storage: Pick<IStorage, "getDownloader">,
+  download: { downloaderId: string }
+): Promise<boolean> {
+  const downloader = await storage.getDownloader(download.downloaderId);
+  return !!downloader && isLinkOnlyDownloader(downloader);
+}
 
 /** False when the patch names a base version that is not the installed one (or none is known). */
 async function baseMatchesInstall(
@@ -143,7 +157,15 @@ async function replayPatchVersions(
   );
   const mains = siblings.filter((d) => resolvedCategory(d) === "main");
   if (mains.some((d) => IN_FLIGHT.has(d.status))) return;
-  const waiting = siblings.filter((d) => DELIVERED.has(d.status) && resolvedCategory(d) !== "main");
+  const candidates = siblings.filter(
+    (d) => DELIVERED.has(d.status) && resolvedCategory(d) !== "main"
+  );
+  // A patch that was only made available through a link was never fetched: it must not move
+  // the installed version.
+  const waiting: typeof candidates = [];
+  for (const patch of candidates) {
+    if (!(await isLinkOnlyRow(storage, patch))) waiting.push(patch);
+  }
   if (waiting.length === 0) return;
   if (!mainDelivered && !mains.some((d) => DELIVERED.has(d.status))) {
     const game = await storage.getGame(download.gameId);

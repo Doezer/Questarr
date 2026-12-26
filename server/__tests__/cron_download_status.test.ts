@@ -548,6 +548,28 @@ describe("Cron - checkDownloadStatus", () => {
     );
   });
 
+  it("does not move the installed-version baseline for a link-only download", async () => {
+    const versioned = { ...baseDownload, downloadTitle: "Test.Game.v1.4.2-RUNE" };
+    mockGetDownloadingGameDownloads.mockResolvedValue([versioned]);
+    mockGetDownloader.mockResolvedValue(baseDownloader);
+    mockGetImportConfig.mockResolvedValue({ enablePostProcessing: false });
+    mockGetAllDownloads.mockResolvedValue([
+      {
+        id: "SABnzbd_nzo_abc123",
+        name: versioned.downloadTitle,
+        status: "completed",
+        progress: 100,
+        downloadType: "usenet",
+        linkOnly: true,
+      },
+    ]);
+
+    await checkDownloadStatus();
+
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(versioned.id, "completed");
+    expect(mockReplaceGameInstalledVersion).not.toHaveBeenCalled();
+  });
+
   it("leaves the version to the import when post-processing is enabled", async () => {
     const versioned = { ...baseDownload, downloadTitle: "Test.Game.v1.4.2-RUNE" };
     mockGetDownloadingGameDownloads.mockResolvedValue([versioned]);

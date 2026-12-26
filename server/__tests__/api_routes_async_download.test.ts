@@ -420,4 +420,165 @@ describe("POST /api/downloads — async qBittorrent tracking", () => {
     expect(res.body.success).toBe(false);
     expect(storage.addGameDownload).not.toHaveBeenCalled();
   });
+
+  describe("POST /api/downloaders/:id/downloads — explicit downloader from the game dialog", () => {
+    const gameId = "123e4567-e89b-12d3-a456-426614174010";
+    const torboxRow = {
+      id: "tb-1",
+      name: "TorBox",
+      type: "torbox",
+      url: "https://api.torbox.app",
+      enabled: true,
+      priority: 1,
+    };
+
+    it("hands the returned id to the tracker when a gameId is given", async () => {
+      vi.mocked(storage.getDownloader).mockResolvedValue(torboxRow as never);
+      vi.mocked(storage.getGame).mockResolvedValue({
+        id: gameId,
+        title: "TorBox Game",
+        userId: "user-1",
+        status: "wanted",
+      } as never);
+      vi.mocked(DownloaderManager.addDownload).mockResolvedValue({
+        success: true,
+        id: "nzb42",
+        message: "ok",
+      } as never);
+
+      const res = await request(app).post("/api/downloaders/tb-1/downloads").send({
+        url: "https://example.com/game.nzb",
+        title: "TorBox Game",
+        gameId,
+        downloadType: "usenet",
+      });
+
+      expect(res.status).toBe(200);
+      expect(storage.addGameDownload).toHaveBeenCalledWith(
+        expect.objectContaining({
+          gameId,
+          downloaderId: "tb-1",
+          downloadHash: "nzb42",
+          downloadType: "usenet",
+          status: "downloading",
+        })
+      );
+    });
+
+    it("clears the AI hold and does not flip the game when the id is already tracked", async () => {
+      vi.mocked(storage.getDownloader).mockResolvedValue(torboxRow as never);
+      vi.mocked(storage.getGame).mockResolvedValue({
+        id: gameId,
+        title: "TorBox Game",
+        userId: "user-1",
+        status: "wanted",
+      } as never);
+      vi.mocked(DownloaderManager.addDownload).mockResolvedValue({
+        success: true,
+        id: "nzb42",
+        message: "ok",
+      } as never);
+      vi.mocked(storage.addGameDownload).mockResolvedValue(undefined as never);
+
+      const res = await request(app).post("/api/downloaders/tb-1/downloads").send({
+        url: "https://example.com/game.nzb",
+        title: "TorBox Game",
+        gameId,
+        releaseCategory: "update",
+      });
+
+      expect(res.status).toBe(200);
+      expect(storage.clearAiAutoDownloadHold).toHaveBeenCalledWith(
+        gameId,
+        normalizeTitle("TorBox Game")
+      );
+      expect(storage.updateGameStatus).not.toHaveBeenCalled();
+    });
+
+    it("derives the protocol from the downloader when downloadType is omitted", async () => {
+      vi.mocked(storage.getDownloader).mockResolvedValue({
+        ...torboxRow,
+        id: "sab-1",
+        type: "sabnzbd",
+      } as never);
+      vi.mocked(storage.getGame).mockResolvedValue({
+        id: gameId,
+        title: "Usenet Game",
+        userId: "user-1",
+        status: "wanted",
+      } as never);
+      vi.mocked(storage.addGameDownload).mockResolvedValue({ id: "gd" } as never);
+      vi.mocked(DownloaderManager.addDownload).mockResolvedValue({
+        success: true,
+        id: "SABnzbd_nzo_1",
+        message: "ok",
+      } as never);
+
+      await request(app)
+        .post("/api/downloaders/sab-1/downloads")
+        .send({ url: "https://example.com/game.nzb", title: "Usenet Game", gameId });
+
+      expect(storage.addGameDownload).toHaveBeenCalledWith(
+        expect.objectContaining({ downloaderId: "sab-1", downloadType: "usenet" })
+      );
+    });
+
+    it("tells a TorBox usenet id from a torrent when downloadType is omitted", async () => {
+      vi.mocked(storage.getDownloader).mockResolvedValue(torboxRow as never);
+      vi.mocked(storage.getGame).mockResolvedValue({
+        id: gameId,
+        title: "TorBox Game",
+        userId: "user-1",
+        status: "wanted",
+      } as never);
+      vi.mocked(storage.addGameDownload).mockResolvedValue({ id: "gd" } as never);
+      vi.mocked(DownloaderManager.addDownload).mockResolvedValue({
+        success: true,
+        id: "nzb77",
+        message: "ok",
+      } as never);
+
+      await request(app)
+        .post("/api/downloaders/tb-1/downloads")
+        .send({ url: "https://example.com/game.nzb", title: "TorBox Game", gameId });
+
+      expect(storage.addGameDownload).toHaveBeenCalledWith(
+        expect.objectContaining({ downloadHash: "nzb77", downloadType: "usenet" })
+      );
+    });
+
+    it("does not track anything without a gameId", async () => {
+      vi.mocked(storage.getDownloader).mockResolvedValue(torboxRow as never);
+      vi.mocked(DownloaderManager.addDownload).mockResolvedValue({
+        success: true,
+        id: "nzb43",
+        message: "ok",
+      } as never);
+
+      const res = await request(app)
+        .post("/api/downloaders/tb-1/downloads")
+        .send({ url: "https://example.com/game.nzb", title: "No Game" });
+
+      expect(res.status).toBe(200);
+      expect(storage.addGameDownload).not.toHaveBeenCalled();
+    });
+
+    it("rejects a game owned by another user", async () => {
+      vi.mocked(storage.getDownloader).mockResolvedValue(torboxRow as never);
+      vi.mocked(storage.getGame).mockResolvedValue({
+        id: gameId,
+        title: "Other",
+        userId: "user-2",
+        status: "wanted",
+      } as never);
+
+      const res = await request(app)
+        .post("/api/downloaders/tb-1/downloads")
+        .send({ url: "https://example.com/game.nzb", title: "Other", gameId });
+
+      expect(res.status).toBeGreaterThanOrEqual(400);
+      expect(DownloaderManager.addDownload).not.toHaveBeenCalled();
+      expect(storage.addGameDownload).not.toHaveBeenCalled();
+    });
+  });
 });

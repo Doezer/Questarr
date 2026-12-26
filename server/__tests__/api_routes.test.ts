@@ -1798,6 +1798,13 @@ describe("API Routes - Extended Coverage", () => {
           "Nintendo Switch"
         );
 
+        // The By platform route takes its platform from the path and ignores the query value.
+        vi.mocked(igdbClient.getGamesByPlatform).mockResolvedValue([]);
+        const byPlatform = await request(app).get(
+          "/api/igdb/platform/Nintendo%20Switch?platform=Not%20A%20Console"
+        );
+        expect(byPlatform.status).toBe(200);
+
         vi.mocked(igdbClient.getPopularGames).mockClear();
         const bad = await request(app).get("/api/igdb/popular?platform=Not%20A%20Console");
         expect(bad.status).toBe(400);

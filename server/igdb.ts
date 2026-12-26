@@ -457,6 +457,8 @@ class IGDBClient {
   // ⚡ Bolt: Use a Map for in-memory caching to store API responses and reduce redundant calls.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private cache = new Map<string, CacheEntry<any>>();
+  /** Last platform catalog IGDB actually returned, kept so a failed refresh doesn't swap it for the fallback. */
+  private lastGoodPlatforms: Array<{ id: number; name: string }> | null = null;
 
   private async postProcessSearchResults(
     results: IGDBGame[],
@@ -2117,20 +2119,20 @@ class IGDBClient {
       // 5 portable console, 6 computer.
       const primary = await fetchAllPlatforms("platform_type = (1, 4, 5, 6)");
       if (primary.length > 0) {
-        return processPlatforms(primary);
+        return (this.lastGoodPlatforms = processPlatforms(primary));
       }
 
       // Fallback query without category filter in case upstream schema/filter behavior changed.
       const broadFallback = await fetchAllPlatforms("name != null");
 
       if (broadFallback.length > 0) {
-        return processPlatforms(broadFallback);
+        return (this.lastGoodPlatforms = processPlatforms(broadFallback));
       }
 
-      return FALLBACK_PLATFORMS;
+      return this.lastGoodPlatforms ?? FALLBACK_PLATFORMS;
     } catch (error) {
-      console.warn("IGDB platforms fetch failed, using fallback list:", error);
-      return FALLBACK_PLATFORMS;
+      console.warn("IGDB platforms fetch failed, using last known or fallback list:", error);
+      return this.lastGoodPlatforms ?? FALLBACK_PLATFORMS;
     }
   }
 

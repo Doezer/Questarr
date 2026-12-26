@@ -1265,7 +1265,9 @@ function registerIgdbParamListRoute(
     offset: number,
     platform?: string
   ) => Promise<IGDBGame[]>,
-  cacheControl: string = CC_IGDB_GAME_LIST_PRIVATE
+  cacheControl: string = CC_IGDB_GAME_LIST_PRIVATE,
+  /** Whether this route honours the Discover `?platform=` filter (validated when it does). */
+  supportsPlatform: boolean = false
 ) {
   app.get(path, igdbRateLimiter, async (req, res) => {
     try {
@@ -1278,7 +1280,9 @@ function registerIgdbParamListRoute(
         return res.status(400).json({ error: `Invalid ${paramName} parameter` });
       }
 
-      const { platform, invalid } = await platformQueryParam(req.query.platform);
+      const { platform, invalid } = supportsPlatform
+        ? await platformQueryParam(req.query.platform)
+        : { platform: undefined, invalid: false };
       if (invalid) return res.status(400).json({ error: "Invalid platform parameter" });
 
       const formattedGames = await fetchFilteredIgdbGames(req.user!.id, limit, (fetchLimit) =>
@@ -4065,7 +4069,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const parsed = /^\d{4}$/.test(year) ? Number.parseInt(year, 10) : NaN;
       return igdbClient.getTopGamesOfYear(parsed, fetchLimit, offset, platform);
     },
-    CC_NO_STORE
+    CC_NO_STORE,
+    true
   );
 
   // Discovery quiz: games matching the answers (genre, theme, mode, era)
@@ -4112,7 +4117,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     "genre",
     "genre",
     (genre, fetchLimit, offset, platform) =>
-      igdbClient.getGamesByGenre(genre, fetchLimit, offset, platform)
+      igdbClient.getGamesByGenre(genre, fetchLimit, offset, platform),
+    CC_IGDB_GAME_LIST_PRIVATE,
+    true
   );
 
   // Get games by platform

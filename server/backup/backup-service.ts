@@ -439,7 +439,15 @@ export async function runScheduledBackup(): Promise<void> {
     const last = (await listBackups()).find((b) => b.kind === "scheduled");
     // A little slack so an hourly check does not skip a backup that is a minute early.
     const due = !last || Date.now() - last.createdAt >= settings.intervalDays * DAY_MS - 5 * 60_000;
-    if (due) await createBackup("scheduled");
+    // Retention runs even when the backup fails, so old archives are still pruned.
+    if (due) {
+      try {
+        await createBackup("scheduled");
+      } catch (err) {
+        await applyRetention(settings.retentionDays);
+        throw err;
+      }
+    }
   }
   await applyRetention(settings.retentionDays);
 }

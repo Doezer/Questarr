@@ -126,7 +126,10 @@ async function sweepOrphanManuals(gameId: string, userId: string): Promise<void>
       const known = new Set((await storage.getGameManuals(gameId, userId)).map((m) => m.filePath));
       for (const name of names) {
         if (known.has(name)) continue;
-        await fs.promises.rm(resolveWithinDir(dir, path.join(dir, name)), { force: true });
+        await fs.promises.rm(resolveWithinDir(dir, path.join(dir, name)), {
+          recursive: true,
+          force: true,
+        });
         routesLogger.info({ gameId, name }, "Removed an untracked manual file");
       }
     });

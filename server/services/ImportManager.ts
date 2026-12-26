@@ -1636,7 +1636,8 @@ export class ImportManager {
         throw new Error(
           `Refusing to process a path outside the configured downloader roots: no path mapping ` +
             `matches the path reported by ${downloaderName} ("${remoteDownloadPath}"). ` +
-            `Check that a path mapping's remote path is a parent of it.`
+            `Check that a path mapping's remote path is a parent of it.`,
+          { cause: err }
         );
       }
       throw err;

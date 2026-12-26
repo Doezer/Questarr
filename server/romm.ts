@@ -171,14 +171,20 @@ export const rommClient = {
     const roms: RommRom[] = [];
     const pageSize = 250;
     for (let offset = 0; ; offset += pageSize) {
-      const page = await rommRequest<{ items?: RommRom[]; total?: number }>(
+      const page = await rommRequest<{ items?: RommRom[]; total?: number } | RommRom[]>(
         settings,
         "GET",
         `/api/roms?limit=${pageSize}&offset=${offset}&with_char_index=false&with_filter_values=false&with_rom_id_index=false`
       );
-      const items = page?.items ?? [];
+      // A RomM that predates paging answers with the whole list at once.
+      if (Array.isArray(page)) return page;
+      // Anything else is not a ROM list: say so instead of importing an empty library.
+      if (!page || !Array.isArray(page.items)) {
+        throw new RommError("RomM did not return a ROM list. Check the RomM URL and version.");
+      }
+      const items = page.items;
       roms.push(...items);
-      if (items.length < pageSize || roms.length >= (page?.total ?? 0)) break;
+      if (items.length < pageSize || roms.length >= (page.total ?? 0)) break;
     }
     return roms;
   },

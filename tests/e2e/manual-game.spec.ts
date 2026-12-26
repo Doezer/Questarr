@@ -15,7 +15,9 @@ test.describe("Add a game that is not on IGDB", () => {
 
     await openManualForm(page, title);
 
-    await expect(page.getByRole("heading", { name: "Add game manually" })).toBeVisible();
+    await expect(
+      page.getByTestId("form-manual-game").getByRole("heading", { name: "Add game manually" })
+    ).toBeVisible();
     await page.getByTestId("button-manual-add").click();
 
     await expect(page.getByTestId("form-manual-game")).toBeHidden();

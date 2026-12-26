@@ -205,4 +205,18 @@ describe("DELETE /api/games/:id?deleteFiles=true with symlinks", () => {
     expect(res.body.fileDeletion.deleted).toBe(false);
     expect(fs.existsSync(path.join(root, "PS", "Other", "a.bin"))).toBe(true);
   });
+
+  it("removes a final symlink without touching what it points to", async () => {
+    touch(path.join(outside, "Precious", "save.dat"));
+    fs.mkdirSync(path.join(root, "PC"));
+    fs.symlinkSync(path.join(outside, "Precious"), path.join(root, "PC", "Game"));
+    const game = path.join(root, "PC", "Game");
+    vi.mocked(storage.getGame).mockResolvedValue(gameAt(game));
+
+    const res = await del();
+
+    expect(res.body.fileDeletion.deleted).toBe(true);
+    expect(fs.existsSync(game)).toBe(false);
+    expect(fs.existsSync(path.join(outside, "Precious", "save.dat"))).toBe(true);
+  });
 });

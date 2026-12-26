@@ -1774,6 +1774,37 @@ describe("API Routes - Extended Coverage", () => {
       });
     });
 
+    describe("platform filter on the Discover rows", () => {
+      it("passes a known platform on and rejects an unknown one", async () => {
+        vi.mocked(igdbClient.getPlatforms).mockResolvedValue([
+          { id: 130, name: "Nintendo Switch" },
+        ]);
+        vi.mocked(igdbClient.getPopularGames).mockResolvedValue([]);
+        vi.mocked(igdbClient.getGamesByGenre).mockResolvedValue([]);
+
+        const ok = await request(app).get("/api/igdb/popular?platform=Nintendo%20Switch");
+        expect(ok.status).toBe(200);
+        expect(igdbClient.getPopularGames).toHaveBeenLastCalledWith(
+          expect.any(Number),
+          "Nintendo Switch"
+        );
+
+        const genre = await request(app).get("/api/igdb/genre/Action?platform=Nintendo%20Switch");
+        expect(genre.status).toBe(200);
+        expect(igdbClient.getGamesByGenre).toHaveBeenLastCalledWith(
+          "Action",
+          expect.any(Number),
+          0,
+          "Nintendo Switch"
+        );
+
+        vi.mocked(igdbClient.getPopularGames).mockClear();
+        const bad = await request(app).get("/api/igdb/popular?platform=Not%20A%20Console");
+        expect(bad.status).toBe(400);
+        expect(igdbClient.getPopularGames).not.toHaveBeenCalled();
+      });
+    });
+
     describe("GET /api/igdb/recent", () => {
       it("should return recent releases", async () => {
         vi.mocked(igdbClient.getRecentReleases).mockResolvedValue([]);

@@ -29,7 +29,7 @@ import {
 } from "../media-servers.js";
 
 // Real HTTP stubs through the real fetch path, to cover slow, failing and unreachable servers.
-let mode: "ok" | "slow" | "error" | "redirect" = "ok";
+let mode: "ok" | "slow" | "error" | "redirect" | "empty" = "ok";
 const hits: string[] = [];
 let server: http.Server;
 let base = "";
@@ -44,6 +44,11 @@ beforeAll(async () => {
     }
     if (mode === "redirect") {
       res.writeHead(302, { Location: "https://elsewhere.invalid/" }).end();
+      return;
+    }
+    if (req.url === "/library/sections" && mode === "empty") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ MediaContainer: { Directory: [] } }));
       return;
     }
     if (req.url === "/library/sections") {
@@ -116,14 +121,7 @@ describe("against stub servers", () => {
   });
 
   it("says so when the server has no library to rescan", async () => {
-    mode = "ok";
-    server.removeAllListeners("request");
-    server.on("request", (req, res) => {
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify(req.url === "/library/sections" ? { MediaContainer: { Directory: [] } } : {})
-      );
-    });
+    mode = "empty";
     await expect(refreshMediaServer("plex", settings())).rejects.toThrow(
       "Plex has no libraries to rescan"
     );

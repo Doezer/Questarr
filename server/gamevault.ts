@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
+import { pipeline } from "node:stream/promises";
 import path from "node:path";
 import { readConfigSnapshot } from "./config-snapshot.js";
 import { storage } from "./storage.js";
@@ -152,8 +154,9 @@ const IGNORED_EXTENSIONS: readonly string[] = [
   ".png",
   ".gif",
   ".webp",
-  ".ds_store",
 ];
+/** Metadata files the operating system adds to a folder; they have no extension to match. */
+const IGNORED_NAMES: readonly string[] = [".ds_store", "thumbs.db", "desktop.ini"];
 const MULTIPART = /\.(?:part0*\d+\.rar|7z\.\d{3}|zip\.\d{3}|z\d{2}|r\d{2})$/i;
 const COMPOUND_EXTENSIONS = [".tar.gz", ".tar.bz2", ".tar.xz"] as const;
 
@@ -208,7 +211,7 @@ export async function findGameVaultSource(folder: string): Promise<SourceResult>
       (COMPOUND_EXTENSIONS as readonly string[]).includes(ext)
     ) {
       found.push(full);
-    } else if (!IGNORED_EXTENSIONS.includes(ext)) {
+    } else if (!IGNORED_EXTENSIONS.includes(ext) && !IGNORED_NAMES.includes(name.toLowerCase())) {
       otherFiles.push(full);
     }
   };
@@ -303,16 +306,15 @@ export async function placeInGameVault(
         await fs.link(temp, target);
       } catch (linkError) {
         if ((linkError as NodeJS.ErrnoException).code === "EEXIST") throw linkError;
-        // A file system without hardlinks: rename instead, once nothing is in the way.
-        if (
-          await fs.access(target).then(
-            () => true,
-            () => false
-          )
-        ) {
-          throw Object.assign(new Error("exists"), { code: "EEXIST" });
+        // A file system without hardlinks: create the target exclusively and stream the copy in.
+        // We own it once the exclusive create succeeds, so a failure may remove it again.
+        const handle = await fs.open(target, "wx");
+        try {
+          await pipeline(createReadStream(temp), handle.createWriteStream());
+        } catch (streamError) {
+          await fs.rm(target, { force: true }).catch(() => undefined);
+          throw streamError;
         }
-        await fs.rename(temp, target);
       }
     } finally {
       await fs.rm(temp, { force: true }).catch(() => undefined);

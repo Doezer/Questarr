@@ -122,6 +122,7 @@ describe("finding the file to place", () => {
   it("takes a lone installer, but not an executable next to its data files", async () => {
     await write("library/PC/Minecraft/setup.exe");
     await write("library/PC/Minecraft/release.nfo");
+    await write("library/PC/Minecraft/.DS_Store");
     expect(await findGameVaultSource(library)).toMatchObject({ kind: "file", extension: ".exe" });
     await write("library/PC/Minecraft/data.bin");
     expect(await findGameVaultSource(library)).toMatchObject({ kind: "none" });
@@ -177,6 +178,29 @@ describe("placement", () => {
       reason: expect.stringContaining("already exists"),
     });
     expect(await fs.readFile(path.join(files, "Minecraft (v1.12) (2011).zip"), "utf8")).toBe("one");
+  });
+
+  it("publishes exclusively and keeps an existing archive when links are unsupported", async () => {
+    await write("library/PC/Minecraft/a.zip", "new");
+    await write("gv-files/Minecraft (v1.12) (2011).zip", "existing");
+    const link = vi
+      .spyOn(fs, "link")
+      .mockRejectedValue(Object.assign(new Error("no links"), { code: "EOPNOTSUPP" }));
+    const outcome = await placeInGameVault({ filesFolder: files, placement: "copy" }, game());
+    link.mockRestore();
+    expect(outcome).toMatchObject({ placed: false, reason: expect.stringContaining("exists") });
+    expect(await fs.readFile(path.join(files, "Minecraft (v1.12) (2011).zip"), "utf8")).toBe(
+      "existing"
+    );
+    await fs.rm(path.join(files, "Minecraft (v1.12) (2011).zip"));
+    const spy = vi
+      .spyOn(fs, "link")
+      .mockRejectedValue(Object.assign(new Error("no links"), { code: "EOPNOTSUPP" }));
+    const placed = await placeInGameVault({ filesFolder: files, placement: "copy" }, game());
+    spy.mockRestore();
+    expect(placed).toMatchObject({ placed: true, method: "copy" });
+    expect(await fs.readFile(path.join(files, "Minecraft (v1.12) (2011).zip"), "utf8")).toBe("new");
+    expect(await fs.readdir(files)).toEqual(["Minecraft (v1.12) (2011).zip"]);
   });
 
   it("never deletes an existing archive when the copy fails", async () => {

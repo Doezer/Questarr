@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **Grouvee library import**: a Grouvee tab in the Wishlist import dialog reads the CSV exported from your Grouvee profile. Wish List games become wanted; Playing, Played and dropped games keep their status, and 1-5 star ratings become 0.5-10. Games already in your library are left untouched. (mgmt #110)
 - **GameVault integration**: a GameVault card under Settings → Import. After an import, Questarr hardlinks (or copies) the game's archive into GameVault's files folder as `Title (v1.2) (2011).zip` and asks GameVault to reindex. The import hook now passes the imported game to the library targets. (mgmt #26)
 - **Gaseous integration**: a Gaseous card under Settings → Import. After an import, Questarr signs in to Gaseous with a dedicated administrator account and starts a library scan. (mgmt #24)
 - **Hydra catalogs as a search source**: add an indexer with the new **Hydra catalog** protocol and the HTTPS address of a Hydra-format JSON file, and its magnet links show up in search next to your Torznab and Newznab results. Questarr ships no catalog; the file is cached for an hour and searched locally. (Questarr-mgmt#41, #336)

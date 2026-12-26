@@ -390,6 +390,9 @@ export default function WrappedPage() {
     // Keyed by account so a tab left open after another tab switches users never shows or
     // exports the previous account's recap.
     queryKey: ["/api/stats/wrapped", user?.id ?? null, year, search],
+    // The key changes once the account is known, so waiting for it avoids a second, identical
+    // request (the recap takes seconds on a big library).
+    enabled: user !== null,
     // The app default never refetches; a recap must reflect sessions added since the last visit.
     staleTime: 0,
     refetchOnMount: "always",

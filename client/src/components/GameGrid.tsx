@@ -12,9 +12,9 @@ import { useViewportWidth } from "@/hooks/use-viewport-width";
 
 /** Below this many games every card is drawn; above it only the ones near the screen are. */
 export const WINDOWING_THRESHOLD = 100;
-const GRID_ROW_ESTIMATE = 440;
+const GRID_ROW_ESTIMATE = 430;
 const LIST_ROW_ESTIMATE = { comfortable: 85, compact: 36 } as const;
-const MOBILE_LIST_ROW_ESTIMATE = 112;
+const MOBILE_LIST_ROW_ESTIMATE = 260;
 
 interface GameGridProps {
   games: Game[];

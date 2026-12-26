@@ -21,6 +21,8 @@ export interface LanCommanderSettings {
   url: string;
   username: string;
   password: string | null;
+  /** True when a password is saved, even if it cannot be decrypted. */
+  passwordStored: boolean;
   uploadAfterImport: boolean;
 }
 
@@ -56,6 +58,7 @@ export async function readLanCommanderSettings(): Promise<LanCommanderSettings> 
     url: stripTrailingSlashes(url ?? ""),
     username: username ?? "",
     password: plainPassword,
+    passwordStored: Boolean(password),
     uploadAfterImport: uploadAfterImport !== "false",
   };
 }
@@ -324,6 +327,17 @@ export function requestLanCommanderUploadAfterImport(game?: ImportedGame): void 
     try {
       const settings = await readLanCommanderSettings();
       if (!settings.enabled || !settings.uploadAfterImport || !settings.url) return;
+      if (!settings.username || !settings.password) {
+        logger.warn(
+          {
+            title: game.title,
+            hasUsername: Boolean(settings.username),
+            passwordStored: settings.passwordStored,
+          },
+          "Skipped the LANCommander upload: the username or saved password is missing or unreadable"
+        );
+        return;
+      }
       const source = await findGameVaultSource(game.libraryPath);
       if (source.kind !== "file" || source.extension !== ".zip") {
         logger.warn(

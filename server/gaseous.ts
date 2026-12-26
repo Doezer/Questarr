@@ -249,6 +249,7 @@ export const gaseousClient = {
    */
   async listIgdbIds(credentials: Credentials): Promise<Set<number>> {
     const ids = new Set<number>();
+    const seen = new Set<string>();
     for (let page = 1; page <= MAX_GAME_PAGES; page++) {
       const response = await authed(
         credentials,
@@ -262,12 +263,20 @@ export const gaseousClient = {
         games?: { id?: unknown; metadataSource?: unknown }[];
       } | null;
       const games = Array.isArray(result?.games) ? result.games : [];
+      let fresh = 0;
       for (const game of games) {
+        const key = `${String(game.metadataSource)}:${String(game.id)}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          fresh++;
+        }
         if (isIgdbSource(game.metadataSource) && typeof game.id === "number" && game.id > 0) {
           ids.add(game.id);
         }
       }
-      if (games.length < GAME_PAGE_SIZE) break;
+      // A server may cap the page size below the one asked for, or ignore paging and answer with
+      // the same page every time: stop on an empty page or one that brings nothing new.
+      if (fresh === 0) break;
     }
     return ids;
   },

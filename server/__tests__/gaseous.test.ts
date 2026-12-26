@@ -118,7 +118,8 @@ describe("client", () => {
             { id: null, metadataSource: 1 },
           ],
         })
-      );
+      )
+      .mockResolvedValueOnce(json({ games: [] }));
     const ids = await gaseousClient.listIgdbIds(CREDS);
     expect(ids.size).toBe(501);
     expect(ids.has(9001)).toBe(true);
@@ -126,6 +127,30 @@ describe("client", () => {
     const [url, init] = safeFetchMock.mock.calls[2];
     expect(url).toContain("/api/v1.1/Games?pageNumber=2&pageSize=500");
     expect(init.method).toBe("POST");
+  });
+
+  it("keeps paging when the server caps the page size below the one asked for", async () => {
+    const page = (from: number) =>
+      json({ games: Array.from({ length: 100 }, (_, i) => ({ id: from + i, metadataSource: 1 })) });
+    safeFetchMock
+      .mockResolvedValueOnce(loginOk())
+      .mockResolvedValueOnce(page(1))
+      .mockResolvedValueOnce(page(101))
+      .mockResolvedValueOnce(json({ games: [] }));
+    expect((await gaseousClient.listIgdbIds(CREDS)).size).toBe(200);
+  });
+
+  it("stops when a server ignores paging and repeats the same page", async () => {
+    const same = () =>
+      json({ games: Array.from({ length: 500 }, (_, i) => ({ id: i + 1, metadataSource: 1 })) });
+    safeFetchMock.mockResolvedValueOnce(loginOk()).mockImplementation(async () => same());
+    expect((await gaseousClient.listIgdbIds(CREDS)).size).toBe(500);
+    expect(safeFetchMock).toHaveBeenCalledTimes(3); // login + page 1 + the repeated page
+  });
+
+  it("returns an empty set for an empty or malformed list", async () => {
+    safeFetchMock.mockResolvedValueOnce(loginOk()).mockResolvedValueOnce(json({ games: null }));
+    expect((await gaseousClient.listIgdbIds(CREDS)).size).toBe(0);
   });
 
   it("scans every library when none is chosen, reusing one login", async () => {

@@ -69,8 +69,12 @@ export async function runScheduledOwnershipSync(): Promise<void> {
       try {
         const ids = await list();
         for (const user of users) {
-          const result = await markOwnedFromLibrary(user.id, source, ids);
-          if (result.marked > 0) logger.info({ source, ...result }, "Marked games as owned");
+          try {
+            const result = await markOwnedFromLibrary(user.id, source, ids);
+            if (result.marked > 0) logger.info({ source, ...result }, "Marked games as owned");
+          } catch (error) {
+            logger.warn({ source, error }, "Ownership sync failed for one user");
+          }
         }
       } catch (error) {
         logger.warn({ source, error }, "Scheduled ownership sync failed");

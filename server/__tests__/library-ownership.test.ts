@@ -49,6 +49,28 @@ describe("markOwnedFromLibrary", () => {
     expect(notifyUser).toHaveBeenCalledWith("gameUpdated", "a", "u1");
   });
 
+  it("marks every wanted game that shares an IGDB id (one game on two platforms)", async () => {
+    mockStorage.getUserGames.mockResolvedValue([
+      game("a", 7, "wanted"),
+      game("b", 7, "wanted"),
+      game("c", 7, "completed"),
+      game("d", 7, "shelved"),
+    ]);
+    const result = await markOwnedFromLibrary("u1", "retrom", new Set([7]));
+    expect(result).toEqual({ reported: 1, matched: 4, marked: 2 });
+    expect(mockStorage.updateGameStatus.mock.calls.map((c) => c[0])).toEqual(["a", "b"]);
+  });
+
+  it("does nothing for an empty list", async () => {
+    mockStorage.getUserGames.mockResolvedValue([game("a", 1, "wanted")]);
+    expect(await markOwnedFromLibrary("u1", "retrom", new Set())).toEqual({
+      reported: 0,
+      matched: 0,
+      marked: 0,
+    });
+    expect(mockStorage.updateGameStatus).not.toHaveBeenCalled();
+  });
+
   it("does not count a game the user changed by hand in the meantime", async () => {
     mockStorage.getUserGames.mockResolvedValue([game("a", 1, "wanted")]);
     mockStorage.updateGameStatus.mockResolvedValue(undefined);
@@ -85,5 +107,15 @@ describe("runScheduledOwnershipSync", () => {
       { status: "owned" },
       { syncSource: "gaseous", allowWanted: true }
     );
+  });
+
+  it("keeps syncing the other users when one user fails", async () => {
+    retrom.settings.mockResolvedValue(on);
+    retrom.listIgdbIds.mockResolvedValue(new Set([1]));
+    mockStorage.getUserGames
+      .mockRejectedValueOnce(new Error("db"))
+      .mockResolvedValue([game("a", 1, "wanted")]);
+    await runScheduledOwnershipSync();
+    expect(mockStorage.updateGameStatus).toHaveBeenCalledTimes(1);
   });
 });

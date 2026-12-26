@@ -291,8 +291,8 @@ export function GaseousSettings() {
           label="Mark games found in Gaseous as owned"
           description={
             <>
-              Every 6 hours, wanted games that Gaseous already has become owned (matched on IGDB
-              id).
+              Every 6 hours, games in your wishlist that Gaseous already has become owned (matched
+              on IGDB id).
             </>
           }
           checked={form.syncOwned}
@@ -350,7 +350,7 @@ export function GaseousSettings() {
             }
           >
             {syncOwned.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
-            Mark library games as owned
+            Mark Gaseous games as owned
           </Button>
         </div>
       </CardContent>

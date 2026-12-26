@@ -176,7 +176,8 @@ export function RetromSettings() {
           label="Mark games found in Retrom as owned"
           description={
             <>
-              Every 6 hours, wanted games that Retrom already has become owned (matched on IGDB id).
+              Every 6 hours, games in your wishlist that Retrom already has become owned (matched on
+              IGDB id).
             </>
           }
           checked={form.syncOwned}
@@ -210,7 +211,7 @@ export function RetromSettings() {
             disabled={syncOwned.isPending || !data?.enabled || !data.url}
           >
             {syncOwned.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
-            Mark library games as owned
+            Mark Retrom games as owned
           </Button>
         </div>
       </CardContent>

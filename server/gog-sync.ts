@@ -135,8 +135,10 @@ function chooseGameProgress(
 
 const attemptsKey = (userId: string) => `gog.achievements.reads.${userId}`;
 
-/** When each game was last asked for, kept apart from the progress rows: games without
- * achievements and failed reads leave no row but still count as attempted. */
+/** When each GOG product was last asked for, kept apart from the progress rows: products without
+ * achievements and failed reads leave no row but still count as attempted. Per product, not per
+ * game, so a cap that cuts between two editions of one game leaves the other edition first in
+ * line for the next run. */
 async function readAttempts(userId: string): Promise<Map<string, number>> {
   try {
     const raw = await storage.getSystemConfig(attemptsKey(userId));
@@ -147,22 +149,20 @@ async function readAttempts(userId: string): Promise<Map<string, number>> {
   }
 }
 
-/** Record the games whose products were requested in this run. */
+/** Record the products that were requested in this run. */
 async function markAttempted(
   userId: string,
   candidates: Map<string, string[]>,
   requested: string[]
 ): Promise<void> {
-  const asked = new Set(requested);
+  const matched = new Set([...candidates.values()].flat());
   // Two runs of one user must not overwrite each other's timestamps.
   await withLibraryWriteLock(`gog-attempts:${userId}`, async () => {
     const attempts = await readAttempts(userId);
     const now = Date.now();
-    for (const [gameId, ids] of candidates) {
-      if (ids.some((id) => asked.has(id))) attempts.set(gameId, now);
-    }
-    // Only games still matched are kept, so the record cannot outgrow the library.
-    for (const gameId of attempts.keys()) if (!candidates.has(gameId)) attempts.delete(gameId);
+    for (const id of requested) attempts.set(id, now);
+    // Only products still matched are kept, so the record cannot outgrow the library.
+    for (const id of attempts.keys()) if (!matched.has(id)) attempts.delete(id);
     await storage.setSystemConfig(
       attemptsKey(userId),
       JSON.stringify(Object.fromEntries(attempts))
@@ -179,9 +179,9 @@ async function storedUnlockedByGame(userId: string): Promise<Map<string, number>
 }
 
 /**
- * The GOG products to read, games never asked for first and then the ones asked for longest ago:
- * with more games than one run reads, every game is reached over several runs, whether or not
- * it has achievements.
+ * The GOG products to read, products never asked for first and then the ones asked for longest
+ * ago: with more products than one run reads, every product is reached over several runs, whether
+ * or not it has achievements. A product without an attempt falls back to its game's last sync.
  */
 async function readingOrder(
   ownerId: string,
@@ -195,11 +195,17 @@ async function readingOrder(
       .filter((row) => row.provider === GOG_PROVIDER_ID)
       .map((row) => [row.gameId, row.syncedAt?.getTime() ?? 0])
   );
-  const last = (id: string) => attempts.get(id) ?? syncedAt.get(id) ?? -1;
-  const ordered = tracked
+  const entries = tracked
     .filter((game) => candidates.has(game.id))
-    .sort((a, b) => last(a.id) - last(b.id));
-  return [...new Set(ordered.flatMap((game) => candidates.get(game.id) ?? []))];
+    .flatMap((game) =>
+      (candidates.get(game.id) ?? []).map((id) => ({
+        id,
+        last: attempts.get(id) ?? syncedAt.get(game.id) ?? -1,
+      }))
+    )
+    // Stable: products tied on time keep the library order.
+    .sort((a, b) => a.last - b.last);
+  return [...new Set(entries.map((entry) => entry.id))];
 }
 
 /** Of the editions of one title, the one with the most progress; null when none has achievements. */

@@ -10,6 +10,7 @@ import StatusBadge, { type GameStatus } from "./StatusBadge";
 import StatusPicker from "./StatusPicker";
 import { type Game, type DownloadSummary } from "@shared/schema";
 import DownloadIndicator from "./DownloadIndicator";
+import PlatformBadges from "./PlatformBadges";
 import SearchResultsBadge from "./SearchResultsBadge";
 import UpdateAvailableBadge from "./UpdateAvailableBadge";
 import PlayTimerButton from "./PlayTimerButton";
@@ -37,6 +38,8 @@ interface GameCardProps {
   onTrackGame?: ((game: Game) => void) | undefined;
   onToggleHidden?: ((gameId: string, hidden: boolean) => void) | undefined;
   isDiscovery?: boolean;
+  /** Discover platform filter; that platform is listed first in the cover badges. */
+  highlightPlatform?: string | undefined;
   downloadSummary?: DownloadSummary | undefined;
 }
 
@@ -50,6 +53,7 @@ const GameCard = ({
   onTrackGame,
   onToggleHidden,
   isDiscovery = false,
+  highlightPlatform,
   downloadSummary,
 }: GameCardProps) => {
   const { toast } = useToast();
@@ -163,6 +167,13 @@ const GameCard = ({
           data-testid={`img-cover-${game.id}`}
         />
         <DownloadIndicator summary={downloadSummary} />
+        {isDiscovery && (
+          <PlatformBadges
+            platforms={game.platforms}
+            highlight={highlightPlatform}
+            gameId={game.id}
+          />
+        )}
         <div className="absolute right-1.5 top-1.5 flex max-w-[calc(100%-0.75rem)] flex-col items-end gap-1 sm:right-2 sm:top-2">
           {!isDiscovery && game.status && <StatusBadge status={game.status} />}
           {!isDiscovery && <HardwareCardBadge game={game} />}

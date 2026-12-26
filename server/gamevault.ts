@@ -304,18 +304,17 @@ export async function placeInGameVault(
         await fs.link(temp, target);
       } catch (linkError) {
         if ((linkError as NodeJS.ErrnoException).code === "EEXIST") throw linkError;
-        // A file system without hardlinks: free the temporary copy first, then copy once more with
-        // an exclusive create. That keeps the file's permissions and never needs two copies at once.
+        // A file system without hardlinks: free the temporary copy first, then claim the name with
+        // an exclusive create and copy into it once. Only a name this attempt created is ours to
+        // remove again.
         await fs.rm(temp, { force: true });
+        await (await fs.open(target, "wx")).close();
         try {
-          await fs.copyFile(source.file, target, fs.constants.COPYFILE_EXCL);
+          await fs.copyFile(source.file, target);
+          // The claimed file was created with the process umask; give it the source's mode.
+          await fs.chmod(target, (await fs.stat(source.file)).mode & 0o7777);
         } catch (copyError) {
-          // EEXIST and ENOENT leave the target alone (it may belong to someone else); anything
-          // else may have left a partial file this attempt created.
-          const code = (copyError as NodeJS.ErrnoException).code;
-          if (code !== "EEXIST" && code !== "ENOENT") {
-            await fs.rm(target, { force: true }).catch(() => undefined);
-          }
+          await fs.rm(target, { force: true }).catch(() => undefined);
           throw copyError;
         }
       }

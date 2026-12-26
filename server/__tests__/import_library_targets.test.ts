@@ -8,7 +8,7 @@ vi.mock("fs-extra", () => ({ default: {} }));
 import { ImportManager } from "../services/ImportManager.js";
 
 type Notify = (
-  download: { downloadTitle?: string | null },
+  download: { downloadTitle?: string | null; category?: string | null },
   game: { title: string },
   libraryPath: string,
   addon: boolean
@@ -42,6 +42,16 @@ describe("telling the library targets about an import", () => {
       true
     );
     expect(scansMock).toHaveBeenCalledTimes(1);
+    expect(scansMock.mock.calls[0]).toEqual([]);
+  });
+
+  it("sends no game details for an update filed in the game's own folder", async () => {
+    await notifier()(
+      { downloadTitle: "Cool.Game.Update.v1.6-GRP", category: "update" },
+      { title: "Cool Game" },
+      "/lib/Cool",
+      false
+    );
     expect(scansMock.mock.calls[0]).toEqual([]);
   });
 });

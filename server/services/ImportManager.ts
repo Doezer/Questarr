@@ -801,11 +801,14 @@ export class ImportManager {
 
   /** Tells the library targets about the import; the version is read back after it was recorded. */
   private async notifyLibraryTargets(
-    download: { downloadTitle?: string | null },
+    download: { downloadTitle?: string | null; category?: string | null },
     game: NonNullable<Awaited<ReturnType<IStorage["getGame"]>>>,
     libraryPath: string,
     addon: boolean
   ): Promise<void> {
+    const category = download.category || inferReleaseCategory(download.downloadTitle || "");
+    // Updates, DLC and extras are not the game itself, whatever folder layout they were filed in.
+    addon = addon || category !== "main";
     // An add-on lands outside the game's entry, which still points at the base game: targets that
     // place files themselves (GameVault) must not publish that entry under the add-on's name.
     if (addon) {

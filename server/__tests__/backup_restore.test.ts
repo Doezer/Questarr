@@ -269,6 +269,23 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
     expect(staged.safetyCopyIncludesMedia).toBe(false);
   });
 
+  it("never restores or keeps a pending-delete list when applying screenshots", async () => {
+    const boot = await import("../backup/restore-boot.js");
+    const paths = await import("../backup/paths.js");
+    const staged = path.join(paths.getRestoreDir(), boot.STAGED_SCREENSHOTS, "g1", "manuals");
+    fs.mkdirSync(staged, { recursive: true });
+    fs.writeFileSync(path.join(staged, "a.pdf"), "from backup");
+    fs.writeFileSync(path.join(staged, ".pending-delete"), "live.pdf\n");
+    const live = path.join(paths.getScreenshotsDir(), "g2", "manuals");
+    fs.mkdirSync(live, { recursive: true });
+    fs.writeFileSync(path.join(live, ".pending-delete"), "old.pdf\n");
+    expect(boot.applyScreenshots()).toBeUndefined();
+    const shots = paths.getScreenshotsDir();
+    expect(fs.readFileSync(path.join(shots, "g1", "manuals", "a.pdf"), "utf8")).toBe("from backup");
+    expect(fs.existsSync(path.join(shots, "g1", "manuals", ".pending-delete"))).toBe(false);
+    expect(fs.existsSync(path.join(shots, "g2", "manuals", ".pending-delete"))).toBe(false);
+  });
+
   it("refuses a backup from a newer Questarr and a tampered one", async () => {
     await seed();
     const svc = await import("../backup/backup-service.js");

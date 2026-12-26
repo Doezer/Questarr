@@ -782,9 +782,12 @@ integrationRouter.post(
 // ── Achievement progress of a store library (GOG, Epic) ──────────────────────
 // GOG and Epic have no public achievement API, so the Playnite extension reads the progress
 // Playnite's achievement plugin already holds and sends the totals. Each game keeps one row per
-// store in `game_achievement_progress`, like the other providers. The first total a game receives
+// store in `game_achievement_progress`, like the other providers, under its own provider id
+// (`playnite-gog`, `playnite-epic`) so that the direct GOG sync, which owns `gog`, can never
+// replace or delete what Playnite sent. The first total a game receives
 // is a baseline; only a later increase notifies. A game missing from a request keeps its row.
 const ACHIEVEMENT_STORES = ["gog", "epic"] as const;
+const playniteProvider = (store: (typeof ACHIEVEMENT_STORES)[number]) => `playnite-${store}`;
 const achievementsSchema = z.object({
   games: z
     .array(
@@ -860,7 +863,7 @@ async function applyAchievements(userId: string, incoming: AchievementEntry[]) {
       counts.unmatched += 1;
       continue;
     }
-    const key = `${entry.store}:${game.id}`;
+    const key = `${playniteProvider(entry.store)}:${game.id}`;
     const kept = snapshots.get(key);
     if (!kept || isFuller(entry, kept.entry)) snapshots.set(key, { game, entry });
   }
@@ -879,7 +882,7 @@ async function applyAchievements(userId: string, incoming: AchievementEntry[]) {
       await storage.upsertAchievementProgress({
         gameId: game.id,
         userId,
-        provider: entry.store,
+        provider: playniteProvider(entry.store),
         unlocked: entry.unlocked,
         total: entry.total,
         rarestName: entry.rarestName ?? null,

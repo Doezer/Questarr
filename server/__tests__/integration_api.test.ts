@@ -767,14 +767,25 @@ describe("integration API", () => {
       expect(res.status).toBe(200);
       expect(res.body).toMatchObject({ updated: 1, unchanged: 0, unmatched: 0, newUnlocks: 0 });
       expect(storage.upsertAchievementProgress).toHaveBeenCalledWith(
-        expect.objectContaining({ gameId: "game-1", provider: "gog", unlocked: 10, total: 49 })
+        expect.objectContaining({
+          gameId: "game-1",
+          provider: "playnite-gog",
+          unlocked: 10,
+          total: 49,
+        })
       );
       expect(storage.addNotification).not.toHaveBeenCalled();
     });
 
     it("counts a later increase as new unlocks and notifies", async () => {
       (storage.getUserAchievementProgress as Mock).mockResolvedValue([
-        { gameId: "game-1", provider: "gog", unlocked: 8, total: 49, lastUnlockedAt: null },
+        {
+          gameId: "game-1",
+          provider: "playnite-gog",
+          unlocked: 8,
+          total: 49,
+          lastUnlockedAt: null,
+        },
       ]);
       (storage.addNotification as Mock).mockResolvedValue({ id: "n1", userId: USER.id });
       const res = await post({ games: [entry] });
@@ -784,21 +795,33 @@ describe("integration API", () => {
 
     it("leaves an unchanged game alone and keeps the stores apart", async () => {
       (storage.getUserAchievementProgress as Mock).mockResolvedValue([
-        { gameId: "game-1", provider: "gog", unlocked: 10, total: 49, lastUnlockedAt: null },
+        {
+          gameId: "game-1",
+          provider: "playnite-gog",
+          unlocked: 10,
+          total: 49,
+          lastUnlockedAt: null,
+        },
       ]);
       const res = await post({ games: [entry, { ...entry, store: "epic" }] });
       expect(res.body).toMatchObject({ updated: 1, unchanged: 1 });
       expect(storage.upsertAchievementProgress).toHaveBeenCalledWith(
-        expect.objectContaining({ provider: "epic" })
+        expect.objectContaining({ provider: "playnite-epic" })
       );
     });
 
     it("counts a game repeated in one request once and refreshes a changed rarest achievement", async () => {
       (storage.getUserAchievementProgress as Mock).mockResolvedValue([
-        { gameId: "game-1", provider: "gog", unlocked: 8, total: 49, lastUnlockedAt: null },
+        {
+          gameId: "game-1",
+          provider: "playnite-gog",
+          unlocked: 8,
+          total: 49,
+          lastUnlockedAt: null,
+        },
         {
           gameId: "game-2",
-          provider: "gog",
+          provider: "playnite-gog",
           unlocked: 3,
           total: 10,
           rarestName: "Old",
@@ -830,7 +853,13 @@ describe("integration API", () => {
 
     it("keeps the fullest of conflicting duplicate snapshots and counts it once", async () => {
       (storage.getUserAchievementProgress as Mock).mockResolvedValue([
-        { gameId: "game-1", provider: "gog", unlocked: 10, total: 49, lastUnlockedAt: null },
+        {
+          gameId: "game-1",
+          provider: "playnite-gog",
+          unlocked: 10,
+          total: 49,
+          lastUnlockedAt: null,
+        },
       ]);
       const res = await post({ games: [{ ...entry, unlocked: 8 }, entry] });
       expect(res.body).toMatchObject({ updated: 0, unchanged: 1, newUnlocks: 0 });
@@ -839,7 +868,13 @@ describe("integration API", () => {
 
     it("still notifies for writes that landed before a later write failed", async () => {
       (storage.getUserAchievementProgress as Mock).mockResolvedValue([
-        { gameId: "game-1", provider: "gog", unlocked: 8, total: 49, lastUnlockedAt: null },
+        {
+          gameId: "game-1",
+          provider: "playnite-gog",
+          unlocked: 8,
+          total: 49,
+          lastUnlockedAt: null,
+        },
       ]);
       (storage.getUserGames as Mock).mockResolvedValue([
         game,

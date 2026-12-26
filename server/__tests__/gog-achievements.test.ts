@@ -239,6 +239,29 @@ describe.each(activeTestDialects())("GOG achievements sync (%s)", (dialect) => {
     expect(fixtures.notify).toHaveBeenCalledWith("achievementsUpdated", { source: "gog" }, userId);
   });
 
+  it("leaves the progress Playnite sent alone, also for games GOG has nothing on", async () => {
+    await connect();
+    for (const id of [gameId, noAchievementsId]) {
+      await ctx.storage.upsertAchievementProgress({
+        gameId: id,
+        userId,
+        provider: "playnite-gog",
+        unlocked: 7,
+        total: 9,
+      });
+    }
+    await gog.gogAccount.sync(userId, { now: T0 });
+    const rows = await ctx.storage.getUserAchievementProgress(userId);
+    const playnite = rows.filter((r) => r.provider === "playnite-gog");
+    expect(playnite.map((r) => [r.gameId, r.unlocked]).sort()).toEqual(
+      [gameId, noAchievementsId].map((id) => [id, 7]).sort()
+    );
+    expect(rows.filter((r) => r.provider === "gog")).toHaveLength(1);
+    await gog.gogAccount.clearAccount(userId);
+    const after = await ctx.storage.getUserAchievementProgress(userId);
+    expect(after.filter((r) => r.provider === "playnite-gog")).toHaveLength(2);
+  });
+
   it("keeps the edition with the most progress when the title is owned twice", async () => {
     world.products.push({ id: 444, title: "Gwent" });
     world.achievements["444"] = [

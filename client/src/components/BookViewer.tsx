@@ -48,6 +48,8 @@ interface BookViewerProps {
   readonly error: boolean;
   readonly loadingText: string;
   readonly errorText: string;
+  /** When given, the error state offers a Retry button that calls it. */
+  readonly onRetry?: (() => void) | undefined;
   /** Changing this goes back to the first page (a different document was opened). */
   readonly resetKey: string;
   readonly renderPage: (pageNumber: number, box: BookPageBox) => ReactNode;
@@ -68,6 +70,7 @@ export function BookViewer({
   error,
   loadingText,
   errorText,
+  onRetry,
   resetKey,
   renderPage,
   onCloseAutoFocus,
@@ -136,9 +139,16 @@ export function BookViewer({
           className="flex min-h-[40dvh] flex-1 items-start justify-center gap-1 overflow-auto rounded-md bg-muted/40 p-2"
         >
           {error && (
-            <p role="alert" className="self-center text-sm">
-              {errorText}
-            </p>
+            <div className="flex flex-col items-center gap-3 self-center text-center">
+              <p role="alert" className="text-sm">
+                {errorText}
+              </p>
+              {onRetry && (
+                <Button variant="outline" className="min-h-11 min-w-11" onClick={onRetry}>
+                  Retry
+                </Button>
+              )}
+            </div>
           )}
           {!error && loading && (
             <output className="flex items-center gap-2 self-center text-sm text-muted-foreground">

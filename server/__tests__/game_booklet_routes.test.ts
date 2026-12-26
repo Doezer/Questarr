@@ -107,7 +107,7 @@ describe("Game booklet routes", () => {
       gameId,
       userId: OWNER_ID,
       body: "Code is 1234",
-      updatedAt: new Date(),
+      updatedAt: new Date(1234),
     });
     const res = await request(app).get(`/api/games/${gameId}/booklet`);
     expect(res.status).toBe(200);
@@ -118,6 +118,7 @@ describe("Game booklet routes", () => {
       summary: "IGDB summary",
       screenshots: ["https://img/s1.jpg", "https://img/s2.jpg"],
       notes: "Code is 1234",
+      notesRevision: 1234,
     });
     expect(igdbClient.getGameStory).toHaveBeenCalledWith(42);
   });
@@ -157,6 +158,29 @@ describe("Game booklet routes", () => {
     expect(res.status).toBe(200);
     expect(storage.saveGameNote).toHaveBeenCalledWith(gameId, OWNER_ID, "line one\nline two");
     expect(res.body.notes).toBe("line one\nline two");
+  });
+
+  it("saves against a base revision and refuses a stale one with the current notes", async () => {
+    const stored = { id: "n1", gameId, userId: OWNER_ID, body: "newer", updatedAt: new Date(2000) };
+    vi.mocked(storage.saveGameNoteIfRevision).mockResolvedValueOnce({
+      ...stored,
+      body: "mine",
+      updatedAt: new Date(3000),
+    });
+    const ok = await request(app)
+      .put(`/api/games/${gameId}/booklet/notes`)
+      .send({ body: "mine", baseRevision: 2000 });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ notes: "mine", revision: 3000 });
+    expect(storage.saveGameNoteIfRevision).toHaveBeenCalledWith(gameId, OWNER_ID, "mine", 2000);
+
+    vi.mocked(storage.saveGameNoteIfRevision).mockResolvedValueOnce(null);
+    vi.mocked(storage.getGameNote).mockResolvedValueOnce(stored);
+    const stale = await request(app)
+      .put(`/api/games/${gameId}/booklet/notes`)
+      .send({ body: "old tab", baseRevision: 1000 });
+    expect(stale.status).toBe(409);
+    expect(stale.body).toMatchObject({ notes: "newer", revision: 2000 });
   });
 
   it("rejects notes over the limit and non-text bodies", async () => {

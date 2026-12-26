@@ -172,7 +172,7 @@ export default function GameManuals({
             <Button
               variant="ghost"
               size="icon"
-              className="h-11 w-11 shrink-0"
+              className="h-11 w-11 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
               aria-label={`Delete ${manual.title}`}
               onClick={(event) => {
                 openerRef.current = event.currentTarget;

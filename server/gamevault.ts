@@ -308,11 +308,13 @@ export async function placeInGameVault(
         // an exclusive create and copy into it once. Only a name this attempt created is ours to
         // remove again.
         await fs.rm(temp, { force: true });
+        // Read before copying: a later upgrade may move the source folder while the copy runs.
+        const mode = (await fs.stat(source.file)).mode & 0o7777;
         await (await fs.open(target, "wx")).close();
         try {
           await fs.copyFile(source.file, target);
           // The claimed file was created with the process umask; give it the source's mode.
-          await fs.chmod(target, (await fs.stat(source.file)).mode & 0o7777);
+          await fs.chmod(target, mode);
         } catch (copyError) {
           await fs.rm(target, { force: true }).catch(() => undefined);
           throw copyError;

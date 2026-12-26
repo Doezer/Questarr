@@ -390,6 +390,9 @@ export default function WrappedPage() {
     // Keyed by account so a tab left open after another tab switches users never shows or
     // exports the previous account's recap.
     queryKey: ["/api/stats/wrapped", user?.id ?? null, year, search],
+    // The key changes once the account is known, so waiting for it avoids a second, identical
+    // request (the recap takes seconds on a big library).
+    enabled: user !== null,
     // The app default never refetches; a recap must reflect sessions added since the last visit.
     staleTime: 0,
     refetchOnMount: "always",
@@ -746,7 +749,9 @@ export default function WrappedPage() {
         </div>
       </div>
 
-      {isLoading && <Loader2 className="mt-16 h-8 w-8 animate-spin" aria-label="Loading" />}
+      {(isLoading || user === null) && (
+        <Loader2 className="mt-16 h-8 w-8 animate-spin" aria-label="Loading" />
+      )}
       {isError && <p className="text-destructive">Could not load your recap.</p>}
       {data && !data.hasData && (
         <div className="mt-8 max-w-sm text-center text-muted-foreground">

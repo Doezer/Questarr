@@ -821,4 +821,52 @@ describe.each(activeTestDialects())("storage behaviour on %s", (dialect) => {
       expect(completedOnly.events.every((e) => e.eventType === "completed")).toBe(true);
     });
   });
+  describe("game notes and manuals", () => {
+    it("keeps one note per user and game, replacing it on save", async () => {
+      const user = await storage().createUser({
+        username: "note-owner",
+        passwordHash: "h",
+      } as never);
+      const game = await storage().addGame({
+        userId: user.id,
+        title: "Noted Game",
+        status: "wanted",
+      } as never);
+      expect(await storage().getGameNote(game.id, user.id)).toBeUndefined();
+      const first = await storage().saveGameNote(game.id, user.id, "first");
+      const second = await storage().saveGameNote(game.id, user.id, "second\nline");
+      expect(second.id).toBe(first.id);
+      expect((await storage().getGameNote(game.id, user.id))?.body).toBe("second\nline");
+    });
+
+    it("lists, renames and deletes a user's manuals, with byte sizes above 2 GB", async () => {
+      const user = await storage().createUser({
+        username: "manual-owner",
+        passwordHash: "h",
+      } as never);
+      const game = await storage().addGame({
+        userId: user.id,
+        title: "Manual Game",
+        status: "wanted",
+      } as never);
+      const manual = await storage().addGameManual({
+        gameId: game.id,
+        userId: user.id,
+        filePath: "abc.pdf",
+        title: "Guide",
+        fileSize: 3_000_000_000,
+      });
+      expect((await storage().getGameManuals(game.id, user.id)).map((m) => m.fileSize)).toEqual([
+        3_000_000_000,
+      ]);
+      expect(
+        (await storage().renameGameManual(manual.id, game.id, user.id, "Renamed"))?.title
+      ).toBe("Renamed");
+      expect(
+        await storage().renameGameManual(manual.id, game.id, "someone-else", "X")
+      ).toBeUndefined();
+      expect((await storage().deleteGameManual(manual.id, game.id, user.id))?.id).toBe(manual.id);
+      expect(await storage().getGameManuals(game.id, user.id)).toEqual([]);
+    });
+  });
 });

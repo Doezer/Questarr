@@ -1171,6 +1171,21 @@ class IGDBClient {
     return results[0] ?? null;
   }
 
+  /** The story text IGDB has for a game; both fields are empty when it has none. */
+  async getGameStory(id: number): Promise<{ storyline?: string; summary?: string }> {
+    if (!(await this.ensureConfigured())) return {};
+    const results = await this.makeRequest<Array<{ storyline?: string; summary?: string }>>(
+      "games",
+      `fields storyline, summary; where id = ${id};`,
+      24 * 60 * 60 * 1000
+    );
+    const [first] = results;
+    return {
+      ...(first?.storyline ? { storyline: first.storyline } : {}),
+      ...(first?.summary ? { summary: first.summary } : {}),
+    };
+  }
+
   /** The adult-content flags the account's content filters act on. */
   contentFlags(game: ContentFlagSource): { isAdultContent: boolean; isAgeRestricted: boolean } {
     return { isAdultContent: hasEroticTheme(game), isAgeRestricted: hasAdultAgeRating(game) };

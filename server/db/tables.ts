@@ -41,6 +41,7 @@ export const {
   ddlHosterUsage,
   gameScreenshots,
   gameManuals,
+  gameNotes,
   gameSoundtrackTracks,
   importTaskItems,
   importTasks,

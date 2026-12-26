@@ -2027,7 +2027,11 @@ export default function GameDetails({ game, onClose }: GameDetailsProps) {
                   />
                 )}
                 {canShowPersonalScreenshots && (
-                  <GameManuals key={personalScreenshotGameId} gameId={personalScreenshotGameId} />
+                  <GameManuals
+                    key={personalScreenshotGameId}
+                    gameId={personalScreenshotGameId}
+                    gameTitle={game.title}
+                  />
                 )}
                 {isDiscoveryGame && !libraryGame && libraryLookupPending && (
                   <output className="block text-sm text-muted-foreground">

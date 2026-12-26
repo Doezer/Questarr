@@ -87,6 +87,7 @@ import {
   type InsertGameMilestone,
   type GameScreenshot,
   type GameManual,
+  type GameNote,
   type Tag,
   type InsertTag,
   type UpdateTag,
@@ -150,6 +151,7 @@ import {
   ddlHosterUsage,
   gameScreenshots,
   gameManuals,
+  gameNotes,
   classificationCache,
   classificationCandidates,
   tags,
@@ -583,6 +585,9 @@ export interface IStorage {
   ): Promise<GameManual | undefined>;
   deleteGameManual(id: string, gameId: string, userId: string): Promise<GameManual | undefined>;
 
+  getGameNote(gameId: string, userId: string): Promise<GameNote | undefined>;
+  saveGameNote(gameId: string, userId: string, body: string): Promise<GameNote>;
+
   // Indexer methods
   getAllIndexers(): Promise<Indexer[]>;
   getIndexer(id: string): Promise<Indexer | undefined>;
@@ -919,6 +924,7 @@ export class MemStorage implements IStorage {
   private ddlHosterUsage = new Map<string, number>();
   private gameScreenshots: Map<string, GameScreenshot>;
   private gameManuals: Map<string, GameManual>;
+  private gameNotes: Map<string, GameNote>;
 
   constructor() {
     this.users = new Map();
@@ -962,6 +968,7 @@ export class MemStorage implements IStorage {
     this.achievementProgress = new Map();
     this.gameScreenshots = new Map();
     this.gameManuals = new Map();
+    this.gameNotes = new Map();
   }
 
   // System Config methods
@@ -2012,6 +2019,25 @@ export class MemStorage implements IStorage {
     if (manual?.gameId !== gameId || manual.userId !== userId) return undefined;
     this.gameManuals.delete(id);
     return manual;
+  }
+
+  async getGameNote(gameId: string, userId: string): Promise<GameNote | undefined> {
+    return Array.from(this.gameNotes.values()).find(
+      (n) => n.gameId === gameId && n.userId === userId
+    );
+  }
+
+  async saveGameNote(gameId: string, userId: string, body: string): Promise<GameNote> {
+    const existing = await this.getGameNote(gameId, userId);
+    const note: GameNote = {
+      id: existing?.id ?? randomUUID(),
+      gameId,
+      userId,
+      body,
+      updatedAt: new Date(),
+    };
+    this.gameNotes.set(note.id, note);
+    return note;
   }
 
   async updateGameSearchResultsAvailable(gameId: string, available: boolean): Promise<void> {
@@ -5017,6 +5043,26 @@ export class DatabaseStorage implements IStorage {
       )
       .returning();
     return deleted || undefined;
+  }
+
+  async getGameNote(gameId: string, userId: string): Promise<GameNote | undefined> {
+    const [note] = await db
+      .select()
+      .from(gameNotes)
+      .where(and(eq(gameNotes.gameId, gameId), eq(gameNotes.userId, userId)));
+    return note || undefined;
+  }
+
+  async saveGameNote(gameId: string, userId: string, body: string): Promise<GameNote> {
+    const rows = await db
+      .insert(gameNotes)
+      .values({ id: randomUUID(), gameId, userId, body, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: [gameNotes.gameId, gameNotes.userId],
+        set: { body, updatedAt: new Date() },
+      })
+      .returning();
+    return firstOrThrow(rows);
   }
 
   async updateGameSearchResultsAvailable(gameId: string, available: boolean): Promise<void> {

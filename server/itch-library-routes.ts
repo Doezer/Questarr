@@ -97,7 +97,7 @@ itchLibraryRoutes.post("/api/itch/library/import/jobs", async (req, res) => {
   try {
     const blocker = await importBlocker(userId);
     if (blocker) return res.status(400).json({ error: blocker });
-    return res.status(202).json({ job: await startItchLibraryJob(userId, parsed.data.gameIds) });
+    return res.status(202).json({ job: await startItchLibraryJob(userId, parsed.data.ids) });
   } catch (error) {
     const busy = error instanceof ItchLibraryBusyError;
     return res.status(busy ? 409 : 500).json({

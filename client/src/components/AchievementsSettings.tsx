@@ -5,12 +5,14 @@ import { SteamAchievementsSync } from "@/components/SteamAchievementsSync";
 import { RetroAchievementsSync } from "@/components/RetroAchievementsSync";
 import { PsnAchievementsSync } from "@/components/PsnAchievementsSync";
 import { XboxAchievementsSync } from "@/components/XboxAchievementsSync";
+import { GogAchievementsSync } from "@/components/GogAchievementsSync";
 
 const SOURCES = [
   { id: "steam", label: "Steam", Content: SteamAchievementsSync },
   { id: "retroachievements", label: "RetroAchievements", Content: RetroAchievementsSync },
   { id: "playstation", label: "PlayStation", Content: PsnAchievementsSync },
   { id: "xbox", label: "Xbox", Content: XboxAchievementsSync },
+  { id: "gog", label: "GOG", Content: GogAchievementsSync },
 ] as const;
 
 /** Every achievement source in one card, one tab per source. */

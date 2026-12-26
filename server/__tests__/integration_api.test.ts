@@ -944,6 +944,157 @@ describe("integration API", () => {
     });
   });
 
+  describe("POST /api/integration/achievements", () => {
+    const game = { id: "game-1", userId: USER.id, title: "Hades" };
+    const post = (body: unknown) =>
+      withKey(request(app).post("/api/integration/achievements")).send(body as object);
+    const entry = { title: "hades", store: "gog", unlocked: 10, total: 49 };
+
+    beforeEach(() => {
+      (storage.getUserGames as Mock).mockResolvedValue([game]);
+      (storage.getUserAchievementProgress as Mock).mockResolvedValue([]);
+    });
+
+    it("stores the first total as a baseline without notifying", async () => {
+      const res = await post({ games: [entry] });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ updated: 1, unchanged: 0, unmatched: 0, newUnlocks: 0 });
+      expect(storage.upsertAchievementProgress).toHaveBeenCalledWith(
+        expect.objectContaining({
+          gameId: "game-1",
+          provider: "playnite-gog",
+          unlocked: 10,
+          total: 49,
+        })
+      );
+      expect(storage.addNotification).not.toHaveBeenCalled();
+    });
+
+    it("counts a later increase as new unlocks and notifies", async () => {
+      (storage.getUserAchievementProgress as Mock).mockResolvedValue([
+        {
+          gameId: "game-1",
+          provider: "playnite-gog",
+          unlocked: 8,
+          total: 49,
+          lastUnlockedAt: null,
+        },
+      ]);
+      (storage.addNotification as Mock).mockResolvedValue({ id: "n1", userId: USER.id });
+      const res = await post({ games: [entry] });
+      expect(res.body).toMatchObject({ updated: 1, newUnlocks: 2 });
+      expect(storage.addNotification).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves an unchanged game alone and keeps the stores apart", async () => {
+      (storage.getUserAchievementProgress as Mock).mockResolvedValue([
+        {
+          gameId: "game-1",
+          provider: "playnite-gog",
+          unlocked: 10,
+          total: 49,
+          lastUnlockedAt: null,
+        },
+      ]);
+      const res = await post({ games: [entry, { ...entry, store: "epic" }] });
+      expect(res.body).toMatchObject({ updated: 1, unchanged: 1 });
+      expect(storage.upsertAchievementProgress).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: "playnite-epic" })
+      );
+    });
+
+    it("counts a game repeated in one request once and refreshes a changed rarest achievement", async () => {
+      (storage.getUserAchievementProgress as Mock).mockResolvedValue([
+        {
+          gameId: "game-1",
+          provider: "playnite-gog",
+          unlocked: 8,
+          total: 49,
+          lastUnlockedAt: null,
+        },
+        {
+          gameId: "game-2",
+          provider: "playnite-gog",
+          unlocked: 3,
+          total: 10,
+          rarestName: "Old",
+          rarestPercent: 5,
+          lastUnlockedAt: null,
+        },
+      ]);
+      (storage.getUserGames as Mock).mockResolvedValue([
+        game,
+        { id: "game-2", userId: USER.id, title: "Celeste" },
+      ]);
+      (storage.addNotification as Mock).mockResolvedValue({ id: "n1", userId: USER.id });
+      const res = await post({
+        games: [
+          entry,
+          entry,
+          {
+            title: "Celeste",
+            store: "gog",
+            unlocked: 3,
+            total: 10,
+            rarestName: "New",
+            rarestPercent: 2,
+          },
+        ],
+      });
+      expect(res.body).toMatchObject({ updated: 2, unchanged: 0, newUnlocks: 2 });
+    });
+
+    it("keeps the fullest of conflicting duplicate snapshots and counts it once", async () => {
+      (storage.getUserAchievementProgress as Mock).mockResolvedValue([
+        {
+          gameId: "game-1",
+          provider: "playnite-gog",
+          unlocked: 10,
+          total: 49,
+          lastUnlockedAt: null,
+        },
+      ]);
+      const res = await post({ games: [{ ...entry, unlocked: 8 }, entry] });
+      expect(res.body).toMatchObject({ updated: 0, unchanged: 1, newUnlocks: 0 });
+      expect(storage.upsertAchievementProgress).not.toHaveBeenCalled();
+    });
+
+    it("still notifies for writes that landed before a later write failed", async () => {
+      (storage.getUserAchievementProgress as Mock).mockResolvedValue([
+        {
+          gameId: "game-1",
+          provider: "playnite-gog",
+          unlocked: 8,
+          total: 49,
+          lastUnlockedAt: null,
+        },
+      ]);
+      (storage.getUserGames as Mock).mockResolvedValue([
+        game,
+        { id: "game-2", userId: USER.id, title: "Celeste" },
+      ]);
+      (storage.addNotification as Mock).mockResolvedValue({ id: "n1", userId: USER.id });
+      (storage.upsertAchievementProgress as Mock)
+        .mockResolvedValueOnce({})
+        .mockRejectedValueOnce(new Error("fk"));
+      const res = await post({
+        games: [entry, { title: "Celeste", store: "gog", unlocked: 1, total: 5 }],
+      });
+      expect(res.status).toBe(500);
+      expect(storage.addNotification).toHaveBeenCalledTimes(1);
+    });
+
+    it("reports unknown games and rejects bad payloads", async () => {
+      expect((await post({ games: [{ ...entry, title: "Nothing Like It" }] })).body).toMatchObject({
+        unmatched: 1,
+        updated: 0,
+      });
+      expect((await post({ games: [{ ...entry, unlocked: 50 }] })).status).toBe(400);
+      expect((await post({ games: [{ ...entry, store: "steam" }] })).status).toBe(400);
+      expect((await post({ games: [] })).status).toBe(400);
+    });
+  });
+
   describe("POST /api/integration/play-time-totals", () => {
     const game = { id: "game-1", userId: USER.id, title: "Hades", steamAppId: 1145360 };
     const post = (body: unknown) =>

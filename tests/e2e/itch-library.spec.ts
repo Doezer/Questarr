@@ -45,6 +45,10 @@ test("saves an itch.io key, previews the library and follows the import job", as
   await page.goto("/settings?tab=integrations");
   await openSettingsSection(page, "Connections");
   await openSettingsRow(page, "Library import");
+  await page
+    .getByRole("tablist", { name: "Library import sources" })
+    .getByRole("tab", { name: "itch.io", exact: true })
+    .click();
   const panel = page.getByRole("region", { name: "Import owned itch.io games" });
   await expect(panel.getByRole("button", { name: "Preview owned games" })).toBeDisabled();
   await panel.getByLabel("itch.io API key").fill("abcdefghijklmnopqrstuvwxyz");

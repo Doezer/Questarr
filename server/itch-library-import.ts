@@ -1,4 +1,5 @@
 import { storage } from "./storage.js";
+import { withLibraryWriteLock } from "./library-write-lock.js";
 import { igdbClient, type IGDBGame } from "./igdb.js";
 import { getContentFilterFlags, isContentFiltered } from "./content-filter.js";
 import { normalizeInitialReleaseStatus } from "./game-status.js";
@@ -13,7 +14,7 @@ const yearOf = (game: IGDBGame) =>
   game.first_release_date ? new Date(game.first_release_date * 1000).getUTCFullYear() : null;
 
 /** One comparable key for the whole title: a "A | B" bundle must not match A alone. */
-const wholeTitleKey = (title: string) =>
+export const wholeTitleKey = (title: string) =>
   title
     .normalize("NFD")
     .replaceAll(/[\u0300-\u036f]/g, "")
@@ -29,7 +30,10 @@ const wholeTitleKey = (title: string) =>
  * candidate out. Among the rest, the one closest in year wins; equally close candidates are
  * ambiguous and none is picked, so a wrong game is never added.
  */
-export function pickIgdbMatch(game: ItchOwnedGame, candidates: IGDBGame[]): IGDBGame | null {
+export function pickIgdbMatch(
+  game: { title: string; year?: number },
+  candidates: IGDBGame[]
+): IGDBGame | null {
   const wanted = wholeTitleKey(game.title);
   const gap = (candidate: IGDBGame) => {
     const year = yearOf(candidate);
@@ -48,7 +52,7 @@ export function pickIgdbMatch(game: ItchOwnedGame, candidates: IGDBGame[]): IGDB
  * Import one bounded batch. Writes are sequential: two itch.io games can resolve to the same
  * IGDB game, so each row must see the rows before it. Successful rows survive a partial failure.
  */
-export async function importItchLibraryBatch(
+async function importItchLibraryBatchUnlocked(
   userId: string,
   selected: ItchOwnedGame[]
 ): Promise<ItchBatchResult[]> {
@@ -95,3 +99,17 @@ export async function importItchLibraryBatch(
   if (changedGameId) notifyUser("gameUpdated", changedGameId, userId);
   return results;
 }
+
+/**
+ * One batch at a time per user, across every store's import. `guard` runs once the lock is held,
+ * right before any write: a batch that waited behind another store's import re-checks the account.
+ */
+export const importItchLibraryBatch = (
+  userId: string,
+  selected: Parameters<typeof importItchLibraryBatchUnlocked>[1],
+  guard?: () => Promise<void>
+) =>
+  withLibraryWriteLock(userId, async () => {
+    await guard?.();
+    return importItchLibraryBatchUnlocked(userId, selected);
+  });

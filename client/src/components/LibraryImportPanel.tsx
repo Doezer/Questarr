@@ -76,11 +76,14 @@ export function LibraryImportPanel({
   config,
   header,
   canPreview = true,
+  embedded = false,
 }: {
   config: LibraryImportConfig;
   /** Provider-specific controls shown above the preview, e.g. an API key form. */
   header?: ReactNode;
   canPreview?: boolean;
+  /** Render inside another card (a tab of the library import card) instead of as a card. */
+  embedded?: boolean;
 }) {
   const queryClient = useQueryClient();
   const { idKey, completedKey } = config;
@@ -170,26 +173,21 @@ export function LibraryImportPanel({
   const currentPage = Math.min(page, pages - 1);
   const pageGames = visible.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
 
-  return (
-    <SettingsCard
-      id={config.id}
-      icon={Download}
-      title={config.title}
-      description={config.description}
-      footer={
-        <Button
-          variant="outline"
-          disabled={pending || !canPreview}
-          onClick={() => {
-            importGames.reset();
-            retry.reset();
-            preview.mutate();
-          }}
-        >
-          {preview.isPending ? `Reading ${config.provider} library…` : "Preview owned games"}
-        </Button>
-      }
+  const previewButton = (
+    <Button
+      variant="outline"
+      disabled={pending || !canPreview}
+      onClick={() => {
+        importGames.reset();
+        retry.reset();
+        preview.mutate();
+      }}
     >
+      {preview.isPending ? `Reading ${config.provider} library…` : "Preview owned games"}
+    </Button>
+  );
+  const content = (
+    <>
       <p className="text-xs text-muted-foreground">{config.requirements}</p>
       {header}
       {error && (
@@ -347,6 +345,26 @@ export function LibraryImportPanel({
           </div>
         </>
       )}
+    </>
+  );
+  if (embedded) {
+    return (
+      <section id={config.id} aria-label={config.title} className="space-y-4">
+        <p className="text-sm text-muted-foreground">{config.description}</p>
+        {content}
+        <div className="flex justify-end gap-2 border-t pt-4">{previewButton}</div>
+      </section>
+    );
+  }
+  return (
+    <SettingsCard
+      id={config.id}
+      icon={Download}
+      title={config.title}
+      description={config.description}
+      footer={previewButton}
+    >
+      {content}
     </SettingsCard>
   );
 }

@@ -21,7 +21,7 @@ const ITCH_IMPORT: LibraryImportConfig = {
 };
 
 /** The itch.io API key form and the shared import panel. */
-export function ItchLibraryImport() {
+export function ItchLibraryImport({ embedded = false }: Readonly<{ embedded?: boolean }>) {
   const queryClient = useQueryClient();
   const [keyInput, setKeyInput] = useState("");
   // Bumped when the key changes, so a preview of the previous account is discarded.
@@ -46,6 +46,7 @@ export function ItchLibraryImport() {
     <LibraryImportPanel
       key={keyVersion}
       config={ITCH_IMPORT}
+      embedded={embedded}
       canPreview={configured}
       header={
         <>

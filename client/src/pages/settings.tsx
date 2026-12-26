@@ -1,7 +1,6 @@
 import { LibraryIntegrityCard } from "@/components/LibraryIntegrityCard";
 import { useState, useEffect, useRef, useMemo } from "react";
-import { SteamLibraryImport } from "@/components/SteamLibraryImport";
-import { ItchLibraryImport } from "@/components/ItchLibraryImport";
+import { LibraryImportSettings } from "@/components/LibraryImportSettings";
 import { SteamPlaytimeSync } from "@/components/SteamPlaytimeSync";
 import { AchievementsSettings } from "@/components/AchievementsSettings";
 import { PlayniteSyncStatus } from "@/components/PlayniteSyncStatus";
@@ -3155,9 +3154,7 @@ export default function SettingsPage() {
               open={rows.isOpen("connection-library-import")}
               onOpenChange={rows.setOpen("connection-library-import")}
             >
-              <SteamLibraryImport />
-
-              <ItchLibraryImport />
+              <LibraryImportSettings />
             </SettingsRow>
             <SettingsRow
               id="connection-achievements"

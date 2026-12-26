@@ -9,6 +9,10 @@ function isWindowsStylePath(value: string): boolean {
   return /^(?:[A-Za-z]:(?:[\\/]|$)|\\\\)/.test(value);
 }
 
+function isUncPath(value: string): boolean {
+  return value.startsWith("\\\\");
+}
+
 function isSeparator(char: string | undefined, windowsStyle: boolean): boolean {
   return char === "/" || (windowsStyle && char === "\\");
 }
@@ -27,6 +31,10 @@ function trimSeparators(value: string, windowsStyle: boolean, keepRoot = false):
 /** Collapses repeated separators and drops a trailing one (the root "/" stays). */
 function normalizeRemotePath(value: string): string {
   const windowsStyle = isWindowsStylePath(value);
+  if (isUncPath(value)) {
+    // Keep the UNC root marker: "\\\\server\\share" must never equal the POSIX "/server/share".
+    return "//" + trimSeparators(value.replace(/[\\/]+/g, "/"), true);
+  }
   const unified = value.replace(windowsStyle ? /[\\/]+/g : /\/+/g, "/");
   return trimSeparators(unified, false, true);
 }
@@ -40,7 +48,13 @@ function remainderAfterNormalizedPrefix(original: string, normalizedLength: numb
   const windowsStyle = isWindowsStylePath(original);
   let emitted = 0;
   let inSeparatorRun = false;
-  for (let i = 0; i < original.length; i++) {
+  let start = 0;
+  if (isUncPath(original)) {
+    // The normalized form starts with a two-character "//" root marker.
+    while (isSeparator(original[start], true)) start++;
+    emitted = 2;
+  }
+  for (let i = start; i < original.length; i++) {
     if (emitted === normalizedLength) return original.substring(i);
     const separator = isSeparator(original[i], windowsStyle);
     if (separator && inSeparatorRun) continue;
@@ -133,8 +147,10 @@ export class PathMappingService {
       // The remote path segment past the mapping prefix is reported by the download
       // client and can carry attacker-influenced "../" sequences (e.g. from a release
       // name); confine the joined result to the mapped base so it can't escape it.
+      const fromBase = path.relative(localBasePath, localPath);
       const isWithinBase =
-        localPath === localBasePath || localPath.startsWith(localBasePath + path.sep);
+        fromBase === "" ||
+        (fromBase !== ".." && !fromBase.startsWith(".." + path.sep) && !path.isAbsolute(fromBase));
       if (!isWithinBase) {
         // Importing the whole mapped directory instead would hand the pipeline far more than
         // the download the client reported, so refuse the path.

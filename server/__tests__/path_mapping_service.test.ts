@@ -390,9 +390,14 @@ describe("PathMappingService", () => {
       // Windows-style separators are directories, so the backslash form is refused too.
       await expect(run([["C:\\Downloads", L]], "C:\\Downloads\\..\\..\\x")).rejects.toThrow(escape);
       // A POSIX backslash is a file-name character: no escape, the name stays inside the base.
-      await expect(run([["/data/games", L]], "/data/games/..\\..\\x")).resolves.toBe(
-        path.join(L, "..\\..\\x")
-      );
+      // (on a Windows host path.join reads them as separators, so the guard refuses it)
+      if (path.sep === "/") {
+        await expect(run([["/data/games", L]], "/data/games/..\\..\\x")).resolves.toBe(
+          path.join(L, "..\\..\\x")
+        );
+      } else {
+        await expect(run([["/data/games", L]], "/data/games/..\\..\\x")).rejects.toThrow(escape);
+      }
     });
   });
 
@@ -463,6 +468,22 @@ describe("PathMappingService", () => {
       const first = await run([a, b], "C:\\Downloads\\Game");
       const second = await run([b, a], "C:\\Downloads\\Game");
       expect(first).toBe(second);
+    });
+
+    it("maps children of a filesystem-root base", async () => {
+      const root = path.parse(path.resolve("/")).root;
+      await expect(run([["/data", root]], "/data/movies/x")).resolves.toBe(
+        path.join(root, "movies", "x")
+      );
+    });
+
+    it("keeps a UNC share distinct from a POSIX path with the same segments", async () => {
+      await expect(run([["\\\\server\\share", L]], "/server/share/Game")).resolves.toBe(
+        "/server/share/Game"
+      );
+      await expect(run([["\\\\server\\share", L]], "\\\\server\\share\\Game")).resolves.toBe(
+        path.join(L, "Game")
+      );
     });
 
     it("trims a very long run of slashes quickly", async () => {

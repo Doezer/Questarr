@@ -38,6 +38,11 @@ export interface RommRom {
   /** RomM may serialize an unidentified ROM's name as null. */
   name?: string | null;
   platform_slug?: string;
+  /** The platform's folder name under the RomM library, which can differ from `platform_slug`. */
+  platform_fs_slug?: string;
+  platform_display_name?: string;
+  /** File or folder name of the ROM inside its platform folder. */
+  fs_name?: string;
   igdb_id?: number | null;
 }
 

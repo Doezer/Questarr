@@ -181,7 +181,7 @@ export const games = pgTable("games", {
   gameModes: jsonb("game_modes").$type<string[]>(),
   ageRatings: jsonb("age_ratings").$type<string[]>(),
   videos: jsonb("videos").$type<Array<{ name: string; videoId: string }>>(),
-  source: text("source").default("manual"), // "manual" | "steam" | "api" | "gog" | "epic" | "itch"
+  source: text("source").default("manual"), // "manual" | "steam" | "api" | "gog" | "epic" | "itch" | "romm"
   statusSyncSource: text("status_sync_source"),
   igdbWebsites: jsonb("igdb_websites").$type<Array<{ category: number; url: string }>>(),
   expansions: jsonb("expansions").$type<GameExpansion[]>(),

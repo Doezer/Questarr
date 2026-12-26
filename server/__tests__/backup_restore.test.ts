@@ -232,6 +232,37 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
     expect(entries.some((e) => e.includes(".deleting-"))).toBe(true);
   });
 
+  it("fails a backup whose media would exceed the restore limit, instead of saving it", async () => {
+    await seed();
+    const shots = path.join(process.env.TEST_CONFIG_DIR!, "screenshots", "g1");
+    fs.mkdirSync(shots, { recursive: true });
+    fs.writeFileSync(path.join(shots, "big.bin"), Buffer.alloc(8 * 1024 * 1024));
+    const svc = await import("../backup/backup-service.js");
+    // Room for the database, but not for 8 MiB of media.
+    const limits = { maxEntries: 1000, maxBytes: 6 * 1024 * 1024 };
+    await svc.saveBackupSettings({ ...(await svc.getBackupSettings()), includeScreenshots: true });
+    await expect(svc.createBackup("manual", limits)).rejects.toThrow(/refused by Restore/);
+    expect(await svc.listBackups()).toEqual([]);
+    // Without media the same data fits.
+    await svc.saveBackupSettings({ ...(await svc.getBackupSettings()), includeScreenshots: false });
+    await expect(svc.createBackup("manual", limits)).resolves.toBeDefined();
+  });
+
+  it("keeps the newest readable scheduled backup even when a newer one is corrupt", async () => {
+    await seed();
+    const svc = await import("../backup/backup-service.js");
+    const dir = process.env.BACKUP_DIR!;
+    const readable = await svc.createBackup("scheduled");
+    const old = Date.now() - 40 * 24 * 60 * 60 * 1000;
+    fs.utimesSync(path.join(dir, readable.name), old / 1000, old / 1000);
+    const corrupt = "questarr_backup_v1.0.0_2026.01.01_00.00.00_scheduled.zip";
+    fs.writeFileSync(path.join(dir, corrupt), "not a zip");
+    const recent = Date.now() - 8 * 24 * 60 * 60 * 1000;
+    fs.utimesSync(path.join(dir, corrupt), recent / 1000, recent / 1000);
+    await svc.applyRetention(30);
+    expect(fs.existsSync(path.join(dir, readable.name))).toBe(true);
+  });
+
   it("refuses a backup from a newer Questarr and a tampered one", async () => {
     await seed();
     const svc = await import("../backup/backup-service.js");

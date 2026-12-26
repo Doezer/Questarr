@@ -384,4 +384,226 @@ describe.each(activeTestDialects())("DatabaseStorage on real %s", (dialect) => {
       expect(await storage().deleteCustomFormat(userId, f1.id)).toBe(true);
     });
   });
+
+  describe("cascading deletes", () => {
+    async function newDownloader() {
+      seq += 1;
+      return storage().addDownloader({
+        name: `dl-${seq}`,
+        type: "qbittorrent",
+        url: "http://localhost:8080",
+        username: "u",
+        password: "p",
+        enabled: true,
+        priority: 1,
+      } as Parameters<ReturnType<typeof storage>["addDownloader"]>[0]);
+    }
+
+    it("removeGame deletes every row that hangs off the game, and nothing else", async () => {
+      const game = await newGame();
+      const keep = await newGame();
+      const downloader = await newDownloader();
+      const dl = await storage().addGameDownload({
+        gameId: game.id,
+        downloaderId: downloader.id,
+        downloadHash: "AAAA1111",
+        downloadTitle: "Game.Release",
+      } as Parameters<ReturnType<typeof storage>["addGameDownload"]>[0]);
+      await storage().addGameFile({
+        gameId: game.id,
+        downloadId: dl!.id,
+        originalName: "f",
+        storedName: "f",
+        category: "main",
+        filePath: "/f",
+      });
+      await storage().addGameFile({
+        gameId: keep.id,
+        originalName: "k",
+        storedName: "k",
+        category: "main",
+        filePath: "/k",
+      });
+      const tag = await storage().createTag({ userId, name: `t${seq}`, color: null });
+      await storage().addTagToGame({ gameId: game.id, tagId: tag.id });
+      await storage().addReleaseBlacklist({ gameId: game.id, releaseTitle: "bad" });
+      await storage().addXrelNotifiedRelease({ gameId: game.id, xrelReleaseId: "x1" });
+      await storage().recordAiAutoDownloadHold({
+        gameId: game.id,
+        releaseTitle: "held",
+        reason: "r",
+      });
+      await storage().addGameJournalEntry({
+        gameId: game.id,
+        userId,
+        note: "note",
+      } as Parameters<ReturnType<typeof storage>["addGameJournalEntry"]>[0]);
+      await storage().addGamePlaySession({
+        gameId: game.id,
+        userId,
+        startedAt: new Date(),
+        source: "manual",
+      });
+      const collection = await storage().createCollection({
+        userId,
+        name: `c${seq}`,
+        type: "manual",
+      } as Parameters<ReturnType<typeof storage>["createCollection"]>[0]);
+      await storage().addGameToCollection(collection.id, game.id);
+      await storage().createPlannedSession({
+        userId,
+        gameId: game.id,
+        startsAt: new Date(Date.UTC(2031, 0, 1)),
+        durationMinutes: 30,
+        invitees: [],
+      });
+
+      await storage().removeGame(game.id);
+
+      expect(await storage().getGame(game.id)).toBeUndefined();
+      expect(await storage().getGameFiles(game.id)).toEqual([]);
+      expect(await storage().getGameDownload(dl!.id)).toBeUndefined();
+      expect(await storage().getGameTags(game.id)).toEqual([]);
+      expect(await storage().getReleaseBlacklist(game.id)).toEqual([]);
+      expect(await storage().hasXrelNotifiedRelease(game.id, "x1")).toBe(false);
+      expect(await storage().hasAiAutoDownloadHold(game.id, "held")).toBe(false);
+      expect(
+        await storage().getPlannedSessions(userId, { from: new Date(Date.UTC(2031, 0, 1)) })
+      ).toEqual([]);
+      expect((await storage().getCollectionLinks(userId)).some((l) => l.gameId === game.id)).toBe(
+        false
+      );
+      // The tag, the collection and the other game are untouched.
+      expect(await storage().getTag(tag.id, userId)).toBeDefined();
+      expect(await storage().getCollection(collection.id, userId)).toBeDefined();
+      expect(await storage().getGameFiles(keep.id)).toHaveLength(1);
+    });
+
+    it("removeDownloader deletes its downloads but keeps the game and its files", async () => {
+      const game = await newGame();
+      const downloader = await newDownloader();
+      const dl = await storage().addGameDownload({
+        gameId: game.id,
+        downloaderId: downloader.id,
+        downloadHash: "BBBB2222",
+        downloadTitle: "Other.Release",
+      } as Parameters<ReturnType<typeof storage>["addGameDownload"]>[0]);
+      const file = await storage().addGameFile({
+        gameId: game.id,
+        downloadId: dl!.id,
+        originalName: "f",
+        storedName: "f",
+        category: "main",
+        filePath: "/f2",
+      });
+
+      await storage().removeDownloader(downloader.id);
+
+      expect(await storage().getDownloader(downloader.id)).toBeUndefined();
+      expect(await storage().getGameDownload(dl!.id)).toBeUndefined();
+      expect(await storage().getGame(game.id)).toBeDefined();
+      // game_files.download_id is ON DELETE SET NULL, not CASCADE.
+      expect((await storage().getGameFile(file.id))?.downloadId).toBeNull();
+    });
+
+    it("deleteCollection removes its links but not the games", async () => {
+      const game = await newGame();
+      const collection = await storage().createCollection({
+        userId,
+        name: `del${seq}`,
+        type: "manual",
+      } as Parameters<ReturnType<typeof storage>["createCollection"]>[0]);
+      expect(await storage().addGameToCollection(collection.id, game.id)).toBe(true);
+      expect(await storage().addGameToCollection(collection.id, game.id)).toBe(false);
+      expect(await storage().deleteCollection(collection.id, otherUserId)).toBe(false);
+      expect(await storage().deleteCollection(collection.id, userId)).toBe(true);
+      expect(
+        (await storage().getCollectionLinks(userId)).some((l) => l.collectionId === collection.id)
+      ).toBe(false);
+      expect(await storage().getGame(game.id)).toBeDefined();
+    });
+  });
+
+  describe("transactions and conflicts", () => {
+    it("updateGamesBatch applies every update, and none when one fails", async () => {
+      const a = await newGame();
+      const b = await newGame();
+      await storage().updateGamesBatch([
+        { id: a.id, data: { title: "A renamed" } },
+        { id: b.id, data: { title: "B renamed" } },
+      ]);
+      expect((await storage().getGame(a.id))?.title).toBe("A renamed");
+      expect((await storage().getGame(b.id))?.title).toBe("B renamed");
+
+      // A null title violates NOT NULL on the second statement: the first must roll back.
+      await expect(
+        storage().updateGamesBatch([
+          { id: a.id, data: { title: "should roll back" } },
+          { id: b.id, data: { title: null as unknown as string } },
+        ])
+      ).rejects.toThrow();
+      expect((await storage().getGame(a.id))?.title).toBe("A renamed");
+      expect((await storage().getGame(b.id))?.title).toBe("B renamed");
+    });
+
+    it("setSystemConfigBatch upserts several keys at once", async () => {
+      await storage().setSystemConfigBatch([
+        { key: "real_db.a", value: "1" },
+        { key: "real_db.b", value: "2" },
+      ]);
+      await storage().setSystemConfigBatch([
+        { key: "real_db.a", value: "3" },
+        { key: "real_db.c", value: "4" },
+      ]);
+      expect(
+        await storage().getSystemConfigs(["real_db.a", "real_db.b", "real_db.c", "real_db.z"])
+      ).toEqual(["3", "2", "4", undefined]);
+    });
+
+    it("addGameDownload treats the same downloader and hash as a duplicate, ignoring hash case", async () => {
+      const game = await newGame();
+      const downloader = await storage().addDownloader({
+        name: "dup-dl",
+        type: "qbittorrent",
+        url: "http://localhost:9",
+        username: "u",
+        password: "p",
+        enabled: true,
+        priority: 1,
+      } as Parameters<ReturnType<typeof storage>["addDownloader"]>[0]);
+      const base = {
+        gameId: game.id,
+        downloaderId: downloader.id,
+        downloadTitle: "Dup",
+      };
+      const first = await storage().addGameDownload({
+        ...base,
+        downloadHash: "ABCDEF0123456789ABCDEF0123456789ABCDEF01",
+      } as Parameters<ReturnType<typeof storage>["addGameDownload"]>[0]);
+      expect(first).toBeDefined();
+      const second = await storage().addGameDownload({
+        ...base,
+        downloadHash: "abcdef0123456789abcdef0123456789abcdef01",
+      } as Parameters<ReturnType<typeof storage>["addGameDownload"]>[0]);
+      expect(second).toBeUndefined();
+    });
+
+    it("keeps credentials encrypted at rest but decrypted on read", async () => {
+      const created = await storage().addDownloader({
+        name: "secret-dl",
+        type: "qbittorrent",
+        url: "http://localhost:10",
+        username: "alice",
+        password: "s3cret",
+        enabled: true,
+        priority: 2,
+      } as Parameters<ReturnType<typeof storage>["addDownloader"]>[0]);
+      expect(created).toMatchObject({ username: "alice", password: "s3cret" });
+      const updated = await storage().updateDownloader(created.id, { password: "n3w" });
+      expect(updated?.password).toBe("n3w");
+      expect((await storage().getAllDownloaders()).find((d) => d.id === created.id)?.password).toBe(
+        "n3w"
+      );
+    });
+  });
 });

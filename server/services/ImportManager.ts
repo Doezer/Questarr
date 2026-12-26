@@ -1630,7 +1630,16 @@ export class ImportManager {
         "Refusing to process a path outside the configured downloader roots"
       );
     } catch (err) {
-      if (localPath === remoteDownloadPath && roots.length > 0) {
+      // An unchanged path that already sits lexically inside a root (an identity mapping, or a
+      // symlink that leaves it) was matched: keep the real containment error for those.
+      const resolvedLocal = path.resolve(localPath);
+      const insideARoot = roots.some((root) => {
+        const relative = path.relative(root, resolvedLocal);
+        return (
+          relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative)
+        );
+      });
+      if (localPath === remoteDownloadPath && roots.length > 0 && !insideARoot) {
         // Path mappings exist but none matched, so the client's own path went through
         // untouched. Say so: the bare "outside the roots" message hides the real cause.
         throw new Error(

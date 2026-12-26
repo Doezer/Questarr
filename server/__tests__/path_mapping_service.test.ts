@@ -399,4 +399,62 @@ describe("PathMappingService", () => {
       path.join(path.resolve("/data/dl"), "Game\\Part1")
     );
   });
+
+  describe("POSIX backslashes and Windows tails", () => {
+    const L = path.resolve("/data/dl");
+    const run = async (mappings: Array<[string, string]>, remote: string) => {
+      storage.getPathMappings.mockResolvedValue(
+        mappings.map(([remotePath, localPath], n) => ({
+          id: `m${n}`,
+          remotePath,
+          localPath,
+          remoteHost: null,
+        }))
+      );
+      return new PathMappingService(storage as never).translatePath(remote);
+    };
+
+    it("keeps leading and trailing backslashes of a POSIX file name", async () => {
+      await expect(run([["/downloads", L]], "/downloads/Game\\")).resolves.toBe(
+        path.join(L, "Game\\")
+      );
+      await expect(run([["/downloads", L]], "/downloads/\\Game")).resolves.toBe(
+        path.join(L, "\\Game")
+      );
+    });
+
+    it("does not read a POSIX backslash as a directory boundary when choosing a mapping", async () => {
+      const special = path.resolve("/data/special");
+      await expect(
+        run(
+          [
+            ["/downloads", L],
+            ["/downloads/Game", special],
+          ],
+          "/downloads/Game\\Part1"
+        )
+      ).resolves.toBe(path.join(L, "Game\\Part1"));
+    });
+
+    it("turns the separators of a nested Windows-style tail into directories", async () => {
+      await expect(
+        run([["C:\\Downloads", "/mnt/downloads"]], "C:\\Downloads\\category\\Game")
+      ).resolves.toBe(path.join(path.resolve("/mnt/downloads"), "category", "Game"));
+    });
+
+    it("picks the same mapping whatever the row order when two normalize alike", async () => {
+      const other = path.resolve("/data/other");
+      const a: [string, string] = ["/downloads/", L];
+      const b: [string, string] = ["/downloads", other];
+      const first = await run([a, b], "/downloads/Game");
+      const second = await run([b, a], "/downloads/Game");
+      expect(first).toBe(second);
+    });
+
+    it("trims a very long run of slashes quickly", async () => {
+      const start = Date.now();
+      await run([["/downloads", L]], "/downloads/Game" + "/".repeat(40000) + "x");
+      expect(Date.now() - start).toBeLessThan(500);
+    });
+  });
 });

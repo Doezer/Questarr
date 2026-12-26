@@ -3,25 +3,48 @@ import { InsertPathMapping, PathMapping } from "../../shared/schema.js";
 import { logger } from "../logger.js";
 import path from "node:path";
 
-/** Unifies separators, collapses repeated ones and drops a trailing one (the root "/" stays). */
+// Drive-letter and UNC paths use "\\" as a separator. On POSIX a backslash is an ordinary
+// file-name character, so it is only treated as a separator for paths that look Windows-style.
+function isWindowsStylePath(value: string): boolean {
+  return /^(?:[A-Za-z]:(?:[\\/]|$)|\\\\)/.test(value);
+}
+
+function isSeparator(char: string | undefined, windowsStyle: boolean): boolean {
+  return char === "/" || (windowsStyle && char === "\\");
+}
+
+/** Removes the given separators from both ends with a linear scan (no regex backtracking). */
+function trimSeparators(value: string, windowsStyle: boolean, keepRoot = false): string {
+  let start = 0;
+  let end = value.length;
+  if (!keepRoot) {
+    while (start < end && isSeparator(value[start], windowsStyle)) start++;
+  }
+  while (end > start + (keepRoot ? 1 : 0) && isSeparator(value[end - 1], windowsStyle)) end--;
+  return value.substring(start, end);
+}
+
+/** Collapses repeated separators and drops a trailing one (the root "/" stays). */
 function normalizeRemotePath(value: string): string {
-  const unified = value.replace(/[\\/]+/g, "/");
-  return unified.length > 1 ? unified.replace(/\/+$/, "") : unified;
+  const windowsStyle = isWindowsStylePath(value);
+  const unified = value.replace(windowsStyle ? /[\\/]+/g : /\/+/g, "/");
+  return trimSeparators(unified, false, true);
 }
 
 /**
  * The part of `original` left after the first `normalizedLength` characters of its normalized
- * form. Only the matched prefix is compared leniently: the tail is a file name chosen by the
- * client, where a backslash is a legal character on POSIX, so it is kept verbatim.
+ * form. Only the matched prefix is compared leniently: the rest is a file name chosen by the
+ * client and is kept as reported (for POSIX paths that includes any backslash).
  */
 function remainderAfterNormalizedPrefix(original: string, normalizedLength: number): string {
+  const windowsStyle = isWindowsStylePath(original);
   let emitted = 0;
   let inSeparatorRun = false;
   for (let i = 0; i < original.length; i++) {
     if (emitted === normalizedLength) return original.substring(i);
-    const isSeparator = original[i] === "/" || original[i] === "\\";
-    if (isSeparator && inSeparatorRun) continue;
-    inSeparatorRun = isSeparator;
+    const separator = isSeparator(original[i], windowsStyle);
+    if (separator && inSeparatorRun) continue;
+    inSeparatorRun = separator;
     emitted++;
   }
   return "";
@@ -76,13 +99,21 @@ export class PathMappingService {
     });
 
     let bestMatchLength = -1;
+    let bestRawLength = -1;
     for (const mapping of candidates) {
       const normalizedMapping = normalizeRemotePath(mapping.remotePath);
       const prefix = normalizedMapping.endsWith("/") ? normalizedMapping : normalizedMapping + "/";
       if (normalizedRemote === normalizedMapping || normalizedRemote.startsWith(prefix)) {
-        if (normalizedMapping.length > bestMatchLength) {
+        // Longest prefix wins; mappings that normalize to the same prefix fall back to the
+        // longer literal text, as before normalization, so the choice never depends on row order.
+        if (
+          normalizedMapping.length > bestMatchLength ||
+          (normalizedMapping.length === bestMatchLength &&
+            mapping.remotePath.length > bestRawLength)
+        ) {
           bestMatch = mapping;
           bestMatchLength = normalizedMapping.length;
+          bestRawLength = mapping.remotePath.length;
         }
       }
     }
@@ -90,7 +121,13 @@ export class PathMappingService {
     if (bestMatch) {
       // Replace the matched remote prefix with the local path, using OS-native path separators.
       const relative = remainderAfterNormalizedPrefix(remotePath, bestMatchLength);
-      const cleanRelative = relative.replace(/^[/\\]+|[/\\]+$/g, "");
+      const windowsStyle = isWindowsStylePath(remotePath);
+      // A Windows-style tail is a nested path: its separators become "/" so the local
+      // path has real directories. A POSIX tail keeps backslashes as file-name characters.
+      const cleanRelative = trimSeparators(
+        windowsStyle ? relative.replace(/[\\/]+/g, "/") : relative,
+        windowsStyle
+      );
       const localBasePath = path.resolve(bestMatch.localPath);
       const localPath = path.join(localBasePath, cleanRelative);
 

@@ -67,6 +67,7 @@ interface SABnzbdQueue {
     avg_age: string;
   }>;
   speed: string;
+  kbpersec: string;
   size: string;
   sizeleft: string;
   mb: string;
@@ -512,7 +513,9 @@ export class SABnzbdClient implements DownloaderClient {
         downloadType: "usenet",
         status,
         progress: queueProgress,
-        downloadSpeed: (parseFloat(queue.speed) || 0) * 1024 * 1024, // Convert MB/s to bytes/s
+        // `speed` is a human-readable string whose unit varies ("512 K", "1.5 M"); `kbpersec` is
+        // the same rate as a plain KiB/s number (bytes per second / 1024).
+        downloadSpeed: (parseFloat(queue.kbpersec) || 0) * 1024,
         eta,
         size: totalMB * 1024 * 1024, // Convert MB to bytes
         downloaded: downloadedMB * 1024 * 1024,

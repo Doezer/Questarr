@@ -115,19 +115,14 @@ describe("NZBGet contract (recorded responses)", () => {
     }
   );
 
-  // Real bug (Doezer/Questarr-mgmt#158): NZBGet's documented listgroups
-  // Status values are REPAIRING and UNPACKING (plus VERIFYING_REPAIRED, RENAMING, MOVING).
-  // The client only recognises "POST_PROCESSING" plus a PostInfoText match, a value NZBGet does
-  // not emit, so repair and unpack phases are reported as "downloading". Flip these to plain
-  // `it` when the client maps the documented statuses.
-  it.fails("maps the documented REPAIRING status to repairing", async () => {
+  it("maps the documented REPAIRING status to repairing", async () => {
     serve({
       listgroups: [nzbgetGroup({ Status: "REPAIRING", PostInfoText: "Repairing" })],
     });
     expect((await client().getDownloadStatus("42"))?.status).toBe("repairing");
   });
 
-  it.fails("maps the documented UNPACKING status to unpacking", async () => {
+  it("maps the documented UNPACKING status to unpacking", async () => {
     serve({
       listgroups: [nzbgetGroup({ Status: "UNPACKING", PostInfoText: "Unpacking" })],
     });

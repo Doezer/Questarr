@@ -228,11 +228,7 @@ describe("SABnzbd contract (recorded responses)", () => {
     expect(result).toMatchObject({ success: false, message: "API Key Incorrect" });
   });
 
-  // Real bug (Doezer/Questarr-mgmt#157): `queue.speed` is a human
-  // readable string whose unit suffix varies ("512 K", "1.5 M", "1.2 G"). The client parses the
-  // number and always treats it as MB/s, so a slow download is reported 1024 times too fast.
-  // Flip to a plain `it` when the client reads `kbpersec` instead.
-  it.fails("reads the download speed in the unit SABnzbd reports (512 K = 512 KB/s)", async () => {
+  it("reads the download speed in the unit SABnzbd reports (512 K = 512 KB/s)", async () => {
     serve({
       queue: () => sabQueue([sabQueueSlot()], { speed: "512 K", kbpersec: "512.00" }),
     });

@@ -343,6 +343,23 @@ export class NZBGetClient implements DownloaderClient {
         case "PAUSED":
           status = "paused";
           break;
+        // Post-processing phases NZBGet documents for listgroups (there is no POST_PROCESSING).
+        case "LOADING_PARS":
+        case "VERIFYING_SOURCES":
+        case "REPAIRING":
+        case "VERIFYING_REPAIRED":
+          status = "repairing";
+          repairStatus = "repairing";
+          break;
+        case "UNPACKING":
+        case "RENAMING":
+        case "POST_UNPACK_RENAMING":
+        case "POST_DOWNLOAD_RENAMING":
+        case "MOVING":
+        case "EXECUTING_SCRIPT":
+          status = "unpacking";
+          unpackStatus = "unpacking";
+          break;
         case "POST_PROCESSING":
           if (item.PostInfoText.includes("Repairing")) {
             status = "repairing";

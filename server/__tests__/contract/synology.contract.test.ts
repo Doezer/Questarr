@@ -277,11 +277,7 @@ describe("Synology Download Station contract (recorded responses)", () => {
     expect(result).toMatchObject({ success: true, id: "dbid_201" });
   });
 
-  // Real bug (Doezer/Questarr-mgmt#159): addDownload() does
-  // `return createUrlDownload(...)` without `await` inside its try block, so a refused create
-  // call rejects the promise instead of resolving `{ success: false, message }` like every
-  // other client does. Flip to a plain `it` once the `return` is awaited.
-  it.fails("resolves a failed result when the create call is refused", async () => {
+  it("resolves a failed result when the create call is refused", async () => {
     serve({
       ...base,
       // 408 File does not exist, 403 Destination denied: DSM answers HTTP 200 with success:false.

@@ -955,7 +955,7 @@ export class SynologyDownloadStationClient implements DownloaderClient {
       };
 
       if (isMagnet) {
-        return createUrlDownload(request.url);
+        return await createUrlDownload(request.url);
       }
 
       if (!(await isSafeUrl(request.url))) {
@@ -964,7 +964,7 @@ export class SynologyDownloadStationClient implements DownloaderClient {
 
       const fetchResult = await fetchWithMagnetDetection(request.url);
       if (fetchResult.magnetLink) {
-        return createUrlDownload(fetchResult.magnetLink);
+        return await createUrlDownload(fetchResult.magnetLink);
       }
 
       if (!fetchResult.response?.ok) {

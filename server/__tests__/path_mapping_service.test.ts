@@ -381,12 +381,18 @@ describe("PathMappingService", () => {
       ).resolves.toBe(path.join(L2, "X"));
     });
 
-    it("keeps '../' escapes confined to the mapped base", async () => {
-      await expect(run([["/data/games", L]], "/data/games/../../etc/passwd")).resolves.toBe(L);
-      // Backslashes are file-name characters on POSIX, so this stays inside the base either way.
-      const windowsEscape = await run([["C:\\Downloads", L]], "C:\\Downloads\\..\\..\\x");
-      expect(windowsEscape === L || windowsEscape.startsWith(L + path.sep)).toBe(true);
-      await expect(run([["/", L]], "/../../etc")).resolves.toBe(L);
+    it("refuses a tail that escapes the mapped base instead of using the base", async () => {
+      const escape = "Refusing to process a path that escapes its downloader path mapping";
+      await expect(run([["/data/games", L]], "/data/games/../../etc/passwd")).rejects.toThrow(
+        escape
+      );
+      await expect(run([["/", L]], "/../../etc")).rejects.toThrow(escape);
+      // Windows-style separators are directories, so the backslash form is refused too.
+      await expect(run([["C:\\Downloads", L]], "C:\\Downloads\\..\\..\\x")).rejects.toThrow(escape);
+      // A POSIX backslash is a file-name character: no escape, the name stays inside the base.
+      await expect(run([["/data/games", L]], "/data/games/..\\..\\x")).resolves.toBe(
+        path.join(L, "..\\..\\x")
+      );
     });
   });
 
@@ -448,6 +454,14 @@ describe("PathMappingService", () => {
       const b: [string, string] = ["/downloads", other];
       const first = await run([a, b], "/downloads/Game");
       const second = await run([b, a], "/downloads/Game");
+      expect(first).toBe(second);
+    });
+
+    it("breaks a tie between same-length spellings by string order, not row order", async () => {
+      const a: [string, string] = ["C:\\Downloads", "/mnt/a"];
+      const b: [string, string] = ["C:/Downloads", "/mnt/b"];
+      const first = await run([a, b], "C:\\Downloads\\Game");
+      const second = await run([b, a], "C:\\Downloads\\Game");
       expect(first).toBe(second);
     });
 

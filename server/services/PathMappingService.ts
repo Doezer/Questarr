@@ -99,21 +99,20 @@ export class PathMappingService {
     });
 
     let bestMatchLength = -1;
-    let bestRawLength = -1;
+    let bestRawRemote = "";
     for (const mapping of candidates) {
       const normalizedMapping = normalizeRemotePath(mapping.remotePath);
       const prefix = normalizedMapping.endsWith("/") ? normalizedMapping : normalizedMapping + "/";
       if (normalizedRemote === normalizedMapping || normalizedRemote.startsWith(prefix)) {
-        // Longest prefix wins; mappings that normalize to the same prefix fall back to the
-        // longer literal text, as before normalization, so the choice never depends on row order.
+        // Longest prefix wins; mappings that normalize to the same prefix fall back to a plain
+        // string comparison of the literal text, so the choice never depends on row order.
         if (
           normalizedMapping.length > bestMatchLength ||
-          (normalizedMapping.length === bestMatchLength &&
-            mapping.remotePath.length > bestRawLength)
+          (normalizedMapping.length === bestMatchLength && mapping.remotePath > bestRawRemote)
         ) {
           bestMatch = mapping;
           bestMatchLength = normalizedMapping.length;
-          bestRawLength = mapping.remotePath.length;
+          bestRawRemote = mapping.remotePath;
         }
       }
     }
@@ -137,11 +136,13 @@ export class PathMappingService {
       const isWithinBase =
         localPath === localBasePath || localPath.startsWith(localBasePath + path.sep);
       if (!isWithinBase) {
+        // Importing the whole mapped directory instead would hand the pipeline far more than
+        // the download the client reported, so refuse the path.
         logger.warn(
           { remotePath, remoteHost, localPath, localBasePath },
-          "[PathMappingService] Translated path escaped mapping base — falling back to base path"
+          "[PathMappingService] Translated path escaped mapping base — refusing it"
         );
-        return localBasePath;
+        throw new Error("Refusing to process a path that escapes its downloader path mapping");
       }
 
       logger.debug(

@@ -4861,10 +4861,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     downloadHash,
     title,
     downloadType,
+    downloaderType,
     releaseCategory,
     userId,
   }: {
     userId?: string;
+    downloaderType?: string | undefined;
     gameId: string | undefined;
     result: { success?: boolean; downloaderId?: string };
     downloadHash: string | undefined;
@@ -4888,7 +4890,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         downloadHash,
         downloadTitle: title,
         status: "downloading",
-        downloadType: downloadType || "torrent",
+        // An explicit type wins. Otherwise the downloader decides; TorBox does both, so the
+        // returned id tells them apart (usenet ids carry a prefix).
+        downloadType:
+          downloadType ||
+          (isUsenetDownloaderType(downloaderType ?? "") || isTorBoxUsenetId(downloadHash)
+            ? "usenet"
+            : "torrent"),
         category: releaseCategory ?? null,
       });
       // Already tracked (same downloader id, possibly for another game): the insert did
@@ -4962,14 +4970,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
           result: { success: result.success, downloaderId: downloader.id },
           downloadHash: rawDownloadHash ? normalizeDownloadHash(rawDownloadHash) : undefined,
           title,
-          // Keep an explicit type; otherwise the downloader decides. TorBox does both, so its
-          // returned id tells them apart (usenet ids carry a prefix).
-          downloadType:
-            downloadType ??
-            (isUsenetDownloaderType(downloader.type) ||
-            (!!rawDownloadHash && isTorBoxUsenetId(rawDownloadHash))
-              ? "usenet"
-              : "torrent"),
+          downloadType,
+          downloaderType: downloader.type,
           releaseCategory,
           userId: req.user!.id,
         });
@@ -5753,6 +5755,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           downloadHash,
           title,
           downloadType,
+          downloaderType: enabledDownloaders.find((d) => d.id === result.downloaderId)?.type,
           releaseCategory,
           userId: req.user!.id,
         });

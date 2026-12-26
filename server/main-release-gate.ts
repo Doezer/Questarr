@@ -126,8 +126,14 @@ async function isLinkOnlyRow(
   storage: Pick<IStorage, "getDownloader">,
   download: { downloaderId: string }
 ): Promise<boolean> {
-  const downloader = await storage.getDownloader(download.downloaderId);
-  return !!downloader && isLinkOnlyDownloader(downloader);
+  try {
+    const downloader = await storage.getDownloader(download.downloaderId);
+    return !!downloader && isLinkOnlyDownloader(downloader);
+  } catch {
+    // A failed lookup must not strand the completion that is being settled: when unsure,
+    // leave the patch out of the replay so the baseline never moves on a guess.
+    return true;
+  }
 }
 
 /** False when the patch names a base version that is not the installed one (or none is known). */

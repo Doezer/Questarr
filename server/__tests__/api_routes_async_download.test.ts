@@ -402,6 +402,32 @@ describe("POST /api/downloads — async qBittorrent tracking", () => {
     );
   });
 
+  it("tracks an NZB sent through the general route as usenet when the type is omitted", async () => {
+    const gameId = "123e4567-e89b-12d3-a456-426614174020";
+    mockSuccessCase({
+      fallback: {
+        success: true,
+        id: "SABnzbd_nzo_9",
+        downloaderId: "sab-1",
+        downloaderName: "SABnzbd",
+        attemptedDownloaders: ["SABnzbd"],
+      },
+      gdId: "gd-9",
+      gameId,
+      hash: "SABnzbd_nzo_9",
+      title: "Usenet Game",
+    });
+    vi.mocked(storage.getEnabledDownloaders).mockResolvedValue([
+      { ...qbDownloaderRow, id: "sab-1", type: "sabnzbd" },
+    ] as never);
+
+    await postDownload({ url: "https://example.com/g.nzb", title: "Usenet Game", gameId });
+
+    expect(storage.addGameDownload).toHaveBeenCalledWith(
+      expect.objectContaining({ downloaderId: "sab-1", downloadType: "usenet" })
+    );
+  });
+
   it("does NOT create a game_downloads record when the downloader fails", async () => {
     mockFallback({
       success: false,

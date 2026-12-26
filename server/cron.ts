@@ -1884,15 +1884,12 @@ async function handleCompletedDownload(
       await recordDeliveredVersion(storage, download);
     } else {
       // Patches delivered locally while this main was in flight waited for it: replay them
-      // now that it settled, without taking its own version.
-      // Only onto a version that is really installed: the link-only main itself put nothing
-      // on disk, so without a known version there is no baseline to replay onto.
-      if (game?.installedVersion?.trim()) {
-        // Only onto a version that is really installed: the link-only main itself put nothing
-        // on disk, so without a known version there is no baseline to replay onto.
-        if (game?.installedVersion?.trim()) {
-          await replayAfterMainFailure(storage, download);
-        }
+      // now that it settled, without taking its own version. Read the game again: an import
+      // may have recorded the installed version while this handler was awaiting. Replay only
+      // onto a version that is really installed (the link-only main put nothing on disk).
+      const settledGame = await storage.getGame(download.gameId);
+      if (settledGame?.installedVersion?.trim()) {
+        await replayAfterMainFailure(storage, download);
       }
     }
 

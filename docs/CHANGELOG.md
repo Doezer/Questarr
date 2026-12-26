@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **Gaseous integration**: a Gaseous card under Settings → Import. After an import, Questarr signs in to Gaseous with a dedicated administrator account and starts a library scan. (mgmt #24)
 - **Hydra catalogs as a search source**: add an indexer with the new **Hydra catalog** protocol and the HTTPS address of a Hydra-format JSON file, and its magnet links show up in search next to your Torznab and Newznab results. Questarr ships no catalog; the file is cached for an hour and searched locally. (Questarr-mgmt#41, #336)
 - **TorBox usenet**: a TorBox downloader now also takes NZBs. Questarr uploads the NZB, tracks the download as `nzb<id>`, and copies or links the finished files like a torrent. (mgmt #116)
 - **Retrom integration**: a Retrom card under Settings → Import. After an import, Questarr asks Retrom to update its library. With the default naming pattern, imports already use the one-folder-per-platform layout Retrom reads, so you add your Questarr library folder to Retrom (a pattern must begin with `{Platform}/`). Shared "library target" notifier so Gaseous, GameVault and LANCommander can follow. (mgmt #23)

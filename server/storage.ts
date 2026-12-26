@@ -308,6 +308,8 @@ export const API_KEY_TOUCH_INTERVAL_MS = 60_000;
 export interface IStorage {
   // System Config methods
   getSystemConfig(key: string): Promise<string | undefined>;
+  /** Reads several keys in one query, so related keys come from one committed state. */
+  getSystemConfigs(keys: readonly string[]): Promise<(string | undefined)[]>;
   setSystemConfig(key: string, value: string): Promise<void>;
   /** Writes several system_config entries atomically -- use for related keys (e.g. a URL + its API key) that must never be observed half-updated. */
   setSystemConfigBatch(entries: { key: string; value: string }[]): Promise<void>;
@@ -965,6 +967,10 @@ export class MemStorage implements IStorage {
   // System Config methods
   async getSystemConfig(key: string): Promise<string | undefined> {
     return this.systemConfig.get(key);
+  }
+
+  async getSystemConfigs(keys: readonly string[]): Promise<(string | undefined)[]> {
+    return keys.map((key) => this.systemConfig.get(key));
   }
 
   async setSystemConfig(key: string, value: string): Promise<void> {
@@ -3695,6 +3701,16 @@ export class DatabaseStorage implements IStorage {
   async getSystemConfig(key: string): Promise<string | undefined> {
     const [config] = await db.select().from(systemConfig).where(eq(systemConfig.key, key));
     return config?.value;
+  }
+
+  async getSystemConfigs(keys: readonly string[]): Promise<(string | undefined)[]> {
+    if (keys.length === 0) return [];
+    const rows = await db
+      .select()
+      .from(systemConfig)
+      .where(inArray(systemConfig.key, [...keys]));
+    const byKey = new Map(rows.map((row) => [row.key, row.value]));
+    return keys.map((key) => byKey.get(key));
   }
 
   async setSystemConfig(key: string, value: string): Promise<void> {

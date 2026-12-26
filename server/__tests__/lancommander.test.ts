@@ -4,6 +4,7 @@ import request from "supertest";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { logger } from "../logger.js";
 
 const { store, mockStorage, safeFetchMock } = vi.hoisted(() => {
   const store = new Map<string, string>();
@@ -168,7 +169,8 @@ describe("post-import upload", () => {
     requestLanCommanderUploadAfterImport(undefined);
     requestLanCommanderUploadAfterImport(game());
     await vi.waitFor(() => expect(mockStorage.getSystemConfigs).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    // The disabled path ends right after the settings read: let the pending work finish.
+    for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
     expect(safeFetchMock).not.toHaveBeenCalled();
 
     await writeLanCommanderSettings({
@@ -178,9 +180,17 @@ describe("post-import upload", () => {
       username: "a",
     });
     await fs.writeFile(path.join(tmp, "game.rar"), "x");
+    const warn = vi.spyOn(logger, "warn");
     requestLanCommanderUploadAfterImport(game());
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The upload is skipped with a warning once the folder has been inspected.
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining("needs exactly one .zip")
+      )
+    );
     expect(safeFetchMock).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("uploads the zip with the version as LANCommander expects it", async () => {

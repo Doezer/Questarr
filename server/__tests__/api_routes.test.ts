@@ -814,6 +814,29 @@ describe("API Routes - Extended Coverage", () => {
       expect(response.body).toEqual(savedGame);
     });
 
+    it("adds a manual game without an IGDB id as released, and refuses a duplicate title", async () => {
+      const manual = { title: "Not On IGDB", source: "manual" };
+      vi.mocked(storage.getUserGames).mockResolvedValue([]);
+      vi.mocked(storage.addGame).mockResolvedValue({ ...manual, id: "m1" } as unknown as Game);
+
+      const created = await request(app).post("/api/games").send(manual);
+      expect(created.status).toBe(201);
+      expect(storage.addGame).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Not On IGDB",
+          source: "manual",
+          releaseStatus: "released",
+        })
+      );
+      expect(vi.mocked(storage.addGame).mock.calls.at(-1)![0].igdbId).toBeUndefined();
+
+      vi.mocked(storage.getUserGames).mockResolvedValue([
+        { id: "m1", title: "not on igdb", igdbId: null },
+      ] as unknown as Game[]);
+      const duplicate = await request(app).post("/api/games").send(manual);
+      expect(duplicate.status).toBe(409);
+    });
+
     it("marks an already-released game as released when adding it", async () => {
       const newGame = {
         title: "Previously Released Game",

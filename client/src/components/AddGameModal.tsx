@@ -374,9 +374,13 @@ export default function AddGameModal({ children, initialQuery }: AddGameModalPro
         <DrawerTrigger asChild>{children}</DrawerTrigger>
         <DrawerContent className="h-[92vh] flex flex-col">
           <DrawerHeader className="pt-2 pb-0 px-4">
-            <DrawerTitle className="text-base">Add Game</DrawerTitle>
+            <DrawerTitle className="text-base">
+              {manualMode ? "Add Game Manually" : "Add Game"}
+            </DrawerTitle>
             <DrawerDescription className="sr-only">
-              Search for games to add to your collection
+              {manualMode
+                ? "Enter the details of a game that is not on IGDB"
+                : "Search for games to add to your collection"}
             </DrawerDescription>
           </DrawerHeader>
 
@@ -520,6 +524,13 @@ export default function AddGameModal({ children, initialQuery }: AddGameModalPro
                     </div>
                   </div>
                 ))}
+
+                {resultsWithCollectionStatus.length > 0 && (
+                  <div className="pt-2 text-center">
+                    <p className="text-xs text-muted-foreground">Can&apos;t find it?</p>
+                    {manualButton("mt-1 h-11 w-full")}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -535,8 +546,12 @@ export default function AddGameModal({ children, initialQuery }: AddGameModalPro
       <DialogTrigger asChild>{children}</DialogTrigger>
       <DialogContent className="max-w-4xl max-h-[80vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Add Game to Collection</DialogTitle>
-          <DialogDescription>Search for games to add to your collection</DialogDescription>
+          <DialogTitle>{manualMode ? "Add Game Manually" : "Add Game to Collection"}</DialogTitle>
+          <DialogDescription>
+            {manualMode
+              ? "Enter the details of a game that is not on IGDB"
+              : "Search for games to add to your collection"}
+          </DialogDescription>
         </DialogHeader>
 
         {manualMode ? (
@@ -689,6 +704,13 @@ export default function AddGameModal({ children, initialQuery }: AddGameModalPro
                   </CardContent>
                 </Card>
               ))}
+
+              {resultsWithCollectionStatus.length > 0 && (
+                <div className="text-center">
+                  <p className="mb-2 text-sm text-muted-foreground">Can&apos;t find it?</p>
+                  {manualButton("max-w-full")}
+                </div>
+              )}
             </div>
           </>
         )}

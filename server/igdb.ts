@@ -1820,7 +1820,7 @@ class IGDBClient {
     const userGenres = Array.from(new Set(userGames.flatMap((game) => game.genres || [])));
     const userPlatforms = Array.from(new Set(userGames.flatMap((game) => game.platforms || [])));
     const userIgdbIds = userGames
-      .filter((game) => game.igdbId !== undefined)
+      .filter((game) => game.igdbId != null)
       .map((game) => game.igdbId!);
 
     igdbLogger.debug(

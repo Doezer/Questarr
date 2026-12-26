@@ -127,6 +127,12 @@ describe("finding the file to place", () => {
     expect(await findGameVaultSource(library)).toMatchObject({ kind: "none" });
   });
 
+  it("does not mistake readable folders two levels down for unreadable ones", async () => {
+    await write("library/PC/Minecraft/game.zip");
+    await write("library/PC/Minecraft/Extras/Manual/manual.pdf");
+    expect(await findGameVaultSource(library)).toMatchObject({ kind: "file", extension: ".zip" });
+  });
+
   it("ignores symbolic links", async () => {
     await write("outside/secret.zip");
     await fs.symlink(path.join(tmp, "outside/secret.zip"), path.join(library, "link.zip"));

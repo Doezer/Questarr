@@ -226,7 +226,6 @@ export async function findGameVaultSource(folder: string): Promise<SourceResult>
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
         if (depth < 1) await scan(full, depth + 1);
-        else unreadable = true;
         continue;
       }
       if (entry.isFile()) consider(full, entry.name);
@@ -423,8 +422,13 @@ export function requestGameVaultSyncAfterImport(game?: ImportedGame): void {
         logger.info("Asked GameVault to reindex after an import");
       } else {
         logger.warn(
-          { title: game.title },
-          "Placed the game in GameVault, but skipped the reindex: the saved password could not be read"
+          {
+            title: game.title,
+            hasUrl: Boolean(settings.url),
+            hasUsername: Boolean(settings.username),
+            hasPassword: Boolean(settings.password),
+          },
+          "Placed the game in GameVault, but skipped the reindex: the URL, username or saved password is missing or unreadable"
         );
       }
     } catch (error) {

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { test, expect, type Page } from "@playwright/test";
-import { connectFakes, startFakeIndexer, startFakeQbittorrent } from "./fakes";
+import { connectFakes, createCleanup, startFakeIndexer, startFakeQbittorrent } from "./fakes";
 import { apiSend, seedGame, uniqueId, uniqueWord } from "./helpers";
 
 // IGDB is the outside service here and stays stubbed. Everything Questarr does with the result
@@ -64,30 +64,39 @@ test.describe("Discover details release actions", () => {
       const igdbId = uniqueId();
       const game = igdbGame(igdbId, `Release Quest ${word}`);
       const releaseTitle = `Release.Quest.${word}-GROUP`;
-      const indexer = await startFakeIndexer(word, [
-        {
-          title: releaseTitle,
-          link: `magnet:?xt=urn:btih:${randomBytes(20).toString("hex")}`,
-          seeders: 50,
-          size: 1024 * 1024 * 1024,
-          ageDays: 2,
-        },
-      ]);
-      const first = await startFakeQbittorrent();
-      const second = await startFakeQbittorrent();
-      await page.goto("/");
-      const disconnectFirst = await connectFakes(page, {
-        indexer,
-        qbittorrent: first,
-        name: `First torrent client ${word}`,
-        priority: 1,
-      });
-      const disconnectSecond = await connectFakes(page, {
-        qbittorrent: second,
-        name: `Second torrent client ${word}`,
-        priority: 2,
-      });
+      const cleanup = createCleanup();
       try {
+        const indexer = await startFakeIndexer(word, [
+          {
+            title: releaseTitle,
+            link: `magnet:?xt=urn:btih:${randomBytes(20).toString("hex")}`,
+            seeders: 50,
+            size: 1024 * 1024 * 1024,
+            ageDays: 2,
+          },
+        ]);
+        cleanup.defer(() => indexer.close());
+        const first = await startFakeQbittorrent();
+        cleanup.defer(() => first.close());
+        const second = await startFakeQbittorrent();
+        cleanup.defer(() => second.close());
+        await page.goto("/");
+        cleanup.defer(() => removeFromLibrary(page, igdbId));
+        cleanup.defer(
+          await connectFakes(page, {
+            indexer,
+            qbittorrent: first,
+            name: `First torrent client ${word}`,
+            priority: 1,
+          })
+        );
+        cleanup.defer(
+          await connectFakes(page, {
+            qbittorrent: second,
+            name: `Second torrent client ${word}`,
+            priority: 2,
+          })
+        );
         await stubIgdb(page, game);
         // "existing": the game is already in the library when the user starts a download.
         if (scenario === "existing") {
@@ -150,12 +159,7 @@ test.describe("Discover details release actions", () => {
             .toContain(releaseTitle);
         }
       } finally {
-        await removeFromLibrary(page, igdbId);
-        await disconnectFirst();
-        await disconnectSecond();
-        await indexer.close();
-        await first.close();
-        await second.close();
+        await cleanup.run();
       }
     });
   }

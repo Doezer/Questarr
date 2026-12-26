@@ -1,6 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { test, expect } from "@playwright/test";
+import { createCleanup } from "./fakes";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -42,18 +43,21 @@ test.describe("v1.5 changes since RC1", () => {
         `<?xml version="1.0"?><rss version="2.0"><channel><title>Feed</title>${item}</channel></rss>`
       );
     });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const feedName = `Release feed ${word}`;
-    await page.goto("/");
-    const created = await apiSend(page, "POST", "/api/rss/feeds", {
-      name: feedName,
-      url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/rss`,
-      type: "custom",
-      enabled: true,
-    });
-    expect(created.ok(), await created.text()).toBe(true);
-    const feed = (await created.json()) as { id: string };
+    const cleanup = createCleanup();
     try {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      cleanup.defer(() => new Promise<void>((resolve) => server.close(() => resolve())));
+      const feedName = `Release feed ${word}`;
+      await page.goto("/");
+      const created = await apiSend(page, "POST", "/api/rss/feeds", {
+        name: feedName,
+        url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/rss`,
+        type: "custom",
+        enabled: true,
+      });
+      const feed = (await created.json().catch(() => ({}))) as { id?: string };
+      if (feed.id) cleanup.defer(() => apiSend(page, "DELETE", `/api/rss/feeds/${feed.id}`));
+      expect(created.ok()).toBe(true);
       await page.goto("/rss");
       await expect(page.getByText(itemTitle, { exact: true })).toHaveCount(0);
       published = true;
@@ -66,8 +70,7 @@ test.describe("v1.5 changes since RC1", () => {
       const row = page.getByRole("dialog").getByRole("row").filter({ hasText: feedName });
       await expect(row.getByRole("switch", { name: `Enable feed ${feedName}` })).toBeChecked();
     } finally {
-      await apiSend(page, "DELETE", `/api/rss/feeds/${feed.id}`);
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await cleanup.run();
     }
   });
 

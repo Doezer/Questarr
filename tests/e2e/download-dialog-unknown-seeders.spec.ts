@@ -1,5 +1,11 @@
 import { test, expect } from "@playwright/test";
-import { connectFakes, startFakeIndexer, startFakeQbittorrent, type FakeRelease } from "./fakes";
+import {
+  connectFakes,
+  createCleanup,
+  startFakeIndexer,
+  startFakeQbittorrent,
+  type FakeRelease,
+} from "./fakes";
 import { apiSend, seedGame, uniqueId, uniqueWord } from "./helpers";
 
 // Torrent results with no seeder count (FitGirl, Hydra) show "unknown" instead of a red 0, and
@@ -25,10 +31,14 @@ test.describe("Download dialog unknown seeders", () => {
       const igdbId = uniqueId();
       const word = uniqueWord();
       const game = await seedGame(page, { title: `Harbor Quest ${word}`, igdbId });
-      const indexer = await startFakeIndexer(word, results(word));
-      const qbittorrent = await startFakeQbittorrent();
-      const disconnect = await connectFakes(page, { indexer, qbittorrent });
+      const cleanup = createCleanup();
+      cleanup.defer(() => apiSend(page, "DELETE", `/api/games/${game.id}`));
       try {
+        const indexer = await startFakeIndexer(word, results(word));
+        cleanup.defer(() => indexer.close());
+        const qbittorrent = await startFakeQbittorrent();
+        cleanup.defer(() => qbittorrent.close());
+        cleanup.defer(await connectFakes(page, { indexer, qbittorrent }));
         await page.setViewportSize(size);
         await page.goto(`/games/${game.id}`);
         await page.getByTestId("button-download-game").click();
@@ -46,10 +56,7 @@ test.describe("Download dialog unknown seeders", () => {
         }
         await page.screenshot({ path: testInfo.outputPath(`unknown-seeders-${name}.png`) });
       } finally {
-        await disconnect();
-        await apiSend(page, "DELETE", `/api/games/${game.id}`);
-        await indexer.close();
-        await qbittorrent.close();
+        await cleanup.run();
       }
     });
   }

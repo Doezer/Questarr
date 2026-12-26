@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { connectFakes, startFakeIndexer, type FakeRelease } from "./fakes";
+import { connectFakes, createCleanup, startFakeIndexer, type FakeRelease } from "./fakes";
 import { uniqueWord } from "./helpers";
 
 // The search runs through Questarr's own /api/search; only the indexer behind it is a fake.
@@ -22,10 +22,12 @@ test("search page filters results by title terms", async ({ page }) => {
       ageDays: 1,
     },
   ];
-  const indexer = await startFakeIndexer(word, releases);
-  await page.goto("/");
-  const disconnect = await connectFakes(page, { indexer });
+  const cleanup = createCleanup();
   try {
+    const indexer = await startFakeIndexer(word, releases);
+    cleanup.defer(() => indexer.close());
+    await page.goto("/");
+    cleanup.defer(await connectFakes(page, { indexer }));
     await page.goto("/search");
     await page.getByRole("textbox").first().fill(`zelda ${word}`);
     await expect(page.getByTestId("text-search-results-count")).toContainText("3 results");
@@ -42,7 +44,6 @@ test("search page filters results by title terms", async ({ page }) => {
     await page.getByTestId("button-clear-dates").click();
     await expect(page.getByText(releases[2]!.title)).toBeVisible();
   } finally {
-    await disconnect();
-    await indexer.close();
+    await cleanup.run();
   }
 });

@@ -210,3 +210,19 @@ export async function connectFakes(
     for (const path of created) await apiSend(page, "DELETE", path);
   };
 }
+
+/**
+ * Teardown that survives a setup which fails halfway: register each step right after it
+ * succeeds, and `run()` undoes only what was set up, newest first.
+ */
+export function createCleanup() {
+  const steps: (() => Promise<unknown> | unknown)[] = [];
+  return {
+    defer(step: () => Promise<unknown> | unknown) {
+      steps.push(step);
+    },
+    async run() {
+      for (const step of steps.reverse()) await Promise.resolve(step()).catch(() => undefined);
+    },
+  };
+}

@@ -1,5 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
-import { connectFakes, startFakeIndexer, startFakeQbittorrent, type FakeRelease } from "./fakes";
+import {
+  connectFakes,
+  createCleanup,
+  startFakeIndexer,
+  startFakeQbittorrent,
+  type FakeRelease,
+} from "./fakes";
 import { apiSend, seedGame, uniqueId, uniqueWord } from "./helpers";
 
 // The download dialog marks releases already grabbed for the game and releases newer than the
@@ -52,10 +58,14 @@ test.describe("Download dialog release markers", () => {
       igdbId: uniqueId(),
       status: "owned",
     });
-    const indexer = await startFakeIndexer(word, releases(word));
-    const qbittorrent = await startFakeQbittorrent();
-    const disconnect = await connectFakes(page, { indexer, qbittorrent });
+    const cleanup = createCleanup();
+    cleanup.defer(() => apiSend(page, "DELETE", `/api/games/${game.id}`));
     try {
+      const indexer = await startFakeIndexer(word, releases(word));
+      cleanup.defer(() => indexer.close());
+      const qbittorrent = await startFakeQbittorrent();
+      cleanup.defer(() => qbittorrent.close());
+      cleanup.defer(await connectFakes(page, { indexer, qbittorrent }));
       expect(
         (
           await apiSend(page, "PATCH", `/api/games/${game.id}/installed-version`, {
@@ -88,10 +98,7 @@ test.describe("Download dialog release markers", () => {
 
       await page.screenshot({ path: testInfo.outputPath("download-dialog-markers.png") });
     } finally {
-      await disconnect();
-      await apiSend(page, "DELETE", `/api/games/${game.id}`);
-      await indexer.close();
-      await qbittorrent.close();
+      await cleanup.run();
     }
   });
 });

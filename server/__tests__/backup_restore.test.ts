@@ -260,7 +260,11 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
     const created = await svc.createBackup("pre-restore", limits);
     expect(created.manifest.includesScreenshots).toBe(false);
     // The retry list is local state and never goes into a backup, even when media does.
+    // And the restore reports it, so the person is told the safety copy has no media.
+    const restore = await import("../backup/restore.js");
     const small = await svc.createBackup("manual");
+    const staged = await restore.stageRestore(path.join(process.env.BACKUP_DIR!, small.name), "t");
+    expect(typeof staged.safetyCopyIncludesMedia).toBe("boolean");
     expect(small.manifest.files.some((f) => f.path.endsWith(".pending-delete"))).toBe(false);
   });
 

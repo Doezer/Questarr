@@ -248,6 +248,21 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
     await expect(svc.createBackup("manual", limits)).resolves.toBeDefined();
   });
 
+  it("keeps the newest readable scheduled backup even when a newer one is corrupt", async () => {
+    await seed();
+    const svc = await import("../backup/backup-service.js");
+    const dir = process.env.BACKUP_DIR!;
+    const readable = await svc.createBackup("scheduled");
+    const old = Date.now() - 40 * 24 * 60 * 60 * 1000;
+    fs.utimesSync(path.join(dir, readable.name), old / 1000, old / 1000);
+    const corrupt = "questarr_backup_v1.0.0_2026.01.01_00.00.00_scheduled.zip";
+    fs.writeFileSync(path.join(dir, corrupt), "not a zip");
+    const recent = Date.now() - 8 * 24 * 60 * 60 * 1000;
+    fs.utimesSync(path.join(dir, corrupt), recent / 1000, recent / 1000);
+    await svc.applyRetention(30);
+    expect(fs.existsSync(path.join(dir, readable.name))).toBe(true);
+  });
+
   it("refuses a backup from a newer Questarr and a tampered one", async () => {
     await seed();
     const svc = await import("../backup/backup-service.js");

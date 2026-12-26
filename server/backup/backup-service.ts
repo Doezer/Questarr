@@ -437,13 +437,17 @@ export async function deleteBackup(name: string): Promise<boolean> {
 
 /**
  * Delete scheduled backups older than the retention window. Manual and pre-restore
- * backups are never pruned, and the newest scheduled one is always kept.
+ * backups are never pruned, and the newest readable scheduled one is always kept.
  */
 export async function applyRetention(retentionDays: number): Promise<string[]> {
   const scheduled = (await listBackups()).filter((b) => b.kind === "scheduled");
   const cutoff = Date.now() - retentionDays * DAY_MS;
   const removed: string[] = [];
-  for (const backup of scheduled.slice(1)) {
+  // The newest archive that can actually be read is the recovery point to keep: a newer corrupt
+  // one must not shield it from pruning, nor take its place.
+  const keep = scheduled.find((b) => b.manifest) ?? scheduled[0];
+  for (const backup of scheduled) {
+    if (backup === keep) continue;
     if (backup.createdAt < cutoff && (await deleteBackup(backup.name))) removed.push(backup.name);
   }
   return removed;
@@ -456,7 +460,15 @@ export async function runScheduledBackup(): Promise<void> {
     const last = (await listBackups()).find((b) => b.kind === "scheduled");
     // A little slack so an hourly check does not skip a backup that is a minute early.
     const due = !last || Date.now() - last.createdAt >= settings.intervalDays * DAY_MS - 5 * 60_000;
-    if (due) await createBackup("scheduled");
+    if (due) {
+      try {
+        await createBackup("scheduled");
+      } catch (err) {
+        // Old archives are still pruned when a backup fails; the backup error is the one reported.
+        await applyRetention(settings.retentionDays).catch(() => undefined);
+        throw err;
+      }
+    }
   }
   await applyRetention(settings.retentionDays);
 }

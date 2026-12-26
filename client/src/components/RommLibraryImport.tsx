@@ -48,7 +48,7 @@ export function RommLibraryImport({ embedded = false }: Readonly<{ embedded?: bo
         connected ? undefined : (
           <p className="text-sm text-muted-foreground">
             RomM is not connected.{" "}
-            <Link href="/settings/import" className="underline">
+            <Link href="/settings/import" className="text-primary underline">
               Enable it in Settings → Import → RomM
             </Link>
             .

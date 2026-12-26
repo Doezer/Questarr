@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { authenticateToken } from "./auth.js";
-import { RommError } from "./romm.js";
+import { RommError, readRommSettings } from "./romm.js";
 import { getRommOwnedGames } from "./romm-library-import.js";
 import {
   getRommLibraryJob,
@@ -11,7 +11,6 @@ import {
 } from "./romm-library-jobs.js";
 import { storage } from "./storage.js";
 import { igdbClient } from "./igdb.js";
-import { readRommSettings } from "./romm.js";
 import type { User } from "../shared/schema.js";
 
 /** Library import from the RomM connection configured in Settings → Import → RomM. */

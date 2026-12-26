@@ -264,7 +264,7 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
     const restore = await import("../backup/restore.js");
     const small = await svc.createBackup("manual");
     const staged = await restore.stageRestore(path.join(process.env.BACKUP_DIR!, small.name), "t");
-    expect(typeof staged.safetyCopyIncludesMedia).toBe("boolean");
+    expect(staged.safetyCopyIncludesMedia).toBe(true);
     expect(small.manifest.files.some((f) => f.path.endsWith(".pending-delete"))).toBe(false);
   });
 

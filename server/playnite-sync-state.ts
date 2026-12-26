@@ -2,8 +2,13 @@ import { z } from "zod";
 import { storage } from "./storage.js";
 import { routesLogger as logger } from "./logger.js";
 
-/** What the Playnite extension can send: completion statuses, a library import, play time totals. */
-export const PLAYNITE_SYNC_KINDS = ["playStatus", "libraryImport", "playTime"] as const;
+/** What the Playnite extension can send: completion statuses, a library import, play time totals, achievement progress. */
+export const PLAYNITE_SYNC_KINDS = [
+  "playStatus",
+  "libraryImport",
+  "playTime",
+  "achievements",
+] as const;
 export type PlayniteSyncKind = (typeof PLAYNITE_SYNC_KINDS)[number];
 
 const entrySchema = z.object({
@@ -67,6 +72,7 @@ const FAILURE_MESSAGES: Record<PlayniteSyncKind, string> = {
   playStatus: "The server could not apply the statuses.",
   libraryImport: "The server could not import the library.",
   playTime: "The server could not import the play time.",
+  achievements: "The server could not import the achievements.",
 };
 
 /** Remembers a failed request next to the last good one; its message is shown in the UI. */
@@ -88,8 +94,13 @@ export async function recordPlayniteSyncError(
 }
 
 export async function getPlayniteSyncState(userId: string): Promise<PlayniteSyncState> {
-  const [playStatus, libraryImport, playTime] = await Promise.all(
+  const [playStatus, libraryImport, playTime, achievements] = await Promise.all(
     PLAYNITE_SYNC_KINDS.map((kind) => read(kind, userId))
   );
-  return { playStatus: playStatus!, libraryImport: libraryImport!, playTime: playTime! };
+  return {
+    playStatus: playStatus!,
+    libraryImport: libraryImport!,
+    playTime: playTime!,
+    achievements: achievements!,
+  };
 }

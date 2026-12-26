@@ -215,6 +215,15 @@ Playnite's own GOG and Epic plugins read the libraries; the extension never talk
 - The play time sent is whatever total Playnite holds for each game; a game with none recorded there is left out. The games are recorded with source `epic` (GOG ones with `gog`).
 - It needs Questarr 1.7 and the **Playnite extension** access.
 
+## GOG and Epic achievements
+
+Playnite has no achievements of its own, and neither GOG nor Epic offers a public API for them. If you use the **SuccessStory** extension for Playnite, it reads them and keeps one file per game; every library sync sends the totals from those files (unlocked, total, the rarest unlocked achievement and the last unlock) to Questarr, where they show like Steam's. The extension reads only SuccessStory's files and never talks to GOG or Epic.
+
+- Only GOG and Epic games SuccessStory has achievements for are sent; install SuccessStory and let it scan your library first.
+- The first total of a game is a baseline: only later unlocks raise a notification.
+- A game missing from a sync keeps its last stored progress. Matching is the same as for play time (Playnite id, then normalized title).
+- It needs Questarr 1.8 and the **Playnite extension** access (`POST /api/integration/achievements`).
+
 ## Troubleshooting
 
 Extension logs go to Playnite's `extensions.log`, next to `playnite.log`.

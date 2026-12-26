@@ -362,11 +362,13 @@ import { steamRoutes } from "./steam-routes.js";
 import { wishlistRoutes } from "./wishlist-routes.js";
 import { steamLibraryRoutes } from "./steam-library-routes.js";
 import { itchLibraryRoutes } from "./itch-library-routes.js";
+import { gogLibraryRoutes } from "./gog-library-routes.js";
 import { steamPlaytimeRoutes } from "./steam-playtime-routes.js";
 import { steamAchievementsRoutes } from "./steam-achievements-routes.js";
 import { retroAchievementsRoutes } from "./retroachievements-routes.js";
 import { psnRoutes } from "./psn-routes.js";
 import { xboxRoutes } from "./xbox-routes.js";
+import { gogRoutes } from "./gog-routes.js";
 import { playniteSyncRoutes } from "./playnite-sync-routes.js";
 import { releaseScoringRoutes } from "./release-scoring-routes.js";
 import { classificationCandidatesRoutes } from "./classification-candidates-routes.js";
@@ -419,6 +421,7 @@ import { importRouter } from "./routes/import.js";
 import { rommRouter } from "./routes/romm.js";
 import { retromRouter } from "./routes/retrom.js";
 import { gaseousRouter } from "./routes/gaseous.js";
+import { gameVaultRouter } from "./routes/gamevault.js";
 import {
   PlatformRelocationError,
   previewPlatformRelocation,
@@ -1510,11 +1513,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use(wishlistRoutes);
   app.use(steamLibraryRoutes);
   app.use(itchLibraryRoutes);
+  app.use(gogLibraryRoutes);
   app.use(steamPlaytimeRoutes);
   app.use(steamAchievementsRoutes);
   app.use(retroAchievementsRoutes);
   app.use(psnRoutes);
   app.use(xboxRoutes);
+  app.use(gogRoutes);
   app.use(playniteSyncRoutes);
   app.use(releaseScoringRoutes);
   app.use(classificationCandidatesRoutes);
@@ -2165,6 +2170,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use("/api/settings/romm", rommRouter);
   app.use("/api/settings/retrom", retromRouter);
   app.use("/api/settings/gaseous", gaseousRouter);
+  app.use("/api/settings/gamevault", gameVaultRouter);
   app.use("/api/import-tasks", importTasksRouter);
   app.use("/api/system/backups", backupsRouter);
   app.use("/api/system/setup-checks", setupChecksRouter);

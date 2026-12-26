@@ -15,6 +15,7 @@ import { startCronJobs } from "./cron.js";
 import { recoverMovedAsideMedia } from "./game-media-recovery.js";
 import { resumeSteamLibraryImports } from "./steam-library-jobs.js";
 import { resumeItchLibraryImports } from "./itch-library-jobs.js";
+import { resumeGogLibraryImports } from "./gog-library-jobs.js";
 import { closeSocketIO, setupSocketIO } from "./socket.js";
 import { createShutdownHandler } from "./shutdown.js";
 import { stopTaskScheduler, waitForRunningTasks } from "./task-registry.js";
@@ -220,6 +221,7 @@ void (async () => {
 
     // Recover persisted imports before accepting new requests for the same account.
     await resumeSteamLibraryImports().catch(() => log("Could not resume Steam library imports"));
+    await resumeGogLibraryImports().catch(() => log("Could not resume GOG library imports"));
     await resumeItchLibraryImports().catch(() => log("Could not resume itch.io library imports"));
 
     // Start HTTP server

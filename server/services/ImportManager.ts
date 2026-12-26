@@ -25,6 +25,7 @@ import { isSensitivePath, assertWithinRoots } from "../path-security.js";
 import { notifyUser } from "../socket.js";
 import type { DownloadCategory } from "../../shared/download-categorizer.js";
 import { carriesBaseGameVersion, inferReleaseCategory } from "../../shared/version-utils.js";
+import { buildNamingContext } from "../../shared/naming.js";
 import { recordVersionFromInstallFolder } from "../game-version.js";
 import { resolvePrefs } from "../notification-prefs.js";
 import { appriseClient } from "../apprise.js";
@@ -784,7 +785,8 @@ export class ImportManager {
       downloadTitle?: string | null;
     },
     game: NonNullable<Awaited<ReturnType<IStorage["getGame"]>>>,
-    libraryPath: string
+    libraryPath: string,
+    addon = false
   ): Promise<void> {
     // null clears an error left by an earlier failed attempt.
     await this.storage.updateGameDownloadStatus(download.id, "imported", null);
@@ -794,7 +796,34 @@ export class ImportManager {
     // Last, and it never throws: a write that fails above puts the previous version back, and
     // the new version must not stay recorded for it.
     await this.recordInstalledVersion(download.id, game, libraryPath);
-    requestLibraryTargetScans();
+    await this.notifyLibraryTargets(download, game, libraryPath, addon);
+  }
+
+  /** Tells the library targets about the import; the version is read back after it was recorded. */
+  private async notifyLibraryTargets(
+    download: { downloadTitle?: string | null; category?: string | null },
+    game: NonNullable<Awaited<ReturnType<IStorage["getGame"]>>>,
+    libraryPath: string,
+    addon: boolean
+  ): Promise<void> {
+    const category = download.category || inferReleaseCategory(download.downloadTitle || "");
+    // Updates, DLC and extras are not the game itself, whatever folder layout they were filed in.
+    addon = addon || category !== "main";
+    // An add-on lands outside the game's entry, which still points at the base game: targets that
+    // place files themselves (GameVault) must not publish that entry under the add-on's name.
+    if (addon) {
+      requestLibraryTargetScans();
+      return;
+    }
+    const ctx = buildNamingContext(game, null, download.downloadTitle);
+    requestLibraryTargetScans({
+      title: game.title,
+      year: ctx.year == null ? null : String(ctx.year),
+      // From this release, not the game's stored version: that one is kept when an older
+      // release is imported, and would mislabel the archive.
+      version: ctx.version ?? null,
+      libraryPath,
+    });
   }
 
   /** Waits for the game's running import, if any; the returned function lets the next one in. */
@@ -949,7 +978,12 @@ export class ImportManager {
     try {
       result = await transfer();
       transferred = true;
-      await this.finalizeImport(download, game, result.libraryEntry ?? result.destDir);
+      await this.finalizeImport(
+        download,
+        game,
+        result.libraryEntry ?? result.destDir,
+        result.libraryEntry !== undefined
+      );
     } catch (err) {
       if (replacement) {
         // Recording the import may have stopped halfway: the game must keep pointing at the

@@ -255,6 +255,17 @@ curl -X POST http://localhost:5000/api/imports/naming/preview \
   -d '{"pattern":"{Title} ({Year})"}'
 ```
 
+## GameVault Settings
+
+Mounted under `/api/settings/gamevault` (JWT). See [LIBRARY_IMPORT.md](LIBRARY_IMPORT.md#gamevault-integration).
+
+| Method | Path                              | Auth                             | Body                                                                                                                                                                                        | Response                                                                                                                                |
+| ------ | --------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/settings/gamevault`         | JWT                              | —                                                                                                                                                                                           | `{ enabled, url, username, password, filesFolder, placement, syncAfterImport }`; `password` is `"********"` when set                    |
+| POST   | `/api/settings/gamevault`         | JWT                              | Partial `{ enabled?, url?, username?, password?, filesFolder? (absolute path), placement? ("hardlink" or "copy"), syncAfterImport? }` (strict). A `"********"` password keeps the saved one | `{ success: true }`; 400 if a saved password exists and the URL changes without a new one                                               |
+| POST   | `/api/settings/gamevault/test`    | JWT + `sensitiveEndpointLimiter` | `{ url?, username?, password?, filesFolder? }` (strict). Never saved                                                                                                                        | `{ success: true, username, filesFolderOk }`; 502 if GameVault is unreachable, rejects the login or the account is not an administrator |
+| POST   | `/api/settings/gamevault/reindex` | JWT + `sensitiveEndpointLimiter` | —                                                                                                                                                                                           | `{ success: true }`; 502 on failure                                                                                                     |
+
 ## Gaseous Settings
 
 Mounted under `/api/settings/gaseous` (JWT). See [LIBRARY_IMPORT.md](LIBRARY_IMPORT.md#gaseous-integration).

@@ -19,6 +19,7 @@ import {
   type LibraryImportResult,
 } from "../library-import.js";
 import { notifyUser } from "../socket.js";
+import { notifyUnlocks } from "../achievement-sync.js";
 import { recordPlayniteSync, recordPlayniteSyncError } from "../playnite-sync-state.js";
 import {
   decidePlayStatus,
@@ -801,6 +802,169 @@ integrationRouter.post(
       logger.error({ error }, "Integration play time totals failed");
       await recordPlayniteSyncError(req.user!.id, "playTime");
       return res.status(500).json({ error: "Failed to import play time" });
+    }
+  }
+);
+
+// ── Achievement progress of a store library (GOG, Epic) ──────────────────────
+// GOG and Epic have no public achievement API, so the Playnite extension reads the progress
+// Playnite's achievement plugin already holds and sends the totals. Each game keeps one row per
+// store in `game_achievement_progress`, like the other providers, under its own provider id
+// (`playnite-gog`, `playnite-epic`) so that the direct GOG sync, which owns `gog`, can never
+// replace or delete what Playnite sent. The first total a game receives
+// is a baseline; only a later increase notifies. A game missing from a request keeps its row.
+const ACHIEVEMENT_STORES = ["gog", "epic"] as const;
+const playniteProvider = (store: (typeof ACHIEVEMENT_STORES)[number]) => `playnite-${store}`;
+const achievementsSchema = z.object({
+  games: z
+    .array(
+      z
+        .object({
+          title: z.string().trim().min(1).max(500),
+          externalId: z.string().trim().max(200).optional(),
+          gameId: z.string().trim().min(1).max(100).optional(),
+          steamAppId: z.number().int().positive().optional(),
+          store: z.enum(ACHIEVEMENT_STORES),
+          unlocked: z.number().int().nonnegative().max(100_000),
+          total: z.number().int().positive().max(100_000),
+          rarestName: z.string().trim().max(500).nullish(),
+          // Share of players (0-100) who unlocked the rarest achievement the user has.
+          rarestPercent: z.number().min(0).max(100).nullish(),
+          lastUnlockedAt: z.coerce.date().nullish(),
+        })
+        .refine((g) => g.unlocked <= g.total, { message: "unlocked exceeds total" })
+    )
+    .min(1)
+    .max(MAX_SYNC_GAMES),
+});
+
+type AchievementEntry = z.infer<typeof achievementsSchema>["games"][number];
+
+// One request per user at a time: the stored totals are read, compared and written as one step, so
+// two Playnite installs cannot both count the same increase.
+const achievementLocks = new Map<string, Promise<unknown>>();
+function withAchievementLock<T>(userId: string, task: () => Promise<T>): Promise<T> {
+  const result = (achievementLocks.get(userId) ?? Promise.resolve()).then(task, task);
+  const tail = result.catch(() => undefined);
+  achievementLocks.set(userId, tail);
+  void tail.then(() => {
+    if (achievementLocks.get(userId) === tail) achievementLocks.delete(userId);
+  });
+  return result;
+}
+
+/** Fullest snapshot wins: most unlocked, then largest total, then the newest last unlock. */
+function isFuller(a: AchievementEntry, b: AchievementEntry): boolean {
+  if (a.unlocked !== b.unlocked) return a.unlocked > b.unlocked;
+  if (a.total !== b.total) return a.total > b.total;
+  return (a.lastUnlockedAt?.getTime() ?? 0) >= (b.lastUnlockedAt?.getTime() ?? 0);
+}
+
+/** The stored row already holds exactly what the snapshot says. */
+function isStoredAchievement(
+  before: Awaited<ReturnType<typeof storage.getUserAchievementProgress>>[number] | undefined,
+  entry: AchievementEntry
+): boolean {
+  return (
+    before?.unlocked === entry.unlocked &&
+    before.total === entry.total &&
+    (before.lastUnlockedAt?.getTime() ?? null) === (entry.lastUnlockedAt?.getTime() ?? null) &&
+    (before.rarestName ?? null) === (entry.rarestName ?? null) &&
+    (before.rarestPercent ?? null) === (entry.rarestPercent ?? null)
+  );
+}
+
+async function applyAchievements(userId: string, incoming: AchievementEntry[]) {
+  const library = await storage.getUserGames(userId, true);
+  const resolveGame = buildPlayTimeResolver(library);
+  const stored = await storage.getUserAchievementProgress(userId);
+  const previous = new Map(stored.map((r) => [`${r.provider}:${r.gameId}`, r]));
+
+  // One snapshot per game and store: several records for the same game keep the one with the most
+  // unlocked achievements (totals only grow), so conflicting duplicates are not counted twice.
+  const snapshots = new Map<string, { game: Game; entry: AchievementEntry }>();
+  const counts = { updated: 0, unchanged: 0, unmatched: 0, newUnlocks: 0 };
+  for (const entry of incoming) {
+    const game = resolveGame(entry);
+    if (!game) {
+      counts.unmatched += 1;
+      continue;
+    }
+    const key = `${playniteProvider(entry.store)}:${game.id}`;
+    const kept = snapshots.get(key);
+    if (!kept || isFuller(entry, kept.entry)) snapshots.set(key, { game, entry });
+  }
+
+  const unlockedNow: { title: string; added: number }[] = [];
+  const now = new Date();
+  try {
+    for (const [key, { game, entry }] of snapshots) {
+      const before = previous.get(key);
+      const lastUnlockedAt = entry.lastUnlockedAt ?? null;
+      const same = isStoredAchievement(before, entry);
+      if (same) {
+        counts.unchanged += 1;
+        continue;
+      }
+      await storage.upsertAchievementProgress({
+        gameId: game.id,
+        userId,
+        provider: playniteProvider(entry.store),
+        unlocked: entry.unlocked,
+        total: entry.total,
+        rarestName: entry.rarestName ?? null,
+        rarestPercent: entry.rarestPercent ?? null,
+        lastUnlockedAt,
+        syncedAt: now,
+      });
+      counts.updated += 1;
+      if (before && entry.unlocked > before.unlocked) {
+        const added = entry.unlocked - before.unlocked;
+        counts.newUnlocks += added;
+        unlockedNow.push({ title: game.title, added });
+      }
+    }
+  } finally {
+    // Writes that landed before a failure still refresh the views and notify: a retry would see
+    // them as unchanged and never report those unlocks.
+    if (counts.updated > 0) notifyUser("achievementsUpdated", { source: "playnite" }, userId);
+    if (counts.newUnlocks > 0) {
+      try {
+        await notifyUnlocks(userId, unlockedNow, counts.newUnlocks);
+      } catch (notifyError) {
+        // Never replaces the import's own result or error.
+        logger.error({ error: notifyError, userId }, "Achievement unlock notification failed");
+      }
+    }
+  }
+  return counts;
+}
+
+integrationRouter.post(
+  "/achievements",
+  requireScope("library:write"),
+  async (req: Request, res: Response) => {
+    try {
+      const parsed = achievementsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res
+          .status(400)
+          .json({ error: "Invalid achievements payload", issues: parsed.error.issues });
+      }
+      const { games: incoming } = parsed.data;
+      const userId = req.user!.id;
+      const counts = await withAchievementLock(userId, () => applyAchievements(userId, incoming));
+
+      logger.info(
+        { userId, received: incoming.length, ...counts },
+        "Achievements received through the integration API"
+      );
+      await recordPlayniteSync(userId, "achievements", { received: incoming.length, ...counts });
+      return res.json({ received: incoming.length, ...counts });
+    } catch (error) {
+      logger.error({ error }, "Integration achievements failed");
+      await recordPlayniteSyncError(req.user!.id, "achievements");
+      return res.status(500).json({ error: "Failed to import achievements" });
     }
   }
 );

@@ -56,6 +56,7 @@ All notable changes to this project will be documented in this file.
 - **TorBox usenet**: a TorBox downloader now also takes NZBs. Questarr fetches the NZB itself, so TorBox never sees the indexer link, and tracks the download with the usenet status (Questarr-mgmt#116, #1614). NZB URLs with credentials are refused over plain HTTP.
 
 - **Gaseous library target**: a Gaseous card under **Settings → Import**. After an import, Questarr signs in to Gaseous with a dedicated administrator account and starts a library scan. It is one of the library targets that share the post-import notifier (Questarr-mgmt#24, #1622).
+- **GameVault library target**: a GameVault card under **Settings → Import**. When sync is on, eligible imported archives or installers are linked or copied to GameVault's files folder and GameVault is asked to reindex. A sync problem never interrupts the import (Questarr-mgmt#26, #1623).
 
 **Game page and calendar**
 
@@ -67,6 +68,11 @@ All notable changes to this project will be documented in this file.
 **Shelf view**
 
 - **Library shelf view**: the Library has a **Shelf View** option that stands the game cases upright on shelves, like a physical collection. Each case links to its game page, and motion follows the reduced-motion setting (Questarr-mgmt#129, #1621).
+
+**Achievements and import**
+
+- **GOG and Epic achievements**: GOG achievements are read directly after you sign in to GOG once. GOG and Epic achievements also come through the Playnite extension, which sends the progress that the SuccessStory extension already holds, and never talks to GOG or Epic itself. The first total of a game is a baseline, and only a later increase raises the unlock notification (Questarr-mgmt#78, #1609).
+- **GOG library import**: a GOG tab in the library import previews the games you own on GOG and imports them as **Owned**, using the GOG sign-in of the achievements card. Soundtracks, art books and other extras are skipped (Questarr-mgmt#149, #1609).
 
 **Settings and interface**
 

@@ -657,11 +657,26 @@ export async function searchUnmatchedFolder(
 async function findGameForIgdbMatch(igdb: IGDBGame, igdbId: number, userId: string) {
   const byId = await storage.getGameByIgdbId(igdbId);
   if (byId) return byId;
-  const wanted = normalizeTitle(igdb.name);
+  const wanted = manualTitleKey(igdb.name);
+  // An empty key (a title with no letters or digits) never identifies a game.
+  if (!wanted) return undefined;
   const userGames = await storage.getUserGames(userId, true);
-  const manual = userGames.find((g) => g.igdbId == null && normalizeTitle(g.title) === wanted);
-  if (!manual) return undefined;
+  const candidates = userGames.filter(
+    (g) => g.igdbId == null && manualTitleKey(g.title) === wanted
+  );
+  // Adopt only an unambiguous match; with several candidates leave the folder for review.
+  if (candidates.length !== 1) return undefined;
+  const manual = candidates[0]!;
   return (await storage.updateGame(manual.id, { igdbId })) ?? manual;
+}
+
+/** Unicode-aware comparison key, so non-Latin titles do not all collapse to the same value. */
+function manualTitleKey(title: string): string {
+  return title
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
 /** Finds or creates the game picked for a folder, marking it owned and linking the folder. */

@@ -85,11 +85,11 @@ export default function ManualGameForm({
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["/api/games"] });
       toast({ description: "Game added to collection successfully" });
-      onAdded();
     },
     onError: (error: Error) => {
       if (error instanceof DuplicateGameError) {
-        setDuplicateTitle(error.message);
+        // Ignore a late 409 for a title the user has since edited.
+        if (error.message === titleRef.current?.value.trim()) setDuplicateTitle(error.message);
         return;
       }
       toast({ description: error.message, variant: "destructive" });
@@ -100,7 +100,9 @@ export default function ManualGameForm({
     event.preventDefault();
     if (!trimmedTitle || addMutation.isPending) return;
     setDuplicateTitle(null);
-    addMutation.mutate();
+    // Per-call callback: it only runs while this form is still mounted, so a slow response
+    // cannot close a form the user reopened in the meantime.
+    addMutation.mutate(undefined, { onSuccess: onAdded });
   };
 
   return (

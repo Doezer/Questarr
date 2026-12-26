@@ -15,9 +15,17 @@ import {
 const patch = { id: "patch", gameId: "g1", category: "update" };
 
 function storageWith(
-  siblings: { id: string; category: string | null; status: string; downloadTitle?: string }[]
+  siblings: {
+    id: string;
+    category: string | null;
+    status: string;
+    downloadTitle?: string;
+    downloaderId?: string;
+  }[],
+  downloaders: Record<string, { type: string; settings?: string | null }> = {}
 ) {
   return {
+    getDownloader: vi.fn(async (id: string) => downloaders[id]),
     getDownloadsByGameId: vi.fn().mockResolvedValue(siblings),
     updateGameStatus: vi.fn().mockResolvedValue(undefined),
     getGame: vi.fn().mockResolvedValue(undefined),
@@ -316,6 +324,40 @@ describe("recordDeliveredVersion", () => {
     expect(recordVersion.mock.calls.map((c) => c[2])).toEqual([
       "Game.v1.0-GRP",
       "Game.Update.v1.1-GRP",
+    ]);
+  });
+});
+
+describe("replay skips link-only deliveries", () => {
+  it("does not record the version of a patch that only exists as a TorBox link", async () => {
+    recordVersion.mockClear();
+    const store = storageWith(
+      [
+        {
+          id: "linked",
+          category: "update",
+          status: "completed",
+          downloadTitle: "Game.Update.v1.1-GRP",
+          downloaderId: "tb",
+        },
+        {
+          id: "local",
+          category: "update",
+          status: "completed",
+          downloadTitle: "Game.Update.v1.2-GRP",
+          downloaderId: "sab",
+        },
+      ],
+      {
+        tb: { type: "torbox", settings: JSON.stringify({ fetchMode: "linkOnly" }) },
+        sab: { type: "sabnzbd" },
+      }
+    );
+    const main = { id: "m", gameId: "g1", category: "main", downloadTitle: "Game.v1.0-GRP" };
+    expect(await recordDeliveredVersion(store, main)).toBe(true);
+    expect(recordVersion.mock.calls.map((c) => c[2])).toEqual([
+      "Game.v1.0-GRP",
+      "Game.Update.v1.2-GRP",
     ]);
   });
 });

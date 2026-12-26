@@ -495,6 +495,34 @@ describe("POST /api/downloads — async qBittorrent tracking", () => {
       expect(storage.updateGameStatus).not.toHaveBeenCalled();
     });
 
+    it("derives the protocol from the downloader when downloadType is omitted", async () => {
+      vi.mocked(storage.getDownloader).mockResolvedValue({
+        ...torboxRow,
+        id: "sab-1",
+        type: "sabnzbd",
+      } as never);
+      vi.mocked(storage.getGame).mockResolvedValue({
+        id: gameId,
+        title: "Usenet Game",
+        userId: "user-1",
+        status: "wanted",
+      } as never);
+      vi.mocked(storage.addGameDownload).mockResolvedValue({ id: "gd" } as never);
+      vi.mocked(DownloaderManager.addDownload).mockResolvedValue({
+        success: true,
+        id: "SABnzbd_nzo_1",
+        message: "ok",
+      } as never);
+
+      await request(app)
+        .post("/api/downloaders/sab-1/downloads")
+        .send({ url: "https://example.com/game.nzb", title: "Usenet Game", gameId });
+
+      expect(storage.addGameDownload).toHaveBeenCalledWith(
+        expect.objectContaining({ downloaderId: "sab-1", downloadType: "usenet" })
+      );
+    });
+
     it("does not track anything without a gameId", async () => {
       vi.mocked(storage.getDownloader).mockResolvedValue(torboxRow as never);
       vi.mocked(DownloaderManager.addDownload).mockResolvedValue({

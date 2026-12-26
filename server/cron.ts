@@ -1,9 +1,9 @@
 import {
   applyDeliveredStatus,
   applyFailureStatus,
-  replayAfterMainFailure,
   hasMainReleaseInFlight,
   recordDeliveredVersion,
+  replayAfterMainFailure,
 } from "./main-release-gate.js";
 import { storage } from "./storage.js";
 import { normalizeDownloadHash } from "./download-hash.js";
@@ -1882,6 +1882,10 @@ async function handleCompletedDownload(
     // files are not installed and the installed-version baseline must stay where it is).
     if (!remoteDownload.linkOnly) {
       await recordDeliveredVersion(storage, download);
+    } else {
+      // Patches delivered locally while this main was in flight waited for it: replay them
+      // now that it settled, without taking its own version.
+      await replayAfterMainFailure(storage, download);
     }
 
     // Update Game status to 'owned' (which means we have the files), unless

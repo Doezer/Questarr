@@ -4862,7 +4862,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     title,
     downloadType,
     releaseCategory,
+    userId,
   }: {
+    userId?: string;
     gameId: string | undefined;
     result: { success?: boolean; downloaderId?: string };
     downloadHash: string | undefined;
@@ -4898,6 +4900,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // guard is part of the UPDATE, so a status picked mid-request holds.
       await storage.updateGameStatus(gameId, { status: "downloading" }, { preserveCurated: true });
       await storage.updateGameSearchResultsAvailable(gameId, false);
+      (await import("./socket.js")).notifyUser("gameUpdated", gameId, userId);
     } catch (error) {
       routesLogger.error({ error, gameId }, "Failed to link download to game");
       // We don't fail the whole request since the download was added successfully
@@ -4959,8 +4962,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
           result: { success: result.success, downloaderId: downloader.id },
           downloadHash: rawDownloadHash ? normalizeDownloadHash(rawDownloadHash) : undefined,
           title,
-          downloadType,
+          // Keep an explicit type (TorBox does both); otherwise the downloader decides.
+          downloadType:
+            downloadType ?? (isUsenetDownloaderType(downloader.type) ? "usenet" : "torrent"),
           releaseCategory,
+          userId: req.user!.id,
         });
 
         return res.json(result);
@@ -5743,6 +5749,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           title,
           downloadType,
           releaseCategory,
+          userId: req.user!.id,
         });
 
         return res.json(result);

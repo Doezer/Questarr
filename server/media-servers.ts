@@ -8,7 +8,6 @@
 import { storage } from "./storage.js";
 import { logger } from "./logger.js";
 import { safeFetch } from "./ssrf.js";
-import { decryptCredential, encryptCredential } from "./credential-crypto.js";
 import { musicOnly, scanSoundtrack } from "./soundtrack.js";
 
 export const MEDIA_SERVER_KINDS = ["plex", "jellyfin"] as const;
@@ -59,6 +58,10 @@ export function normalizeLibraryNames(names: readonly string[]): string[] {
   return result;
 }
 
+// Loaded on demand: credential-crypto opens the database, and ImportManager (which imports this
+// module) is loaded by code that must not touch it at import time.
+const credentials = () => import("./credential-crypto.js");
+
 export async function readMediaServerSettings(kind: MediaServerKind): Promise<MediaServerSettings> {
   const raw = await storage.getSystemConfig(configKey(kind));
   let saved: Partial<MediaServerSettings> = {};
@@ -70,7 +73,10 @@ export async function readMediaServerSettings(kind: MediaServerKind): Promise<Me
   return {
     enabled: saved.enabled === true,
     url: typeof saved.url === "string" ? saved.url : "",
-    secret: (await decryptCredential(typeof saved.secret === "string" ? saved.secret : "")) ?? "",
+    secret:
+      (await (
+        await credentials()
+      ).decryptCredential(typeof saved.secret === "string" ? saved.secret : "")) ?? "",
     libraries: Array.isArray(saved.libraries)
       ? normalizeLibraryNames(saved.libraries.filter((n): n is string => typeof n === "string"))
       : [],
@@ -87,7 +93,7 @@ export async function writeMediaServerSettings(
       ...settings,
       url: normalizeMediaServerUrl(settings.url),
       libraries: normalizeLibraryNames(settings.libraries),
-      secret: await encryptCredential(settings.secret),
+      secret: await (await credentials()).encryptCredential(settings.secret),
     })
   );
 }

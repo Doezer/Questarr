@@ -192,4 +192,17 @@ describe("DELETE /api/games/:id?deleteFiles=true with symlinks", () => {
     expect(res.body.fileDeletion.deleted).toBe(false);
     expect(fs.existsSync(path.join(outside, "Precious", "save.dat"))).toBe(true);
   });
+
+  it("refuses a nested symlink to another platform folder inside the library", async () => {
+    touch(path.join(root, "PS", "Other", "a.bin"));
+    fs.mkdirSync(path.join(root, "PC", "Game"), { recursive: true });
+    fs.symlinkSync(path.join(root, "PS"), path.join(root, "PC", "Game", "Link"));
+    const game = path.join(root, "PC", "Game", "Link", "Other");
+    vi.mocked(storage.getGame).mockResolvedValue(gameAt(game));
+
+    const res = await del();
+
+    expect(res.body.fileDeletion.deleted).toBe(false);
+    expect(fs.existsSync(path.join(root, "PS", "Other", "a.bin"))).toBe(true);
+  });
 });

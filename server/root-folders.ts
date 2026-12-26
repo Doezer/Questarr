@@ -137,7 +137,11 @@ export async function deletionStaysInRoot(root: string, target: string): Promise
     const stat = await fs.promises.lstat(current).catch(() => null);
     // Nothing further exists, so nothing further can be followed.
     if (!stat) return true;
-    if (!stat.isSymbolicLink()) continue;
+    if (!stat.isSymbolicLink()) {
+      // A plain platform folder: later links must stay inside it.
+      if (index === 0) allowed = path.join(allowed, segment);
+      continue;
+    }
     // Removing the final link does not touch what it points to.
     if (index === segments.length - 1) return true;
     const real = await fs.promises.realpath(current).catch(() => null);

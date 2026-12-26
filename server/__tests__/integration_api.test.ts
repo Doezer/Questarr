@@ -1002,6 +1002,22 @@ describe("integration API", () => {
       expect(storage.addNotification).not.toHaveBeenCalled();
     });
 
+    it("still notifies when another achievement set holds a higher count", async () => {
+      (storage.getUserAchievementProgress as Mock).mockResolvedValue([
+        {
+          gameId: "game-1",
+          provider: "playnite-gog",
+          unlocked: 8,
+          total: 49,
+          lastUnlockedAt: null,
+        },
+        { gameId: "game-1", provider: "steam", unlocked: 30, total: 60, lastUnlockedAt: null },
+      ]);
+      (storage.addNotification as Mock).mockResolvedValue({ id: "n1", userId: USER.id });
+      const res = await post({ games: [entry] });
+      expect(res.body).toMatchObject({ updated: 1, newUnlocks: 2 });
+    });
+
     it("leaves an unchanged game alone and keeps the stores apart", async () => {
       (storage.getUserAchievementProgress as Mock).mockResolvedValue([
         {

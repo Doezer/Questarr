@@ -19,7 +19,7 @@ import {
   type LibraryImportResult,
 } from "../library-import.js";
 import { notifyUser } from "../socket.js";
-import { bestUnlockedByGame, notifyUnlocks, takeNewUnlocks } from "../achievement-sync.js";
+import { createUnlockTracker, notifyUnlocks } from "../achievement-sync.js";
 import { recordPlayniteSync, recordPlayniteSyncError } from "../playnite-sync-state.js";
 import {
   decidePlayStatus,
@@ -879,7 +879,7 @@ async function applyAchievements(userId: string, incoming: AchievementEntry[]) {
   const resolveGame = buildPlayTimeResolver(library);
   const stored = await storage.getUserAchievementProgress(userId);
   const previous = new Map(stored.map((r) => [`${r.provider}:${r.gameId}`, r]));
-  const bestUnlocked = bestUnlockedByGame(stored);
+  const unlocks = createUnlockTracker(stored);
 
   // One snapshot per game and store: several records for the same game keep the one with the most
   // unlocked achievements (totals only grow), so conflicting duplicates are not counted twice.
@@ -919,7 +919,12 @@ async function applyAchievements(userId: string, incoming: AchievementEntry[]) {
         syncedAt: now,
       });
       counts.updated += 1;
-      const added = takeNewUnlocks(bestUnlocked, game.id, entry.unlocked, Boolean(before));
+      const added = unlocks.record(
+        game.id,
+        playniteProvider(entry.store),
+        entry.unlocked,
+        Boolean(before)
+      );
       if (added > 0) {
         counts.newUnlocks += added;
         unlockedNow.push({ title: game.title, added });

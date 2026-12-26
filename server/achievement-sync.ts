@@ -235,7 +235,7 @@ export async function syncAchievements(
     const previous = new Map(
       stored.filter((r) => r.provider === provider.id).map((r) => [r.gameId, r])
     );
-    const bestUnlocked = bestUnlockedByGame(stored);
+    const unlocks = createUnlockTracker(stored);
 
     const collected = await provider.collect(userId, games);
     const { entries, failed, dropped: dropIds } = collected;
@@ -273,12 +273,7 @@ export async function syncAchievements(
         }
         changed = true;
         gamesSynced++;
-        const added = takeNewUnlocks(
-          bestUnlocked,
-          game.id,
-          summary.unlocked,
-          previous.has(game.id)
-        );
+        const added = unlocks.record(game.id, provider.id, summary.unlocked, previous.has(game.id));
         if (added > 0) unlockedNow.push({ title: game.title, added });
       }
       await writeState(provider, userId, {
@@ -301,33 +296,42 @@ export async function syncAchievements(
   }
 }
 
-/**
- * The highest unlocked count stored for each game, whatever the provider. Sources keep their own
- * rows (Steam, direct GOG, Playnite), so one real unlock can be reported by two of them.
- */
-export function bestUnlockedByGame(
-  stored: { gameId: string; unlocked: number }[]
-): Map<string, number> {
-  const best = new Map<string, number>();
-  for (const row of stored) {
-    if (row.unlocked > (best.get(row.gameId) ?? -1)) best.set(row.gameId, row.unlocked);
-  }
-  return best;
-}
+/** Playnite reports the same GOG and Epic achievements the direct sync reads: one family. */
+const achievementFamily = (provider: string) => provider.replace(/^playnite-/, "");
 
 /**
- * New unlocks to announce for a game: the growth past what any source had already reported.
- * Raises the running best, so a second source reporting the same unlock adds nothing.
+ * Tracks the unlocked count each source holds for each game, so one real unlock reported by two
+ * sources of the same achievement set (direct GOG and Playnite GOG) is announced once. Sources of
+ * other sets (Steam, Epic...) never hide each other's unlocks, and a count may go down.
  */
-export function takeNewUnlocks(
-  best: Map<string, number>,
-  gameId: string,
-  unlocked: number,
-  hadBaseline: boolean
-): number {
-  const known = best.get(gameId) ?? 0;
-  if (unlocked > known) best.set(gameId, unlocked);
-  return hadBaseline ? Math.max(0, unlocked - known) : 0;
+export function createUnlockTracker(
+  stored: { gameId: string; provider: string; unlocked: number }[]
+) {
+  const counts = new Map<string, number>();
+  const key = (gameId: string, provider: string) => `${gameId}\u0000${provider}`;
+  for (const row of stored) counts.set(key(row.gameId, row.provider), row.unlocked);
+  const providers = new Map<string, Set<string>>();
+  const remember = (gameId: string, provider: string) => {
+    const k = `${gameId}\u0000${achievementFamily(provider)}`;
+    providers.set(k, (providers.get(k) ?? new Set()).add(provider));
+  };
+  for (const row of stored) remember(row.gameId, row.provider);
+
+  return {
+    /**
+     * Record a source's new count and return the unlocks to announce: the growth past the best
+     * count its family held just before this write. A source without a baseline only records one.
+     */
+    record(gameId: string, provider: string, unlocked: number, hadBaseline: boolean): number {
+      let known = 0;
+      for (const other of providers.get(`${gameId}\u0000${achievementFamily(provider)}`) ?? []) {
+        known = Math.max(known, counts.get(key(gameId, other)) ?? 0);
+      }
+      counts.set(key(gameId, provider), unlocked);
+      remember(gameId, provider);
+      return hadBaseline ? Math.max(0, unlocked - known) : 0;
+    },
+  };
 }
 
 export async function notifyUnlocks(

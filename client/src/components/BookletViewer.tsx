@@ -253,7 +253,7 @@ function NotesPage({
       />
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>Only you can see these notes.</span>
-        <output aria-live="polite" className="flex flex-wrap items-center gap-2">
+        <output aria-live="polite" className="flex flex-wrap items-center justify-end gap-2">
           {nearLimit &&
             `${value.length.toLocaleString()} / ${MAX_GAME_NOTE_LENGTH.toLocaleString()}`}
           {status === "saved" && "Saved"}
@@ -272,25 +272,29 @@ function NotesPage({
             </>
           )}
           {status === "conflict" && (
-            <>
+            <span className="flex w-full flex-col gap-2">
               Changed in another tab.
-              <Button
-                variant="outline"
-                size="sm"
-                className="min-h-11"
-                onClick={() => resolveConflict(true)}
-              >
-                Keep mine
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="min-h-11"
-                onClick={() => resolveConflict(false)}
-              >
-                Use theirs
-              </Button>
-            </>
+              <span className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11 flex-1"
+                  aria-label="Keep my version"
+                  onClick={() => resolveConflict(true)}
+                >
+                  Keep mine
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11 flex-1"
+                  aria-label="Use the other tab's version"
+                  onClick={() => resolveConflict(false)}
+                >
+                  Use theirs
+                </Button>
+              </span>
+            </span>
           )}
         </output>
       </div>

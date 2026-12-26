@@ -197,7 +197,7 @@ describe("BookletViewer", () => {
     expect(notes).toHaveValue("mine");
 
     conflictWith = null;
-    fireEvent.click(screen.getByRole("button", { name: "Keep mine" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep my version" }));
     await waitFor(() => expect(saves).toEqual(["mine"]));
     expect(bases).toEqual([null, 200]);
     expect(await screen.findByText("Saved")).toBeInTheDocument();
@@ -210,7 +210,7 @@ describe("BookletViewer", () => {
     fireEvent.change(notes, { target: { value: "mine" } });
     fireEvent.blur(notes);
     await screen.findByText(/Changed in another tab/);
-    fireEvent.click(screen.getByRole("button", { name: "Use theirs" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use the other tab's version" }));
     expect(notes).toHaveValue("from the other tab");
     expect(await screen.findByText("Saved")).toBeInTheDocument();
     expect(saves).toEqual([]);

@@ -164,6 +164,19 @@ describe.each(activeTestDialects())("RomM library import (%s)", (dialect) => {
     expect(await waitForJob()).toMatchObject({ added: 0, duplicates: 1 });
   });
 
+  it("reports the connection, and answers 400 on a retry with nothing to retry", async () => {
+    expect((await request(app).get("/api/romm/library/status")).body).toEqual({ connected: true });
+    fixtures.igdbConfigured.mockResolvedValueOnce(false);
+    const blocked = await request(app).post("/api/romm/library/import/jobs/retry");
+    expect(blocked.status).toBe(400);
+    expect(blocked.body.error).toMatch(/IGDB/);
+    fixtures.igdbConfigured.mockResolvedValueOnce(false);
+    const start = await request(app)
+      .post("/api/romm/library/import/jobs")
+      .send({ rommGameIds: [1] });
+    expect(start.status).toBe(400);
+  });
+
   it("skips a game IGDB cannot return and rejects an empty selection", async () => {
     fixtures.byIds.mockResolvedValue([]);
     fixtures.roms.mockResolvedValue([rom(5, 77, "Ghost")]);

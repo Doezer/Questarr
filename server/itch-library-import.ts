@@ -100,8 +100,16 @@ async function importItchLibraryBatchUnlocked(
   return results;
 }
 
-/** One batch at a time per user, across every store's import. */
+/**
+ * One batch at a time per user, across every store's import. `guard` runs once the lock is held,
+ * right before any write: a batch that waited behind another store's import re-checks the account.
+ */
 export const importItchLibraryBatch = (
   userId: string,
-  selected: Parameters<typeof importItchLibraryBatchUnlocked>[1]
-) => withLibraryWriteLock(userId, () => importItchLibraryBatchUnlocked(userId, selected));
+  selected: Parameters<typeof importItchLibraryBatchUnlocked>[1],
+  guard?: () => Promise<void>
+) =>
+  withLibraryWriteLock(userId, async () => {
+    await guard?.();
+    return importItchLibraryBatchUnlocked(userId, selected);
+  });

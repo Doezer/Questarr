@@ -259,7 +259,12 @@ describe.each(activeTestDialects())("GOG achievements sync (%s)", (dialect) => {
     expect(rows.filter((r) => r.provider === "gog")).toHaveLength(1);
     await gog.gogAccount.clearAccount(userId);
     const after = await ctx.storage.getUserAchievementProgress(userId);
-    expect(after.filter((r) => r.provider === "playnite-gog")).toHaveLength(2);
+    expect(
+      after
+        .filter((r) => r.provider === "playnite-gog")
+        .map((r) => [r.gameId, r.unlocked, r.total])
+        .sort()
+    ).toEqual([gameId, noAchievementsId].map((id) => [id, 7, 9]).sort());
   });
 
   it("keeps the edition with the most progress when the title is owned twice", async () => {

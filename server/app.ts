@@ -76,9 +76,10 @@ export function createApp() {
           path === "/api/igdb/upcoming" ||
           path.match(/^\/api\/indexers\/[^/]+\/categories$/);
 
-        // Hardware profiles are private to their owner, but the shared log is readable by every
-        // signed-in user, so their response bodies are never written to it.
-        const isPrivateBody = /^\/api\/hardware-profiles/i.test(path);
+        // Hardware profiles and booklet notes are private to their owner, but the shared log is
+        // readable by every signed-in user, so their response bodies are never written to it.
+        const isPrivateBody =
+          /^\/api\/hardware-profiles/i.test(path) || /^\/api\/games\/[^/]+\/booklet/i.test(path);
 
         expressLogger.info(
           {

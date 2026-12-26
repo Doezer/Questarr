@@ -311,43 +311,49 @@ function indexerHints(
   return null;
 }
 
+async function probeHydraCatalog(
+  indexer: Indexer
+): Promise<Omit<SetupCheck, "id" | "group" | "title">> {
+  try {
+    const result = await withTimeout(hydraClient.testConnection(indexer), PROBE_TIMEOUT_MS);
+    return result.success
+      ? { status: "pass", message: result.message }
+      : {
+          status: "fail",
+          message: result.message,
+          fix: "Check that the catalog URL is a public HTTPS JSON file in the Hydra source format.",
+        };
+  } catch (error) {
+    return {
+      status: "fail",
+      message: errText(error),
+      fix: "Check the URL and that the catalog downloads in time.",
+    };
+  }
+}
+
+function indexerFailureFix(
+  indexer: Indexer,
+  hint: ReturnType<typeof indexerHints>,
+  message: string
+): string {
+  if (hint?.fix && !indexerAllowsApiKey(indexer)) return hint.fix;
+  if (/40[13]|api key|unauthor/i.test(message)) {
+    return "The indexer rejected the API key. Re-copy it without spaces or quotes.";
+  }
+  return "Check the URL, that the indexer is up, and that Questarr can reach it (Docker network, TLS certificate, Prowlarr base URL).";
+}
+
 async function checkIndexer(indexer: Indexer): Promise<SetupCheck> {
   const base = { id: `indexer-${indexer.id}`, group: "indexers" as const, title: indexer.name };
   const hint = indexerHints(indexer);
   if (hint?.status === "fail") return { ...base, ...hint };
-  if (indexer.protocol === "hydra") {
-    try {
-      const result = await withTimeout(hydraClient.testConnection(indexer), PROBE_TIMEOUT_MS);
-      return result.success
-        ? { ...base, status: "pass", message: result.message }
-        : {
-            ...base,
-            status: "fail",
-            message: result.message,
-            fix: "Check that the catalog URL is a public HTTPS JSON file in the Hydra source format.",
-          };
-    } catch (error) {
-      return {
-        ...base,
-        status: "fail",
-        message: errText(error),
-        fix: "Check the URL and that the catalog downloads in time.",
-      };
-    }
-  }
+  if (indexer.protocol === "hydra") return { ...base, ...(await probeHydraCatalog(indexer)) };
   const client = isUsenetProtocol(indexer.protocol) ? newznabClient : torznabClient;
   try {
     const result = await withTimeout(client.testConnection(indexer), PROBE_TIMEOUT_MS);
     if (!result.success) {
-      let fix: string;
-      if (hint?.fix && !indexerAllowsApiKey(indexer)) {
-        fix = hint.fix;
-      } else if (/40[13]|api key|unauthor/i.test(result.message)) {
-        fix = "The indexer rejected the API key. Re-copy it without spaces or quotes.";
-      } else {
-        fix =
-          "Check the URL, that the indexer is up, and that Questarr can reach it (Docker network, TLS certificate, Prowlarr base URL).";
-      }
+      const fix = indexerFailureFix(indexer, hint, result.message);
       return { ...base, status: "fail", message: result.message, fix };
     }
   } catch (error) {

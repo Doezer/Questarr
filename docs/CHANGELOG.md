@@ -55,9 +55,12 @@ All notable changes to this project will be documented in this file.
 - **Hydra catalogs**: add an indexer with the **Hydra catalog** protocol and the HTTPS address of a Hydra-format JSON file, and its magnet and HTTPS torrent links join the search results. Every query word must match the release title (Questarr-mgmt#41, #1613).
 - **TorBox usenet**: a TorBox downloader now also takes NZBs. Questarr fetches the NZB itself, so TorBox never sees the indexer link, and tracks the download with the usenet status (Questarr-mgmt#116, #1614). NZB URLs with credentials are refused over plain HTTP.
 
+- **Gaseous library target**: a Gaseous card under **Settings → Import**. After an import, Questarr signs in to Gaseous with a dedicated administrator account and starts a library scan. It is one of the library targets that share the post-import notifier (Questarr-mgmt#24, #1622).
+
 **Game page and calendar**
 
 - **PDF manuals and booklet viewer**: each game page has a **Manuals** block to upload, rename and delete PDF manuals (40 MB limit). Uploads are checked by their content, not their name, and the viewer shows two-page spreads on wide screens and one page at a time on phones. Manuals are kept with the game's screenshots, so backup, restore and game deletion cover them (Questarr-mgmt#129, #1627). The **Find manual** button searches the Internet Archive and imports the PDFs it has (Questarr-mgmt#129). See [Backups](BACKUPS.md).
+- **Generated game booklet**: the Manuals block starts with a **Game booklet** built from the game's own data: a cover, the story, screenshots and a **Player notes** page. Notes are private to you, save automatically as you type, and are kept in the database so backups include them (Questarr-mgmt#129, #1632).
 - **Flippable case cover**: the cover on a game page can be flipped like a physical case. The back shows the summary, up to three screenshots, game modes, genres and platforms from data Questarr already has (sections without data are hidden). PEGI and ESRB age ratings are shown on the back (#1618). Controller icons come in a later phase (Questarr-mgmt#129, #1607, #1618).
 - **Solo session planner**: plan a gaming session on a library game from the Calendar, see it in the Month and Week views, and download it as an `.ics` file. Invitees are free-text names for now, and each session can send a reminder (none, 15 minutes, 1 hour, 3 hours or 1 day before) through in-app and Apprise notifications, and a co-op or multiplayer filter narrows the game picker (Questarr-mgmt#73, #1611, #1617).
 

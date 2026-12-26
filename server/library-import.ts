@@ -152,6 +152,33 @@ function buildKnownLibraryIndex(library: Array<{ title: string; igdbId?: number 
   return { byIgdb, noteTitle, isKnown };
 }
 
+type QuickAddResult = Awaited<ReturnType<typeof quickAddGameByTitle>>;
+
+/**
+ * Adds one Watcharr entry. IGDB or the database failing for this entry is not "not found": it is
+ * logged and reported as `null` so the entry is counted as failed and left for a repeated import.
+ * One bad entry must not block the rest.
+ */
+async function tryAddWatcharrEntry(
+  userId: string,
+  entry: WatcharrImportEntry
+): Promise<QuickAddResult | null> {
+  try {
+    return await quickAddGameByTitle(userId, entry.title, {
+      status: entry.status === "wanted" ? "wanted" : entry.status,
+      source: "api",
+      strict: true,
+      ...(entry.igdbId ? { igdbId: entry.igdbId } : {}),
+      ...(entry.rating !== undefined ? { userRating: entry.rating } : {}),
+      acceptMatch: (matched) =>
+        entry.igdbId !== undefined || libraryTitlesAgree(entry.title, matched),
+    });
+  } catch (error) {
+    routesLogger.warn({ error, title: entry.title }, "Watcharr import entry failed");
+    return null;
+  }
+}
+
 /**
  * Adds games from a Watcharr export. A planned game becomes "wanted"; the others are games the
  * user has played, so they are added with the matching status (playing, completed, shelved) and rating. A game
@@ -179,43 +206,30 @@ export async function importWatcharr(
         results.push({ ...base, result: "existing" });
         continue;
       }
-      let added;
-      try {
-        added = await quickAddGameByTitle(userId, entry.title, {
-          status: entry.status === "wanted" ? "wanted" : entry.status,
-          source: "api",
-          strict: true,
-          ...(entry.igdbId ? { igdbId: entry.igdbId } : {}),
-          ...(entry.rating !== undefined ? { userRating: entry.rating } : {}),
-          acceptMatch: (matched) =>
-            entry.igdbId !== undefined || libraryTitlesAgree(entry.title, matched),
-        });
-      } catch (error) {
-        // IGDB or the database failed for this entry. It is not "not found", so it is counted as
-        // failed and left for a repeated import. One bad entry must not block the rest, but a run
-        // of failures means an outage: stop there and let the caller continue later.
-        routesLogger.warn({ error, title: entry.title }, "Watcharr import entry failed");
+      const attempt = await tryAddWatcharrEntry(userId, entry);
+      if (!attempt) {
         failed += 1;
         consecutiveFailures += 1;
+        // A run of failures means an outage: stop there and let the caller continue later.
         if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) break;
         continue;
       }
       consecutiveFailures = 0;
-      if (added.outcome === "not_found") {
+      if (attempt.outcome === "not_found") {
         counts.notFound += 1;
         results.push({ ...base, result: "not_found" });
         continue;
       }
-      if (added.outcome === "duplicate") {
+      if (attempt.outcome === "duplicate") {
         counts.existing += 1;
-        results.push({ ...base, result: "existing", gameId: added.game.id });
+        results.push({ ...base, result: "existing", gameId: attempt.game.id });
         continue;
       }
-      if (added.game.igdbId != null) byIgdb.add(added.game.igdbId);
-      noteTitle(added.game.title, added.game.igdbId);
-      notifyUser("gameUpdated", added.game.id, userId);
+      if (attempt.game.igdbId != null) byIgdb.add(attempt.game.igdbId);
+      noteTitle(attempt.game.title, attempt.game.igdbId);
+      notifyUser("gameUpdated", attempt.game.id, userId);
       counts.added += 1;
-      results.push({ ...base, result: "added", gameId: added.game.id });
+      results.push({ ...base, result: "added", gameId: attempt.game.id });
     }
     return { counts, results, failed };
   });

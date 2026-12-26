@@ -1,0 +1,256 @@
+import { readConfigSnapshot } from "./config-snapshot.js";
+import { storage } from "./storage.js";
+import { logger } from "./logger.js";
+import { safeFetch } from "./ssrf.js";
+import { stripTrailingSlashes } from "./retrom.js";
+
+/**
+ * Gaseous (https://github.com/gaseous-project/gaseous-server) library target. Gaseous scans a
+ * library folder on disk, so imports only need to land in a folder Gaseous watches (point the
+ * library root at it) and Gaseous is then asked to scan: `POST /api/v1.1/Library/{id}/Scan`.
+ *
+ * Gaseous has no API tokens: the admin-only Library API sits behind its cookie login, so the
+ * account's password is stored (encrypted) and exchanged for a session cookie when needed. An
+ * account with two-factor authentication cannot be used; create a dedicated admin account.
+ * Its ContentManager upload endpoints only attach images and manuals to a game's metadata (50 MB
+ * limit), they cannot upload ROMs, so a shared folder is required.
+ */
+
+export const GASEOUS_CONFIG_KEYS = {
+  enabled: "gaseous.enabled",
+  url: "gaseous.url",
+  username: "gaseous.username",
+  password: "gaseous.password",
+  libraryId: "gaseous.libraryId",
+  scanAfterImport: "gaseous.scanAfterImport",
+} as const;
+
+export interface GaseousSettings {
+  enabled: boolean;
+  url: string;
+  /** Email or username of a Gaseous administrator. */
+  username: string;
+  password: string | null;
+  /** A password is stored, even if it cannot be decrypted right now (wrong key). */
+  passwordStored: boolean;
+  /** Library to scan; empty scans every library. */
+  libraryId: string;
+  scanAfterImport: boolean;
+}
+
+export class GaseousError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number
+  ) {
+    super(message);
+  }
+}
+
+const RPC_TIMEOUT_MS = 15_000;
+const MAX_SESSIONS = 20;
+const SESSION_TTL_MS = 10 * 60 * 1000;
+
+export async function readGaseousSettings(): Promise<GaseousSettings> {
+  const [enabled, url, username, password, libraryId, scanAfterImport] = await readConfigSnapshot(
+    Object.values(GASEOUS_CONFIG_KEYS)
+  );
+  let plainPassword: string | null = null;
+  if (password) {
+    try {
+      // Loaded on demand: the crypto module opens the database when imported.
+      const { decryptCredential } = await import("./credential-crypto.js");
+      plainPassword = (await decryptCredential(password)) || null;
+    } catch (error) {
+      logger.warn({ error }, "Could not decrypt the saved Gaseous password");
+    }
+  }
+  return {
+    enabled: enabled === "true",
+    url: stripTrailingSlashes(url ?? ""),
+    username: username ?? "",
+    password: plainPassword,
+    passwordStored: Boolean(password),
+    libraryId: libraryId ?? "",
+    scanAfterImport: scanAfterImport !== "false",
+  };
+}
+
+export interface GaseousSettingsUpdate {
+  enabled?: boolean | undefined;
+  url?: string | undefined;
+  username?: string | undefined;
+  /** Plain password; stored encrypted. Omit to keep the stored one. */
+  password?: string | undefined;
+  libraryId?: string | undefined;
+  scanAfterImport?: boolean | undefined;
+}
+
+export async function writeGaseousSettings(update: GaseousSettingsUpdate): Promise<void> {
+  const entries: { key: string; value: string }[] = [];
+  const K = GASEOUS_CONFIG_KEYS;
+  if (update.enabled !== undefined) entries.push({ key: K.enabled, value: String(update.enabled) });
+  if (update.scanAfterImport !== undefined)
+    entries.push({ key: K.scanAfterImport, value: String(update.scanAfterImport) });
+  if (update.url !== undefined)
+    entries.push({ key: K.url, value: stripTrailingSlashes(update.url.trim()) });
+  if (update.username !== undefined)
+    entries.push({ key: K.username, value: update.username.trim() });
+  if (update.libraryId !== undefined) entries.push({ key: K.libraryId, value: update.libraryId });
+  if (update.password !== undefined) {
+    const { encryptCredential } = await import("./credential-crypto.js");
+    entries.push({
+      key: K.password,
+      value: update.password ? await encryptCredential(update.password) : "",
+    });
+  }
+  if (entries.length > 0) await storage.setSystemConfigBatch(entries);
+}
+
+export interface GaseousLibrary {
+  id: number;
+  name: string;
+  path?: string;
+}
+
+type Credentials = Pick<GaseousSettings, "url" | "username" | "password">;
+
+// Session cookies by server and account; Gaseous rate-limits logins, so one is reused.
+const sessions = new Map<string, { cookie: string; expires: number; password: string }>();
+
+async function request(
+  url: string,
+  init: { method: "GET" | "POST"; cookie?: string; body?: unknown }
+): Promise<Response> {
+  try {
+    return await safeFetch(url, {
+      method: init.method,
+      allowPrivate: true,
+      // Credentials and the session cookie must not follow a redirect to another host.
+      redirect: "error",
+      timeoutMs: RPC_TIMEOUT_MS,
+      headers: {
+        Accept: "application/json",
+        ...(init.cookie ? { Cookie: init.cookie } : {}),
+        ...(init.body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+    });
+  } catch (error) {
+    throw new GaseousError(
+      `Could not reach Gaseous: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+}
+
+async function login(credentials: Credentials): Promise<string> {
+  if (!credentials.url || !credentials.username || !credentials.password) {
+    throw new GaseousError("Gaseous URL, username and password are required");
+  }
+  const response = await request(`${credentials.url}/api/v1.1/Account/Login`, {
+    method: "POST",
+    body: { email: credentials.username, password: credentials.password, rememberMe: false },
+  });
+  if (response.status === 401 || response.status === 403) {
+    throw new GaseousError("Gaseous rejected the username or password");
+  }
+  if (response.status === 404) {
+    throw new GaseousError("Gaseous password login is turned off, or this is not a Gaseous server");
+  }
+  if (!response.ok)
+    throw new GaseousError(`Gaseous answered HTTP ${response.status}`, response.status);
+  const result = (await response.json().catch(() => null)) as {
+    requiresTwoFactor?: boolean;
+  } | null;
+  if (result?.requiresTwoFactor) {
+    throw new GaseousError(
+      "This Gaseous account uses two-factor authentication; use an admin account without it"
+    );
+  }
+  const cookie = response.headers
+    .getSetCookie()
+    .map((line) => line.split(";")[0] ?? "")
+    .filter(Boolean)
+    .join("; ");
+  if (!cookie) throw new GaseousError("Gaseous did not return a session");
+  return cookie;
+}
+
+/** Runs an authenticated call, logging in first and once more if the session had expired. */
+async function authed(
+  credentials: Credentials,
+  method: "GET" | "POST",
+  path: string
+): Promise<Response> {
+  // A session is only reused for the password it was created with, so a changed or mistyped
+  // password is never served a cached session.
+  const key = `${credentials.url}\n${credentials.username}`;
+  const password = credentials.password ?? "";
+  const now = Date.now();
+  for (const [k, v] of sessions) if (v.expires < now) sessions.delete(k);
+  if (!sessions.has(key) && sessions.size >= MAX_SESSIONS) {
+    const oldest = sessions.keys().next().value;
+    if (oldest !== undefined) sessions.delete(oldest);
+  }
+  let cached = sessions.get(key);
+  if (cached && cached.password !== password) cached = undefined;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const usedCache = cached !== undefined;
+    const session = cached ?? {
+      cookie: await login(credentials),
+      expires: Date.now() + SESSION_TTL_MS,
+      password,
+    };
+    sessions.set(key, session);
+    const response = await request(`${credentials.url}${path}`, { method, cookie: session.cookie });
+    if (response.status !== 401 && response.status !== 403) return response;
+    sessions.delete(key);
+    cached = undefined;
+    // A session that was just created and still got refused will not improve on a retry.
+    if (!usedCache) break;
+  }
+  throw new GaseousError("This Gaseous account is not an administrator");
+}
+
+export const gaseousClient = {
+  /** Logs in and lists the libraries; returns them for the settings page. */
+  async listLibraries(credentials: Credentials): Promise<GaseousLibrary[]> {
+    const response = await authed(credentials, "GET", "/api/v1.1/Library");
+    if (!response.ok)
+      throw new GaseousError(`Gaseous answered HTTP ${response.status}`, response.status);
+    const libraries = (await response.json()) as GaseousLibrary[];
+    return Array.isArray(libraries) ? libraries : [];
+  },
+
+  /** Starts a scan of one library, or of all of them when no id is given. */
+  async scan(credentials: Credentials, libraryId: string): Promise<number> {
+    const ids = libraryId
+      ? [libraryId]
+      : (await gaseousClient.listLibraries(credentials)).map((library) => String(library.id));
+    for (const id of ids) {
+      const response = await authed(
+        credentials,
+        "POST",
+        `/api/v1.1/Library/${encodeURIComponent(id)}/Scan`
+      );
+      if (response.status === 404) throw new GaseousError(`Gaseous has no library ${id}`, 404);
+      if (!response.ok)
+        throw new GaseousError(`Gaseous answered HTTP ${response.status}`, response.status);
+    }
+    return ids.length;
+  },
+};
+
+/** Detached, like the other targets: a Gaseous outage must never fail an import. */
+export function requestGaseousScanAfterImport(): void {
+  void (async () => {
+    try {
+      const settings = await readGaseousSettings();
+      if (!settings.enabled || !settings.scanAfterImport || !settings.password) return;
+      await gaseousClient.scan(settings, settings.libraryId);
+      logger.info("Asked Gaseous to scan its library after an import");
+    } catch (error) {
+      logger.warn({ error }, "Could not ask Gaseous to scan after an import");
+    }
+  })();
+}

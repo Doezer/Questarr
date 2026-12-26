@@ -223,6 +223,32 @@ router.put("/api/games/:id/music/album", ...gameRoute, async (req: Request, res:
 const AUDIO_TYPE = /^(audio\/|application\/(ogg|octet-stream)\b)/i;
 const PASSED_HEADERS = ["content-type", "content-length", "content-range", "accept-ranges"];
 
+/** Copies the upstream status and headers to the response and pipes the audio body through. */
+function relayUpstream(
+  res: Response,
+  upstream: globalThis.Response,
+  controller: AbortController
+): undefined {
+  res.status(upstream.status);
+  for (const name of PASSED_HEADERS) {
+    const value = upstream.headers.get(name);
+    if (value) res.setHeader(name, value);
+  }
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  // The body of a 416 is not relayed, so neither is its length.
+  if (upstream.status === 416) res.removeHeader("content-length");
+  if (!upstream.body || upstream.status === 416) {
+    controller.abort();
+    res.end();
+    return undefined;
+  }
+  const body = Readable.fromWeb(upstream.body as WebReadableStream);
+  body.on("error", () => res.destroy());
+  body.pipe(res);
+  return undefined;
+}
+
 router.get(
   "/api/games/:id/music/tracks/:trackId/stream",
   ...gameRoute,
@@ -262,22 +288,7 @@ router.get(
         controller.abort();
         return res.status(404).json({ error: "Track not found" });
       }
-      res.status(upstream.status);
-      for (const name of PASSED_HEADERS) {
-        const value = upstream.headers.get(name);
-        if (value) res.setHeader(name, value);
-      }
-      res.setHeader("Cache-Control", "no-store");
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      // The body of a 416 is not relayed, so neither is its length.
-      if (upstream.status === 416) res.removeHeader("content-length");
-      if (!upstream.body || upstream.status === 416) {
-        controller.abort();
-        return res.end();
-      }
-      const body = Readable.fromWeb(upstream.body as WebReadableStream);
-      body.on("error", () => res.destroy());
-      body.pipe(res);
+      return relayUpstream(res, upstream, controller);
     } catch (error) {
       if (!res.headersSent && !res.destroyed) {
         return sendError(res, error, "Failed to stream from the music server");

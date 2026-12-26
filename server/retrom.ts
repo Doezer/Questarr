@@ -139,9 +139,8 @@ async function callEmptyRpc(
   }
   if (status === null) throw new RetromError("This does not look like a Retrom gRPC endpoint");
   if (status !== "0") {
-    throw new RetromError(
-      `Retrom refused the call (gRPC status ${status}${message ? `: ${message}` : ""})`
-    );
+    const detail = message ? `: ${message}` : "";
+    throw new RetromError(`Retrom refused the call (gRPC status ${status}${detail})`);
   }
 }
 

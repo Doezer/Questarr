@@ -393,6 +393,7 @@ import {
 import { collectionRoutes } from "./collection-routes.js";
 import { gameJournalRoutes, screenshotDirForGame } from "./game-journal-routes.js";
 import { gameManualRoutes } from "./game-manual-routes.js";
+import { gameBookletRoutes } from "./game-booklet-routes.js";
 import { withGameMediaLock } from "./game-media-lock.js";
 import { soundtrackRoutes } from "./soundtrack-routes.js";
 import { radioRoutes } from "./radio-routes.js";
@@ -417,6 +418,7 @@ import { quickAddGameByTitle } from "./game-quick-add.js";
 import { importRouter } from "./routes/import.js";
 import { rommRouter } from "./routes/romm.js";
 import { retromRouter } from "./routes/retrom.js";
+import { gaseousRouter } from "./routes/gaseous.js";
 import {
   PlatformRelocationError,
   previewPlatformRelocation,
@@ -1519,6 +1521,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use(classificationSettingsRoutes);
   app.use(gameJournalRoutes);
   app.use(gameManualRoutes);
+  app.use(gameBookletRoutes);
   app.use(soundtrackRoutes);
   app.use(radioRoutes);
   app.use(musicServerRoutes);
@@ -2161,6 +2164,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use("/api/imports", importRouter);
   app.use("/api/settings/romm", rommRouter);
   app.use("/api/settings/retrom", retromRouter);
+  app.use("/api/settings/gaseous", gaseousRouter);
   app.use("/api/import-tasks", importTasksRouter);
   app.use("/api/system/backups", backupsRouter);
   app.use("/api/system/setup-checks", setupChecksRouter);

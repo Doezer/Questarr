@@ -650,6 +650,20 @@ export async function searchUnmatchedFolder(
   return entry.candidates;
 }
 
+/**
+ * The game a matched IGDB entry belongs to: the one with that IGDB id, else the user's manual
+ * game (no IGDB id) with the same title, which then adopts the id instead of being duplicated.
+ */
+async function findGameForIgdbMatch(igdb: IGDBGame, igdbId: number, userId: string) {
+  const byId = await storage.getGameByIgdbId(igdbId);
+  if (byId) return byId;
+  const wanted = normalizeTitle(igdb.name);
+  const userGames = await storage.getUserGames(userId, true);
+  const manual = userGames.find((g) => g.igdbId == null && normalizeTitle(g.title) === wanted);
+  if (!manual) return undefined;
+  return (await storage.updateGame(manual.id, { igdbId })) ?? manual;
+}
+
 /** Finds or creates the game picked for a folder, marking it owned and linking the folder. */
 async function upsertMatchedGame(
   igdb: IGDBGame,
@@ -657,7 +671,7 @@ async function upsertMatchedGame(
   userId: string,
   absolutePath: string
 ): Promise<Game> {
-  let game = await storage.getGameByIgdbId(igdbId);
+  let game = await findGameForIgdbMatch(igdb, igdbId, userId);
   if (!game) {
     game = await storage.addGame(igdbToInsertGame(igdb, userId));
     await storage.updateGame(game.id, { libraryPath: absolutePath });
@@ -822,7 +836,7 @@ async function recordMatchedCandidate(
   // later one throws, and clients must still refresh. An extra refresh when
   // nothing ended up written is harmless.
   gamesChangedByScan.add(progress);
-  let game = await storage.getGameByIgdbId(best.id);
+  let game = await findGameForIgdbMatch(best, best.id, userId);
   if (!game) {
     game = await storage.addGame(igdbToInsertGame(best, userId));
     await storage.updateGame(game.id, { libraryPath: cand.absolutePath });

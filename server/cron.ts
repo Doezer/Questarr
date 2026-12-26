@@ -1079,6 +1079,20 @@ export async function checkGameUpdates() {
 
   const allGames = await storage.getAllGames();
 
+  // Manual games (no IGDB id) are never refreshed from IGDB, so flip them to "released" here once
+  // their typed release date has passed.
+  const today = new Date().toISOString().slice(0, 10);
+  for (const g of allGames) {
+    if (
+      g.igdbId == null &&
+      g.releaseStatus !== "released" &&
+      g.releaseDate &&
+      g.releaseDate.slice(0, 10) <= today
+    ) {
+      await storage.updateGame(g.id, { releaseStatus: "released" });
+    }
+  }
+
   // Filter games that are tracked (have IGDB ID) and not hidden
   const gamesToCheck = allGames.filter((g) => g.igdbId !== null && !g.hidden);
 

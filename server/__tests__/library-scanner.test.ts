@@ -41,6 +41,7 @@ vi.mock("../storage.js", () => ({
     getIgnoredScanFolders: vi.fn().mockResolvedValue([]),
     addIgnoredScanFolder: vi.fn().mockResolvedValue(undefined),
     getGameByIgdbId: vi.fn(),
+    getUserGames: vi.fn(async () => []),
     addGame: vi.fn(),
     updateGame: vi.fn(),
     updateGameStatus: vi.fn(),
@@ -580,6 +581,36 @@ describe("existing game libraryPath handling", () => {
     // update call should fire, let alone overwrite the managed path.
     expect(storage.updateGameStatus).not.toHaveBeenCalled();
     expect(storage.updateGame).not.toHaveBeenCalled();
+  });
+
+  it("adopts a manual game with the same title instead of adding a duplicate", async () => {
+    const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "questarr-manual-"));
+    await fs.promises.mkdir(path.join(tmpDir, "Portal 2"));
+    await fs.promises.writeFile(path.join(tmpDir, "Portal 2", "setup.exe"), "x");
+    const rootFolder: RootFolder = { ...mockRootFolder, id: "rf-manual", path: tmpDir };
+
+    const { storage } = await import("../storage.js");
+    vi.mocked(storage.getRootFolder).mockResolvedValue(rootFolder);
+    vi.mocked(storage.getGameFiles).mockResolvedValue([]);
+    vi.mocked(storage.addGameFile).mockResolvedValue(undefined as never);
+    vi.mocked(storage.updateGameStatus).mockResolvedValue(undefined as never);
+    vi.mocked(storage.touchRootFolderScanned).mockResolvedValue(undefined);
+    vi.mocked(storage.getGameByIgdbId).mockResolvedValue(undefined);
+    const manual = { id: "manual-1", title: "Portal 2", igdbId: null, status: "wanted" };
+    vi.mocked(storage.getUserGames).mockResolvedValue([manual] as unknown as Game[]);
+    vi.mocked(storage.updateGame).mockImplementation(
+      async (_id, updates) => ({ ...manual, ...updates }) as unknown as Game
+    );
+    const { igdbClient } = await import("../igdb.js");
+    vi.mocked(igdbClient.searchGames).mockResolvedValue([{ id: 7, name: "Portal 2" }] as never);
+    vi.mocked(storage.addGame).mockClear();
+    vi.mocked(storage.updateGame).mockClear();
+
+    await scanRootFolderById("rf-manual", "user-1");
+
+    expect(storage.addGame).not.toHaveBeenCalled();
+    expect(storage.updateGame).toHaveBeenCalledWith("manual-1", { igdbId: 7 });
+    vi.mocked(storage.getUserGames).mockResolvedValue([]);
   });
 
   it("keeps a playing game's status when a scan finds its folder", async () => {

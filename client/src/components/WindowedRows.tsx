@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 
 /** The nearest ancestor that scrolls, so rows are measured against it and not the page. */
@@ -125,18 +125,26 @@ export default function WindowedRows({
     >
       {header}
       <div ref={topSpacerRef} aria-hidden="true" style={{ gridColumn: "1 / -1", height: topPad }} />
-      {items.map((item) => (
-        <div
-          key={item.key}
-          data-index={item.index}
-          data-row-index={item.index}
-          ref={virtualizer.measureElement}
-          className={rowClassName}
-          style={rowStyle}
-        >
-          {renderRow(item.index)}
-        </div>
-      ))}
+      {items.map((item, position) => {
+        // A row kept mounted for keyboard focus can sit far from the visible window: a spacer
+        // stands in for the rows between, so the visible ones keep their offsets.
+        const previous = items[position - 1];
+        const gap = previous ? Math.max(0, item.start - previous.end) : 0;
+        return (
+          <Fragment key={item.key}>
+            {gap > 0 && <div aria-hidden="true" style={{ gridColumn: "1 / -1", height: gap }} />}
+            <div
+              data-index={item.index}
+              data-row-index={item.index}
+              ref={virtualizer.measureElement}
+              className={rowClassName}
+              style={rowStyle}
+            >
+              {renderRow(item.index)}
+            </div>
+          </Fragment>
+        );
+      })}
       <div aria-hidden="true" style={{ gridColumn: "1 / -1", height: bottomPad }} />
     </div>
   );

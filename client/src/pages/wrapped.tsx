@@ -749,7 +749,9 @@ export default function WrappedPage() {
         </div>
       </div>
 
-      {isLoading && <Loader2 className="mt-16 h-8 w-8 animate-spin" aria-label="Loading" />}
+      {(isLoading || user === null) && (
+        <Loader2 className="mt-16 h-8 w-8 animate-spin" aria-label="Loading" />
+      )}
       {isError && <p className="text-destructive">Could not load your recap.</p>}
       {data && !data.hasData && (
         <div className="mt-8 max-w-sm text-center text-muted-foreground">

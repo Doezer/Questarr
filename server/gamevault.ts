@@ -1,7 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
-import { pipeline } from "node:stream/promises";
 import path from "node:path";
 import { readConfigSnapshot } from "./config-snapshot.js";
 import { storage } from "./storage.js";
@@ -306,14 +304,19 @@ export async function placeInGameVault(
         await fs.link(temp, target);
       } catch (linkError) {
         if ((linkError as NodeJS.ErrnoException).code === "EEXIST") throw linkError;
-        // A file system without hardlinks: create the target exclusively and stream the copy in.
-        // We own it once the exclusive create succeeds, so a failure may remove it again.
-        const handle = await fs.open(target, "wx");
+        // A file system without hardlinks: free the temporary copy first, then copy once more with
+        // an exclusive create. That keeps the file's permissions and never needs two copies at once.
+        await fs.rm(temp, { force: true });
         try {
-          await pipeline(createReadStream(temp), handle.createWriteStream());
-        } catch (streamError) {
-          await fs.rm(target, { force: true }).catch(() => undefined);
-          throw streamError;
+          await fs.copyFile(source.file, target, fs.constants.COPYFILE_EXCL);
+        } catch (copyError) {
+          // EEXIST and ENOENT leave the target alone (it may belong to someone else); anything
+          // else may have left a partial file this attempt created.
+          const code = (copyError as NodeJS.ErrnoException).code;
+          if (code !== "EEXIST" && code !== "ENOENT") {
+            await fs.rm(target, { force: true }).catch(() => undefined);
+          }
+          throw copyError;
         }
       }
     } finally {

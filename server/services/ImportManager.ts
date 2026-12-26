@@ -785,7 +785,8 @@ export class ImportManager {
       downloadTitle?: string | null;
     },
     game: NonNullable<Awaited<ReturnType<IStorage["getGame"]>>>,
-    libraryPath: string
+    libraryPath: string,
+    addon = false
   ): Promise<void> {
     // null clears an error left by an earlier failed attempt.
     await this.storage.updateGameDownloadStatus(download.id, "imported", null);
@@ -795,15 +796,22 @@ export class ImportManager {
     // Last, and it never throws: a write that fails above puts the previous version back, and
     // the new version must not stay recorded for it.
     await this.recordInstalledVersion(download.id, game, libraryPath);
-    await this.notifyLibraryTargets(download, game, libraryPath);
+    await this.notifyLibraryTargets(download, game, libraryPath, addon);
   }
 
   /** Tells the library targets about the import; the version is read back after it was recorded. */
   private async notifyLibraryTargets(
     download: { downloadTitle?: string | null },
     game: NonNullable<Awaited<ReturnType<IStorage["getGame"]>>>,
-    libraryPath: string
+    libraryPath: string,
+    addon: boolean
   ): Promise<void> {
+    // An add-on lands outside the game's entry, which still points at the base game: targets that
+    // place files themselves (GameVault) must not publish that entry under the add-on's name.
+    if (addon) {
+      requestLibraryTargetScans();
+      return;
+    }
     const ctx = buildNamingContext(game, null, download.downloadTitle);
     requestLibraryTargetScans({
       title: game.title,
@@ -967,7 +975,12 @@ export class ImportManager {
     try {
       result = await transfer();
       transferred = true;
-      await this.finalizeImport(download, game, result.libraryEntry ?? result.destDir);
+      await this.finalizeImport(
+        download,
+        game,
+        result.libraryEntry ?? result.destDir,
+        result.libraryEntry !== undefined
+      );
     } catch (err) {
       if (replacement) {
         // Recording the import may have stopped halfway: the game must keep pointing at the

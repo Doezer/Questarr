@@ -124,8 +124,9 @@ archives (or single-file installers) named `Title (v1.2) (2011).zip`. The **Game
 
 1. After an import, Questarr takes the one archive or installer in the game's folder and
    hardlinks it (or copies it) into GameVault's files folder as `Title (vVersion) (Year).ext`.
-   The version is the installed version Questarr recorded for the import, the year is the game's
-   release year, and a missing part is left out.
+   The version comes from the imported release name (it is left out when the release has none),
+   the year is the game's release year, and a missing part is left out. Add-on imports
+   (updates and DLC) are not added to GameVault.
 2. It then calls `PUT /api/games/reindex` (administrators only, Basic authentication) so the game
    appears without waiting for GameVault's file watcher.
 

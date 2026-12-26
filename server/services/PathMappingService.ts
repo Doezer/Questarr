@@ -13,6 +13,22 @@ function isUncPath(value: string): boolean {
   return value.startsWith("\\\\");
 }
 
+type PathKind = "posix" | "drive" | "unc";
+
+function pathKind(value: string): PathKind {
+  if (isUncPath(value)) return "unc";
+  return isWindowsStylePath(value) ? "drive" : "posix";
+}
+
+/** Total order on mappings that tie: longer literal text first, then text, then local path. */
+function isPreferredLiteral(candidate: PathMapping, current: PathMapping): boolean {
+  if (candidate.remotePath.length !== current.remotePath.length) {
+    return candidate.remotePath.length > current.remotePath.length;
+  }
+  if (candidate.remotePath !== current.remotePath) return candidate.remotePath > current.remotePath;
+  return candidate.localPath > current.localPath;
+}
+
 function isSeparator(char: string | undefined, windowsStyle: boolean): boolean {
   return char === "/" || (windowsStyle && char === "\\");
 }
@@ -103,7 +119,6 @@ export class PathMappingService {
     // report paths with doubled or trailing slashes, and users type mappings with a trailing
     // slash, so a strict string prefix test silently failed to match and let the untranslated
     // remote path through to the "outside the configured downloader roots" check.
-    let bestMatch: PathMapping | null = null;
     const normalizedRemote = normalizeRemotePath(remotePath);
 
     const candidates = mappings.filter((m) => {
@@ -112,21 +127,41 @@ export class PathMappingService {
       return false; // Host defined but doesn't match
     });
 
-    let bestMatchLength = -1;
-    let bestRawRemote = "";
+    // Pass 1 is the original strict rule: a literal prefix match, longest first. Whatever
+    // already matched keeps resolving to the same mapping, so no download moves to another
+    // mount. Pass 2 only runs for paths nothing matched literally, which used to be
+    // refused, and compares separators leniently.
+    let bestMatch: PathMapping | null = null;
     for (const mapping of candidates) {
-      const normalizedMapping = normalizeRemotePath(mapping.remotePath);
-      const prefix = normalizedMapping.endsWith("/") ? normalizedMapping : normalizedMapping + "/";
-      if (normalizedRemote === normalizedMapping || normalizedRemote.startsWith(prefix)) {
-        // Longest prefix wins; mappings that normalize to the same prefix fall back to a plain
-        // string comparison of the literal text, so the choice never depends on row order.
-        if (
-          normalizedMapping.length > bestMatchLength ||
-          (normalizedMapping.length === bestMatchLength && mapping.remotePath > bestRawRemote)
-        ) {
-          bestMatch = mapping;
-          bestMatchLength = normalizedMapping.length;
-          bestRawRemote = mapping.remotePath;
+      const prefix = mapping.remotePath.endsWith("/")
+        ? mapping.remotePath
+        : mapping.remotePath + "/";
+      if (remotePath === mapping.remotePath || remotePath.startsWith(prefix)) {
+        if (!bestMatch || isPreferredLiteral(mapping, bestMatch)) bestMatch = mapping;
+      }
+    }
+
+    let bestMatchLength = bestMatch ? normalizeRemotePath(bestMatch.remotePath).length : -1;
+    if (!bestMatch) {
+      for (const mapping of candidates) {
+        // A POSIX, drive-letter and UNC path are different namespaces: never match across.
+        if (pathKind(mapping.remotePath) !== pathKind(remotePath)) continue;
+        const normalizedMapping = normalizeRemotePath(mapping.remotePath);
+        const prefix = normalizedMapping.endsWith("/")
+          ? normalizedMapping
+          : normalizedMapping + "/";
+        if (normalizedRemote === normalizedMapping || normalizedRemote.startsWith(prefix)) {
+          // Longest prefix wins; equal prefixes are decided by the literal text, so the
+          // choice never depends on row order.
+          if (
+            normalizedMapping.length > bestMatchLength ||
+            (normalizedMapping.length === bestMatchLength &&
+              bestMatch &&
+              isPreferredLiteral(mapping, bestMatch))
+          ) {
+            bestMatch = mapping;
+            bestMatchLength = normalizedMapping.length;
+          }
         }
       }
     }

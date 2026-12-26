@@ -376,9 +376,37 @@ describe("PathMappingService", () => {
             ["/downloads/", L],
             ["/downloads/games/", L2],
           ],
-          "/downloads//games/X"
+          "/downloads/games//X"
         )
       ).resolves.toBe(path.join(L2, "X"));
+    });
+
+    it("keeps the mapping that already matched literally, even if a longer one matches loosely", async () => {
+      const L2 = path.resolve("/mnt/other");
+      // "/downloads/" matched this path before separators were compared loosely; the
+      // loosely-matching "/downloads/games/" must not take the download to another mount.
+      await expect(
+        run(
+          [
+            ["/downloads/", L],
+            ["/downloads/games/", L2],
+          ],
+          "/downloads//games/X"
+        )
+      ).resolves.toBe(path.join(L, "games", "X"));
+    });
+
+    it("never lets a POSIX root mapping claim a UNC or drive-letter path", async () => {
+      await expect(run([["/", L]], "\\\\server\\share\\Game")).resolves.toBe(
+        "\\\\server\\share\\Game"
+      );
+      await expect(run([["/", L]], "C:\\Downloads\\Game")).resolves.toBe("C:\\Downloads\\Game");
+    });
+
+    it("breaks a tie between identical remote paths by local path, not row order", async () => {
+      const a: [string, string] = ["/downloads", "/mnt/a"];
+      const b: [string, string] = ["/downloads", "/mnt/b"];
+      expect(await run([a, b], "/downloads/G")).toBe(await run([b, a], "/downloads/G"));
     });
 
     it("refuses a tail that escapes the mapped base instead of using the base", async () => {

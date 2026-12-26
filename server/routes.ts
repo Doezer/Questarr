@@ -1190,12 +1190,17 @@ async function fetchFilteredIgdbGames(
     : formattedGames;
 }
 
+/** Optional `?platform=` filter of the Discover rows: an IGDB platform name, or undefined. */
+function platformQueryParam(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 && value.length <= 100 ? value : undefined;
+}
+
 /** Registers a simple `?limit=` IGDB list endpoint (popular/recent/upcoming), adult-filtered and privately cached. */
 function registerIgdbListRoute(
   app: Express,
   path: string,
   errorLabel: string,
-  fetchGames: (fetchLimit: number) => Promise<IGDBGame[]>
+  fetchGames: (fetchLimit: number, platform?: string) => Promise<IGDBGame[]>
 ) {
   app.get(path, igdbRateLimiter, async (req, res) => {
     try {
@@ -1203,7 +1208,11 @@ function registerIgdbListRoute(
       const parsed = typeof limit === "string" ? parseInt(limit, 10) : NaN;
       const limitNum = Number.isNaN(parsed) || parsed < 1 ? 20 : Math.min(parsed, 100);
 
-      const formattedGames = await fetchFilteredIgdbGames(req.user!.id, limitNum, fetchGames);
+      const platform = platformQueryParam(req.query.platform);
+
+      const formattedGames = await fetchFilteredIgdbGames(req.user!.id, limitNum, (fetchLimit) =>
+        fetchGames(fetchLimit, platform)
+      );
 
       res.set("Cache-Control", CC_IGDB_GAME_LIST_PRIVATE);
       res.json(formattedGames);
@@ -1239,7 +1248,12 @@ function registerIgdbParamListRoute(
   path: string,
   paramName: string,
   errorLabel: string,
-  fetchGames: (paramValue: string, fetchLimit: number, offset: number) => Promise<IGDBGame[]>,
+  fetchGames: (
+    paramValue: string,
+    fetchLimit: number,
+    offset: number,
+    platform?: string
+  ) => Promise<IGDBGame[]>,
   cacheControl: string = CC_IGDB_GAME_LIST_PRIVATE
 ) {
   app.get(path, igdbRateLimiter, async (req, res) => {
@@ -1254,7 +1268,7 @@ function registerIgdbParamListRoute(
       }
 
       const formattedGames = await fetchFilteredIgdbGames(req.user!.id, limit, (fetchLimit) =>
-        fetchGames(paramValue, fetchLimit, offset)
+        fetchGames(paramValue, fetchLimit, offset, platformQueryParam(req.query.platform))
       );
 
       res.set("Cache-Control", cacheControl);
@@ -4013,18 +4027,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Get popular games
-  registerIgdbListRoute(app, "/api/igdb/popular", "popular games", (fetchLimit) =>
-    igdbClient.getPopularGames(fetchLimit)
+  registerIgdbListRoute(app, "/api/igdb/popular", "popular games", (fetchLimit, platform) =>
+    igdbClient.getPopularGames(fetchLimit, platform)
   );
 
   // Get recent releases
-  registerIgdbListRoute(app, "/api/igdb/recent", "recent releases", (fetchLimit) =>
-    igdbClient.getRecentReleases(fetchLimit)
+  registerIgdbListRoute(app, "/api/igdb/recent", "recent releases", (fetchLimit, platform) =>
+    igdbClient.getRecentReleases(fetchLimit, platform)
   );
 
   // Get upcoming releases
-  registerIgdbListRoute(app, "/api/igdb/upcoming", "upcoming releases", (fetchLimit) =>
-    igdbClient.getUpcomingReleases(fetchLimit)
+  registerIgdbListRoute(app, "/api/igdb/upcoming", "upcoming releases", (fetchLimit, platform) =>
+    igdbClient.getUpcomingReleases(fetchLimit, platform)
   );
 
   // Best rated games first released in a given year ("top of the year")
@@ -4033,9 +4047,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     "/api/igdb/top-year/:year",
     "year",
     "top of the year",
-    (year, fetchLimit, offset) => {
+    (year, fetchLimit, offset, platform) => {
       const parsed = /^\d{4}$/.test(year) ? Number.parseInt(year, 10) : NaN;
-      return igdbClient.getTopGamesOfYear(parsed, fetchLimit, offset);
+      return igdbClient.getTopGamesOfYear(parsed, fetchLimit, offset, platform);
     },
     CC_NO_STORE
   );
@@ -4083,7 +4097,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     "/api/igdb/genre/:genre",
     "genre",
     "genre",
-    (genre, fetchLimit, offset) => igdbClient.getGamesByGenre(genre, fetchLimit, offset)
+    (genre, fetchLimit, offset, platform) =>
+      igdbClient.getGamesByGenre(genre, fetchLimit, offset, platform)
   );
 
   // Get games by platform

@@ -30,6 +30,8 @@ interface GameCarouselSectionProps {
   isDiscovery?: boolean;
   /** Extra line under each card (e.g. why a game is recommended). */
   renderCaption?: (game: Game) => ReactNode;
+  /** Discover platform filter, passed to the cards so that platform shows first in their badges. */
+  highlightPlatform?: string | undefined;
   /** Render nothing, instead of an empty-state box, when the section has no games. */
   hideWhenEmpty?: boolean;
 }
@@ -96,6 +98,7 @@ const GameCarouselSection = ({
   onToggleHidden,
   isDiscovery = true,
   renderCaption,
+  highlightPlatform,
   hideWhenEmpty = false,
 }: GameCarouselSectionProps) => {
   const [api, setApi] = useState<CarouselApi>();
@@ -277,6 +280,7 @@ const GameCarouselSection = ({
                       onTrackGame={onTrackGame}
                       onToggleHidden={onToggleHidden}
                       isDiscovery={isDiscovery}
+                      highlightPlatform={highlightPlatform}
                     />
                   </div>
                   {renderCaption?.(game)}

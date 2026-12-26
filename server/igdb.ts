@@ -302,6 +302,16 @@ function exactIgdbStringValue(input: string): string {
     .slice(0, 100);
 }
 
+/**
+ * Extra `where` condition restricting a games query to one platform by exact IGDB name, or an
+ * empty string when no platform is given (or its name has nothing left once sanitized).
+ */
+function platformCondition(platform?: string): string {
+  if (!platform) return "";
+  const clean = exactIgdbStringValue(platform.replaceAll("*", ""));
+  return clean ? ` & platforms.name = "${clean}"` : "";
+}
+
 function sanitizeIgdbInput(input: string): string {
   return input
     .replace(SPECIAL_CHARS_REGEX, "") // Remove special characters including square brackets
@@ -1543,12 +1553,12 @@ class IGDBClient {
     return Math.floor(Date.now() / (HOUR_IN_SECONDS * 1000)) * HOUR_IN_SECONDS;
   }
 
-  async getPopularGames(limit: number = 20): Promise<IGDBGame[]> {
+  async getPopularGames(limit: number = 20, platform?: string): Promise<IGDBGame[]> {
     if (!(await this.ensureConfigured())) return [];
 
     const igdbQuery = `
       fields ${IGDB_GAME_FIELDS};
-      where rating > 80 & rating_count > 10;
+      where rating > 80 & rating_count > 10${platformCondition(platform)};
       sort rating desc;
       limit ${limit};
     `;
@@ -1564,7 +1574,8 @@ class IGDBClient {
   async getTopGamesOfYear(
     year: number,
     limit: number = 20,
-    offset: number = 0
+    offset: number = 0,
+    platform?: string
   ): Promise<IGDBGame[]> {
     if (!(await this.ensureConfigured())) return [];
     if (!Number.isInteger(year) || year < 1970 || year > 2100) return [];
@@ -1573,7 +1584,7 @@ class IGDBClient {
     const end = Date.UTC(year + 1, 0, 1) / 1000 - 1;
     const igdbQuery = `
       fields ${IGDB_GAME_FIELDS};
-      where first_release_date >= ${start} & first_release_date <= ${end} & game_type = (0,8,9,10,11) & cover != null & rating_count > 5;
+      where first_release_date >= ${start} & first_release_date <= ${end} & game_type = (0,8,9,10,11) & cover != null & rating_count > 5${platformCondition(platform)};
       sort rating desc;
       limit ${limit};
       offset ${Math.min(Math.max(0, offset), MAX_OFFSET)};
@@ -1671,7 +1682,7 @@ class IGDBClient {
     return this.makeRequest<IGDBGame[]>("games", igdbQuery, HOUR_IN_SECONDS * 1000);
   }
 
-  async getRecentReleases(limit: number = 20): Promise<IGDBGame[]> {
+  async getRecentReleases(limit: number = 20, platform?: string): Promise<IGDBGame[]> {
     if (!(await this.ensureConfigured())) return [];
 
     // Round timestamps to the nearest hour so the query string (and thus the cache key)
@@ -1681,7 +1692,7 @@ class IGDBClient {
 
     const igdbQuery = `
       fields ${IGDB_GAME_FIELDS};
-      where first_release_date >= ${thirtyDaysAgo} & first_release_date <= ${nowHour};
+      where first_release_date >= ${thirtyDaysAgo} & first_release_date <= ${nowHour}${platformCondition(platform)};
       sort first_release_date desc;
       limit ${limit};
     `;
@@ -1689,7 +1700,7 @@ class IGDBClient {
     return this.makeRequest<IGDBGame[]>("games", igdbQuery, HOUR_IN_SECONDS * 1000);
   }
 
-  async getUpcomingReleases(limit: number = 20): Promise<IGDBGame[]> {
+  async getUpcomingReleases(limit: number = 20, platform?: string): Promise<IGDBGame[]> {
     if (!(await this.ensureConfigured())) return [];
 
     // Round timestamps to the nearest hour for stable cache keys.
@@ -1698,7 +1709,7 @@ class IGDBClient {
 
     const igdbQuery = `
       fields ${IGDB_GAME_FIELDS};
-      where first_release_date >= ${nowHour} & first_release_date <= ${sixMonthsFromNow};
+      where first_release_date >= ${nowHour} & first_release_date <= ${sixMonthsFromNow}${platformCondition(platform)};
       sort first_release_date asc;
       limit ${limit};
     `;
@@ -1974,7 +1985,8 @@ class IGDBClient {
   async getGamesByGenre(
     genre: string,
     limit: number = 20,
-    offset: number = 0
+    offset: number = 0,
+    platform?: string
   ): Promise<IGDBGame[]> {
     if (!(await this.ensureConfigured())) return [];
 
@@ -1988,7 +2000,7 @@ class IGDBClient {
 
     const igdbQuery = `
       fields ${IGDB_GAME_FIELDS};
-      where genres.name ~ *"${cleanGenre}"* & rating > ${MIN_RATING_THRESHOLD} & rating_count > ${MIN_RATING_COUNT};
+      where genres.name ~ *"${cleanGenre}"* & rating > ${MIN_RATING_THRESHOLD} & rating_count > ${MIN_RATING_COUNT}${platformCondition(platform)};
       sort rating desc;
       limit ${validLimit};
       offset ${validOffset};

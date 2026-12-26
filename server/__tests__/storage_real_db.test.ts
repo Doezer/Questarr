@@ -588,7 +588,7 @@ describe.each(activeTestDialects())("DatabaseStorage on real %s", (dialect) => {
       expect(second).toBeUndefined();
     });
 
-    it("keeps credentials encrypted at rest but decrypted on read", async () => {
+    it("returns decrypted downloader credentials on read and after update", async () => {
       const created = await storage().addDownloader({
         name: "secret-dl",
         type: "qbittorrent",

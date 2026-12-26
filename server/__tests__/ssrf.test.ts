@@ -211,6 +211,15 @@ describe("safeFetch", () => {
     expect(Object.keys(connect)).toEqual(["lookup"]);
   });
 
+  it("does not keep the single-use dispatcher's connection alive", async () => {
+    mockDnsResolvesOnce("142.250.185.46");
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok") as never);
+
+    await safeFetch("https://example.com/api");
+
+    expect(vi.mocked(Agent).mock.calls[0][0]).toMatchObject({ pipelining: 0 });
+  });
+
   it("does not re-resolve the hostname when connecting (DNS rebinding)", async () => {
     mockDnsResolvesOnce("142.250.185.46");
     vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok") as never);

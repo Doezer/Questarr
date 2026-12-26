@@ -245,7 +245,10 @@ async function fetchValidatedOnce(
       );
     }
   };
-  const agent = new Agent({ connect: { lookup: pinnedLookup } });
+  // The agent is single-use (one per validated hop), so never keep its connection alive:
+  // pipelining: 0 closes the socket once the response is done instead of leaving it idle
+  // until the keep-alive timeout, which would pile up on a busy instance.
+  const agent = new Agent({ pipelining: 0, connect: { lookup: pinnedLookup } });
 
   return undiciFetch(url.toString(), {
     ...(await normalizeRequestBody(fetchOptions)),

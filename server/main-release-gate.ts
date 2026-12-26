@@ -4,6 +4,7 @@ import { isUserCuratedGameStatus } from "../shared/schema.js";
 import { extractPatchBaseVersion } from "../shared/upgrade-decision.js";
 import { compareVersions } from "../shared/version-utils.js";
 import { recordVersionFromCompletedDownload } from "./game-version.js";
+import { logger } from "./logger.js";
 import type { IStorage } from "./storage.js";
 
 /**
@@ -129,7 +130,11 @@ async function isLinkOnlyRow(
   try {
     const downloader = await storage.getDownloader(download.downloaderId);
     return !!downloader && isLinkOnlyDownloader(downloader);
-  } catch {
+  } catch (error) {
+    logger.warn(
+      { error, downloaderId: download.downloaderId },
+      "Could not read the downloader for the link-only check; leaving the patch out of replay"
+    );
     // A failed lookup must not strand the completion that is being settled: when unsure,
     // leave the patch out of the replay so the baseline never moves on a guess.
     return true;
@@ -170,7 +175,8 @@ async function replayPatchVersions(
   // the installed version.
   const waiting: typeof candidates = [];
   for (const patch of candidates) {
-    if (!(await isLinkOnlyRow(storage, patch))) waiting.push(patch);
+    // A manually imported patch has its files on disk, whatever the downloader's mode.
+    if (patch.status === "imported" || !(await isLinkOnlyRow(storage, patch))) waiting.push(patch);
   }
   if (waiting.length === 0) return;
   if (!mainDelivered && !mains.some((d) => DELIVERED.has(d.status))) {

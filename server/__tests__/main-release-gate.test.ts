@@ -362,6 +362,47 @@ describe("replay skips link-only deliveries", () => {
   });
 });
 
+describe("replay keeps manually imported link-only patches", () => {
+  it("still records the version of a patch that was imported by hand", async () => {
+    recordVersion.mockClear();
+    const store = storageWith(
+      [
+        {
+          id: "imported",
+          category: "update",
+          status: "imported",
+          downloadTitle: "Game.Update.v1.1-GRP",
+          downloaderId: "tb",
+        },
+      ],
+      { tb: { type: "torbox", settings: JSON.stringify({ fetchMode: "linkOnly" }) } }
+    );
+    const main = { id: "m", gameId: "g1", category: "main", downloadTitle: "Game.v1.0-GRP" };
+    expect(await recordDeliveredVersion(store, main)).toBe(true);
+    expect(recordVersion.mock.calls.map((c) => c[2])).toEqual([
+      "Game.v1.0-GRP",
+      "Game.Update.v1.1-GRP",
+    ]);
+  });
+
+  it("leaves a patch out of replay when the downloader lookup fails", async () => {
+    recordVersion.mockClear();
+    const store = storageWith([
+      {
+        id: "p",
+        category: "update",
+        status: "completed",
+        downloadTitle: "Game.Update.v1.1-GRP",
+        downloaderId: "tb",
+      },
+    ]);
+    store.getDownloader.mockRejectedValue(new Error("db down"));
+    const main = { id: "m", gameId: "g1", category: "main", downloadTitle: "Game.v1.0-GRP" };
+    expect(await recordDeliveredVersion(store, main)).toBe(true);
+    expect(recordVersion.mock.calls.map((c) => c[2])).toEqual(["Game.v1.0-GRP"]);
+  });
+});
+
 describe("recordDeliveredVersion with several mains", () => {
   it("defers the patch replay while another main is still in flight", async () => {
     recordVersion.mockClear();

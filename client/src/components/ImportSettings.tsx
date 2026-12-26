@@ -25,6 +25,7 @@ import { FileBrowser } from "./FileBrowser";
 import { RommSettings } from "./RommSettings";
 import { RetromSettings } from "./RetromSettings";
 import { GaseousSettings } from "./GaseousSettings";
+import { GameVaultSettings } from "./GameVaultSettings";
 import { validatePattern } from "@shared/naming";
 import { NamingPatternEditor } from "./NamingPatternEditor";
 import SecurityScanSettings from "./SecurityScanSettings";
@@ -450,6 +451,8 @@ export default function ImportSettings() {
           <RetromSettings />
 
           <GaseousSettings />
+
+          <GameVaultSettings />
         </TabsContent>
 
         <TabsContent value="paths" className="space-y-4">

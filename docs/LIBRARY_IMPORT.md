@@ -116,6 +116,32 @@ you would rather keep, you can instead point Questarr's library root at it.
 | Connect to Retrom             | Enter the URL of Retrom's service port (5101 by default, not the web client). Retrom has no login, so only use this on a network you trust.                     |
 | Update Retrom after an import | Starts Retrom's library update once an import finishes. A Retrom outage never fails or delays an import. **Update library now** starts the same update by hand. |
 
+## GameVault integration
+
+[GameVault](https://gamevau.lt) does not read a folder per game. It indexes a `/files` folder of
+archives (or single-file installers) named `Title (v1.2) (2011).zip`. The **GameVault** card in
+**Settings → Import** makes Questarr add each import to that folder:
+
+1. After an import, Questarr takes the one archive or installer in the game's folder and
+   hardlinks it (or copies it) into GameVault's files folder as `Title (vVersion) (Year).ext`.
+   The version comes from the imported release name (it is left out when the release has none),
+   the year is the game's release year, and a missing part is left out. Add-on imports
+   (updates and DLC) are not added to GameVault.
+2. It then calls `PUT /api/games/reindex` (administrators only, Basic authentication) so the game
+   appears without waiting for GameVault's file watcher.
+
+Questarr never overwrites a file that is already in GameVault. A game that cannot be added is
+logged with the reason and the import is not affected: a game imported as loose files (keep
+**Auto-unpack** off for the games you want in GameVault), a multi-part archive, or a folder with
+several archives. Questarr has to be able to reach GameVault's files folder (a shared volume), and
+the account must be an administrator without a password policy that blocks Basic authentication.
+
+| Setting                          | What it does                                                                                                                                                                                                                              |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add imports to GameVault         | Enter the GameVault URL, the administrator login and the files folder as Questarr sees it.                                                                                                                                                |
+| Hardlink instead of copying      | Links the archive when both folders share a volume, otherwise copies. Off always copies. A link shares one file: if GameVault or another tool writes to it, Questarr's copy changes too. Choose copy when GameVault may modify its files. |
+| Add to GameVault after an import | Runs the steps above after every import. **Reindex now** starts a reindex by hand.                                                                                                                                                        |
+
 ## Gaseous integration
 
 [Gaseous](https://github.com/gaseous-project/gaseous-server) scans a library folder on

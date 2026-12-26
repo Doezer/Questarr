@@ -178,9 +178,14 @@ export function isValidTimeZone(zone: string): boolean {
 }
 
 const validZoneCache = new Map<string, boolean>();
-/** Local time of an instant, per zone. Recaps scan the same sessions several times per request. */
-const localTimeCache = new Map<string, Map<number, number>>();
-const LOCAL_TIME_CACHE_MAX = 200_000;
+/**
+ * Local time of an instant for the zone used last. Recaps scan the same sessions several times per
+ * request, so a small cache saves most of the `Intl` work. It holds one zone and a few MB at most
+ * (the zone comes from request parameters), and starts over when either limit is hit.
+ */
+let localTimeZone = "";
+let localTimeCache = new Map<number, number>();
+const LOCAL_TIME_CACHE_MAX = 60_000;
 
 /** The viewer's time zone: an IANA name (DST-aware per instant) or a fixed `getTimezoneOffset()`. */
 export type PlayStatsZone = string | number;
@@ -202,14 +207,12 @@ function localizer(zone: PlayStatsZone): (date: Date) => Date {
       minute: "numeric",
       second: "numeric",
     });
-    let memo = localTimeCache.get(zone);
-    if (!memo) {
-      if (localTimeCache.size >= 16) localTimeCache.clear();
-      memo = new Map();
-      localTimeCache.set(zone, memo);
-    }
-    const cache = memo;
     return (date) => {
+      if (localTimeZone !== zone) {
+        localTimeZone = zone;
+        localTimeCache = new Map();
+      }
+      const cache = localTimeCache;
       const instant = date.getTime();
       const cached = cache.get(instant);
       if (cached !== undefined) return new Date(cached);

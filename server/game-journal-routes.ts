@@ -390,7 +390,11 @@ router.patch(
         caption
       );
       if (!updated) return res.status(404).json({ error: "Screenshot not found" });
-      return res.json({ ...updated, url: `/api/games/${gameId}/screenshots/${updated.id}/file` });
+      const { filePath: _filePath, ...publicScreenshot } = updated;
+      return res.json({
+        ...publicScreenshot,
+        url: `/api/games/${gameId}/screenshots/${updated.id}/file`,
+      });
     } catch (error) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: "Invalid caption", details: error.issues });

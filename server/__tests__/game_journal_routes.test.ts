@@ -428,6 +428,7 @@ describe("Game journal routes", () => {
         .send({ caption: "updated" });
 
       expect(response.status).toBe(200);
+      expect(response.body).not.toHaveProperty("filePath");
       expect(storage.updateGameScreenshotCaption).toHaveBeenCalledWith(
         screenshotId,
         gameId,

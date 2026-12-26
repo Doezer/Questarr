@@ -117,8 +117,12 @@ export default function DiscoverPage() {
   const [restored] = useState(() =>
     restoredListState<{ genre: string; platform: string }>("discover")
   );
+  // "" = every platform. Narrows the main rows, remembered between visits.
+  const [platformFilter, setPlatformFilter] = useLocalStorageState<string>("discoverPlatform", "");
   const [selectedGenre, setSelectedGenre] = useState<string>(restored?.genre ?? "Adventure");
-  const [selectedPlatform, setSelectedPlatform] = useState<string>(restored?.platform ?? "PC");
+  const [selectedPlatform, setSelectedPlatform] = useState<string>(
+    restored?.platform ?? (platformFilter || "PC")
+  );
   useEffect(() => {
     saveListState("discover", { genre: selectedGenre, platform: selectedPlatform });
   }, [selectedGenre, selectedPlatform]);
@@ -129,8 +133,6 @@ export default function DiscoverPage() {
   const [topMode, setTopMode] = useLocalStorageState<string>("discoverTopMode", "year");
   const [birthYear, setBirthYear] = useLocalStorageState("discoverBirthYear", 0);
   const currentYear = new Date().getFullYear();
-  // "" = every platform. Narrows the main rows, remembered between visits.
-  const [platformFilter, setPlatformFilter] = useLocalStorageState<string>("discoverPlatform", "");
   const [linuxFilter, setLinuxFilter] = useLocalStorageState<LinuxFilterMode>(
     "discoverLinuxFilter",
     "all"
@@ -382,12 +384,6 @@ export default function DiscoverPage() {
       ? platformFilter
       : "";
   const platformParam = activePlatform ? `&platform=${encodeURIComponent(activePlatform)}` : "";
-
-  // Picking a platform on top also points "By platform" at it. The reverse is deliberate: changing
-  // "By platform" afterwards only browses that row and leaves the top filter alone.
-  useEffect(() => {
-    if (activePlatform) setSelectedPlatform(activePlatform);
-  }, [activePlatform]);
 
   const trackGameMutation = useMutation({
     mutationFn: async (game: Game) => {
@@ -734,7 +730,13 @@ export default function DiscoverPage() {
               {platforms.length > 0 && (
                 <Select
                   value={activePlatform || ALL_PLATFORMS}
-                  onValueChange={(v) => setPlatformFilter(v === ALL_PLATFORMS ? "" : v)}
+                  onValueChange={(v) => {
+                    // Picking a platform also points "By platform" at it. Doing it here, not in an
+                    // effect, keeps a "By platform" choice restored after Back from a game page.
+                    const next = v === ALL_PLATFORMS ? "" : v;
+                    setPlatformFilter(next);
+                    if (next) setSelectedPlatform(next);
+                  }}
                 >
                   <SelectTriggerWithSpinner
                     className="h-9 w-auto max-w-[14rem] gap-2"

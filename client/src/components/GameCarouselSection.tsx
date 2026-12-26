@@ -193,7 +193,7 @@ const GameCarouselSection = ({
           <AlertCircle className="h-5 w-5" />
           <span>
             {highlightPlatform
-              ? `No games found on ${highlightPlatform}. Pick another platform or All platforms.`
+              ? `No games found on ${highlightPlatform}. Try another platform.`
               : "No games found."}
           </span>
         </div>

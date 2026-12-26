@@ -1048,7 +1048,7 @@ export default function DiscoverPage() {
                   onTrackGame={handleTrackGame}
                   onToggleHidden={handleToggleHidden}
                   isDiscovery={true}
-                  highlightPlatform={activePlatform || undefined}
+                  highlightPlatform={selectedPlatform}
                 />
               </div>
             )}

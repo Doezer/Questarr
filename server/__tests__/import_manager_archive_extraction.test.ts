@@ -285,6 +285,51 @@ describe("ImportManager archive extraction (library-side)", () => {
     expect(await fs.pathExists(sourceDir)).toBe(true);
   });
 
+  it("adds the no-mapping hint when the unchanged path is outside every configured root", async () => {
+    const sourceDir = path.join(downloadsRoot, "Game-Release");
+    await fs.ensureDir(sourceDir);
+    await fs.writeFile(path.join(sourceDir, "game.zip"), "zip-bytes");
+
+    const { archiveService } = makeArchiveService({});
+    pathService.getConfiguredRoots.mockResolvedValueOnce([path.join(libraryRoot, "unrelated")]);
+
+    const storage = makeStorage();
+    const manager = createManager(archiveService, storage, { transferMode: "move", libraryRoot });
+
+    await manager.processImport("dl-1", sourceDir);
+
+    expect(storage.updateGameDownloadStatus).toHaveBeenCalledWith(
+      "dl-1",
+      "manual_review_required",
+      expect.stringContaining("no path mapping matches")
+    );
+  });
+
+  it("keeps the plain containment error when an identity-mapped path sits inside a root", async () => {
+    const outside = path.join(libraryRoot, "elsewhere");
+    await fs.ensureDir(outside);
+    await fs.writeFile(path.join(outside, "game.zip"), "zip-bytes");
+    const link = path.join(downloadsRoot, "linked-release");
+    await fs.ensureDir(downloadsRoot);
+    await fs.symlink(outside, link);
+
+    const { archiveService } = makeArchiveService({});
+    pathService.getConfiguredRoots.mockResolvedValueOnce([downloadsRoot]);
+
+    const storage = makeStorage();
+    const manager = createManager(archiveService, storage, { transferMode: "move", libraryRoot });
+
+    await manager.processImport("dl-1", link);
+
+    const call = storage.updateGameDownloadStatus.mock.calls.find(
+      (c) => c[1] === "manual_review_required"
+    );
+    expect(call?.[2]).toContain(
+      "Refusing to process a path outside the configured downloader roots"
+    );
+    expect(call?.[2]).not.toContain("no path mapping matches");
+  });
+
   it("move mode: picks the primary .rar volume over .rNN continuations as the extraction entry point", async () => {
     // Regression test: a plain lexicographic sort puts "game.r00" before "game.rar"
     // ('0' < 'a'), which would hand 7-Zip/unrar the continuation volume instead of the

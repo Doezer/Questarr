@@ -1,6 +1,6 @@
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { storage } from "./storage.js";
 import { withLibraryWriteLock } from "./library-write-lock.js";
 import { igdbClient, type IGDBGame } from "./igdb.js";
@@ -80,11 +80,26 @@ const exists = (target: string) =>
     () => false
   );
 
+/** True when the real location of `target` (symlinks resolved) is inside the real `root`. */
+async function staysInside(root: string, target: string): Promise<boolean> {
+  try {
+    const [realRoot, realTarget] = await Promise.all([realpath(root), realpath(target)]);
+    return realTarget !== realRoot && realTarget.startsWith(realRoot + path.sep);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The first ROM file or folder of the game that sits under a library root folder, in the layouts
  * RomM reads (`<root>/<platform>/<rom>` or `<root>/roms/<platform>/<rom>`). Nothing is created.
  */
-export async function findRomPath(roms: RommRom[], roots: string[]): Promise<string | null> {
+export async function findRomPath(
+  roms: RommRom[],
+  roots: string[],
+  /** Paths other games already use: one path never belongs to two games. */
+  taken: ReadonlySet<string> = new Set()
+): Promise<string | null> {
   for (const rom of roms) {
     const folder = rom.platform_fs_slug ?? rom.platform_slug;
     const name = rom.fs_name;
@@ -101,13 +116,16 @@ export async function findRomPath(roms: RommRom[], roots: string[]): Promise<str
         if (!safeFolder) continue;
         candidates.push(path.join(root, ...rommFolder, name));
         // The library root may already be RomM's `roms` folder.
-        if (rommFolder[0] === "roms")
+        // Only with a platform folder left: a bare `roms` would put the ROM name at the root.
+        if (rommFolder[0] === "roms" && rommFolder.length > 1)
           candidates.push(path.join(root, ...rommFolder.slice(1), name));
       } else {
         candidates.push(path.join(root, folder, name), path.join(root, "roms", folder, name));
       }
       for (const candidate of candidates) {
-        if (await exists(candidate)) return candidate;
+        if (taken.has(candidate)) continue;
+        // A symlink must not lead out of the root: the link may later authorize a file deletion.
+        if ((await exists(candidate)) && (await staysInside(root, candidate))) return candidate;
       }
     }
   }
@@ -148,6 +166,7 @@ async function importRommLibraryBatchUnlocked(
       ...(await storage.getAllRootFolders()).map((folder) => folder.path),
     ]),
   ].filter(Boolean);
+  const takenPaths = new Set(library.flatMap((g) => (g.libraryPath ? [g.libraryPath] : [])));
   // Games an earlier run of this import created whose file link did not save.
   const unlinked = new Map(
     library
@@ -178,8 +197,11 @@ async function importRommLibraryBatchUnlocked(
         // Repair the link of a game this import created when it could not be saved then.
         const unlinkedId = unlinked.get(group.rommGameId);
         if (unlinkedId) {
-          const repaired = await findRomPath(group.roms, roots);
-          if (repaired) await storage.updateGame(unlinkedId, { libraryPath: repaired });
+          const repaired = await findRomPath(group.roms, roots, takenPaths);
+          if (repaired) {
+            await storage.updateGame(unlinkedId, { libraryPath: repaired });
+            takenPaths.add(repaired);
+          }
         }
         results.push({ ...base, outcome: "duplicate" });
         continue;
@@ -189,7 +211,7 @@ async function importRommLibraryBatchUnlocked(
         results.push({ ...base, outcome: "not_found" });
         continue;
       }
-      const libraryPath = await findRomPath(group.roms, roots);
+      const libraryPath = await findRomPath(group.roms, roots, takenPaths);
       const data = insertGameSchema.parse({
         ...igdbClient.formatGameData(igdb),
         userId,
@@ -211,6 +233,7 @@ async function importRommLibraryBatchUnlocked(
           routesLogger.warn({ gameId: added.id }, "RomM game saved but its library link failed");
         });
       }
+      if (libraryPath) takenPaths.add(libraryPath);
       changedGameId ??= added.id;
       known.add(igdb.id);
       results.push({ ...base, outcome: "added" });

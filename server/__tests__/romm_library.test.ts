@@ -3,7 +3,7 @@ import express, { type Request, type Response, type NextFunction } from "express
 import request from "supertest";
 import os from "node:os";
 import path from "node:path";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { activeTestDialects, setupTestDb, type TestDb } from "./helpers/db-harness.js";
 
 const fixtures = vi.hoisted(() => ({
@@ -92,6 +92,31 @@ describe("RomM grouping and file linking", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it("never links through a symlink out of the root, to a bare roms folder, or to a taken path", async () => {
+    const { findRomPath } = await import("../romm-library-import.js");
+    const root = await mkdtemp(path.join(os.tmpdir(), "romm-root-"));
+    const outside = await mkdtemp(path.join(os.tmpdir(), "romm-out-"));
+    try {
+      await writeFile(path.join(outside, "x.lnx"), "x");
+      await symlink(outside, path.join(root, "lynx"));
+      expect(await findRomPath([rom(1, 1, "x", "x.lnx")], [root])).toBeNull();
+      // `fs_path` of just `roms` must not turn the ROM name into a root-level path.
+      await mkdir(path.join(root, "snes"));
+      expect(
+        await findRomPath([{ ...rom(2, 2, "snes", "snes"), fs_path: "roms" }], [root])
+      ).toBeNull();
+      // A path another game already uses is never handed to a second one.
+      await writeFile(path.join(root, "snes", "A.sfc"), "x");
+      const a = { ...rom(3, 3, "A", "A.sfc"), platform_fs_slug: "snes", fs_path: "snes" };
+      const linked = path.join(root, "snes", "A.sfc");
+      expect(await findRomPath([a], [root])).toBe(linked);
+      expect(await findRomPath([a], [root], new Set([linked]))).toBeNull();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
 });
 
 describe.each(activeTestDialects())("RomM library import (%s)", (dialect) => {
@@ -166,11 +191,12 @@ describe.each(activeTestDialects())("RomM library import (%s)", (dialect) => {
 
   it("repairs a missing link on a rerun and keeps duplicates when IGDB fails", async () => {
     const { importRommLibraryBatch, groupRoms } = await import("../romm-library-import.js");
-    const group = groupRoms([rom(30, 30, "Batman Returns")])[0]!;
+    await writeFile(path.join(root, "lynx", "Tetris.lnx"), "x");
+    const group = groupRoms([rom(30, 30, "Tetris")])[0]!;
     const game = await ctx.storage.addGame({
       userId,
       igdbId: 30,
-      title: "Batman Returns",
+      title: "Tetris",
       status: "owned",
       source: "romm",
     } as Parameters<typeof ctx.storage.addGame>[0]);
@@ -183,7 +209,7 @@ describe.each(activeTestDialects())("RomM library import (%s)", (dialect) => {
     const rerun = await importRommLibraryBatch(userId, [group]);
     expect(rerun[0]?.outcome).toBe("duplicate");
     expect((await ctx.storage.getGame(game.id))?.libraryPath).toBe(
-      path.join(root, "lynx", "Batman Returns.lnx")
+      path.join(root, "lynx", "Tetris.lnx")
     );
   });
 

@@ -1,6 +1,6 @@
 import z from "zod";
 import { routesLogger as logger } from "../logger.js";
-import { markOwnedFromLibrary } from "../library-ownership.js";
+import { ownershipSyncHandler } from "./ownership-sync.js";
 import { sensitiveEndpointLimiter } from "../middleware.js";
 import { gaseousClient, readGaseousSettings, writeGaseousSettings } from "../gaseous.js";
 import {
@@ -91,19 +91,10 @@ gaseousRouter.post("/scan", sensitiveEndpointLimiter, async (_req, res) => {
   }
 });
 
-gaseousRouter.post("/sync-owned", sensitiveEndpointLimiter, async (req, res) => {
-  try {
-    const settings = await readGaseousSettings();
-    if (!settings.enabled) {
-      res.status(409).json({ error: "Gaseous integration is disabled" });
-      return;
-    }
-    const ids = await gaseousClient.listIgdbIds(settings);
-    res.json(await markOwnedFromLibrary(req.user!.id, "gaseous", ids));
-  } catch (error) {
-    logger.warn({ error }, "Gaseous ownership sync failed");
-    res.status(502).json({
-      error: error instanceof Error ? error.message : "Gaseous ownership sync failed",
-    });
-  }
-});
+gaseousRouter.post(
+  "/sync-owned",
+  sensitiveEndpointLimiter,
+  ownershipSyncHandler("Gaseous", "gaseous", readGaseousSettings, (settings) =>
+    gaseousClient.listIgdbIds(settings)
+  )
+);

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useOwnershipSync } from "@/hooks/use-ownership-sync";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { SettingRow } from "@/components/ui/setting-row";
@@ -154,20 +155,7 @@ export function GaseousSettings() {
     onError: fail("Gaseous scan failed"),
   });
 
-  const syncOwned = useMutation({
-    mutationFn: async () => {
-      const response = await apiRequest("POST", "/api/settings/gaseous/sync-owned");
-      return (await response.json()) as { reported: number; matched: number; marked: number };
-    },
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/games"] });
-      toast({
-        title: result.marked > 0 ? `${result.marked} game(s) marked as owned` : "Nothing to mark",
-        description: `Gaseous lists ${result.reported} game(s) with an IGDB id; ${result.matched} are in your library.`,
-      });
-    },
-    onError: fail("Gaseous ownership sync failed"),
-  });
+  const syncOwned = useOwnershipSync("Gaseous", "gaseous", fail);
 
   if (isLoading) return null;
   if (isError && !initialized) {

@@ -9,6 +9,7 @@ import { insertGameSchema } from "../shared/schema.js";
 import { resolveTargetPlatform } from "../shared/title-utils.js";
 import { ROMM_SLUG_BY_IGDB_PLATFORM_ID, isValidRommSlug } from "../shared/romm-platforms.js";
 import { notifyUser } from "./socket.js";
+import { routesLogger } from "./logger.js";
 import { readRommSettings, rommClient, type RommRom } from "./romm.js";
 import type { RommOwnedGame } from "../shared/romm-library.js";
 
@@ -177,7 +178,10 @@ async function importRommLibraryBatchUnlocked(
       // The insert schema leaves the path out: link the files once the game exists.
       if (libraryPath) {
         // The game is saved: a failed link must not turn it into a failure a retry cannot repair.
-        await storage.updateGame(added.id, { libraryPath }).catch(() => undefined);
+        await storage.updateGame(added.id, { libraryPath }).catch(() => {
+          // Never log provider details; the game id is enough to find the row.
+          routesLogger.warn({ gameId: added.id }, "RomM game saved but its library link failed");
+        });
       }
       changedGameId ??= added.id;
       known.add(igdb.id);

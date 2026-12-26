@@ -30,6 +30,7 @@ import { steamService } from "./steam.js";
 import { runScheduledSteamPlaytimeSync } from "./steam-playtime.js";
 import { runScheduledSteamAchievementsSync } from "./steam-achievements.js";
 import { runScheduledRommSync } from "./romm-sync.js";
+import { runScheduledOwnershipSync } from "./library-ownership.js";
 import { runScheduledLibraryRescan, LIBRARY_RESCAN_TICK_MS } from "./library-rescan.js";
 import {
   runIntegrityCheck,
@@ -937,6 +938,15 @@ function registerCronTasks(): void {
       intervalMs: ROMM_SYNC_INTERVAL_MS,
       runOnStartup: true,
       run: runScheduledRommSync,
+    },
+    {
+      name: "library-ownership-sync",
+      title: "Retrom and Gaseous ownership sync",
+      description:
+        "Mark wanted games that Retrom or Gaseous already has as owned, when the sync is on.",
+      intervalMs: ROMM_SYNC_INTERVAL_MS,
+      runOnStartup: false,
+      run: runScheduledOwnershipSync,
     },
     {
       name: "library-rescan",

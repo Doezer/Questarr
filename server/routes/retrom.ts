@@ -1,6 +1,7 @@
 import { Router } from "express";
 import z from "zod";
 import { routesLogger as logger } from "../logger.js";
+import { markOwnedFromLibrary } from "../library-ownership.js";
 import { sensitiveEndpointLimiter } from "../middleware.js";
 import {
   readRetromSettings,
@@ -27,6 +28,7 @@ const retromSettingsSchema = z
     enabled: z.boolean().optional(),
     url: urlSchema.optional(),
     scanAfterImport: z.boolean().optional(),
+    syncOwned: z.boolean().optional(),
   })
   .strict();
 
@@ -97,5 +99,22 @@ retromRouter.post("/scan", sensitiveEndpointLimiter, async (_req, res) => {
     res
       .status(502)
       .json({ error: error instanceof Error ? error.message : "Retrom update failed" });
+  }
+});
+
+retromRouter.post("/sync-owned", sensitiveEndpointLimiter, async (req, res) => {
+  try {
+    const settings = await readRetromSettings();
+    if (!settings.enabled) {
+      res.status(409).json({ error: "Retrom integration is disabled" });
+      return;
+    }
+    const ids = await retromClient.listIgdbIds(settings);
+    res.json(await markOwnedFromLibrary(req.user!.id, "retrom", ids));
+  } catch (error) {
+    logger.warn({ error }, "Retrom ownership sync failed");
+    res
+      .status(502)
+      .json({ error: error instanceof Error ? error.message : "Retrom ownership sync failed" });
   }
 });

@@ -23,6 +23,7 @@ export const GASEOUS_CONFIG_KEYS = {
   password: "gaseous.password",
   libraryId: "gaseous.libraryId",
   scanAfterImport: "gaseous.scanAfterImport",
+  syncOwned: "gaseous.syncOwned",
 } as const;
 
 export interface GaseousSettings {
@@ -36,6 +37,8 @@ export interface GaseousSettings {
   /** Library to scan; empty scans every library. */
   libraryId: string;
   scanAfterImport: boolean;
+  /** Every 6 hours, mark wanted games that Gaseous already has as owned. */
+  syncOwned: boolean;
 }
 
 export class GaseousError extends Error {
@@ -51,10 +54,19 @@ const RPC_TIMEOUT_MS = 15_000;
 const MAX_SESSIONS = 20;
 const SESSION_TTL_MS = 10 * 60 * 1000;
 
-export async function readGaseousSettings(): Promise<GaseousSettings> {
-  const [enabled, url, username, password, libraryId, scanAfterImport] = await readConfigSnapshot(
-    Object.values(GASEOUS_CONFIG_KEYS)
+const GAME_PAGE_SIZE = 500;
+const MAX_GAME_PAGES = 200;
+
+/** Gaseous's `MetadataSources` enum (IGDB = 1) comes back as a number or, in some builds, a name. */
+function isIgdbSource(source: unknown): boolean {
+  return (
+    source === 1 || (typeof source === "string" && ["1", "igdb"].includes(source.toLowerCase()))
   );
+}
+
+export async function readGaseousSettings(): Promise<GaseousSettings> {
+  const [enabled, url, username, password, libraryId, scanAfterImport, syncOwned] =
+    await readConfigSnapshot(Object.values(GASEOUS_CONFIG_KEYS));
   let plainPassword: string | null = null;
   if (password) {
     try {
@@ -73,6 +85,7 @@ export async function readGaseousSettings(): Promise<GaseousSettings> {
     passwordStored: Boolean(password),
     libraryId: libraryId ?? "",
     scanAfterImport: scanAfterImport !== "false",
+    syncOwned: syncOwned === "true",
   };
 }
 
@@ -84,6 +97,7 @@ export interface GaseousSettingsUpdate {
   password?: string | undefined;
   libraryId?: string | undefined;
   scanAfterImport?: boolean | undefined;
+  syncOwned?: boolean | undefined;
 }
 
 export async function writeGaseousSettings(update: GaseousSettingsUpdate): Promise<void> {
@@ -92,6 +106,8 @@ export async function writeGaseousSettings(update: GaseousSettingsUpdate): Promi
   if (update.enabled !== undefined) entries.push({ key: K.enabled, value: String(update.enabled) });
   if (update.scanAfterImport !== undefined)
     entries.push({ key: K.scanAfterImport, value: String(update.scanAfterImport) });
+  if (update.syncOwned !== undefined)
+    entries.push({ key: K.syncOwned, value: String(update.syncOwned) });
   if (update.url !== undefined)
     entries.push({ key: K.url, value: stripTrailingSlashes(update.url.trim()) });
   if (update.username !== undefined)
@@ -180,7 +196,8 @@ async function login(credentials: Credentials): Promise<string> {
 async function authed(
   credentials: Credentials,
   method: "GET" | "POST",
-  path: string
+  path: string,
+  body?: unknown
 ): Promise<Response> {
   // A session is only reused for the password it was created with, so a changed or mistyped
   // password is never served a cached session.
@@ -202,7 +219,11 @@ async function authed(
       password,
     };
     sessions.set(key, session);
-    const response = await request(`${credentials.url}${path}`, { method, cookie: session.cookie });
+    const response = await request(`${credentials.url}${path}`, {
+      method,
+      cookie: session.cookie,
+      ...(body === undefined ? {} : { body }),
+    });
     if (response.status !== 401 && response.status !== 403) return response;
     sessions.delete(key);
     cached = undefined;
@@ -220,6 +241,35 @@ export const gaseousClient = {
       throw new GaseousError(`Gaseous answered HTTP ${response.status}`, response.status);
     const libraries = (await response.json()) as GaseousLibrary[];
     return Array.isArray(libraries) ? libraries : [];
+  },
+
+  /**
+   * IGDB ids of the games Gaseous has ROMs for. The games list is a POST with a search body
+   * (empty here) and 1-based pages; each item names the metadata source its `id` belongs to.
+   */
+  async listIgdbIds(credentials: Credentials): Promise<Set<number>> {
+    const ids = new Set<number>();
+    for (let page = 1; page <= MAX_GAME_PAGES; page++) {
+      const response = await authed(
+        credentials,
+        "POST",
+        `/api/v1.1/Games?pageNumber=${page}&pageSize=${GAME_PAGE_SIZE}&returnSummary=false&returnGames=true`,
+        {}
+      );
+      if (!response.ok)
+        throw new GaseousError(`Gaseous answered HTTP ${response.status}`, response.status);
+      const result = (await response.json().catch(() => null)) as {
+        games?: { id?: unknown; metadataSource?: unknown }[];
+      } | null;
+      const games = Array.isArray(result?.games) ? result.games : [];
+      for (const game of games) {
+        if (isIgdbSource(game.metadataSource) && typeof game.id === "number" && game.id > 0) {
+          ids.add(game.id);
+        }
+      }
+      if (games.length < GAME_PAGE_SIZE) break;
+    }
+    return ids;
   },
 
   /** Starts a scan of one library, or of all of them when no id is given. */

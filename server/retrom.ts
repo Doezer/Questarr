@@ -16,6 +16,7 @@ export const RETROM_CONFIG_KEYS = {
   enabled: "retrom.enabled",
   url: "retrom.url",
   scanAfterImport: "retrom.scanAfterImport",
+  syncOwned: "retrom.syncOwned",
 } as const;
 
 export interface RetromSettings {
@@ -23,6 +24,8 @@ export interface RetromSettings {
   url: string;
   /** Ask Retrom to update its library after an import. */
   scanAfterImport: boolean;
+  /** Every 6 hours, mark wanted games that Retrom already has as owned. */
+  syncOwned: boolean;
 }
 
 /** Drops trailing slashes without a regex (a user-supplied run of slashes backtracks badly). */
@@ -35,15 +38,17 @@ export function stripTrailingSlashes(value: string): string {
 export class RetromError extends Error {}
 
 export async function readRetromSettings(): Promise<RetromSettings> {
-  const [enabled, url, scanAfterImport] = await Promise.all([
+  const [enabled, url, scanAfterImport, syncOwned] = await Promise.all([
     storage.getSystemConfig(RETROM_CONFIG_KEYS.enabled),
     storage.getSystemConfig(RETROM_CONFIG_KEYS.url),
     storage.getSystemConfig(RETROM_CONFIG_KEYS.scanAfterImport),
+    storage.getSystemConfig(RETROM_CONFIG_KEYS.syncOwned),
   ]);
   return {
     enabled: enabled === "true",
     url: stripTrailingSlashes(url ?? ""),
     scanAfterImport: scanAfterImport !== "false",
+    syncOwned: syncOwned === "true",
   };
 }
 
@@ -51,6 +56,7 @@ export interface RetromSettingsUpdate {
   enabled?: boolean | undefined;
   url?: string | undefined;
   scanAfterImport?: boolean | undefined;
+  syncOwned?: boolean | undefined;
 }
 
 export async function writeRetromSettings(update: RetromSettingsUpdate): Promise<void> {
@@ -62,6 +68,8 @@ export async function writeRetromSettings(update: RetromSettingsUpdate): Promise
       key: RETROM_CONFIG_KEYS.scanAfterImport,
       value: String(update.scanAfterImport),
     });
+  if (update.syncOwned !== undefined)
+    entries.push({ key: RETROM_CONFIG_KEYS.syncOwned, value: String(update.syncOwned) });
   if (update.url !== undefined)
     entries.push({ key: RETROM_CONFIG_KEYS.url, value: stripTrailingSlashes(update.url.trim()) });
   if (entries.length > 0) await storage.setSystemConfigBatch(entries);
@@ -71,7 +79,92 @@ export async function writeRetromSettings(update: RetromSettingsUpdate): Promise
 const RPC_TIMEOUT_MS = 10_000;
 const GRPC_TRAILER_FLAG = 0x80;
 // One gRPC-web frame: flag byte + 4-byte big-endian length + payload. An empty message is 5 zeros.
-const EMPTY_MESSAGE_FRAME = new Uint8Array(5);
+const EMPTY_MESSAGE = new Uint8Array(0);
+// The whole library with metadata comes back in one message, so listing it gets longer.
+const LIST_TIMEOUT_MS = 60_000;
+
+function grpcWebFrame(message: Uint8Array): Uint8Array<ArrayBuffer> {
+  const frame = new Uint8Array(new ArrayBuffer(5 + message.length));
+  new DataView(frame.buffer).setUint32(1, message.length);
+  frame.set(message, 5);
+  return frame;
+}
+
+/** Payloads of the data frames (flag 0) of a gRPC-web response body. */
+export function grpcWebMessages(body: Uint8Array): Uint8Array[] {
+  const messages: Uint8Array[] = [];
+  const view = new DataView(body.buffer, body.byteOffset, body.byteLength);
+  let offset = 0;
+  while (offset + 5 <= body.length) {
+    const flag = body[offset] ?? 0;
+    const end = offset + 5 + view.getUint32(offset + 1);
+    if (end > body.length) break;
+    if (!(flag & GRPC_TRAILER_FLAG)) messages.push(body.subarray(offset + 5, end));
+    offset = end;
+  }
+  return messages;
+}
+
+function readVarint(bytes: Uint8Array, start: number): { value: number; next: number } | null {
+  let value = 0;
+  let scale = 1;
+  for (let i = start; i < bytes.length && i < start + 10; i++) {
+    const byte = bytes[i] ?? 0;
+    value += (byte & 0x7f) * scale;
+    if (!(byte & 0x80)) return { value, next: i + 1 };
+    scale *= 128;
+  }
+  return null;
+}
+
+/** Calls `fn` for each field of a protobuf message: varints by value, the rest as bytes. */
+function forEachField(
+  bytes: Uint8Array,
+  fn: (field: number, value: number | Uint8Array) => void
+): void {
+  let offset = 0;
+  while (offset < bytes.length) {
+    const tag = readVarint(bytes, offset);
+    if (!tag) return;
+    offset = tag.next;
+    const field = Math.floor(tag.value / 8);
+    const wire = tag.value % 8;
+    if (wire === 0) {
+      const v = readVarint(bytes, offset);
+      if (!v) return;
+      offset = v.next;
+      fn(field, v.value);
+    } else if (wire === 2) {
+      const len = readVarint(bytes, offset);
+      if (!len || len.next + len.value > bytes.length) return;
+      fn(field, bytes.subarray(len.next, len.next + len.value));
+      offset = len.next + len.value;
+    } else if (wire === 1) {
+      offset += 8;
+    } else if (wire === 5) {
+      offset += 4;
+    } else {
+      return;
+    }
+  }
+}
+
+/**
+ * IGDB ids of the games in a `GetGamesResponse` (`metadata` is field 2, `GameMetadata.igdb_id`
+ * field 7). Games Retrom could not match to IGDB carry no id and are left out.
+ */
+export function parseRetromIgdbIds(responses: Uint8Array[]): Set<number> {
+  const ids = new Set<number>();
+  for (const message of responses) {
+    forEachField(message, (field, value) => {
+      if (field !== 2 || typeof value === "number") return;
+      forEachField(value, (inner, id) => {
+        if (inner === 7 && typeof id === "number" && id > 0) ids.add(id);
+      });
+    });
+  }
+  return ids;
+}
 
 /** Reads grpc-status / grpc-message from the trailer frame of a gRPC-web response body. */
 export function parseGrpcWebTrailers(body: Uint8Array): Map<string, string> {
@@ -103,11 +196,13 @@ export function parseGrpcWebTrailers(body: Uint8Array): Map<string, string> {
   return trailers;
 }
 
-async function callEmptyRpc(
+async function callRpc(
   settings: Pick<RetromSettings, "url">,
   service: string,
-  method: string
-): Promise<void> {
+  method: string,
+  message: Uint8Array = EMPTY_MESSAGE,
+  timeoutMs = RPC_TIMEOUT_MS
+): Promise<Uint8Array[]> {
   if (!settings.url) throw new RetromError("Retrom URL is required");
   let response: Response;
   try {
@@ -115,13 +210,13 @@ async function callEmptyRpc(
       method: "POST",
       allowPrivate: true,
       redirect: "error",
-      timeoutMs: RPC_TIMEOUT_MS,
+      timeoutMs,
       headers: {
         "Content-Type": "application/grpc-web+proto",
         Accept: "application/grpc-web+proto",
         "X-Grpc-Web": "1",
       },
-      body: EMPTY_MESSAGE_FRAME,
+      body: grpcWebFrame(message),
     });
   } catch (error) {
     throw new RetromError(
@@ -131,28 +226,38 @@ async function callEmptyRpc(
   if (!response.ok) throw new RetromError(`Retrom answered HTTP ${response.status}`);
   // A trailers-only response carries the status in the headers, otherwise in the last frame.
   let status = response.headers.get("grpc-status");
-  let message = response.headers.get("grpc-message");
+  let detailText = response.headers.get("grpc-message");
+  const body = new Uint8Array(await response.arrayBuffer());
   if (status === null) {
-    const trailers = parseGrpcWebTrailers(new Uint8Array(await response.arrayBuffer()));
+    const trailers = parseGrpcWebTrailers(body);
     status = trailers.get("grpc-status") ?? null;
-    message = trailers.get("grpc-message") ?? null;
+    detailText = trailers.get("grpc-message") ?? null;
   }
   if (status === null) throw new RetromError("This does not look like a Retrom gRPC endpoint");
   if (status !== "0") {
-    const detail = message ? `: ${message}` : "";
+    const detail = detailText ? `: ${detailText}` : "";
     throw new RetromError(`Retrom refused the call (gRPC status ${status}${detail})`);
   }
+  return grpcWebMessages(body);
 }
 
 export const retromClient = {
   /** Cheap read-only call, used by the settings page to check the URL. */
   async testConnection(settings: Pick<RetromSettings, "url">): Promise<void> {
-    await callEmptyRpc(settings, "ServerService", "GetServerInfo");
+    await callRpc(settings, "ServerService", "GetServerInfo");
   },
 
   /** Starts Retrom's library update job (it scans the library root and imports new games). */
   async updateLibrary(settings: Pick<RetromSettings, "url">): Promise<void> {
-    await callEmptyRpc(settings, "LibraryService", "UpdateLibrary");
+    await callRpc(settings, "LibraryService", "UpdateLibrary");
+  },
+
+  /** IGDB ids of every game Retrom has matched (`GetGames` with `with_metadata` set). */
+  async listIgdbIds(settings: Pick<RetromSettings, "url">): Promise<Set<number>> {
+    // GetGamesRequest { optional bool with_metadata = 3 } -> tag 0x18, value 1.
+    const request = new Uint8Array([0x18, 0x01]);
+    const messages = await callRpc(settings, "GameService", "GetGames", request, LIST_TIMEOUT_MS);
+    return parseRetromIgdbIds(messages);
   },
 };
 

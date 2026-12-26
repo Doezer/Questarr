@@ -16,6 +16,7 @@ interface GaseousSettingsView {
   password: string;
   libraryId: string;
   scanAfterImport: boolean;
+  syncOwned: boolean;
 }
 
 interface GaseousLibrary {
@@ -30,6 +31,7 @@ const EMPTY: GaseousSettingsView = {
   password: "",
   libraryId: "",
   scanAfterImport: true,
+  syncOwned: false,
 };
 
 async function errorMessage(error: unknown): Promise<string> {
@@ -152,6 +154,21 @@ export function GaseousSettings() {
     onError: fail("Gaseous scan failed"),
   });
 
+  const syncOwned = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest("POST", "/api/settings/gaseous/sync-owned");
+      return (await response.json()) as { reported: number; matched: number; marked: number };
+    },
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/games"] });
+      toast({
+        title: result.marked > 0 ? `${result.marked} game(s) marked as owned` : "Nothing to mark",
+        description: `Gaseous lists ${result.reported} game(s) with an IGDB id; ${result.matched} are in your library.`,
+      });
+    },
+    onError: fail("Gaseous ownership sync failed"),
+  });
+
   if (isLoading) return null;
   if (isError && !initialized) {
     // Saving the empty fallback form would wipe the stored settings.
@@ -269,6 +286,19 @@ export function GaseousSettings() {
           onCheckedChange={(value) => set("scanAfterImport", value)}
         />
 
+        <SettingRow
+          id="gaseous-sync-owned"
+          label="Mark games found in Gaseous as owned"
+          description={
+            <>
+              Every 6 hours, wanted games that Gaseous already has become owned (matched on IGDB
+              id).
+            </>
+          }
+          checked={form.syncOwned}
+          onCheckedChange={(value) => set("syncOwned", value)}
+        />
+
         <div className="flex flex-wrap items-center gap-2">
           <Button
             onClick={() => save.mutate(form)}
@@ -305,6 +335,22 @@ export function GaseousSettings() {
           >
             {scan.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
             Scan now
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => syncOwned.mutate()}
+            disabled={
+              syncOwned.isPending ||
+              isFetching ||
+              needsResync ||
+              !data?.enabled ||
+              data.enabled !== form.enabled ||
+              !data.url ||
+              !data.password
+            }
+          >
+            {syncOwned.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
+            Mark library games as owned
           </Button>
         </div>
       </CardContent>

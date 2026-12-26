@@ -105,6 +105,29 @@ describe("client", () => {
     expect(scanInit.timeoutMs).toBe(15_000);
   });
 
+  it("lists the IGDB ids across pages, ignoring other metadata sources", async () => {
+    const page1 = Array.from({ length: 500 }, (_, i) => ({ id: i + 1, metadataSource: 1 }));
+    safeFetchMock
+      .mockResolvedValueOnce(loginOk())
+      .mockResolvedValueOnce(json({ games: page1 }))
+      .mockResolvedValueOnce(
+        json({
+          games: [
+            { id: 9001, metadataSource: "IGDB" },
+            { id: 9002, metadataSource: 2 },
+            { id: null, metadataSource: 1 },
+          ],
+        })
+      );
+    const ids = await gaseousClient.listIgdbIds(CREDS);
+    expect(ids.size).toBe(501);
+    expect(ids.has(9001)).toBe(true);
+    expect(ids.has(9002)).toBe(false);
+    const [url, init] = safeFetchMock.mock.calls[2];
+    expect(url).toContain("/api/v1.1/Games?pageNumber=2&pageSize=500");
+    expect(init.method).toBe("POST");
+  });
+
   it("scans every library when none is chosen, reusing one login", async () => {
     safeFetchMock
       .mockResolvedValueOnce(loginOk())

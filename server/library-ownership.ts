@@ -1,0 +1,82 @@
+import { storage } from "./storage.js";
+import { withLibraryWriteLock } from "./library-write-lock.js";
+import { notifyUser } from "./socket.js";
+import { logger } from "./logger.js";
+import { readRetromSettings, retromClient } from "./retrom.js";
+import { gaseousClient, readGaseousSettings } from "./gaseous.js";
+
+export interface OwnershipSyncResult {
+  /** Games the other library reported (with an IGDB id). */
+  reported: number;
+  /** Questarr games that are also in the other library. */
+  matched: number;
+  /** Wanted games that were switched to owned. */
+  marked: number;
+}
+
+/**
+ * Marks the user's wanted games as owned when another library (Retrom, Gaseous) already has them,
+ * matched on IGDB id. Only "wanted" games are promoted: owned, playing, shelved, completed and
+ * downloading games are never touched, and the status is written as a sync, so a status the user
+ * sets afterwards is kept by later syncs. Games missing from Questarr are not added.
+ */
+export async function markOwnedFromLibrary(
+  userId: string,
+  source: string,
+  igdbIds: ReadonlySet<number>
+): Promise<OwnershipSyncResult> {
+  return withLibraryWriteLock(userId, async () => {
+    const library = await storage.getUserGames(userId, true);
+    const matches = library.filter((game) => game.igdbId != null && igdbIds.has(game.igdbId));
+    let marked = 0;
+    for (const game of matches) {
+      if (game.status !== "wanted") continue;
+      const updated = await storage.updateGameStatus(
+        game.id,
+        { status: "owned" },
+        { syncSource: source, allowWanted: true }
+      );
+      if (!updated) continue;
+      marked++;
+      notifyUser("gameUpdated", game.id, userId);
+    }
+    return { reported: igdbIds.size, matched: matches.length, marked };
+  });
+}
+
+let syncRunning = false;
+
+/**
+ * Scheduled entry point: for each of Retrom and Gaseous that is connected and has the ownership
+ * sync on, reads its library once and marks matching wanted games as owned for every user. One
+ * library being down never stops the other, and a run never overlaps the previous one.
+ */
+export async function runScheduledOwnershipSync(): Promise<void> {
+  if (syncRunning) return;
+  syncRunning = true;
+  try {
+    const [retrom, gaseous] = await Promise.all([readRetromSettings(), readGaseousSettings()]);
+    const sources: { source: string; list: () => Promise<Set<number>> }[] = [];
+    if (retrom.enabled && retrom.syncOwned && retrom.url) {
+      sources.push({ source: "retrom", list: () => retromClient.listIgdbIds(retrom) });
+    }
+    if (gaseous.enabled && gaseous.syncOwned && gaseous.url && gaseous.password) {
+      sources.push({ source: "gaseous", list: () => gaseousClient.listIgdbIds(gaseous) });
+    }
+    if (sources.length === 0) return;
+    const users = await storage.getAllUsers();
+    for (const { source, list } of sources) {
+      try {
+        const ids = await list();
+        for (const user of users) {
+          const result = await markOwnedFromLibrary(user.id, source, ids);
+          if (result.marked > 0) logger.info({ source, ...result }, "Marked games as owned");
+        }
+      } catch (error) {
+        logger.warn({ source, error }, "Scheduled ownership sync failed");
+      }
+    }
+  } finally {
+    syncRunning = false;
+  }
+}

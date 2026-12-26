@@ -13,9 +13,15 @@ interface RetromSettingsView {
   enabled: boolean;
   url: string;
   scanAfterImport: boolean;
+  syncOwned: boolean;
 }
 
-const EMPTY: RetromSettingsView = { enabled: false, url: "", scanAfterImport: true };
+const EMPTY: RetromSettingsView = {
+  enabled: false,
+  url: "",
+  scanAfterImport: true,
+  syncOwned: false,
+};
 
 async function errorMessage(error: unknown): Promise<string> {
   const message = error instanceof Error ? error.message : String(error);
@@ -77,6 +83,21 @@ export function RetromSettings() {
     onSuccess: () =>
       toast({ title: "Library update requested", description: "Retrom is scanning." }),
     onError: fail("Retrom library update failed"),
+  });
+
+  const syncOwned = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest("POST", "/api/settings/retrom/sync-owned");
+      return (await response.json()) as { reported: number; matched: number; marked: number };
+    },
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/games"] });
+      toast({
+        title: result.marked > 0 ? `${result.marked} game(s) marked as owned` : "Nothing to mark",
+        description: `Retrom lists ${result.reported} game(s) with an IGDB id; ${result.matched} are in your library.`,
+      });
+    },
+    onError: fail("Retrom ownership sync failed"),
   });
 
   if (isLoading) return null;
@@ -150,6 +171,18 @@ export function RetromSettings() {
           onCheckedChange={(value) => set("scanAfterImport", value)}
         />
 
+        <SettingRow
+          id="retrom-sync-owned"
+          label="Mark games found in Retrom as owned"
+          description={
+            <>
+              Every 6 hours, wanted games that Retrom already has become owned (matched on IGDB id).
+            </>
+          }
+          checked={form.syncOwned}
+          onCheckedChange={(value) => set("syncOwned", value)}
+        />
+
         <div className="flex flex-wrap items-center gap-2">
           <Button onClick={() => save.mutate(form)} disabled={save.isPending || !initialized}>
             {save.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
@@ -170,6 +203,14 @@ export function RetromSettings() {
           >
             {scan.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
             Update library now
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => syncOwned.mutate()}
+            disabled={syncOwned.isPending || !data?.enabled || !data.url}
+          >
+            {syncOwned.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
+            Mark library games as owned
           </Button>
         </div>
       </CardContent>

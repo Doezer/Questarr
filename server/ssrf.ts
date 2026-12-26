@@ -199,6 +199,21 @@ async function resolveSafeFetchTarget(url: URL, allowPrivate = true): Promise<Sa
   }
 }
 
+/**
+ * undici's own fetch doesn't recognise Node's global FormData (it would send the literal
+ * "[object FormData]" as text/plain), so serialise one into bytes plus its multipart
+ * content-type before handing the request over.
+ */
+async function normalizeRequestBody(fetchOptions: RequestInit): Promise<RequestInit> {
+  if (!(fetchOptions.body instanceof FormData)) {
+    return fetchOptions;
+  }
+  const encoded = new Response(fetchOptions.body);
+  const headers = new Headers(fetchOptions.headers ?? {});
+  headers.set("content-type", encoded.headers.get("content-type") ?? "");
+  return { ...fetchOptions, body: await encoded.arrayBuffer(), headers };
+}
+
 async function fetchValidatedOnce(
   url: URL,
   fetchOptions: RequestInit,
@@ -206,23 +221,34 @@ async function fetchValidatedOnce(
 ): Promise<Response> {
   const target = await resolveSafeFetchTarget(url, allowPrivate);
 
-  if (target.isHttps) {
-    return fetch(url.toString(), fetchOptions);
-  }
-
+  // Both schemes are pinned: the global fetch would resolve the hostname a second time when it
+  // connects, so a DNS answer that changed after the check above could send the connection to
+  // an address that was never validated. For HTTPS only the connect address is replaced; the
+  // TLS server name and certificate verification still use the requested hostname.
+  //
   // Pin the TCP connection to the already-validated address instead of rewriting the
   // URL/Host to the IP: Node's fetch silently ignores an explicitly-set Host header, so
   // rewriting the URL was actually sending the resolved IP as Host to the upstream server
   // (breaking name-based virtual hosting, e.g. Docker service names). A custom dns lookup
   // on the dispatcher keeps the original hostname on the wire while still preventing
   // DNS-rebinding, since the connection only ever goes to the address we already checked.
-  const pinnedLookup: LookupFunction = (_hostname, _options, callback) => {
-    callback(null, [{ address: target.address, family: target.family }]);
+  const pinnedLookup: LookupFunction = (_hostname, options, callback) => {
+    // net.connect asks for every address (all: true) when happy-eyeballs is on, and for a
+    // single one otherwise; the callback signature differs between the two.
+    if (options.all) {
+      callback(null, [{ address: target.address, family: target.family }]);
+    } else {
+      (callback as unknown as (err: null, address: string, family: number) => void)(
+        null,
+        target.address,
+        target.family
+      );
+    }
   };
   const agent = new Agent({ connect: { lookup: pinnedLookup } });
 
   return undiciFetch(url.toString(), {
-    ...fetchOptions,
+    ...(await normalizeRequestBody(fetchOptions)),
     dispatcher: agent,
   } as UndiciRequestInit) as unknown as Response;
 }

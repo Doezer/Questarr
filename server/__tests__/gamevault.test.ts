@@ -111,6 +111,22 @@ describe("finding the file to place", () => {
     expect(await findGameVaultSource(library)).toMatchObject({ kind: "none" });
   });
 
+  it("accepts a standalone archive imported as a file", async () => {
+    await write("library/PC/Minecraft/Game.v1.zip");
+    expect(await findGameVaultSource(path.join(library, "Game.v1.zip"))).toMatchObject({
+      kind: "file",
+      extension: ".zip",
+    });
+  });
+
+  it("takes a lone installer, but not an executable next to its data files", async () => {
+    await write("library/PC/Minecraft/setup.exe");
+    await write("library/PC/Minecraft/release.nfo");
+    expect(await findGameVaultSource(library)).toMatchObject({ kind: "file", extension: ".exe" });
+    await write("library/PC/Minecraft/data.bin");
+    expect(await findGameVaultSource(library)).toMatchObject({ kind: "none" });
+  });
+
   it("ignores symbolic links", async () => {
     await write("outside/secret.zip");
     await fs.symlink(path.join(tmp, "outside/secret.zip"), path.join(library, "link.zip"));
@@ -155,6 +171,21 @@ describe("placement", () => {
       reason: expect.stringContaining("already exists"),
     });
     expect(await fs.readFile(path.join(files, "Minecraft (v1.12) (2011).zip"), "utf8")).toBe("one");
+  });
+
+  it("never deletes an existing archive when the copy fails", async () => {
+    await write("library/PC/Minecraft/a.zip", "new");
+    await write("gv-files/Minecraft (v1.12) (2011).zip", "existing");
+    const copy = vi
+      .spyOn(fs, "copyFile")
+      .mockRejectedValueOnce(Object.assign(new Error("gone"), { code: "ENOENT" }));
+    const outcome = await placeInGameVault({ filesFolder: files, placement: "copy" }, game());
+    copy.mockRestore();
+    expect(outcome.placed).toBe(false);
+    expect(await fs.readFile(path.join(files, "Minecraft (v1.12) (2011).zip"), "utf8")).toBe(
+      "existing"
+    );
+    expect(await fs.readdir(files)).toEqual(["Minecraft (v1.12) (2011).zip"]);
   });
 
   it("explains an unusable files folder", async () => {
@@ -294,6 +325,7 @@ describe("routes", () => {
     expect(store.get("gamevault.password")).toBe("enc:pw");
     expect(store.get("gamevault.placement")).toBe("copy");
     await request(app).post("/api/settings/gamevault").send({ url: "http://evil:1" }).expect(400);
+    await request(app).post("/api/settings/gamevault").send({ username: "ad:min" }).expect(400);
     // The saved password is not carried over to another account.
     await request(app)
       .post("/api/settings/gamevault")

@@ -234,7 +234,9 @@ export function GameVaultSettings() {
           <Button
             variant="outline"
             onClick={() => test.mutate()}
-            disabled={test.isPending || !form.url || !form.username || !form.password}
+            disabled={
+              test.isPending || !form.url || !form.username || (!form.password && !data?.password)
+            }
           >
             {test.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
             Test connection

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { readConfigSnapshot } from "./config-snapshot.js";
@@ -137,6 +138,22 @@ const ARCHIVE_EXTENSIONS = [
 ] as const;
 const INSTALLER_EXTENSIONS = [".exe", ".sh", ".appimage"] as const;
 // Parts of a split archive; GameVault cannot index them as one game.
+/** Notes, checksums and artwork that ship with a release. */
+const IGNORED_EXTENSIONS: readonly string[] = [
+  ".nfo",
+  ".txt",
+  ".diz",
+  ".url",
+  ".sfv",
+  ".md5",
+  ".sha1",
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".gif",
+  ".webp",
+  ".ds_store",
+];
 const MULTIPART = /\.(?:part0*\d+\.rar|7z\.\d{3}|zip\.\d{3}|z\d{2}|r\d{2})$/i;
 const COMPOUND_EXTENSIONS = [".tar.gz", ".tar.bz2", ".tar.xz"] as const;
 
@@ -175,12 +192,33 @@ export type SourceResult =
  */
 export async function findGameVaultSource(folder: string): Promise<SourceResult> {
   const found: string[] = [];
+  // Files that ride along with a release and say nothing about whether it is an extracted game.
+  const otherFiles: string[] = [];
   let multipart = false;
+  let unreadable = false;
+  const consider = (full: string, name: string): void => {
+    if (MULTIPART.test(name)) {
+      multipart = true;
+      return;
+    }
+    const ext = extensionOf(name);
+    if (
+      (ARCHIVE_EXTENSIONS as readonly string[]).includes(ext) ||
+      (INSTALLER_EXTENSIONS as readonly string[]).includes(ext) ||
+      (COMPOUND_EXTENSIONS as readonly string[]).includes(ext)
+    ) {
+      found.push(full);
+    } else if (!IGNORED_EXTENSIONS.includes(ext)) {
+      otherFiles.push(full);
+    }
+  };
   const scan = async (dir: string, depth: number): Promise<void> => {
     let entries: import("node:fs").Dirent[];
     try {
       entries = await fs.readdir(dir, { withFileTypes: true });
     } catch {
+      // The top folder missing is "nothing here"; a folder inside it we cannot read may hold more.
+      if (depth > 0) unreadable = true;
       return;
     }
     for (const entry of entries) {
@@ -188,35 +226,35 @@ export async function findGameVaultSource(folder: string): Promise<SourceResult>
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
         if (depth < 1) await scan(full, depth + 1);
+        else unreadable = true;
         continue;
       }
-      if (!entry.isFile()) continue;
-      if (MULTIPART.test(entry.name)) {
-        multipart = true;
-        continue;
-      }
-      const ext = extensionOf(entry.name);
-      if (
-        (ARCHIVE_EXTENSIONS as readonly string[]).includes(ext) ||
-        (INSTALLER_EXTENSIONS as readonly string[]).includes(ext) ||
-        (COMPOUND_EXTENSIONS as readonly string[]).includes(ext)
-      ) {
-        found.push(full);
-      }
+      if (entry.isFile()) consider(full, entry.name);
     }
   };
-  await scan(folder, 0);
+  // A standalone archive or installer is imported as the file itself, not a folder around it.
+  const top = await fs.lstat(folder).catch(() => null);
+  if (top?.isFile()) consider(folder, path.basename(folder));
+  else await scan(folder, 0);
   if (multipart) {
     return { kind: "multipart", detail: "the release is a multi-part archive" };
   }
   if (found.length === 0) {
     return { kind: "none", detail: "no archive or installer was found (turn auto-unpack off)" };
   }
+  if (unreadable) {
+    return { kind: "ambiguous", detail: "a folder inside the release could not be read" };
+  }
   if (found.length > 1) {
     return { kind: "ambiguous", detail: `${found.length} archives or installers were found` };
   }
   const file = found[0] as string;
-  return { kind: "file", file, extension: extensionOf(file) };
+  const extension = extensionOf(file);
+  if (otherFiles.length > 0 && (INSTALLER_EXTENSIONS as readonly string[]).includes(extension)) {
+    // Game.exe next to its data files is an extracted game: copying the .exe alone would break it.
+    return { kind: "none", detail: "the folder is an extracted game, not a single installer" };
+  }
+  return { kind: "file", file, extension };
 }
 
 export type PlacementOutcome =
@@ -257,14 +295,28 @@ export async function placeInGameVault(
         if (code === "ENOENT") throw error;
       }
     }
+    // Copy beside the target and publish with an exclusive link, so a half-written archive is never
+    // visible and a failure only ever removes the temporary file this attempt created.
+    const temp = path.join(root, `.${name}.${randomUUID()}.part`);
     try {
-      await fs.copyFile(source.file, target, fs.constants.COPYFILE_EXCL);
-    } catch (copyError) {
-      // Never leave a half-written archive for GameVault to index.
-      if ((copyError as NodeJS.ErrnoException).code !== "EEXIST") {
-        await fs.rm(target, { force: true }).catch(() => undefined);
+      await fs.copyFile(source.file, temp, fs.constants.COPYFILE_EXCL);
+      try {
+        await fs.link(temp, target);
+      } catch (linkError) {
+        if ((linkError as NodeJS.ErrnoException).code === "EEXIST") throw linkError;
+        // A file system without hardlinks: rename instead, once nothing is in the way.
+        if (
+          await fs.access(target).then(
+            () => true,
+            () => false
+          )
+        ) {
+          throw Object.assign(new Error("exists"), { code: "EEXIST" });
+        }
+        await fs.rename(temp, target);
       }
-      throw copyError;
+    } finally {
+      await fs.rm(temp, { force: true }).catch(() => undefined);
     }
     return { placed: true, target, method: "copy" };
   } catch (error) {
@@ -369,6 +421,11 @@ export function requestGameVaultSyncAfterImport(game?: ImportedGame): void {
       if (settings.password && settings.url && settings.username) {
         await gameVaultClient.reindex(settings);
         logger.info("Asked GameVault to reindex after an import");
+      } else {
+        logger.warn(
+          { title: game.title },
+          "Placed the game in GameVault, but skipped the reindex: the saved password could not be read"
+        );
       }
     } catch (error) {
       logger.warn({ error }, "Could not sync an import to GameVault");

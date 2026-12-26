@@ -135,11 +135,11 @@ logged with the reason and the import is not affected: a game imported as loose 
 several archives. Questarr has to be able to reach GameVault's files folder (a shared volume), and
 the account must be an administrator without a password policy that blocks Basic authentication.
 
-| Setting                          | What it does                                                                               |
-| -------------------------------- | ------------------------------------------------------------------------------------------ |
-| Add imports to GameVault         | Enter the GameVault URL, the administrator login and the files folder as Questarr sees it. |
-| Hardlink instead of copying      | Links the archive when both folders share a volume, otherwise copies. Off always copies.   |
-| Add to GameVault after an import | Runs the steps above after every import. **Reindex now** starts a reindex by hand.         |
+| Setting                          | What it does                                                                                                                                                                                                                              |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add imports to GameVault         | Enter the GameVault URL, the administrator login and the files folder as Questarr sees it.                                                                                                                                                |
+| Hardlink instead of copying      | Links the archive when both folders share a volume, otherwise copies. Off always copies. A link shares one file: if GameVault or another tool writes to it, Questarr's copy changes too. Choose copy when GameVault may modify its files. |
+| Add to GameVault after an import | Runs the steps above after every import. **Reindex now** starts a reindex by hand.                                                                                                                                                        |
 
 ## Gaseous integration
 

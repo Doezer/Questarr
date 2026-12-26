@@ -804,17 +804,13 @@ export class ImportManager {
     game: NonNullable<Awaited<ReturnType<IStorage["getGame"]>>>,
     libraryPath: string
   ): Promise<void> {
-    let version: string | null = null;
-    try {
-      version = (await this.storage.getGame(game.id))?.installedVersion ?? null;
-    } catch {
-      // The version only names a GameVault file; the targets still run without it.
-    }
     const ctx = buildNamingContext(game, null, download.downloadTitle);
     requestLibraryTargetScans({
       title: game.title,
       year: ctx.year == null ? null : String(ctx.year),
-      version: version ?? ctx.version ?? null,
+      // From this release, not the game's stored version: that one is kept when an older
+      // release is imported, and would mislabel the archive.
+      version: ctx.version ?? null,
       libraryPath,
     });
   }

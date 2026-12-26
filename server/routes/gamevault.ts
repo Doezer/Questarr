@@ -6,6 +6,15 @@ import { sensitiveEndpointLimiter } from "../middleware.js";
 import { gameVaultClient, readGameVaultSettings, writeGameVaultSettings } from "../gamevault.js";
 import { createCredentialedSettingsRouter, urlSchema } from "./credentialed-settings.js";
 
+// Basic authentication splits the credentials at the first colon, so a user name cannot hold one.
+const usernameSchema = z
+  .string()
+  .trim()
+  .max(256)
+  .refine((value) => !value.includes(":"), {
+    message: "The GameVault username cannot contain a colon",
+  });
+
 const folderSchema = z
   .string()
   .trim()
@@ -18,7 +27,7 @@ const settingsSchema = z
   .object({
     enabled: z.boolean().optional(),
     url: urlSchema.optional(),
-    username: z.string().trim().max(256).optional(),
+    username: usernameSchema.optional(),
     password: z.string().max(512).optional(),
     filesFolder: folderSchema.optional(),
     placement: z.enum(["hardlink", "copy"]).optional(),
@@ -29,7 +38,7 @@ const settingsSchema = z
 const testSchema = z
   .object({
     url: urlSchema.optional(),
-    username: z.string().trim().max(256).optional(),
+    username: usernameSchema.optional(),
     password: z.string().max(512).optional(),
     filesFolder: folderSchema.optional(),
   })

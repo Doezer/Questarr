@@ -157,6 +157,22 @@ uploaded to a Gaseous on another host: share the folder instead.
 | Connect to Gaseous           | Enter the Gaseous URL, the administrator login and, optionally, the id of the library to scan (empty scans every library).                   |
 | Scan Gaseous after an import | Starts a Gaseous library scan once an import finishes. A Gaseous outage never fails or delays an import. **Scan now** does the same by hand. |
 
+## LANCommander integration
+
+[LANCommander](https://lancommander.app) hosts one zip archive per game version. After an import,
+Questarr logs in with an administrator account, finds the LANCommander game with the same title,
+uploads the game's `.zip` in 8 MiB chunks (`/api/Upload/Init`, `/api/Upload/Chunk`) and attaches it
+to that game (`/api/Games/UploadArchive`) with the imported version (or `1.0`).
+
+LANCommander's API has no call that creates a game, so the game must already exist there. The
+upload is skipped and logged when the title matches no game or more than one, or when the import
+folder does not hold exactly one `.zip` (turn auto-unpack off to keep the archive). The saved
+password is only sent to the saved URL, and a LANCommander outage never fails an import. This
+integration uploads over HTTP, so it works across machines and does not need a shared folder.
+
+Use the **LANCommander** card in **Settings → Import**; **Test connection** logs in and counts the
+games.
+
 ## RomM integration
 
 [RomM](https://romm.app) scans `<library>/roms/<platform>/...` and recognizes a

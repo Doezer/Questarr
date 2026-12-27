@@ -182,11 +182,12 @@ test.describe("Discover details library actions", () => {
       }, scenario === "rating-filter");
       await page.goto("/");
       await stubIgdb(page, game);
+      // Cleanup is registered before seeding, so a failed seed cannot leave a library record behind.
+      const cleanup = createCleanup();
+      cleanup.defer(() => removeFromLibrary(page, igdbId));
       if (scenario === "hide-existing" || scenario === "remove") {
         await seedGame(page, { title: game.title, igdbId });
       }
-      const cleanup = createCleanup();
-      cleanup.defer(() => removeFromLibrary(page, igdbId));
       try {
         await page.goto("/discover");
         await page.getByTestId(`card-game-${game.id}`).first().click();

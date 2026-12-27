@@ -93,17 +93,18 @@ export function getBundledMigrationCount(): number {
 }
 
 async function readPostgresMigrations(): Promise<BackupManifest["migrations"]> {
+  // One statement, so the count and the hash come from the same snapshot.
   const result = (await (
-    db as unknown as { execute(q: unknown): Promise<{ rows: Array<{ n: number | string }> }> }
-  ).execute(sql`SELECT count(*) AS n FROM drizzle.__drizzle_migrations`)) as {
-    rows: Array<{ n: number | string }>;
-  };
-  const last = (await (
-    db as unknown as { execute(q: unknown): Promise<{ rows: Array<{ hash: string }> }> }
-  ).execute(sql`SELECT hash FROM drizzle.__drizzle_migrations ORDER BY id DESC LIMIT 1`)) as {
-    rows: Array<{ hash: string }>;
-  };
-  return { applied: Number(result.rows[0]?.n ?? 0), latest: last.rows[0]?.hash ?? null };
+    db as unknown as {
+      execute(q: unknown): Promise<{ rows: Array<{ n: number | string; hash: string | null }> }>;
+    }
+  ).execute(sql`
+    SELECT
+      (SELECT count(*) FROM drizzle.__drizzle_migrations) AS n,
+      (SELECT hash FROM drizzle.__drizzle_migrations ORDER BY id DESC LIMIT 1) AS hash
+  `)) as { rows: Array<{ n: number | string; hash: string | null }> };
+  const row = result.rows[0];
+  return { applied: Number(row?.n ?? 0), latest: row?.hash ?? null };
 }
 
 export function readSqliteMigrations(file: Database.Database): BackupManifest["migrations"] {

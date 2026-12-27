@@ -2,6 +2,7 @@ import { IStorage } from "../storage.js";
 import { InsertPathMapping, PathMapping } from "../../shared/schema.js";
 import { logger } from "../logger.js";
 import path from "node:path";
+import fs from "fs-extra";
 import { assertWithinRoots } from "../path-security.js";
 
 // Drive-letter and UNC paths use "\\" as a separator. On POSIX a backslash is an ordinary
@@ -98,16 +99,17 @@ export class PathMappingService {
     return [...new Set(mappings.map((m) => path.resolve(m.localPath)))];
   }
 
-  /** True when a POSIX path already sits inside one of the mappings' local folders. */
-  private isInsideLocalRoot(value: string, mappings: PathMapping[]): boolean {
+  /** True when a POSIX path exists and already sits inside one of the mappings' local folders. */
+  private async isUsableLocalPath(value: string, mappings: PathMapping[]): Promise<boolean> {
     if (pathKind(value) !== "posix" || !path.isAbsolute(value)) return false;
     const resolved = path.resolve(value);
-    return mappings.some((m) => {
+    const inside = mappings.some((m) => {
       const relative = path.relative(path.resolve(m.localPath), resolved);
       return (
         relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative)
       );
     });
+    return inside && (await fs.pathExists(resolved));
   }
 
   async addMapping(mapping: InsertPathMapping): Promise<PathMapping> {
@@ -156,10 +158,10 @@ export class PathMappingService {
 
     let bestMatchLength = bestMatch ? normalizeRemotePath(bestMatch.remotePath).length : -1;
     const matchedLiterally = bestMatch !== null;
-    // A path that already names a place inside a configured local root is usable as reported
-    // (the downloader and Questarr share that mount). The lenient pass must not swap it for a
-    // different item under a mapping's local folder, so it only runs for paths outside every root.
-    if (!bestMatch && !this.isInsideLocalRoot(remotePath, mappings)) {
+    // A path that already names an existing item inside a configured local root is usable as
+    // reported (the downloader and Questarr share that mount). The lenient pass must not swap it
+    // for a different item under a mapping's local folder, so it only runs for the others.
+    if (!bestMatch && !(await this.isUsableLocalPath(remotePath, mappings))) {
       for (const mapping of candidates) {
         // A POSIX, drive-letter and UNC path are different namespaces: never match across.
         if (pathKind(mapping.remotePath) !== pathKind(remotePath)) continue;

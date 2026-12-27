@@ -526,14 +526,30 @@ describe("PathMappingService lenient matching and the filesystem", () => {
   const storage = { getPathMappings: vi.fn() };
   const service = new PathMappingService(storage as never);
 
-  it("leaves a path that already sits inside a local root untouched", async () => {
+  it("leaves an existing path inside a local root untouched, and maps one that is not there", async () => {
     // The downloader sees the same mount as Questarr: a doubled slash must not make the
-    // lenient pass swap the item for one under another mapping's folder.
-    storage.getPathMappings.mockResolvedValue([
-      { id: "a", remotePath: "/data/games", localPath: "/data/other", remoteHost: null },
-      { id: "b", remotePath: "/mnt/x", localPath: "/data", remoteHost: null },
-    ]);
-    await expect(service.translatePath("/data//games/X")).resolves.toBe("/data//games/X");
+    // lenient pass swap an existing item for one under another mapping's folder.
+    const fs = await import("node:fs/promises");
+    const os = await import("node:os");
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "pms-"));
+    try {
+      const shared = path.join(tmp, "shared");
+      const other = path.join(tmp, "other");
+      await fs.mkdir(path.join(shared, "games", "X"), { recursive: true });
+      await fs.mkdir(other);
+      storage.getPathMappings.mockResolvedValue([
+        { id: "a", remotePath: `${shared}/games/`, localPath: other, remoteHost: null },
+        { id: "b", remotePath: "/mnt/x", localPath: shared, remoteHost: null },
+      ]);
+      const doubled = `${shared}//games//X`;
+      await expect(service.translatePath(doubled)).resolves.toBe(doubled);
+      // Not present locally: the mapping that matches it leniently applies.
+      await expect(service.translatePath(`${shared}//games//Y`)).resolves.toBe(
+        path.join(other, "Y")
+      );
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
   });
 
   it("refuses a lenient match whose mapped folder links to another mount, but allows a linked mapped folder", async () => {

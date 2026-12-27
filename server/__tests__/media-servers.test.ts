@@ -207,6 +207,21 @@ describe("refresh after an import", () => {
     expect(safeFetchMock).not.toHaveBeenCalled();
   });
 
+  it("stops, without a status, when the server is disabled before the request is sent", async () => {
+    await writeMediaServerSettings("jellyfin", jellyfin);
+    soundtrackMock.mockResolvedValue([{ id: "t" }]);
+    safeFetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
+    // The settings are switched off while the soundtrack check is still running.
+    statMock.mockImplementation(async () => {
+      await writeMediaServerSettings("jellyfin", { ...jellyfin, enabled: false });
+      return { isFile: () => false };
+    });
+    requestMediaServerRefreshAfterImport("/lib/Game");
+    await flush();
+    expect(safeFetchMock).not.toHaveBeenCalled();
+    expect(store.get("mediaserver.jellyfin.status")).toBeUndefined();
+  });
+
   it("swallows a server outage and shows it in the status", async () => {
     await writeMediaServerSettings("jellyfin", jellyfin);
     soundtrackMock.mockResolvedValue([{ id: "t" }]);

@@ -53,7 +53,10 @@ beforeAll(async () => {
     }
     if (mode === "huge") {
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(" ".repeat(3 * 1024 * 1024));
+      // Valid JSON, padded past the limit, so only the size check can reject it.
+      res.end(
+        JSON.stringify({ MediaContainer: { Directory: [], pad: "x".repeat(3 * 1024 * 1024) } })
+      );
       return;
     }
     if (req.url === "/library/sections" && mode === "empty") {

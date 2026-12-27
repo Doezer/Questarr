@@ -179,7 +179,13 @@ interface MediaServerClient {
   refresh(only: Library[] | null): Promise<void>;
 }
 
-function plexClient(settings: MediaServerSettings): MediaServerClient {
+/** Called before each request that changes something; throws to stop a rescan that is out of date. */
+type Guard = () => Promise<void>;
+
+/** The saved settings no longer allow this rescan. It is dropped without a status. */
+class RescanSuperseded extends Error {}
+
+function plexClient(settings: MediaServerSettings, guard?: Guard): MediaServerClient {
   const headers = { "X-Plex-Token": settings.secret, Accept: "application/json" };
   return {
     async libraries() {
@@ -200,6 +206,7 @@ function plexClient(settings: MediaServerSettings): MediaServerClient {
       // Nothing to ask is not a success: say so instead of reporting a sent request.
       if (targets.length === 0) throw new MediaServerError("Plex has no libraries to rescan");
       for (const library of targets) {
+        await guard?.();
         await call(
           `${settings.url}/library/sections/${encodeURIComponent(library.id)}/refresh`,
           { headers },
@@ -210,7 +217,7 @@ function plexClient(settings: MediaServerSettings): MediaServerClient {
   };
 }
 
-function jellyfinClient(settings: MediaServerSettings): MediaServerClient {
+function jellyfinClient(settings: MediaServerSettings, guard?: Guard): MediaServerClient {
   // The header form: Jellyfin 12 no longer accepts the legacy api_key query parameter by default.
   const headers = {
     Authorization: `MediaBrowser Token="${encodeURIComponent(settings.secret)}"`,
@@ -231,10 +238,12 @@ function jellyfinClient(settings: MediaServerSettings): MediaServerClient {
     },
     async refresh(only) {
       if (only === null) {
+        await guard?.();
         await call(`${settings.url}/Library/Refresh`, { method: "POST", headers }, "Jellyfin");
         return;
       }
       for (const library of only) {
+        await guard?.();
         await call(
           `${settings.url}/Items/${encodeURIComponent(library.id)}/Refresh?Recursive=true`,
           { method: "POST", headers },
@@ -247,9 +256,10 @@ function jellyfinClient(settings: MediaServerSettings): MediaServerClient {
 
 export function createMediaServerClient(
   kind: MediaServerKind,
-  settings: MediaServerSettings
+  settings: MediaServerSettings,
+  guard?: Guard
 ): MediaServerClient {
-  return kind === "plex" ? plexClient(settings) : jellyfinClient(settings);
+  return kind === "plex" ? plexClient(settings, guard) : jellyfinClient(settings, guard);
 }
 
 /** Matches the configured names to the server's libraries, case-insensitively. */
@@ -332,9 +342,10 @@ async function recordStatus(kind: MediaServerKind, url: string, error: unknown):
 /** Rescans the configured libraries (all of them when none are named). */
 export async function refreshMediaServer(
   kind: MediaServerKind,
-  settings: MediaServerSettings
+  settings: MediaServerSettings,
+  guard?: Guard
 ): Promise<void> {
-  const client = createMediaServerClient(kind, settings);
+  const client = createMediaServerClient(kind, settings, guard);
   if (settings.libraries.length === 0) {
     await client.refresh(null);
     return;
@@ -378,16 +389,21 @@ export function requestMediaServerRefreshAfterImport(libraryPath: string): void 
       if (enabled.length === 0) return;
       if (!(await importedSoundtrack(libraryPath))) return;
       for (const [kind, captured] of enabled) {
-        // The soundtrack check takes a while: use what is saved now, so that disabling or
-        // repointing the integration in the meantime stops the request.
-        const settings = await readMediaServerSettings(kind);
-        if (!settings.enabled || !isMediaServerConfigured(settings)) continue;
-        if (settings.url !== captured.url) continue;
+        // Saved settings are read again before every request that changes something, so that
+        // disabling or repointing the integration stops a rescan that is already under way.
+        const settings = captured;
+        const guard: Guard = async () => {
+          const now = await readMediaServerSettings(kind);
+          if (!now.enabled || !isMediaServerConfigured(now) || now.url !== settings.url) {
+            throw new RescanSuperseded();
+          }
+        };
         try {
-          await refreshMediaServer(kind, settings);
+          await refreshMediaServer(kind, settings, guard);
           await recordStatus(kind, settings.url, null);
           logger.info({ kind }, "Asked the media server to rescan after a soundtrack import");
         } catch (error) {
+          if (error instanceof RescanSuperseded) continue;
           await recordStatus(kind, settings.url, error);
           logger.warn({ kind, error }, "Could not ask the media server to rescan");
         }

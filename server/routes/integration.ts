@@ -19,7 +19,7 @@ import {
   type LibraryImportResult,
 } from "../library-import.js";
 import { notifyUser } from "../socket.js";
-import { notifyUnlocks } from "../achievement-sync.js";
+import { createUnlockTracker, notifyUnlocks, withFamilyLock } from "../achievement-sync.js";
 import { recordPlayniteSync, recordPlayniteSyncError } from "../playnite-sync-state.js";
 import {
   decidePlayStatus,
@@ -879,6 +879,7 @@ async function applyAchievements(userId: string, incoming: AchievementEntry[]) {
   const resolveGame = buildPlayTimeResolver(library);
   const stored = await storage.getUserAchievementProgress(userId);
   const previous = new Map(stored.map((r) => [`${r.provider}:${r.gameId}`, r]));
+  const unlocks = createUnlockTracker(stored);
 
   // One snapshot per game and store: several records for the same game keep the one with the most
   // unlocked achievements (totals only grow), so conflicting duplicates are not counted twice.
@@ -918,8 +919,13 @@ async function applyAchievements(userId: string, incoming: AchievementEntry[]) {
         syncedAt: now,
       });
       counts.updated += 1;
-      if (before && entry.unlocked > before.unlocked) {
-        const added = entry.unlocked - before.unlocked;
+      const added = unlocks.record(
+        game.id,
+        playniteProvider(entry.store),
+        entry.unlocked,
+        Boolean(before)
+      );
+      if (added > 0) {
         counts.newUnlocks += added;
         unlockedNow.push({ title: game.title, added });
       }
@@ -953,7 +959,13 @@ integrationRouter.post(
       }
       const { games: incoming } = parsed.data;
       const userId = req.user!.id;
-      const counts = await withAchievementLock(userId, () => applyAchievements(userId, incoming));
+      // The same locks as the direct syncs of these stores (fixed order), so a Playnite write and a
+      // direct commit never compare against each other's half-written counts.
+      const counts = await withAchievementLock(userId, () =>
+        withFamilyLock("gog", userId, () =>
+          withFamilyLock("epic", userId, () => applyAchievements(userId, incoming))
+        )
+      );
 
       logger.info(
         { userId, received: incoming.length, ...counts },

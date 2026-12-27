@@ -131,6 +131,24 @@ jobs:
           REPO_LC=$(echo "$REPOSITORY" | tr '[:upper:]' '[:lower:]')
           echo "REPO_LC=$REPO_LC" >> $GITHUB_ENV
 
+      # `latest` must never move backwards. This runs in the serialized production job, right before
+      # the push, so it also covers manual dispatches and release-publish.yml racing each other.
+      - name: Refuse an older stable tag on production
+        if: env.ENVIRONMENT == 'production' && inputs.tag != ''
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            exit 0
+          fi
+          NEWEST=$(git ls-remote --tags --refs origin 'refs/tags/v*' | sed 's|.*refs/tags/||' \
+            | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n1)
+          if [ -n "$NEWEST" ] && [ "$NEWEST" != "$RELEASE_TAG" ]; then
+            echo "::error::${NEWEST} is newer than ${RELEASE_TAG}; refusing to move latest backwards."
+            exit 1
+          fi
+
       # Single source of truth for whether this run builds ARM64, so the
       # "Set up QEMU" condition below and the `platforms:` expression in the
       # build step can't drift out of sync with each other.

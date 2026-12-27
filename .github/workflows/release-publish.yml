@@ -77,7 +77,7 @@ jobs:
           echo "TAG=${TAG}" >> "$GITHUB_ENV"
 
           # `latest` must never go backwards: refuse a version below the newest stable tag.
-          NEWEST=$(git tag --list 'v[0-9]*' | grep -v -- '-' | { grep -vx "$TAG" || true; } | sort -V | tail -n1)
+          NEWEST=$(git tag --list 'v[0-9]*' | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | { grep -vx "$TAG" || true; } | sort -V | tail -n1)
           if [ -n "$NEWEST" ] && [ "$(printf '%s\n%s\n' "${NEWEST#v}" "$VERSION" | sort -V | tail -n1)" != "$VERSION" ]; then
             echo "::error::${TAG} is older than the existing stable tag ${NEWEST}; this would move latest backwards."
             exit 1
@@ -278,10 +278,14 @@ jobs:
               MISSING=1
             fi
           done
-          if ! grep -q '\.pext$' <<< "$ASSETS" || ! grep -q '\.yaml$' <<< "$ASSETS"; then
-            echo "::error::The Playnite package or installer manifest is not attached."
-            MISSING=1
-          fi
+          PEXT="Questarr_Integration_${VERSION//./_}.pext"
+          MANIFEST="Questarr_Integration_InstallerManifest.yaml"
+          for ASSET in "$PEXT" "$MANIFEST"; do
+            if ! grep -qxF "$ASSET" <<< "$ASSETS"; then
+              echo "::error::${ASSET} is not attached to the draft release."
+              MISSING=1
+            fi
+          done
           exit "$MISSING"
 
       - name: Publish the release
@@ -293,7 +297,7 @@ jobs:
           fi
           # Last guard: another run or a manual deploy may have shipped a newer stable version meanwhile.
           git fetch --tags --force --quiet
-          NEWEST=$(git tag --list 'v[0-9]*' | grep -v -- '-' | sort -V | tail -n1)
+          NEWEST=$(git tag --list 'v[0-9]*' | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n1)
           if [ "$NEWEST" != "$TAG" ]; then
             echo "::error::${NEWEST} exists now and is newer than ${TAG}; not marking ${TAG} as the latest release."
             exit 1

@@ -21,7 +21,7 @@ vi.mock("../igdb.js", () => ({
   },
 }));
 
-type Mode = "paged" | "legacy-array" | "garbage" | "endless";
+type Mode = "paged" | "legacy-array" | "legacy-huge" | "garbage" | "endless";
 let mode: Mode = "paged";
 const TOTAL = 35_000;
 const TOKEN = "good-token";
@@ -61,6 +61,9 @@ function mockRomm(): http.Server {
     const items = Array.from({ length: Math.max(0, Math.min(limit, TOTAL - offset)) }, (_, k) =>
       rom(offset + k)
     );
+    if (mode === "legacy-huge") {
+      return res.end(JSON.stringify(Array.from({ length: 100_001 }, (_, k) => rom(k))));
+    }
     if (mode === "legacy-array") return res.end(JSON.stringify(items));
     if (mode === "garbage") return res.end('{"message":"hello"}');
     return res.end(JSON.stringify({ items, total: TOTAL, limit, offset }));
@@ -107,9 +110,18 @@ describe("RomM API client and a large import", () => {
     mode = "garbage";
     await expect(rommClient.listAllRoms(settings)).rejects.toThrow(/did not return a ROM list/);
     mode = "legacy-array";
-    expect((await rommClient.listAllRoms(settings)).length).toBeGreaterThan(0);
+    expect(await rommClient.listAllRoms(settings)).toHaveLength(250);
     mode = "paged";
   });
+
+  it("refuses a legacy list over the ROM limit", async () => {
+    const { readRommSettings, rommClient } = await import("../romm.js");
+    mode = "legacy-huge";
+    await expect(rommClient.listAllRoms(await readRommSettings())).rejects.toThrow(
+      /catalog read was stopped/
+    );
+    mode = "paged";
+  }, 60_000);
 
   it("gives up on a catalog that never ends", async () => {
     const { readRommSettings, rommClient } = await import("../romm.js");

@@ -100,6 +100,12 @@ async function staysInside(root: string, target: string): Promise<boolean> {
   }
 }
 
+/** Whether `inner` is somewhere below `outer`. */
+function nests(outer: string, inner: string): boolean {
+  const relative = path.relative(outer, inner);
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+}
+
 /**
  * The first ROM file or folder of the game that sits under a library root folder, in the layouts
  * RomM reads (`<root>/<platform>/<rom>` or `<root>/roms/<platform>/<rom>`). Nothing is created.
@@ -134,7 +140,11 @@ export async function findRomPath(
       }
       for (const candidate of candidates) {
         // Two names for one file (a link and its target) are one ROM.
-        if (taken.has(candidate) || taken.has(await canonical(candidate))) continue;
+        const real = await canonical(candidate);
+        if (taken.has(candidate) || taken.has(real)) continue;
+        // Nor a folder that holds, or sits inside, another game's link: removing one would
+        // remove the other's files.
+        if ([...taken].some((other) => nests(real, other) || nests(other, real))) continue;
         // A symlink must not lead out of the root: the link may later authorize a file deletion.
         if ((await exists(candidate)) && (await staysInside(root, candidate))) return candidate;
       }

@@ -116,6 +116,21 @@ describe("RomM grouping and file linking", () => {
       await symlink(path.join(root, "snes"), path.join(root, "alias"));
       const viaAlias = { ...a, platform_fs_slug: "alias", fs_path: "alias" };
       expect(await findRomPath([viaAlias], [root], new Set([linked]))).toBeNull();
+      // A folder that holds another game's link, or sits inside one, is not handed out either.
+      await mkdir(path.join(root, "snes", "Disc"));
+      await writeFile(path.join(root, "snes", "Disc", "disc.iso"), "x");
+      const folder = { ...rom(4, 4, "Disc", "Disc"), platform_fs_slug: "snes", fs_path: "snes" };
+      const inside = {
+        ...rom(5, 5, "Disc", "disc.iso"),
+        platform_fs_slug: "snes",
+        fs_path: "snes/Disc",
+      };
+      const folderPath = path.join(root, "snes", "Disc");
+      expect(await findRomPath([folder], [root])).toBe(folderPath);
+      expect(
+        await findRomPath([folder], [root], new Set([path.join(folderPath, "disc.iso")]))
+      ).toBeNull();
+      expect(await findRomPath([inside], [root], new Set([folderPath]))).toBeNull();
     } finally {
       await rm(root, { recursive: true, force: true });
       await rm(outside, { recursive: true, force: true });

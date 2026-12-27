@@ -163,6 +163,9 @@ async function rommRequest<T>(
   return (await response.json()) as T;
 }
 
+/** The most ROMs one catalog read accepts. */
+const MAX_ROMS = 100_000;
+
 export const rommClient = {
   async testConnection(settings: Pick<RommSettings, "url" | "apiToken">): Promise<number> {
     const platforms = await rommRequest<unknown[]>(settings, "GET", "/api/platforms");
@@ -173,25 +176,25 @@ export const rommClient = {
     const roms: RommRom[] = [];
     const pageSize = 250;
     // A server that keeps answering full pages without a total would never end the walk.
-    const maxPages = 400;
-    for (let offset = 0, pages = 0; ; offset += pageSize) {
-      if (pages++ >= maxPages) {
-        throw new RommError(
-          `RomM returned more than ${maxPages * pageSize} ROMs; the catalog read was stopped.`
-        );
-      }
+    const tooMany = () =>
+      new RommError(`RomM returned more than ${MAX_ROMS} ROMs; the catalog read was stopped.`);
+    for (let offset = 0; ; offset += pageSize) {
       const page = await rommRequest<{ items?: RommRom[]; total?: number } | RommRom[]>(
         settings,
         "GET",
         `/api/roms?limit=${pageSize}&offset=${offset}&with_char_index=false&with_filter_values=false&with_rom_id_index=false&with_total=true`
       );
       // A RomM that predates paging answers with the whole list at once.
-      if (Array.isArray(page)) return page;
+      if (Array.isArray(page)) {
+        if (page.length > MAX_ROMS) throw tooMany();
+        return page;
+      }
       // Anything else is not a ROM list: say so instead of importing an empty library.
       if (!page || !Array.isArray(page.items)) {
         throw new RommError("RomM did not return a ROM list. Check the RomM URL and version.");
       }
       const items = page.items;
+      if (roms.length + items.length > MAX_ROMS) throw tooMany();
       roms.push(...items);
       // `total` can be null: only a short page then ends the walk.
       if (items.length < pageSize || (page.total != null && roms.length >= page.total)) break;

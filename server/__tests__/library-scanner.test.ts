@@ -596,23 +596,48 @@ describe("existing game libraryPath handling", () => {
     vi.mocked(storage.updateGameStatus).mockResolvedValue(undefined as never);
     vi.mocked(storage.touchRootFolderScanned).mockResolvedValue(undefined);
     vi.mocked(storage.getGameByIgdbId).mockResolvedValue(undefined);
-    const manual = { id: "manual-1", title: "Portal 2", igdbId: null, status: "wanted" };
+    const manual = {
+      id: "manual-1",
+      title: "Portal 2",
+      igdbId: null,
+      status: "wanted",
+      summary: "My own summary",
+      coverUrl: null,
+      genres: [],
+      platforms: [],
+    };
     vi.mocked(storage.getUserGames).mockResolvedValue([manual] as unknown as Game[]);
     vi.mocked(storage.updateGame).mockImplementation(
       async (_id, updates) => ({ ...manual, ...updates }) as unknown as Game
     );
     const { igdbClient } = await import("../igdb.js");
-    vi.mocked(igdbClient.searchGames).mockResolvedValue([{ id: 7, name: "Portal 2" }] as never);
+    vi.mocked(igdbClient.searchGames).mockResolvedValue([
+      {
+        id: 7,
+        name: "Portal 2",
+        summary: "IGDB summary",
+        cover: { url: "//images.igdb.com/t_thumb/abc.jpg" },
+        genres: [{ name: "Puzzle" }],
+        platforms: [{ name: "PC (Microsoft Windows)" }],
+      },
+    ] as never);
     vi.mocked(storage.addGame).mockClear();
     vi.mocked(storage.updateGame).mockClear();
 
     await scanRootFolderById("rf-manual", "user-1");
 
     expect(storage.addGame).not.toHaveBeenCalled();
-    expect(storage.updateGame).toHaveBeenCalledWith(
-      "manual-1",
-      expect.objectContaining({ igdbId: 7 })
-    );
+    const adoption = vi
+      .mocked(storage.updateGame)
+      .mock.calls.find(([id, u]) => id === "manual-1" && "igdbId" in u)![1];
+    expect(adoption).toMatchObject({
+      igdbId: 7,
+      coverUrl: "https://images.igdb.com/t_cover_big/abc.jpg",
+      genres: ["Puzzle"],
+      platforms: ["PC (Microsoft Windows)"],
+    });
+    // User-entered values are kept.
+    expect(adoption).not.toHaveProperty("summary");
     vi.mocked(storage.getUserGames).mockResolvedValue([]);
   });
 

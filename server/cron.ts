@@ -3071,23 +3071,34 @@ export async function checkAutoSearch() {
             const wasPacksAvailable = game.packsSearchResultsAvailable;
 
             const effectivePlatform = resolveGamePlatformPreference(game, preferredPlatform);
-            const platformFilteredUpdate = applyPreferredPlatformFilter(
-              searchResult.updateItems,
-              effectivePlatform
-            );
-            const groupFilteredUpdate = scoring
-              ? platformFilteredUpdate
-              : applyPreferredGroupsFilter(
-                  platformFilteredUpdate,
-                  preferredGroups,
-                  settings.filterByPreferredGroups ?? false
-                );
+            const selectReleases = (items: SearchItem[]) => {
+              const platformFiltered = applyPreferredPlatformFilter(items, effectivePlatform);
+              return scoring
+                ? platformFiltered
+                : applyPreferredGroupsFilter(
+                    platformFiltered,
+                    preferredGroups,
+                    settings.filterByPreferredGroups ?? false
+                  );
+            };
+            const groupFilteredUpdate = selectReleases(searchResult.updateItems);
             // Drop update releases whose version is provably not newer than the one the user
             // has installed, so a game already on v1.5 isn't flagged for a v1.4 patch.
             const versionFilteredUpdate = groupFilteredUpdate.filter((item) =>
               isReleasePossiblyNewer(item.title, game.installedVersion)
             );
             const updateItems = deduplicateByTitle(versionFilteredUpdate, indexerPriorityMap);
+
+            // Many games are only re-released in full at a newer version, without a patch. A full
+            // release is listed for every owned game, so unlike a patch it must prove it is newer.
+            const newerFullReleases = deduplicateByTitle(
+              selectReleases(searchResult.mainItems).filter((item) => {
+                const version = extractVersionFromReleaseName(item.title);
+                return (compareVersions(version, game.installedVersion) ?? 0) > 0;
+              }),
+              indexerPriorityMap
+            );
+            const availableUpdates = updateItems.length + newerFullReleases.length;
 
             // Packs/add-ons are content for owned games, surfaced like updates.
             const platformFilteredPacks = applyPreferredPlatformFilter(
@@ -3115,7 +3126,7 @@ export async function checkAutoSearch() {
             if (freshPolicy === "off") continue;
 
             await storage.updateGameSearchResultsByCategory(game.id, {
-              updates: updateItems.length > 0,
+              updates: availableUpdates > 0,
               packs: packsItems.length > 0,
             });
 
@@ -3155,7 +3166,7 @@ export async function checkAutoSearch() {
 
             if (
               !upgraded &&
-              updateItems.length > 0 &&
+              availableUpdates > 0 &&
               !wasUpdateAvailable &&
               prefs.gameUpdates.inApp
             ) {
@@ -3163,7 +3174,7 @@ export async function checkAutoSearch() {
                 userId,
                 type: "info",
                 title: "Game Updates Available",
-                message: `${updateItems.length} update(s) found for ${game.title}`,
+                message: `${availableUpdates} update(s) found for ${game.title}`,
                 link: `modal:game:${game.id}`,
               });
               notifyUser("notification", notification, notification.userId);

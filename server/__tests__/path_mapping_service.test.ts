@@ -573,6 +573,16 @@ describe("PathMappingService lenient matching and the filesystem", () => {
       // A flat file named "a\\b" exists too: which item is meant cannot be told.
       await fs.writeFile(path.join(base, "a\\b"), "x");
       await expect(service.translatePath("C:/dl/a\\b")).rejects.toThrow("two different items");
+      // The literal tail is probed, trailing backslash included.
+      await expect(service.translatePath("C:/dl/Game\\")).resolves.toBe(path.join(base, "Game"));
+      await fs.writeFile(path.join(base, "a\\b\\"), "x");
+      await expect(service.translatePath("C:/dl/a\\b\\")).rejects.toThrow("two different items");
+      // A flat name that is a link leaving the mapped folder is not probed.
+      await fs.writeFile(path.join(tmp, "outside"), "x");
+      await fs.symlink(path.join(tmp, "outside"), path.join(base, "esc\\y"));
+      await expect(service.translatePath("C:/dl/esc\\y")).resolves.toBe(
+        path.join(base, "esc", "y")
+      );
     } finally {
       await fs.rm(tmp, { recursive: true, force: true });
     }

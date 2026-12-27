@@ -273,13 +273,18 @@ export class PathMappingService {
       // A Windows-style report on a POSIX host used to name one flat file with backslashes in
       // its name; it now names nested folders. If the flat name really exists, which one is
       // meant cannot be told, so neither is picked.
-      if (
-        matchedLiterally &&
-        windowsStyle &&
-        !isWindowsHost &&
-        relative.includes("\\") &&
-        (await fs.pathExists(path.join(localBasePath, trimSeparators(relative, true))))
-      ) {
+      // The probe only looks inside the mapped folder, so it cannot tell whether anything
+      // outside the configured roots exists.
+      let flatNameExists = false;
+      if (matchedLiterally && windowsStyle && !isWindowsHost && relative.includes("\\")) {
+        const flat = path.join(localBasePath, trimSeparators(relative, false));
+        flatNameExists =
+          isContained(
+            await canonicalWithMissingTail(flat),
+            await canonicalWithMissingTail(localBasePath)
+          ) && (await fs.pathExists(flat));
+      }
+      if (flatNameExists) {
         throw new Error(
           "Refusing to process a path that could mean two different items: a file with " +
             "backslashes in its name exists. Confirm the source manually."
@@ -293,7 +298,7 @@ export class PathMappingService {
         const canonicalBase = await canonicalWithMissingTail(localBasePath);
         const canonicalLocal = await canonicalWithMissingTail(localPath);
         let allowed = isContained(canonicalLocal, canonicalBase);
-        if (!allowed && nativeBackslash) {
+        if (!allowed && nativeBackslash && matchedLiterally) {
           // On a Windows host this spelling already meant folders before, so a link into
           // another configured mount keeps working; only a link out of every mount is refused.
           for (const m of mappings) {

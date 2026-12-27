@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest";
 import { activeTestDialects, setupTestDb, type TestDb } from "./helpers/db-harness.js";
 
 /**
@@ -18,11 +18,15 @@ describe.each(activeTestDialects())("DatabaseStorage on real %s", (dialect) => {
 
   beforeAll(async () => {
     ctx = await setupTestDb(dialect);
-    const user = await storage().registerSetupUser({ username: "alice", passwordHash: "h" });
-    userId = user.id;
-    const other = await storage().createUser({ username: "bob", passwordHash: "h" });
-    otherUserId = other.id;
   }, 60_000);
+
+  // Fresh users per test: every user-scoped list assertion starts from empty, whatever the
+  // execution order.
+  beforeEach(async () => {
+    seq += 1;
+    userId = (await storage().createUser({ username: `alice-${seq}`, passwordHash: "h" })).id;
+    otherUserId = (await storage().createUser({ username: `bob-${seq}`, passwordHash: "h" })).id;
+  });
 
   afterAll(async () => {
     await ctx?.teardown();
@@ -176,9 +180,16 @@ describe.each(activeTestDialects())("DatabaseStorage on real %s", (dialect) => {
       const rearmed = await storage().updatePlannedSession(id, userId, { reminderMinutes: 45 });
       expect(rearmed?.reminderSentAt).toBeNull();
 
+      // Moving the start time re-arms it too.
+      const sentAgain = { startsAt: rearmed!.startsAt, reminderMinutes: 45 };
+      expect(await storage().markSessionReminderSent(id, at(-17), sentAgain)).toBe(true);
+      const moved = await storage().updatePlannedSession(id, userId, { startsAt: at(60) });
+      expect(moved?.reminderSentAt).toBeNull();
+      expect(moved?.startsAt.getTime()).toBe(at(60).getTime());
+
       // A stale snapshot cannot mark the reminder sent.
       expect(await storage().markSessionReminderSent(id, sentAt, expected)).toBe(false);
-      const fresh = { startsAt: rearmed!.startsAt, reminderMinutes: 45 };
+      const fresh = { startsAt: moved!.startsAt, reminderMinutes: 45 };
       expect(await storage().markSessionReminderSent(id, sentAt, fresh)).toBe(true);
       await storage().releaseSessionReminder(id, sentAt);
       expect((await storage().getPlannedSession(id, userId))?.reminderSentAt).toBeNull();
@@ -239,6 +250,11 @@ describe.each(activeTestDialects())("DatabaseStorage on real %s", (dialect) => {
       });
       expect(again.id).toBe(first.id);
       await storage().addReleaseBlacklist({ gameId: other.id, releaseTitle: "Theirs" });
+
+      const events = await storage().getDownloadEvents(userId, { eventType: "blocklisted" });
+      // One event for the first add; the idempotent repeat records none.
+      expect(events.events.map((e) => e.releaseTitle)).toEqual(["Bad.Release-GRP"]);
+      expect(events.events[0]?.gameId).toBe(game.id);
 
       expect(await storage().getReleaseBlacklist(game.id)).toHaveLength(1);
       expect([...(await storage().getReleaseBlacklistSet(game.id))]).toEqual(["Bad.Release-GRP"]);

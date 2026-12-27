@@ -1,9 +1,10 @@
 import {
   applyDeliveredStatus,
   applyFailureStatus,
-  replayAfterMainFailure,
   hasMainReleaseInFlight,
   recordDeliveredVersion,
+  readLinkOnlyMode,
+  replayAfterMainFailure,
 } from "./main-release-gate.js";
 import { storage } from "./storage.js";
 import { normalizeDownloadHash } from "./download-hash.js";
@@ -1878,8 +1879,13 @@ async function handleCompletedDownload(
     // Update DB - mark as completed
     await storage.updateGameDownloadStatus(download.id, "completed");
     // With post-processing on, the import records it once the files are in place
-    // (a link-only download is never imported: the user fetches it from the link).
-    await recordDeliveredVersion(storage, download);
+    // (a link-only download is never imported: the user fetches it from the link, so its
+    // files are not installed and the installed-version baseline must stay where it is).
+    if (!remoteDownload.linkOnly) {
+      await recordDeliveredVersion(storage, download);
+    } else {
+      await replayAfterLinkOnlySettle(download);
+    }
 
     // Update Game status to 'owned' (which means we have the files), unless
     // the user already moved it past that (e.g. an update for a game they're playing).
@@ -2154,6 +2160,31 @@ async function shouldResetGameAfterFailure(
   return !siblings.some((s) => s.id !== download.id && ACTIVE_DOWNLOAD_STATUSES.has(s.status));
 }
 
+/**
+ * Patches delivered locally while a link-only main was in flight waited for it: replay them now
+ * that it settled, without taking the main's own version. The game is read again (an import may
+ * have recorded the installed version meanwhile) and the replay only lands on a version that is
+ * really installed, since a link-only main put nothing on disk. Best effort, with one retry for
+ * a transient failure: the main row is already completed, so no later pass revisits it, and
+ * library settlement must not wait on it.
+ */
+async function replayAfterLinkOnlySettle(download: GameDownload): Promise<void> {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const settledGame = await storage.getGame(download.gameId);
+      if (settledGame?.installedVersion?.trim()) {
+        await replayAfterMainFailure(storage, download);
+      }
+      return;
+    } catch (error) {
+      igdbLogger.warn(
+        { err: error, downloadId: download.id, gameId: download.gameId, attempt },
+        "Could not replay patches after a link-only completion"
+      );
+    }
+  }
+}
+
 async function handleProbablyFinishedDisappearance(
   download: GameDownload,
   lastProgress: number
@@ -2169,8 +2200,35 @@ async function handleProbablyFinishedDisappearance(
   );
 
   if (!importConfig.enablePostProcessing) {
+    // The delivery mode decides whether this job put files on disk. When it cannot be read, park
+    // the row for review instead of guessing: completing it would either record a version for
+    // files that were never fetched or drop the version of files that were, for good.
+    let linkOnly: boolean;
+    try {
+      linkOnly = await readLinkOnlyMode(storage, download);
+    } catch (error) {
+      igdbLogger.warn(
+        { err: error, downloadId: download.id, gameId: download.gameId },
+        "Could not read the downloader mode for a vanished download; leaving it for review"
+      );
+      await storage.updateGameDownloadStatus(
+        download.id,
+        "manual_review_required",
+        "The download client removed this download once it finished, and its delivery mode " +
+          "could not be read. Review it to record the installed version."
+      );
+      notifyUser("downloadUpdate", download.gameId);
+      emitDownloadCompleted(download, gameTitle, game?.userId);
+      return;
+    }
     await storage.updateGameDownloadStatus(download.id, "completed");
-    await recordDeliveredVersion(storage, download);
+    // A link-only job that vanished was never fetched to disk: it must not move the
+    // installed-version baseline, but the patches that waited for it can now replay.
+    if (linkOnly) {
+      await replayAfterLinkOnlySettle(download);
+    } else {
+      await recordDeliveredVersion(storage, download);
+    }
     await applyDeliveredStatus(storage, download, game);
     notifyUser("downloadUpdate", download.gameId);
     emitDownloadCompleted(download, gameTitle, game?.userId);

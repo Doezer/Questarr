@@ -147,7 +147,8 @@ jobs:
           if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             exit 0
           fi
-          NEWEST=$({ git ls-remote --tags --refs origin 'refs/tags/v*' | sed 's|.*refs/tags/||'; echo "$RELEASE_TAG"; } \
+          TAGS=$(git ls-remote --tags --refs origin 'refs/tags/v*' | sed 's|.*refs/tags/||')
+          NEWEST=$(printf '%s\n%s\n' "$TAGS" "$RELEASE_TAG" \
             | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n1)
           if [ -n "$NEWEST" ] && [ "$NEWEST" != "$RELEASE_TAG" ]; then
             echo "::error::${NEWEST} is newer than ${RELEASE_TAG}; refusing to move latest backwards (tick allow_rollback for a deliberate rollback)."

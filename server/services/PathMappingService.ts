@@ -144,7 +144,8 @@ export class PathMappingService {
     if (!path.isAbsolute(value)) return false;
     // "link/../X" opens a different place than path.resolve() makes of it: leave it to the
     // mapping, which refuses a tail that climbs out.
-    if (value.split(/[\\/]/).includes("..")) return false;
+    const separators = pathKind(value) === "posix" ? /\// : /[\\/]/;
+    if (value.split(separators).includes("..")) return false;
     if (pathKind(value) !== "posix" && process.platform !== "win32") return false;
     const resolved = path.resolve(value);
     const lexicallyInside = mappings.some((m) => isContained(resolved, path.resolve(m.localPath)));
@@ -240,6 +241,14 @@ export class PathMappingService {
         windowsStyle ? relative.replace(/[\\/]+/g, "/") : relative,
         windowsStyle
       );
+      // A POSIX name that starts or ends with a backslash used to lose it, and now keeps it.
+      // Which of the two folders is meant cannot be told, so neither is picked.
+      if (!windowsStyle && (cleanRelative.startsWith("\\") || cleanRelative.endsWith("\\"))) {
+        throw new Error(
+          "Refusing to process a path whose name starts or ends with a backslash: it could " +
+            "mean two different folders. Confirm the source manually."
+        );
+      }
       const localBasePath = path.resolve(bestMatch.localPath);
       const localPath = path.join(localBasePath, cleanRelative);
 
@@ -259,7 +268,7 @@ export class PathMappingService {
         );
         throw new Error("Refusing to process a path that escapes its downloader path mapping");
       }
-      if (!matchedLiterally || relative.includes("\\")) {
+      if (!matchedLiterally || (windowsStyle && relative.includes("\\"))) {
         // A path the lenient pass admitted, or whose backslashes became folders, is read
         // differently than before: a symlink inside the mapped folder must not lead it to another
         // mount, even below a part that does not exist yet. The mapped folder itself may be a

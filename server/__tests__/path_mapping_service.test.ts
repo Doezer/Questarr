@@ -453,12 +453,17 @@ describe("PathMappingService", () => {
       return new PathMappingService(storage as never).translatePath(remote);
     };
 
-    it("keeps leading and trailing backslashes of a POSIX file name", async () => {
-      await expect(run([["/downloads", L]], "/downloads/Game\\")).resolves.toBe(
-        path.join(L, "Game\\")
+    it("refuses a POSIX name that starts or ends with a backslash instead of picking a folder", async () => {
+      // The old code dropped that backslash and a later one kept it: two different folders.
+      await expect(run([["/downloads", L]], "/downloads/Game\\")).rejects.toThrow(
+        "two different folders"
       );
-      await expect(run([["/downloads", L]], "/downloads/\\Game")).resolves.toBe(
-        path.join(L, "\\Game")
+      await expect(run([["/downloads", L]], "/downloads/\\Game")).rejects.toThrow(
+        "two different folders"
+      );
+      // An interior backslash is one file name and stays as it is.
+      await expect(run([["/downloads", L]], "/downloads/Ga\\me")).resolves.toBe(
+        path.join(L, "Ga\\me")
       );
     });
 
@@ -665,12 +670,20 @@ describe("PathMappingService lenient matching and the filesystem", () => {
         "escapes its downloader path mapping"
       );
       // A literal POSIX match whose tail has a backslash goes through the same check.
-      await expect(service.translatePath("/posix/link\\x")).resolves.toBe(
-        path.join(base, "link\\x")
-      );
-      await expect(service.translatePath("/posix/link/x\\y")).rejects.toThrow(
-        "escapes its downloader path mapping"
-      );
+      // A POSIX name with an interior backslash is one file name; on a Windows host path.join
+      // reads it as a separator, so the link is crossed and the path refused.
+      if (path.sep === "/") {
+        await expect(service.translatePath("/posix/link\\x")).resolves.toBe(
+          path.join(base, "link\\x")
+        );
+      } else {
+        await expect(service.translatePath("/posix/link\\x")).rejects.toThrow(
+          "escapes its downloader path mapping"
+        );
+      }
+      // A name that starts or ends with a backslash could mean two folders: refused.
+      await expect(service.translatePath("/posix/\\x")).rejects.toThrow("two different folders");
+      await expect(service.translatePath("/posix/x\\")).rejects.toThrow("two different folders");
       // "link/.." is not collapsed before the existence and containment probes.
       await expect(service.translatePath(`${base}/sub/hop/../X`)).resolves.toBe(
         path.join(base, "sub", "X")

@@ -129,7 +129,14 @@ export async function deletionStaysInRoot(root: string, target: string): Promise
   const relative = path.relative(lexicalRoot, path.resolve(target));
   if (!isStrictlyInside(lexicalRoot, path.resolve(target))) return false;
 
-  const realRoot = await fs.promises.realpath(lexicalRoot).catch(() => lexicalRoot);
+  let realRoot: string;
+  try {
+    realRoot = await fs.promises.realpath(lexicalRoot);
+  } catch (error) {
+    // A root that does not exist has no links to follow; anything else is unknown.
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
+    realRoot = lexicalRoot;
+  }
   let allowed = realRoot;
   const segments = relative.split(path.sep);
   let current = lexicalRoot;

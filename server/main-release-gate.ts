@@ -123,7 +123,7 @@ type VersionStorage = Pick<
  * on the remote side, so it never describes what is installed. Rows only carry the downloader id,
  * so the mode is read from the downloader as configured now.
  */
-async function isLinkOnlyRow(
+export async function isLinkOnlyRow(
   storage: Pick<IStorage, "getDownloader">,
   download: { downloaderId: string }
 ): Promise<boolean> {

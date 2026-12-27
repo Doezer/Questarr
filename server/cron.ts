@@ -3,6 +3,7 @@ import {
   applyFailureStatus,
   hasMainReleaseInFlight,
   recordDeliveredVersion,
+  isLinkOnlyRow,
   replayAfterMainFailure,
 } from "./main-release-gate.js";
 import { storage } from "./storage.js";
@@ -1887,9 +1888,17 @@ async function handleCompletedDownload(
       // now that it settled, without taking its own version. Read the game again: an import
       // may have recorded the installed version while this handler was awaiting. Replay only
       // onto a version that is really installed (the link-only main put nothing on disk).
-      const settledGame = await storage.getGame(download.gameId);
-      if (settledGame?.installedVersion?.trim()) {
-        await replayAfterMainFailure(storage, download);
+      try {
+        const settledGame = await storage.getGame(download.gameId);
+        if (settledGame?.installedVersion?.trim()) {
+          await replayAfterMainFailure(storage, download);
+        }
+      } catch (error) {
+        // Best effort: a failed read must not block library settlement and events below.
+        igdbLogger.warn(
+          { err: error, downloadId: download.id, gameId: download.gameId },
+          "Could not replay patches after a link-only completion"
+        );
       }
     }
 
@@ -2182,7 +2191,11 @@ async function handleProbablyFinishedDisappearance(
 
   if (!importConfig.enablePostProcessing) {
     await storage.updateGameDownloadStatus(download.id, "completed");
-    await recordDeliveredVersion(storage, download);
+    // A link-only job that vanished was never fetched to disk: it must not move the
+    // installed-version baseline (a failed lookup counts as link-only, the safe side).
+    if (!(await isLinkOnlyRow(storage, download))) {
+      await recordDeliveredVersion(storage, download);
+    }
     await applyDeliveredStatus(storage, download, game);
     notifyUser("downloadUpdate", download.gameId);
     emitDownloadCompleted(download, gameTitle, game?.userId);

@@ -129,14 +129,20 @@ export async function deletionStaysInRoot(root: string, target: string): Promise
   const relative = path.relative(lexicalRoot, path.resolve(target));
   if (!isStrictlyInside(lexicalRoot, path.resolve(target))) return false;
 
-  let allowed = await fs.promises.realpath(lexicalRoot).catch(() => lexicalRoot);
+  const realRoot = await fs.promises.realpath(lexicalRoot).catch(() => lexicalRoot);
+  let allowed = realRoot;
   const segments = relative.split(path.sep);
   let current = lexicalRoot;
   for (const [index, segment] of segments.entries()) {
     current = path.join(current, segment);
-    const stat = await fs.promises.lstat(current).catch(() => null);
-    // Nothing further exists, so nothing further can be followed.
-    if (!stat) return true;
+    let stat: fs.Stats;
+    try {
+      stat = await fs.promises.lstat(current);
+    } catch (error) {
+      // Nothing further exists, so nothing further can be followed. Any other
+      // failure (EIO, ESTALE...) leaves the rest unchecked, so refuse.
+      return (error as NodeJS.ErrnoException).code === "ENOENT";
+    }
     if (!stat.isSymbolicLink()) {
       // A plain platform folder: later links must stay inside it.
       if (index === 0) allowed = path.join(allowed, segment);
@@ -152,7 +158,13 @@ export async function deletionStaysInRoot(root: string, target: string): Promise
       return false;
     }
   }
-  return true;
+  // A trusted platform link can lead back up to the root or above it.
+  try {
+    const realTarget = await fs.promises.realpath(path.resolve(target));
+    return realTarget !== realRoot && !isStrictlyInside(realTarget, realRoot);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
 }
 
 /**

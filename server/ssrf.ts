@@ -30,6 +30,8 @@ type SafeFetchOptions = RequestInit & {
 
 interface SafeFetchTarget {
   address: string;
+  /** Every address that passed validation, first one first. */
+  addresses: { address: string; family: number }[];
   family: number;
   hostname: string;
   isHttps: boolean;
@@ -166,6 +168,7 @@ async function resolveSafeFetchTarget(url: URL, allowPrivate = true): Promise<Sa
 
     return {
       address: hostname,
+      addresses: [{ address: hostname, family: ipVersion }],
       family: ipVersion,
       hostname,
       isHttps,
@@ -192,6 +195,7 @@ async function resolveSafeFetchTarget(url: URL, allowPrivate = true): Promise<Sa
 
     return {
       address: first.address,
+      addresses: addresses.map(({ address, family }) => ({ address, family })),
       family: first.family,
       hostname,
       isHttps,
@@ -247,7 +251,9 @@ async function fetchValidatedOnce(
     // net.connect asks for every address (all: true) when happy-eyeballs is on, and for a
     // single one otherwise; the callback signature differs between the two.
     if (options.all) {
-      callback(null, [{ address: target.address, family: target.family }]);
+      // Hand out every validated address so the connector can still fall back to another
+      // one (e.g. IPv6 then IPv4) without resolving the hostname a second time.
+      callback(null, target.addresses);
     } else {
       (callback as unknown as (err: null, address: string, family: number) => void)(
         null,
@@ -258,8 +264,9 @@ async function fetchValidatedOnce(
   };
   // The agent is single-use (one per validated hop), so never keep its connection alive:
   // pipelining: 0 closes the socket once the response is done instead of leaving it idle
-  // until the keep-alive timeout, which would pile up on a busy instance.
-  const agent = new Agent({ pipelining: 0, connect: { lookup: pinnedLookup } });
+  // until the keep-alive timeout, which would pile up on a busy instance. HTTP/2 is off
+  // because an h2 session would not be closed that way.
+  const agent = new Agent({ pipelining: 0, allowH2: false, connect: { lookup: pinnedLookup } });
 
   return undiciFetch(url.toString(), {
     ...normalizeRequestBody(fetchOptions),

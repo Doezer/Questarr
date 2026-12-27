@@ -235,6 +235,24 @@ describe("safeFetch", () => {
     expect(dns.lookup).toHaveBeenCalledTimes(1);
   });
 
+  it("hands every validated address to the connector so it can fall back", async () => {
+    vi.mocked(dns.lookup).mockResolvedValueOnce([
+      { address: "2606:4700::1111", family: 6 },
+      { address: "142.250.185.46", family: 4 },
+    ] as never);
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok") as never);
+
+    await safeFetch("https://example.com/api");
+
+    const callback = vi.fn();
+    capturedLookup()("example.com", { all: true }, callback);
+    expect(callback).toHaveBeenCalledWith(null, [
+      { address: "2606:4700::1111", family: 6 },
+      { address: "142.250.185.46", family: 4 },
+    ]);
+    expect(vi.mocked(Agent).mock.calls[0][0]).toMatchObject({ allowH2: false });
+  });
+
   it("answers single-address lookups with the validated address", async () => {
     mockDnsResolvesOnce("142.250.185.46");
     vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("ok") as never);

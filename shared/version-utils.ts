@@ -106,6 +106,12 @@ export function extractVersionFromReleaseName(rawName: string): string | null {
   // Likewise for builds: "Update.Build.1000.to.Build.1200" brings the game to Build 1200.
   const updateBuild = UPDATE_BUILD_VERSION.exec(releaseName);
   if (updateBuild) return highestBuild(releaseName.slice(updateBuild.index));
+  // Tracker topic titles give the version in its own brackets, usually without a "v". "Update" or
+  // "Patch" counts there only outside the game's title ("Patch Quest"), and a range names its target.
+  const listing = parseTrackerListing(rawName);
+  if (listing?.version && (listing.isVersionRange || !UPDATE_MARKER.test(listing.tags))) {
+    return listing.version;
+  }
   // An update or patch with no target named carries the base game's version at most
   // ("Game.v1.2.Update"), which says nothing about where it leads; only a range does
   // ("Game.v1.0.to.v1.1.Patch", "Patch.Build.1000.to.Build.1200").
@@ -117,9 +123,6 @@ export function extractVersionFromReleaseName(rawName: string): string | null {
     if (buildNumbers(releaseName).length > 1) return highestBuild(releaseName);
     return null;
   }
-  // Tracker topic titles give the version in its own brackets, usually without a "v".
-  const listed = parseTrackerListing(rawName)?.version;
-  if (listed) return listed;
   // Otherwise the highest of the versions named, then of the builds.
   return highestVVersion(releaseName, null) ?? highestBuild(releaseName);
 }

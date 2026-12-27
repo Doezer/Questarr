@@ -6,7 +6,7 @@ describe("parseTrackerListing", () => {
   it("reads the title and version", () => {
     const name =
       "[DL] Nivalis Nights [P] [RUS + ENG + 9 / ENG] (2026, Adventure) (1.1.0071) [Portable]";
-    expect(parseTrackerListing(name)).toEqual({
+    expect(parseTrackerListing(name)).toMatchObject({
       titles: ["Nivalis Nights"],
       version: "v1.1.0071",
     });
@@ -14,7 +14,8 @@ describe("parseTrackerListing", () => {
   });
 
   it("keeps every name of a translated title", () => {
-    expect(parseTrackerListing("[DL] Игра / Game: Subtitle [L] [RUS] (2024, RPG) [GOG]")).toEqual({
+    const name = "[DL] Игра / Game: Subtitle [L] [RUS] (2024, RPG) [GOG]";
+    expect(parseTrackerListing(name)).toMatchObject({
       titles: ["Игра", "Game: Subtitle"],
       version: null,
     });

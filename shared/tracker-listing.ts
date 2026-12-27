@@ -14,6 +14,10 @@ export interface TrackerListing {
   titles: string[];
   /** Version in display form ("v1.1.0071" or "Build 12345"), or null when none is given. */
   version: string | null;
+  /** Whether the version is the far end of a range ("(1.0 - 1.2)"). */
+  isVersionRange: boolean;
+  /** Everything around the titles: the tags and the groups after the genre. */
+  tags: string;
 }
 
 const YEAR_AND_GENRE = /\((?:19|20)\d\d,[^()]*\)/;
@@ -33,15 +37,23 @@ const LISTED_BUILD = new RegExp(
 const SEQUEL_MARKER = /\s*\[(\d{1,2}|(?!i\])[ivx]+)\]/gi;
 const UNCLOSED_BRACKET = /\[[^\]]*$/;
 
-function listedVersion(text: string): string | null {
+function listedVersion(text: string): Pick<TrackerListing, "version" | "isVersionRange"> {
   for (const match of joinSpacedVersions(text).matchAll(BRACKETED)) {
     const group = match[1] ?? "";
     const version = LISTED_VERSION.exec(group);
-    if (version) return `v${version[3] ?? version[4] ?? version[1] ?? version[2]}`;
+    if (version) {
+      const target = version[3] ?? version[4];
+      return {
+        version: `v${target ?? version[1] ?? version[2]}`,
+        isVersionRange: target !== undefined,
+      };
+    }
     const build = LISTED_BUILD.exec(group);
-    if (build) return `Build ${build[2] ?? build[1]}`;
+    if (build) {
+      return { version: `Build ${build[2] ?? build[1]}`, isVersionRange: build[2] !== undefined };
+    }
   }
-  return null;
+  return { version: null, isVersionRange: false };
 }
 
 /** Reads a tracker topic title, or returns null when the name is not in that format. */
@@ -51,9 +63,11 @@ export function parseTrackerListing(name: string): TrackerListing | null {
 
   let head = name.slice(0, details.index).trim();
   if (!head.includes("[")) return null;
+  let leadingTags = "";
   while (head.startsWith("[")) {
     const close = head.indexOf("]");
     if (close === -1) return null;
+    leadingTags += head.slice(0, close + 1);
     head = head.slice(close + 1).trimStart();
   }
   if (UNCLOSED_BRACKET.test(head)) return null;
@@ -65,5 +79,7 @@ export function parseTrackerListing(name: string): TrackerListing | null {
     .filter(Boolean);
   if (titles.length === 0) return null;
 
-  return { titles, version: listedVersion(name.slice(details.index + details[0].length)) };
+  const trailingTags = nextTag === -1 ? "" : head.slice(nextTag);
+  const rest = name.slice(details.index + details[0].length);
+  return { titles, ...listedVersion(rest), tags: `${leadingTags} ${trailingTags} ${rest}` };
 }

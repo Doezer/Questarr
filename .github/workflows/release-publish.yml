@@ -160,7 +160,13 @@ jobs:
             fi
           }
           if ! grep -qxF "$TAG" <<< "$RELEASES"; then
-            dispatch_fresh
+            # A run already in flight (tag pushed by hand, or an earlier cancelled attempt) is waited for, not doubled.
+            RUN=$(last_run)
+            if [ -n "$RUN" ] && [ "$(jq -r .headSha <<< "$RUN")" = "$TAG_SHA" ] && [ "$(jq -r .status <<< "$RUN")" != "completed" ]; then
+              RUN_ID=$(jq -r .databaseId <<< "$RUN")
+            else
+              dispatch_fresh
+            fi
           else
             RUN=$(last_run)
             if [ -z "$RUN" ]; then
@@ -180,7 +186,10 @@ jobs:
               echo "The last Create Release run did not succeed, re-running its failed jobs."
               # A run older than 30 days cannot be re-run: build the draft again from the tag instead.
               if gh run rerun "$RUN_ID" --failed; then
-                sleep 20
+                for _ in $(seq 1 12); do
+                  sleep 5
+                  [ "$(gh run view "$RUN_ID" --json status --jq .status)" != "completed" ] && break
+                done
               else
                 echo "The run cannot be re-run, dispatching Create Release again."
                 dispatch_fresh

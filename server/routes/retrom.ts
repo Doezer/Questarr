@@ -110,6 +110,7 @@ retromRouter.post(
     "retrom",
     readRetromSettings,
     (settings) => retromClient.listIgdbIds(settings),
-    (admitted, current) => admitted.url === current.url
+    (admitted, current) => admitted.url === current.url,
+    ["url"]
   )
 );

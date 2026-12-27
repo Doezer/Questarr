@@ -99,6 +99,7 @@ gaseousRouter.post(
     "gaseous",
     readGaseousSettings,
     (settings) => gaseousClient.listIgdbIds(settings),
-    (admitted, current) => admitted.url === current.url && admitted.username === current.username
+    (admitted, current) => admitted.url === current.url && admitted.username === current.username,
+    ["url", "username"]
   )
 );

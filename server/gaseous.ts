@@ -57,6 +57,7 @@ const SESSION_TTL_MS = 10 * 60 * 1000;
 
 const GAME_PAGE_SIZE = 500;
 const MAX_GAME_PAGES = 1000;
+const MAX_LOGIN_BYTES = 1024 * 1024;
 // One page of 500 minimal game items is well under this.
 const MAX_PAGE_BYTES = 16 * 1024 * 1024;
 
@@ -178,7 +179,8 @@ async function login(credentials: Credentials): Promise<string> {
   }
   if (!response.ok)
     throw new GaseousError(`Gaseous answered HTTP ${response.status}`, response.status);
-  const result = (await response.json().catch(() => null)) as {
+  // The login answer is tiny; a server that sends more is not buffered.
+  const result = (await readBoundedJson(response, MAX_LOGIN_BYTES).catch(() => null)) as {
     requiresTwoFactor?: boolean;
   } | null;
   if (result?.requiresTwoFactor) {

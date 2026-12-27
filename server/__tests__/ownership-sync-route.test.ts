@@ -10,17 +10,22 @@ vi.mock("../logger.js", () => ({ routesLogger: { warn: vi.fn(), info: vi.fn(), e
 import { ownershipSyncHandler } from "../routes/ownership-sync.js";
 
 function appWith(
-  settings: { enabled: boolean },
+  settings: { enabled: boolean; url?: string },
   list: () => Promise<Set<number>>,
-  readNow: () => Promise<{ enabled: boolean }> = async () => settings,
-  same: () => boolean = () => true
+  readNow: () => Promise<{ enabled: boolean; url?: string }> = async () => settings,
+  same: () => boolean = () => true,
+  expectedKeys: string[] = []
 ) {
   const app = express();
+  app.use(express.json());
   app.use((req, _res, next) => {
     req.user = { id: "u1" } as Express.User;
     next();
   });
-  app.post("/sync-owned", ownershipSyncHandler("Retrom", "retrom", readNow, list, same));
+  app.post(
+    "/sync-owned",
+    ownershipSyncHandler("Retrom", "retrom", readNow, list, same, expectedKeys as never[])
+  );
   return app;
 }
 
@@ -59,6 +64,24 @@ describe("ownershipSyncHandler", () => {
     expect(await check(() => true, { enabled: true })).toBe(true);
     expect(await check(() => true, { enabled: false })).toBe(false);
     expect(await check(() => false, { enabled: true })).toBe(false);
+  });
+
+  it("refuses a request whose expected source is not the saved one, before listing anything", async () => {
+    const list = vi.fn(async () => new Set([1]));
+    const app = appWith(
+      { enabled: true, url: "http://b" },
+      list,
+      async () => ({ enabled: true, url: "http://b" }),
+      () => true,
+      ["url"]
+    );
+    const stale = await request(app).post("/sync-owned").send({ url: "http://a" });
+    expect(stale.status).toBe(409);
+    expect(list).not.toHaveBeenCalled();
+    markOwned.mockResolvedValue({ reported: 1, matched: 0, marked: 0 });
+    const fresh = await request(app).post("/sync-owned").send({ url: "http://b" });
+    expect(fresh.status).toBe(200);
+    expect(list).toHaveBeenCalledTimes(1);
   });
 
   it("answers 502 with the reason when the library cannot be read", async () => {

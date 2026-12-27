@@ -9,13 +9,26 @@ export function ownershipSyncHandler<S extends { enabled: boolean }>(
   readSettings: () => Promise<S>,
   listIgdbIds: (settings: S) => Promise<Set<number>>,
   /** Whether settings read later still point at the same, enabled server. */
-  sameSource: (admitted: S, current: S) => boolean
+  sameSource: (admitted: S, current: S) => boolean,
+  /** Settings the page can send as `expected`; a mismatch means the page shows another source. */
+  expectedKeys: Array<keyof S & string> = []
 ) {
   return async (req: Request, res: Response) => {
     try {
       const settings = await readSettings();
       if (!settings.enabled) {
         res.status(409).json({ error: `${name} integration is disabled` });
+        return;
+      }
+      const expected = (req.body ?? {}) as Record<string, unknown>;
+      if (
+        expectedKeys.some(
+          (key) => typeof expected[key] === "string" && expected[key] !== settings[key]
+        )
+      ) {
+        res.status(409).json({
+          error: `${name} settings changed since this page loaded; reload the page and try again`,
+        });
         return;
       }
       const ids = await listIgdbIds(settings);

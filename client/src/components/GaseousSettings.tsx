@@ -327,7 +327,9 @@ export function GaseousSettings() {
           </Button>
           <Button
             variant="outline"
-            onClick={() => syncOwned.mutate()}
+            onClick={() =>
+              syncOwned.mutate({ url: data?.url ?? "", username: data?.username ?? "" })
+            }
             disabled={
               syncOwned.isPending ||
               isFetching ||

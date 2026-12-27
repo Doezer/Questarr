@@ -17,8 +17,9 @@ export function useOwnershipSync(
   const { toast } = useToast();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async () => {
-      const response = await apiRequest("POST", `/api/settings/${path}/sync-owned`);
+    // `expected` is the saved source the page shows; the server refuses it if another tab changed it.
+    mutationFn: async (expected: Record<string, string> = {}) => {
+      const response = await apiRequest("POST", `/api/settings/${path}/sync-owned`, expected);
       return (await response.json()) as OwnershipSyncResult;
     },
     onSuccess: (result) => {

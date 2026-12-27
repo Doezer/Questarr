@@ -206,7 +206,7 @@ export function RetromSettings() {
           </Button>
           <Button
             variant="outline"
-            onClick={() => syncOwned.mutate()}
+            onClick={() => syncOwned.mutate({ url: data?.url ?? "" })}
             disabled={
               syncOwned.isPending || !data?.enabled || !data.url || !sameUrl(form.url, data.url)
             }

@@ -269,7 +269,7 @@ export class PathMappingService {
         throw new Error("Refusing to process a path that escapes its downloader path mapping");
       }
       const isWindowsHost = process.platform === "win32";
-      const nativeBackslash = !windowsStyle && isWindowsHost && relative.includes("\\");
+      const nativeBackslash = isWindowsHost && relative.includes("\\");
       // A Windows-style report on a POSIX host used to name one flat file with backslashes in
       // its name; it now names nested folders. If the flat name really exists, which one is
       // meant cannot be told, so neither is picked.

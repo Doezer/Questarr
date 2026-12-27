@@ -280,6 +280,15 @@ describe("recordDeliveredVersion", () => {
     expect(recordVersion).not.toHaveBeenCalled();
   });
 
+  it("holds back a tracker patch whose dash range starts at another version", async () => {
+    recordVersion.mockClear();
+    const store = withStore([{ id: "m", category: "main", status: "completed" }]);
+    store.getGame.mockResolvedValue({ status: "owned", installedVersion: "v0.9" });
+    const downloadTitle = "[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) [Update]";
+    expect(await recordDeliveredVersion(store, { ...patchDownload, downloadTitle })).toBe(false);
+    expect(recordVersion).not.toHaveBeenCalled();
+  });
+
   it("replays an earlier-rejected patch once another patch advanced the version", async () => {
     recordVersion.mockReset();
     const store = withStore([

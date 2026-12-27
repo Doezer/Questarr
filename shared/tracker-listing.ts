@@ -14,8 +14,8 @@ export interface TrackerListing {
   titles: string[];
   /** Version in display form ("v1.1.0071" or "Build 12345"), or null when none is given. */
   version: string | null;
-  /** Whether the version is the far end of a range ("(1.0 - 1.2)"). */
-  isVersionRange: boolean;
+  /** Where the range starts ("v1.0" in "(1.0 - 1.2)"), or null when no range is given. */
+  baseVersion: string | null;
   /** Everything around the titles: the tags and the groups after the genre. */
   tags: string;
 }
@@ -37,23 +37,26 @@ const LISTED_BUILD = new RegExp(
 const SEQUEL_MARKER = /\s*\[(\d{1,2}|(?!i\])[ivx]+)\]/gi;
 const UNCLOSED_BRACKET = /\[[^\]]*$/;
 
-function listedVersion(text: string): Pick<TrackerListing, "version" | "isVersionRange"> {
+function listedVersion(text: string): Pick<TrackerListing, "version" | "baseVersion"> {
   for (const match of joinSpacedVersions(text).matchAll(BRACKETED)) {
     const group = match[1] ?? "";
     const version = LISTED_VERSION.exec(group);
     if (version) {
+      const first = `v${version[1] ?? version[2]}`;
       const target = version[3] ?? version[4];
-      return {
-        version: `v${target ?? version[1] ?? version[2]}`,
-        isVersionRange: target !== undefined,
-      };
+      return target
+        ? { version: `v${target}`, baseVersion: first }
+        : { version: first, baseVersion: null };
     }
     const build = LISTED_BUILD.exec(group);
     if (build) {
-      return { version: `Build ${build[2] ?? build[1]}`, isVersionRange: build[2] !== undefined };
+      const first = `Build ${build[1]}`;
+      return build[2]
+        ? { version: `Build ${build[2]}`, baseVersion: first }
+        : { version: first, baseVersion: null };
     }
   }
-  return { version: null, isVersionRange: false };
+  return { version: null, baseVersion: null };
 }
 
 /** Reads a tracker topic title, or returns null when the name is not in that format. */

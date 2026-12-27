@@ -62,6 +62,10 @@ describe("extractPatchBaseVersion", () => {
     ["Game.Update.Build 1491.50 to Build 1492.0", null],
     ["Road.to.Vostok.v1.0-RUNE", null],
     ["Game.v2.to.v3.Update", "v2"],
+    ["[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) [Update]", "v1.0"],
+    ["[DL] Game [P] [ENG] (2024, RPG) (v1.0 to v1.2) [Update]", "v1.0"],
+    ["[DL] Game [P] [ENG] (2024, RPG) (Build 1000 - 1200) [Update]", "Build 1000"],
+    ["[DL] Game [P] [ENG] (2024, RPG) (1.2) [Update]", null],
   ])("%s -> %s", (name, expected) => {
     expect(extractPatchBaseVersion(name)).toBe(expected);
   });

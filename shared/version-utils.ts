@@ -109,7 +109,7 @@ export function extractVersionFromReleaseName(rawName: string): string | null {
   // Tracker topic titles give the version in its own brackets, usually without a "v". "Update" or
   // "Patch" counts there only outside the game's title ("Patch Quest"), and a range names its target.
   const listing = parseTrackerListing(rawName);
-  if (listing?.version && (listing.isVersionRange || !UPDATE_MARKER.test(listing.tags))) {
+  if (listing?.version && (listing.baseVersion || !UPDATE_MARKER.test(listing.tags))) {
     return listing.version;
   }
   // An update or patch with no target named carries the base game's version at most

@@ -66,6 +66,8 @@ export function parseCsvRows(text: string): string[][] {
       row = [];
     } else field += ch;
   }
+  // An unclosed quote would swallow every later row into one field without any error.
+  if (quoted) throw new Error("Malformed CSV: unterminated quoted field");
   row.push(field);
   if (row.some((c) => c.trim() !== "")) rows.push(row);
   return rows;
@@ -122,11 +124,15 @@ function recognizedStatus(shelves: string[]): GameStatus | undefined {
 
 /**
  * Shelves decide; the `statuses` history (every status the game ever had) is only a fallback when
- * no shelf is recognized, so an old "Playing" entry never overrides a game now on "Played". A
- * custom shelf only: the game is tracked on Grouvee, which says nothing about wanting it.
+ * no shelf is recognized, so an old "Playing" entry never overrides a game now on "Played", and a
+ * historical Wish List entry never makes a game "wanted". A custom shelf only: the game is tracked
+ * on Grouvee, which says nothing about wanting it.
  */
 export function statusFromShelves(shelves: string[], statuses: string[] = []): GameStatus {
-  return recognizedStatus(shelves) ?? recognizedStatus(statuses) ?? "owned";
+  const fromShelves = recognizedStatus(shelves);
+  if (fromShelves) return fromShelves;
+  // An old Wish List entry in the history is not a current wish: it never makes a game "wanted".
+  return recognizedStatus(statuses.filter((s) => recognizedStatus([s]) !== "wanted")) ?? "owned";
 }
 
 /** Grouvee rates in whole stars (1-5); Questarr uses 0.5-10. A 0 or blank means unrated. */

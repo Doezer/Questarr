@@ -196,7 +196,9 @@ column is used if present).
 | Played                          | completed       |
 | Dropped, Abandoned, On Hold     | shelved         |
 
-A game on several shelves takes the most advanced status. Ratings (1-5 stars)
+A game on several shelves takes the most advanced status. The `statuses`
+history is only read when no shelf is recognized, and a historical Wish List
+entry never makes a game wanted. Ratings (1-5 stars)
 are doubled to Questarr's 0.5-10 scale. Games already in your library are left
 as they are, and rows IGDB cannot match are reported as not found. Play dates
 and reviews are not imported. A file without the `name` and `shelves` columns is refused and nothing is

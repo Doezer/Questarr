@@ -62,6 +62,24 @@ describe("parseGrouveeExport", () => {
     expect(games.map((g) => g.title)).toEqual(['5" Screen', 'Game "Remastered"']);
   });
 
+  it("rejects an unterminated quoted field", () => {
+    expect(() => parseGrouveeExport('name,shelves\n"Hades,{}\nCeleste,{}\n')).toThrow(
+      /unterminated/
+    );
+  });
+
+  it("uses the status history only without a recognized shelf, and never for wanted", () => {
+    const { games } = parseGrouveeExport(
+      [
+        "name,shelves,statuses",
+        'A,"{""Custom"": {}}","[{""status"": ""Playing""}, {""status"": ""Dropped""}]"',
+        'B,"{""Custom"": {}}","[{""status"": ""Wish List""}]"',
+        'C,"{""Custom"": {}}","[{""status"": ""Wish List""}, {""status"": ""Dropped""}]"',
+      ].join("\n")
+    );
+    expect(games.map((g) => g.status)).toEqual(["playing", "owned", "shelved"]);
+  });
+
   it("parses CRLF and BOM", () => {
     expect(parseCsvRows("\uFEFFa,b\r\n1,2\r\n")).toEqual([
       ["a", "b"],

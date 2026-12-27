@@ -17,7 +17,13 @@ function appWith(settings: { enabled: boolean }, list: () => Promise<Set<number>
   });
   app.post(
     "/sync-owned",
-    ownershipSyncHandler("Retrom", "retrom", async () => settings, list)
+    ownershipSyncHandler(
+      "Retrom",
+      "retrom",
+      async () => settings,
+      list,
+      () => true
+    )
   );
   return app;
 }
@@ -38,7 +44,7 @@ describe("ownershipSyncHandler", () => {
     const res = await request(appWith({ enabled: true }, async () => ids)).post("/sync-owned");
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ reported: 2, matched: 1, marked: 1 });
-    expect(markOwned).toHaveBeenCalledWith("u1", "retrom", ids);
+    expect(markOwned).toHaveBeenCalledWith("u1", "retrom", ids, expect.any(Function));
   });
 
   it("answers 502 with the reason when the library cannot be read", async () => {

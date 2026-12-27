@@ -148,6 +148,21 @@ describe("ownership listing", () => {
     expect([...parseRetromIgdbIds([message])].sort((a, b) => a - b)).toEqual([1942, 300_000]);
   });
 
+  it("refuses a game list that is cut off or malformed instead of returning part of it", async () => {
+    const good = Uint8Array.from(metadata(1, 7));
+    expect(() => parseRetromIgdbIds([good.subarray(0, good.length - 1)])).toThrow(/cannot read/);
+    expect(() => grpcWebMessages(dataFrame(metadata(1, 7)).subarray(0, 8))).toThrow(/incomplete/);
+  });
+
+  it("refuses an answer that is far too large", async () => {
+    safeFetchMock.mockResolvedValue(
+      new Response("x", { status: 200, headers: { "content-length": String(1 << 30) } })
+    );
+    await expect(retromClient.listIgdbIds({ url: "http://retrom.lan:5101" })).rejects.toThrow(
+      /too large/
+    );
+  });
+
   it("asks for metadata and returns the ids, ignoring the trailer frame", async () => {
     const body = new Uint8Array([
       ...dataFrame(metadata(1, 7)),

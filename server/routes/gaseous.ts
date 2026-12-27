@@ -94,7 +94,11 @@ gaseousRouter.post("/scan", sensitiveEndpointLimiter, async (_req, res) => {
 gaseousRouter.post(
   "/sync-owned",
   sensitiveEndpointLimiter,
-  ownershipSyncHandler("Gaseous", "gaseous", readGaseousSettings, (settings) =>
-    gaseousClient.listIgdbIds(settings)
+  ownershipSyncHandler(
+    "Gaseous",
+    "gaseous",
+    readGaseousSettings,
+    (settings) => gaseousClient.listIgdbIds(settings),
+    (admitted, current) => admitted.url === current.url && admitted.username === current.username
   )
 );

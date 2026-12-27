@@ -1,6 +1,7 @@
 import { storage } from "./storage.js";
 import { logger } from "./logger.js";
 import { safeFetch } from "./ssrf.js";
+import { readBoundedBytes, ResponseTooLargeError } from "./bounded-body.js";
 
 /**
  * Retrom (https://github.com/JMBeresford/retrom) library target. Retrom watches a library root
@@ -82,6 +83,8 @@ const GRPC_TRAILER_FLAG = 0x80;
 const EMPTY_MESSAGE = new Uint8Array(0);
 // The whole library with metadata comes back in one message, so listing it gets longer.
 const LIST_TIMEOUT_MS = 60_000;
+// A whole library with metadata is a few MB; anything past this is not a Retrom answer.
+const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 
 function grpcWebFrame(message: Uint8Array): Uint8Array<ArrayBuffer> {
   const frame = new Uint8Array(new ArrayBuffer(5 + message.length));
@@ -102,6 +105,8 @@ export function grpcWebMessages(body: Uint8Array): Uint8Array[] {
     if (!(flag & GRPC_TRAILER_FLAG)) messages.push(body.subarray(offset + 5, end));
     offset = end;
   }
+  // Bytes that do not make up a whole frame mean the answer was cut off.
+  if (offset !== body.length) throw new RetromError("Retrom sent an incomplete answer");
   return messages;
 }
 
@@ -121,32 +126,32 @@ function readVarint(bytes: Uint8Array, start: number): { value: number; next: nu
 function forEachField(
   bytes: Uint8Array,
   fn: (field: number, value: number | Uint8Array) => void
-): void {
+): boolean {
   let offset = 0;
   while (offset < bytes.length) {
     const tag = readVarint(bytes, offset);
-    if (!tag) return;
+    if (!tag) return false;
     offset = tag.next;
     const field = Math.floor(tag.value / 8);
     const wire = tag.value % 8;
     if (wire === 0) {
       const v = readVarint(bytes, offset);
-      if (!v) return;
+      if (!v) return false;
       offset = v.next;
       fn(field, v.value);
     } else if (wire === 2) {
       const len = readVarint(bytes, offset);
-      if (!len || len.next + len.value > bytes.length) return;
+      if (!len || len.next + len.value > bytes.length) return false;
       fn(field, bytes.subarray(len.next, len.next + len.value));
       offset = len.next + len.value;
-    } else if (wire === 1) {
-      offset += 8;
-    } else if (wire === 5) {
-      offset += 4;
+    } else if (wire === 1 || wire === 5) {
+      offset += wire === 1 ? 8 : 4;
+      if (offset > bytes.length) return false;
     } else {
-      return;
+      return false;
     }
   }
+  return true;
 }
 
 /**
@@ -155,14 +160,17 @@ function forEachField(
  */
 export function parseRetromIgdbIds(responses: Uint8Array[]): Set<number> {
   const ids = new Set<number>();
+  let readable = true;
   for (const message of responses) {
-    forEachField(message, (field, value) => {
+    readable &&= forEachField(message, (field, value) => {
       if (field !== 2 || typeof value === "number") return;
-      forEachField(value, (inner, id) => {
+      readable &&= forEachField(value, (inner, id) => {
         if (inner === 7 && typeof id === "number" && id > 0) ids.add(id);
       });
     });
   }
+  // A half-read list would pass for a complete one, so it is refused.
+  if (!readable) throw new RetromError("Retrom sent a game list Questarr cannot read");
   return ids;
 }
 
@@ -227,7 +235,16 @@ async function callRpc(
   // A trailers-only response carries the status in the headers, otherwise in the last frame.
   let status = response.headers.get("grpc-status");
   let detailText = response.headers.get("grpc-message");
-  const body = new Uint8Array(await response.arrayBuffer());
+  let body: Uint8Array;
+  try {
+    body = await readBoundedBytes(response, MAX_RESPONSE_BYTES);
+  } catch (error) {
+    if (error instanceof ResponseTooLargeError)
+      throw new RetromError("Retrom's answer is too large");
+    throw new RetromError(
+      `Could not read Retrom's answer: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
   if (status === null) {
     const trailers = parseGrpcWebTrailers(body);
     status = trailers.get("grpc-status") ?? null;

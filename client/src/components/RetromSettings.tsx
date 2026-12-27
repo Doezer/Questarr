@@ -196,7 +196,7 @@ export function RetromSettings() {
           <Button
             variant="outline"
             onClick={() => syncOwned.mutate()}
-            disabled={syncOwned.isPending || !data?.enabled || !data.url}
+            disabled={syncOwned.isPending || !data?.enabled || !data.url || form.url !== data.url}
           >
             {syncOwned.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
             Mark Retrom games as owned

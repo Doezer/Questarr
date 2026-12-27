@@ -23,9 +23,14 @@ export interface OwnershipSyncResult {
 export async function markOwnedFromLibrary(
   userId: string,
   source: string,
-  igdbIds: ReadonlySet<number>
+  igdbIds: ReadonlySet<number>,
+  /** Checked once the write lock is held: false when the source was switched off or replaced. */
+  stillAuthorized?: () => Promise<boolean>
 ): Promise<OwnershipSyncResult> {
   return withLibraryWriteLock(userId, async () => {
+    if (stillAuthorized && !(await stillAuthorized())) {
+      throw new Error("The integration settings changed during the sync; nothing was marked");
+    }
     const library = await storage.getUserGames(userId, true);
     const matches = library.filter((game) => game.igdbId != null && igdbIds.has(game.igdbId));
     let marked = 0;
@@ -34,7 +39,7 @@ export async function markOwnedFromLibrary(
       const updated = await storage.updateGameStatus(
         game.id,
         { status: "owned" },
-        { syncSource: source, allowWanted: true }
+        { syncSource: source, allowWanted: true, onlyFrom: "wanted" }
       );
       if (!updated) continue;
       marked++;
@@ -67,23 +72,44 @@ export async function runScheduledOwnershipSync(): Promise<void> {
 interface OwnershipSource {
   source: string;
   list: () => Promise<Set<number>>;
+  /** The source is still switched on, with the same address, after the listing was read. */
+  stillAuthorized: () => Promise<boolean>;
 }
 
 async function enabledSources(): Promise<OwnershipSource[]> {
   const [retrom, gaseous] = await Promise.all([readRetromSettings(), readGaseousSettings()]);
   const sources: OwnershipSource[] = [];
   if (retrom.enabled && retrom.syncOwned && retrom.url) {
-    sources.push({ source: "retrom", list: () => retromClient.listIgdbIds(retrom) });
+    sources.push({
+      source: "retrom",
+      list: () => retromClient.listIgdbIds(retrom),
+      stillAuthorized: async () => {
+        const now = await readRetromSettings();
+        return now.enabled && now.syncOwned && now.url === retrom.url;
+      },
+    });
   }
   if (gaseous.enabled && gaseous.syncOwned && gaseous.url && gaseous.password) {
-    sources.push({ source: "gaseous", list: () => gaseousClient.listIgdbIds(gaseous) });
+    sources.push({
+      source: "gaseous",
+      list: () => gaseousClient.listIgdbIds(gaseous),
+      stillAuthorized: async () => {
+        const now = await readGaseousSettings();
+        return (
+          now.enabled &&
+          now.syncOwned &&
+          now.url === gaseous.url &&
+          now.username === gaseous.username
+        );
+      },
+    });
   }
   return sources;
 }
 
 /** One library being down, or failing for one user, never stops the rest. */
 async function syncSourceForUsers(
-  { source, list }: OwnershipSource,
+  { source, list, stillAuthorized }: OwnershipSource,
   users: { id: string }[]
 ): Promise<void> {
   let ids: Set<number>;
@@ -95,7 +121,7 @@ async function syncSourceForUsers(
   }
   for (const user of users) {
     try {
-      const result = await markOwnedFromLibrary(user.id, source, ids);
+      const result = await markOwnedFromLibrary(user.id, source, ids, stillAuthorized);
       if (result.marked > 0) logger.info({ source, ...result }, "Marked games as owned");
     } catch (error) {
       logger.warn({ source, error }, "Ownership sync failed for one user");

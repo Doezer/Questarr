@@ -7,7 +7,9 @@ export function ownershipSyncHandler<S extends { enabled: boolean }>(
   name: string,
   source: string,
   readSettings: () => Promise<S>,
-  listIgdbIds: (settings: S) => Promise<Set<number>>
+  listIgdbIds: (settings: S) => Promise<Set<number>>,
+  /** Whether settings read later still point at the same, enabled server. */
+  sameSource: (admitted: S, current: S) => boolean
 ) {
   return async (req: Request, res: Response) => {
     try {
@@ -17,7 +19,12 @@ export function ownershipSyncHandler<S extends { enabled: boolean }>(
         return;
       }
       const ids = await listIgdbIds(settings);
-      res.json(await markOwnedFromLibrary(req.user!.id, source, ids));
+      res.json(
+        await markOwnedFromLibrary(req.user!.id, source, ids, async () => {
+          const current = await readSettings();
+          return current.enabled && sameSource(settings, current);
+        })
+      );
     } catch (error) {
       logger.warn({ error }, `${name} ownership sync failed`);
       res.status(502).json({

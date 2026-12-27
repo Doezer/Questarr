@@ -307,6 +307,15 @@ export type UpdateGameDownloadHashOutcome = "updated" | "merged" | "noop";
 /** Minimum gap between two "last used" writes for one API key. */
 export const API_KEY_TOUCH_INTERVAL_MS = 60_000;
 
+/** Guards for a status write; every one is enforced in the same statement as the write. */
+export interface GameStatusWriteOptions {
+  preserveCurated?: boolean;
+  syncSource?: string;
+  allowWanted?: boolean;
+  /** Only write while the game still has this status. */
+  onlyFrom?: string;
+}
+
 export interface IStorage {
   // System Config methods
   getSystemConfig(key: string): Promise<string | undefined>;
@@ -350,7 +359,7 @@ export interface IStorage {
   updateGameStatus(
     id: string,
     statusUpdate: UpdateGameStatus,
-    options?: { preserveCurated?: boolean; syncSource?: string; allowWanted?: boolean }
+    options?: GameStatusWriteOptions
   ): Promise<Game | undefined>;
   updateGameHidden(id: string, hidden: boolean): Promise<Game | undefined>;
   updateGameUserRating(
@@ -1307,12 +1316,13 @@ export class MemStorage implements IStorage {
   async updateGameStatus(
     id: string,
     statusUpdate: UpdateGameStatus,
-    options?: { preserveCurated?: boolean; syncSource?: string; allowWanted?: boolean }
+    options?: GameStatusWriteOptions
   ): Promise<Game | undefined> {
     const game = this.games.get(id);
     if (!game) return undefined;
     if (options?.preserveCurated && isUserCuratedGameStatus(game.status)) return undefined;
     if (options?.syncSource && isSyncBlocked(game, options.allowWanted)) return undefined;
+    if (options?.onlyFrom && game.status !== options.onlyFrom) return undefined;
 
     const leavingWanted = game.status === "wanted" && statusUpdate.status !== "wanted";
 
@@ -4214,7 +4224,7 @@ export class DatabaseStorage implements IStorage {
   async updateGameStatus(
     id: string,
     statusUpdate: UpdateGameStatus,
-    options?: { preserveCurated?: boolean; syncSource?: string; allowWanted?: boolean }
+    options?: GameStatusWriteOptions
   ): Promise<Game | undefined> {
     // The UPDATE and its history row share one queue entry, so the history follows the commit order.
     return this.runPerGame(id, () => this.applyGameStatus(id, statusUpdate, options));
@@ -4223,7 +4233,7 @@ export class DatabaseStorage implements IStorage {
   private async applyGameStatus(
     id: string,
     statusUpdate: UpdateGameStatus,
-    options?: { preserveCurated?: boolean; syncSource?: string; allowWanted?: boolean }
+    options?: GameStatusWriteOptions
   ): Promise<Game | undefined> {
     const existingGame = await this.getGame(id);
     const leavingWanted = existingGame?.status === "wanted" && statusUpdate.status !== "wanted";
@@ -4231,6 +4241,7 @@ export class DatabaseStorage implements IStorage {
     // Every applicable guard is checked in the UPDATE itself, so a status the user picks while a
     // pipeline or a sync runs is never overwritten.
     const guards: SQL[] = [eq(games.id, id)];
+    if (options?.onlyFrom) guards.push(eq(games.status, options.onlyFrom));
     if (options?.syncSource) {
       guards.push(
         not(

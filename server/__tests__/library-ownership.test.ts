@@ -44,7 +44,7 @@ describe("markOwnedFromLibrary", () => {
     expect(mockStorage.updateGameStatus).toHaveBeenCalledWith(
       "a",
       { status: "owned" },
-      { syncSource: "retrom", allowWanted: true }
+      { syncSource: "retrom", allowWanted: true, onlyFrom: "wanted" }
     );
     expect(notifyUser).toHaveBeenCalledWith("gameUpdated", "a", "u1");
   });
@@ -68,6 +68,14 @@ describe("markOwnedFromLibrary", () => {
       matched: 0,
       marked: 0,
     });
+    expect(mockStorage.updateGameStatus).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing when the source is no longer authorized once the lock is held", async () => {
+    mockStorage.getUserGames.mockResolvedValue([game("a", 1, "wanted")]);
+    await expect(
+      markOwnedFromLibrary("u1", "retrom", new Set([1]), async () => false)
+    ).rejects.toThrow(/settings changed/);
     expect(mockStorage.updateGameStatus).not.toHaveBeenCalled();
   });
 
@@ -105,7 +113,7 @@ describe("runScheduledOwnershipSync", () => {
     expect(mockStorage.updateGameStatus).toHaveBeenCalledWith(
       "a",
       { status: "owned" },
-      { syncSource: "gaseous", allowWanted: true }
+      { syncSource: "gaseous", allowWanted: true, onlyFrom: "wanted" }
     );
   });
 

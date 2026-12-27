@@ -148,9 +148,40 @@ describe("client", () => {
     expect(safeFetchMock).toHaveBeenCalledTimes(3); // login + page 1 + the repeated page
   });
 
-  it("returns an empty set for an empty or malformed list", async () => {
-    safeFetchMock.mockResolvedValueOnce(loginOk()).mockResolvedValueOnce(json({ games: null }));
+  it("returns an empty set for an empty library", async () => {
+    safeFetchMock.mockResolvedValueOnce(loginOk()).mockResolvedValueOnce(json({ games: [] }));
     expect((await gaseousClient.listIgdbIds(CREDS)).size).toBe(0);
+  });
+
+  it("refuses an unreadable answer, also on a later page, instead of returning part of the list", async () => {
+    safeFetchMock.mockResolvedValueOnce(loginOk()).mockResolvedValueOnce(json({ games: null }));
+    await expect(gaseousClient.listIgdbIds(CREDS)).rejects.toThrow(/cannot read/);
+    const page1 = Array.from({ length: 500 }, (_, i) => ({ id: i + 1, metadataSource: 1 }));
+    safeFetchMock
+      .mockResolvedValueOnce(json({ games: page1 }))
+      .mockResolvedValueOnce(new Response("<html>", { status: 200 }));
+    await expect(gaseousClient.listIgdbIds(CREDS)).rejects.toThrow(/cannot read/);
+  });
+
+  it("refuses an answer that is far too large", async () => {
+    safeFetchMock
+      .mockResolvedValueOnce(loginOk())
+      .mockResolvedValueOnce(
+        new Response("{}", { status: 200, headers: { "content-length": String(1 << 30) } })
+      );
+    await expect(gaseousClient.listIgdbIds(CREDS)).rejects.toThrow(/cannot read/);
+  });
+
+  it("reports a listing cut off by the page budget instead of returning it as complete", async () => {
+    let page = 0;
+    safeFetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/Account/Login")) return loginOk();
+      const base = page++ * 500;
+      return json({
+        games: Array.from({ length: 500 }, (_, i) => ({ id: base + i + 1, metadataSource: 1 })),
+      });
+    });
+    await expect(gaseousClient.listIgdbIds(CREDS)).rejects.toThrow(/more games/);
   });
 
   it("scans every library when none is chosen, reusing one login", async () => {

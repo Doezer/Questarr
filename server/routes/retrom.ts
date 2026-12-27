@@ -105,7 +105,11 @@ retromRouter.post("/scan", sensitiveEndpointLimiter, async (_req, res) => {
 retromRouter.post(
   "/sync-owned",
   sensitiveEndpointLimiter,
-  ownershipSyncHandler("Retrom", "retrom", readRetromSettings, (settings) =>
-    retromClient.listIgdbIds(settings)
+  ownershipSyncHandler(
+    "Retrom",
+    "retrom",
+    readRetromSettings,
+    (settings) => retromClient.listIgdbIds(settings),
+    (admitted, current) => admitted.url === current.url
   )
 );

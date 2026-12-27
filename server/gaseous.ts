@@ -2,6 +2,7 @@ import { readConfigSnapshot } from "./config-snapshot.js";
 import { storage } from "./storage.js";
 import { logger } from "./logger.js";
 import { safeFetch } from "./ssrf.js";
+import { readBoundedJson } from "./bounded-body.js";
 import { stripTrailingSlashes } from "./retrom.js";
 
 /**
@@ -55,7 +56,9 @@ const MAX_SESSIONS = 20;
 const SESSION_TTL_MS = 10 * 60 * 1000;
 
 const GAME_PAGE_SIZE = 500;
-const MAX_GAME_PAGES = 200;
+const MAX_GAME_PAGES = 1000;
+// One page of 500 minimal game items is well under this.
+const MAX_PAGE_BYTES = 16 * 1024 * 1024;
 
 /** Gaseous's `MetadataSources` enum (IGDB = 1) comes back as a number or, in some builds, a name. */
 function isIgdbSource(source: unknown): boolean {
@@ -238,10 +241,21 @@ interface GaseousGameItem {
   metadataSource?: unknown;
 }
 
-/** The games of one `POST /Games` answer; anything that is not a list of games is empty. */
+/** The games of one `POST /Games` answer; an answer without a games list is unreadable. */
 function readGamesPage(result: unknown): GaseousGameItem[] {
   const games = (result as { games?: unknown } | null)?.games;
-  return Array.isArray(games) ? (games as GaseousGameItem[]) : [];
+  if (!Array.isArray(games))
+    throw new GaseousError("Gaseous sent a game list Questarr cannot read");
+  return games as GaseousGameItem[];
+}
+
+async function readPage(response: Response): Promise<GaseousGameItem[]> {
+  try {
+    return readGamesPage(await readBoundedJson(response, MAX_PAGE_BYTES));
+  } catch (error) {
+    if (error instanceof GaseousError) throw error;
+    throw new GaseousError("Gaseous sent a game list Questarr cannot read");
+  }
 }
 
 export const gaseousClient = {
@@ -261,6 +275,7 @@ export const gaseousClient = {
   async listIgdbIds(credentials: Credentials): Promise<Set<number>> {
     const ids = new Set<number>();
     const seen = new Set<string>();
+    let complete = false;
     for (let page = 1; page <= MAX_GAME_PAGES; page++) {
       const response = await authed(
         credentials,
@@ -270,7 +285,7 @@ export const gaseousClient = {
       );
       if (!response.ok)
         throw new GaseousError(`Gaseous answered HTTP ${response.status}`, response.status);
-      const games = readGamesPage(await response.json().catch(() => null));
+      const games = await readPage(response);
       let fresh = 0;
       for (const game of games) {
         const key = `${String(game.metadataSource)}:${String(game.id)}`;
@@ -283,8 +298,13 @@ export const gaseousClient = {
       }
       // A server may cap the page size below the one asked for, or ignore paging and answer with
       // the same page every time: stop on an empty page or one that brings nothing new.
-      if (fresh === 0) break;
+      if (fresh === 0) {
+        complete = true;
+        break;
+      }
     }
+    // A listing cut off by the page budget would pass for a whole one and leave games wanted.
+    if (!complete) throw new GaseousError("Gaseous has more games than Questarr reads at once");
     return ids;
   },
 

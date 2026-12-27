@@ -284,6 +284,26 @@ describe("BookletViewer", () => {
     expect(await goToNotes()).toHaveValue("");
   });
 
+  it("does not send a save that was still queued when the session ended", async () => {
+    let release = () => {};
+    gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const view = renderBooklet();
+    const notes = await goToNotes();
+    fireEvent.change(notes, { target: { value: "first" } });
+    fireEvent.blur(notes);
+    await waitFor(() => expect(started).toEqual(["first"]));
+    fireEvent.change(notes, { target: { value: "second" } });
+    fireEvent.blur(notes);
+    view.unmount();
+    clearBookletDrafts();
+
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(started).toEqual(["first"]);
+  });
+
   it("takes the other tab's notes when asked", async () => {
     conflictWith = { notes: "from the other tab", revision: 200 };
     renderBooklet();

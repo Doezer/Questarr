@@ -124,6 +124,8 @@ function NotesPage({
     store.queue = store.queue.then(async () => {
       const body = store.latest ?? "";
       try {
+        // The session ended while this save waited: never send one user's text as another's.
+        if (store.ended) return;
         if (store.conflict) {
           // Sending again would only be refused again; the user has to pick a version first.
           store.setStatus?.("conflict");
@@ -148,6 +150,7 @@ function NotesPage({
           if (store.latest === body) store.unsaved = null;
           store.setStatus?.(store.latest === body ? "saved" : "saving");
         } catch (error) {
+          if (store.ended) return;
           const conflict = parseConflict(error);
           if (conflict) {
             store.conflict = conflict;

@@ -20,6 +20,8 @@ export interface NotesStore {
   revision: number | null | undefined;
   /** Another tab changed the note after this one loaded it; saving stops until the user picks. */
   conflict: { notes: string; revision: number | null } | null;
+  /** The session this store belonged to has ended; nothing may be sent or remembered any more. */
+  ended: boolean;
 }
 
 function createNotesStore(): NotesStore {
@@ -32,6 +34,7 @@ function createNotesStore(): NotesStore {
     pending: 0,
     revision: undefined,
     conflict: null,
+    ended: false,
     queue: Promise.resolve(),
   };
 }
@@ -42,7 +45,8 @@ function createNotesStore(): NotesStore {
  * unsaved text or an open conflict) is reused when the booklet is opened again, so that work is
  * never lost; otherwise a fresh store starts from what the server sends. Notes belong to the
  * signed-in user, so everything is dropped when the session ends (`clearBookletDrafts`, called
- * from `auth.tsx`); a request that finishes after that only touches a store nobody can reach.
+ * from `auth.tsx`). Stores are also marked `ended`, so a save still queued is never sent under
+ * the next session, and a request that finishes after that only touches a store nobody can reach.
  */
 const stores = new Map<string, NotesStore>();
 
@@ -58,5 +62,6 @@ export function acquireNotesStore(gameId: string): NotesStore {
 
 /** Forget every remembered note: on sign-out, and between tests. */
 export function clearBookletDrafts(): void {
+  for (const store of stores.values()) store.ended = true;
   stores.clear();
 }

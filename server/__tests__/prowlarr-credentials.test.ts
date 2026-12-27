@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fetch as undiciFetch } from "undici";
 import { prowlarrClient } from "../prowlarr.js";
 
@@ -13,15 +13,9 @@ vi.mock("../logger.js", () => ({
 
 describe("Prowlarr sync credential transport", () => {
   const key = "test-sync-key";
-  const httpsFetch = vi.fn<typeof fetch>();
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal("fetch", httpsFetch);
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
   });
 
   it.each([undefined, false])(
@@ -31,7 +25,6 @@ describe("Prowlarr sync credential transport", () => {
         prowlarrClient.getIndexers("http://192.168.1.2:9696", key, { allowInsecureLan: optIn })
       ).rejects.toThrow("Refusing to send a credential-bearing request");
       expect(undiciFetch).not.toHaveBeenCalled();
-      expect(httpsFetch).not.toHaveBeenCalled();
     }
   );
 
@@ -47,13 +40,12 @@ describe("Prowlarr sync credential transport", () => {
   });
 
   it("sends the key over HTTPS without an insecure opt-in", async () => {
-    httpsFetch.mockResolvedValueOnce(new Response("[]"));
+    vi.mocked(undiciFetch).mockResolvedValueOnce(new Response("[]"));
     await expect(prowlarrClient.getIndexers("https://192.168.1.2:9696", key)).resolves.toEqual([]);
-    expect(httpsFetch).toHaveBeenCalledWith(
+    expect(undiciFetch).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ headers: expect.objectContaining({ "X-Api-Key": key }) })
     );
-    expect(undiciFetch).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -65,7 +57,7 @@ describe("Prowlarr sync credential transport", () => {
   ])(
     "does not forward the key on a redirect from %s with opt-in %s to %s",
     async (scheme, optIn, target) => {
-      const transport = scheme === "https" ? httpsFetch : vi.mocked(undiciFetch);
+      const transport = vi.mocked(undiciFetch);
       transport.mockResolvedValueOnce(
         new Response(null, { status: 302, headers: { Location: target } })
       );
@@ -77,7 +69,6 @@ describe("Prowlarr sync credential transport", () => {
         expect.anything(),
         expect.objectContaining({ redirect: "manual" })
       );
-      expect(scheme === "https" ? undiciFetch : httpsFetch).not.toHaveBeenCalled();
     }
   );
 });

@@ -68,6 +68,8 @@ interface BackupsResponse {
 interface RestoreResult {
   staged: boolean;
   appVersion: string;
+  backupHasMedia: boolean;
+  safetyCopyHasMedia: boolean;
   restarting: boolean;
 }
 
@@ -302,6 +304,12 @@ export default function SystemBackupsPage() {
               {restoreDone.restarting
                 ? "Questarr is restarting to apply the backup. If it does not come back in a minute, start it again."
                 : "Restart Questarr to apply the backup. Nothing changes until you do."}
+              {restoreDone.backupHasMedia && !restoreDone.safetyCopyHasMedia && (
+                <span className="mt-1 block text-amber-500">
+                  The safety copy of your current state has no screenshots or manuals. Files with
+                  the same names as ones in the backup will be replaced and cannot be recovered.
+                </span>
+              )}
             </AlertDescription>
           </Alert>
         )}
@@ -501,9 +509,14 @@ export default function SystemBackupsPage() {
               <AlertDialogTitle>Restore this backup?</AlertDialogTitle>
               <AlertDialogDescription>
                 Everything in your library and settings is replaced by the backup, and sign-ins may
-                stop working. A backup of the current state is saved first, and the restore is
+                stop working. A safety copy of the current state is saved first, and the restore is
                 applied when Questarr restarts.
                 {env && !env.restartsAutomatically && " You will need to restart it yourself."}
+                <span className="mt-2 block">
+                  That safety copy leaves out screenshots and manuals if they are switched off in
+                  the backup settings. Any with the same names as ones in the backup are then
+                  replaced for good.
+                </span>
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

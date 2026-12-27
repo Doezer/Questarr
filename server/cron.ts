@@ -2200,18 +2200,26 @@ async function handleProbablyFinishedDisappearance(
   );
 
   if (!importConfig.enablePostProcessing) {
-    // A job that vanished after finishing is complete whatever the lookup says: failing it, or
-    // leaving it for a later pass that no longer has the last-seen record, would lose that
-    // evidence. When the downloader mode cannot be read, settle it without a version (the
-    // baseline never moves on a guess) and log it.
-    let linkOnly = true;
+    // The delivery mode decides whether this job put files on disk. When it cannot be read, park
+    // the row for review instead of guessing: completing it would either record a version for
+    // files that were never fetched or drop the version of files that were, for good.
+    let linkOnly: boolean;
     try {
       linkOnly = await readLinkOnlyMode(storage, download);
     } catch (error) {
       igdbLogger.warn(
         { err: error, downloadId: download.id, gameId: download.gameId },
-        "Could not read the downloader mode for a vanished download; settling it without a version"
+        "Could not read the downloader mode for a vanished download; leaving it for review"
       );
+      await storage.updateGameDownloadStatus(
+        download.id,
+        "manual_review_required",
+        "The download client removed this download once it finished, and its delivery mode " +
+          "could not be read. Review it to record the installed version."
+      );
+      notifyUser("downloadUpdate", download.gameId);
+      emitDownloadCompleted(download, gameTitle, game?.userId);
+      return;
     }
     await storage.updateGameDownloadStatus(download.id, "completed");
     // A link-only job that vanished was never fetched to disk: it must not move the

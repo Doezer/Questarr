@@ -93,6 +93,27 @@ describe("RomM grouping and file linking", () => {
     }
   });
 
+  it("does not pick between the same name in two library roots", async () => {
+    const { findRomPath } = await import("../romm-library-import.js");
+    const one = await mkdtemp(path.join(os.tmpdir(), "romm-one-"));
+    const two = await mkdtemp(path.join(os.tmpdir(), "romm-two-"));
+    try {
+      for (const root of [one, two]) {
+        await mkdir(path.join(root, "lynx"));
+        await writeFile(path.join(root, "lynx", "A.lnx"), "x");
+      }
+      // Both hold an A.lnx and nothing says which one RomM means: no link at all.
+      expect(await findRomPath([rom(1, 1, "A")], [one, two])).toBeNull();
+      // The same roots under another name for one folder are one match, not two.
+      expect(await findRomPath([rom(1, 1, "A")], [one, one])).toBe(path.join(one, "lynx", "A.lnx"));
+      await rm(path.join(two, "lynx", "A.lnx"));
+      expect(await findRomPath([rom(1, 1, "A")], [one, two])).toBe(path.join(one, "lynx", "A.lnx"));
+    } finally {
+      await rm(one, { recursive: true, force: true });
+      await rm(two, { recursive: true, force: true });
+    }
+  });
+
   it("never links through a symlink out of the root, to a bare roms folder, or to a taken path", async () => {
     const { findRomPath } = await import("../romm-library-import.js");
     const root = await mkdtemp(path.join(os.tmpdir(), "romm-root-"));

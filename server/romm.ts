@@ -49,10 +49,22 @@ export interface RommRom {
 }
 
 export async function readRommSettings(): Promise<RommSettings> {
-  const [enabled, url, token, platformFolders, syncEnabled, scanAfterImport] = await Promise.all([
+  // The URL and the token are separate reads. A save landing between them would pair one
+  // server's token with another's URL, so the URL is read on both sides and must not change.
+  let url: string | undefined;
+  let token: string | undefined;
+  for (let attempt = 0; ; attempt++) {
+    const before = await storage.getSystemConfig(ROMM_CONFIG_KEYS.url);
+    token = await storage.getSystemConfig(ROMM_CONFIG_KEYS.apiToken);
+    const after = await storage.getSystemConfig(ROMM_CONFIG_KEYS.url);
+    if (before === after) {
+      url = after;
+      break;
+    }
+    if (attempt >= 2) throw new RommError("The RomM settings are changing. Try again.");
+  }
+  const [enabled, platformFolders, syncEnabled, scanAfterImport] = await Promise.all([
     storage.getSystemConfig(ROMM_CONFIG_KEYS.enabled),
-    storage.getSystemConfig(ROMM_CONFIG_KEYS.url),
-    storage.getSystemConfig(ROMM_CONFIG_KEYS.apiToken),
     storage.getSystemConfig(ROMM_CONFIG_KEYS.platformFolders),
     storage.getSystemConfig(ROMM_CONFIG_KEYS.syncEnabled),
     storage.getSystemConfig(ROMM_CONFIG_KEYS.scanAfterImport),

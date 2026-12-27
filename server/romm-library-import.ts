@@ -130,6 +130,8 @@ export async function findRomPath(
     // `fs_path` is the folder holding the ROM, relative to RomM's library (e.g. `roms/lynx`).
     const rommFolder = (rom.fs_path ?? "").split(/[\\/]/).filter(Boolean);
     const safeFolder = rommFolder.length > 0 && rommFolder.every(isValidRommSlug);
+    // Every different file this ROM could be, by its real path.
+    const matches = new Map<string, string>();
     for (const root of roots) {
       // The folder RomM reported is the only authority; a platform-and-name guess is used only
       // when RomM sent no folder, so two lookalike paths can never be mixed up.
@@ -152,9 +154,16 @@ export async function findRomPath(
         // remove the other's files.
         if ([...taken].some((other) => nests(real, other) || nests(other, real))) continue;
         // A symlink must not lead out of the root: the link may later authorize a file deletion.
-        if ((await exists(candidate)) && (await staysInside(root, candidate))) return candidate;
+        if ((await exists(candidate)) && (await staysInside(root, candidate))) {
+          if (!matches.has(real)) matches.set(real, candidate);
+        }
       }
     }
+    // The same name in two places: nothing says which one RomM means, and the link may later
+    // authorize a file deletion, so the game is added without a file link instead of guessing.
+    if (matches.size > 1) return null;
+    const [only] = matches.values();
+    if (only) return only;
   }
   return null;
 }

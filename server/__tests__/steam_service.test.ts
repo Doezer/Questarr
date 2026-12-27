@@ -267,6 +267,60 @@ describe("steamService", () => {
       );
     });
 
+    it("normalizes valid percentage strings and ignores invalid percentages", async () => {
+      const values = [
+        "67.8",
+        "0",
+        100,
+        "  ",
+        null,
+        true,
+        "Infinity",
+        "not a number",
+        "-1",
+        101,
+        "0x10",
+      ];
+      mockFetches({
+        achievements: {
+          ok: true,
+          body: {
+            playerstats: {
+              success: true,
+              achievements: values.map((_, index) => ({
+                apiname: `ACH_${index}`,
+                achieved: 1,
+              })),
+            },
+          },
+        },
+        globalPercentages: {
+          ok: true,
+          body: {
+            achievementpercentages: {
+              achievements: values.map((percent, index) => ({ name: `ACH_${index}`, percent })),
+            },
+          },
+        },
+      });
+
+      const result = await steamService.getPlayerAchievements("key", steamId, 391);
+
+      expect(result.map((achievement) => achievement.globalPercent)).toEqual([
+        67.8,
+        0,
+        100,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+      ]);
+    });
+
     it("merges schema, player achievements, and global percentages", async () => {
       mockFetches({
         schema: {

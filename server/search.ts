@@ -259,6 +259,41 @@ function newznabItemToSearchItem(item: NewznabItem): SearchItem {
   } as SearchItem;
 }
 
+type ClientSearchResult =
+  | (Awaited<ReturnType<typeof torznabClient.searchMultipleIndexers>> & { type: "torznab" })
+  | (Awaited<ReturnType<typeof newznabClient.searchMultipleIndexers>> & { type: "newznab" })
+  | (Awaited<ReturnType<typeof hydraClient.searchMultiple>> & { type: "hydra" });
+
+/** Folds the per-protocol client responses into one item list, total and error list. */
+function mergeClientResults(results: ClientSearchResult[]): {
+  combinedItems: SearchItem[];
+  combinedErrors: string[];
+  totalCount: number;
+} {
+  const combinedItems: SearchItem[] = [];
+  const combinedErrors: string[] = [];
+  let totalCount = 0;
+
+  for (const result of results) {
+    if (result.type === "torznab") {
+      combinedItems.push(...result.results.items.map(torznabItemToSearchItem));
+      totalCount += result.results.total || 0;
+      if (result.errors) combinedErrors.push(...result.errors);
+    } else if (result.type === "hydra") {
+      combinedItems.push(...result.items);
+      totalCount += result.total;
+      combinedErrors.push(...result.errors);
+    } else {
+      combinedItems.push(...result.results.items.map(newznabItemToSearchItem));
+      totalCount += result.results.total || 0;
+      if (result.errors) {
+        combinedErrors.push(...result.errors.map((e) => `${e.indexer}: ${e.error}`));
+      }
+    }
+  }
+  return { combinedItems, combinedErrors, totalCount };
+}
+
 async function runIndexerSearch(
   options: AggregatedSearchOptions,
   enabledIndexers: Awaited<ReturnType<typeof storage.getEnabledIndexers>>
@@ -347,29 +382,7 @@ async function runIndexerSearch(
 
   const results = await Promise.all(promises);
 
-  const combinedItems: SearchItem[] = [];
-  const combinedErrors: string[] = [];
-  let totalCount = 0;
-
-  for (const result of results) {
-    if (result.type === "torznab") {
-      const items = result.results.items.map(torznabItemToSearchItem);
-      combinedItems.push(...items);
-      totalCount += result.results.total || 0;
-      if (result.errors) combinedErrors.push(...result.errors);
-    } else if (result.type === "hydra") {
-      combinedItems.push(...result.items);
-      totalCount += result.total;
-      combinedErrors.push(...result.errors);
-    } else if (result.type === "newznab") {
-      const items = result.results.items.map(newznabItemToSearchItem);
-      combinedItems.push(...items);
-      totalCount += result.results.total || 0;
-      if (result.errors) {
-        combinedErrors.push(...result.errors.map((e) => `${e.indexer}: ${e.error}`));
-      }
-    }
-  }
+  const { combinedItems, combinedErrors, totalCount } = mergeClientResults(results);
 
   // Default sort: Date (newest first)
   combinedItems.sort((a, b) => {

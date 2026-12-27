@@ -36,7 +36,8 @@ export async function searchManuals(title: string, limit = 10): Promise<ManualSe
   const words = searchWords(title);
   if (words.length === 0) return [];
   // Each word is quoted so that a title such as "Not A Hero" is not read as query operators.
-  const query = `title:(${words.map((w) => `"${w}"`).join(" AND ")}) AND title:(manual OR manuals) AND mediatype:texts`;
+  const quotedWords = words.map((w) => `"${w}"`).join(" AND ");
+  const query = `title:(${quotedWords}) AND title:(manual OR manuals) AND mediatype:texts`;
   const params = new URLSearchParams({ q: query, output: "json", rows: String(limit) });
   params.append("fl[]", "identifier");
   params.append("fl[]", "title");

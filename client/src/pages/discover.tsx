@@ -4,6 +4,7 @@ import { useDebounce } from "@/hooks/use-debounce";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Settings2, AlertCircle } from "lucide-react";
 import GameCarouselSection from "@/components/GameCarouselSection";
+import { Skeleton } from "@/components/ui/skeleton";
 import { visibleIgdbPlatforms } from "@shared/platforms";
 import { useHiddenMutation } from "@/hooks/use-hidden-mutation";
 import { useToast } from "@/hooks/use-toast";
@@ -78,6 +79,9 @@ const DEFAULT_GENRES: Genre[] = [
   { id: 10, name: "Fighting" },
 ];
 
+/** Select value for "no platform filter" (an empty string is not a valid item value). */
+const ALL_PLATFORMS = "__all__";
+
 // Default platforms used as fallback when API fails or returns empty
 // These represent the major gaming platforms
 const DEFAULT_PLATFORMS: Platform[] = [
@@ -114,8 +118,12 @@ export default function DiscoverPage() {
   const [restored] = useState(() =>
     restoredListState<{ genre: string; platform: string }>("discover")
   );
+  // "" = every platform. Narrows the main rows, remembered between visits.
+  const [platformFilter, setPlatformFilter] = useLocalStorageState<string>("discoverPlatform", "");
   const [selectedGenre, setSelectedGenre] = useState<string>(restored?.genre ?? "Adventure");
-  const [selectedPlatform, setSelectedPlatform] = useState<string>(restored?.platform ?? "PC");
+  const [selectedPlatform, setSelectedPlatform] = useState<string>(
+    restored?.platform ?? (platformFilter || "PC")
+  );
   useEffect(() => {
     saveListState("discover", { genre: selectedGenre, platform: selectedPlatform });
   }, [selectedGenre, selectedPlatform]);
@@ -137,7 +145,7 @@ export default function DiscoverPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const { data: config } = useQuery<Config>({
+  const { data: config, isError: configError } = useQuery<Config>({
     queryKey: ["/api/config"],
   });
 
@@ -312,7 +320,13 @@ export default function DiscoverPage() {
 
   // The lists are "settled" once loaded or failed; before that only the defaults are known.
   const genresSettled = genresLoaded || genresError;
-  const platformsSettled = platformsLoaded || platformsError;
+  // A failed config request with nothing cached, or an unconfigured IGDB, never starts the catalog
+  // query, so those also count as settled; otherwise a remembered filter would leave the rows on skeletons.
+  const platformsSettled =
+    platformsLoaded ||
+    platformsError ||
+    (configError && !config) ||
+    (!!config && !config.igdb.configured);
 
   // Handle errors with toast notifications
 
@@ -329,12 +343,17 @@ export default function DiscoverPage() {
   useEffect(() => {
     if (platformsError) {
       toast({
-        description: "Failed to load platforms, using defaults",
+        description:
+          platforms.length > 0
+            ? "Failed to refresh platforms, using the last loaded list"
+            : platformFilter
+              ? "Failed to load platforms, so the platform filter is off for now"
+              : "Failed to load platforms, using defaults",
 
         variant: "destructive",
       });
     }
-  }, [platformsError, toast]);
+  }, [platformsError, platformFilter, platforms.length, toast]);
 
   // Track game mutation (for Discovery games)
 
@@ -367,6 +386,16 @@ export default function DiscoverPage() {
     if (displayPlatforms.some((p) => p.name === selectedPlatform)) return;
     setSelectedPlatform(displayPlatforms[0]!.name);
   }, [config, platformsSettled, displayPlatforms, selectedPlatform]);
+
+  // A remembered platform the Platforms setting no longer lists must not keep filtering the rows.
+  // The fallback list has no exact IGDB names, so the filter needs the real list.
+  const activePlatform =
+    platformFilter &&
+    platforms.length > 0 &&
+    displayPlatforms.some((p) => p.name === platformFilter)
+      ? platformFilter
+      : "";
+  const platformParam = activePlatform ? `&platform=${encodeURIComponent(activePlatform)}` : "";
 
   const trackGameMutation = useMutation({
     mutationFn: async (game: Game) => {
@@ -554,22 +583,28 @@ export default function DiscoverPage() {
   // like `GameCarouselSection` from re-rendering unnecessarily when they are
   // wrapped in `React.memo` and receive these functions as props.
   const fetchPopularGames = useCallback(async (): Promise<Game[]> => {
-    const response = await apiRequest("GET", "/api/igdb/popular?limit=20");
+    const response = await apiRequest("GET", `/api/igdb/popular?limit=20${platformParam}`);
     const games = await response.json();
     return filterGames(games);
-  }, [filterGames]);
+  }, [filterGames, platformParam]);
 
   const fetchTopOfYear = useCallback(async (): Promise<Game[]> => {
-    const response = await apiRequest("GET", `/api/igdb/top-year/${currentYear}?limit=20`);
+    const response = await apiRequest(
+      "GET",
+      `/api/igdb/top-year/${currentYear}?limit=20${platformParam}`
+    );
     const games = await response.json();
     return filterGames(games);
-  }, [currentYear, filterGames]);
+  }, [currentYear, filterGames, platformParam]);
 
   const fetchBirthYearGames = useCallback(async (): Promise<Game[]> => {
-    const response = await apiRequest("GET", `/api/igdb/top-year/${birthYear}?limit=20`);
+    const response = await apiRequest(
+      "GET",
+      `/api/igdb/top-year/${birthYear}?limit=20${platformParam}`
+    );
     const games = await response.json();
     return filterGames(games);
-  }, [birthYear, filterGames]);
+  }, [birthYear, filterGames, platformParam]);
 
   const fetchRecommendedGames = useCallback(async (): Promise<Game[]> => {
     const response = await apiRequest("GET", "/api/games/recommendations?limit=20");
@@ -590,16 +625,16 @@ export default function DiscoverPage() {
   }, []);
 
   const fetchRecentGames = useCallback(async (): Promise<Game[]> => {
-    const response = await apiRequest("GET", "/api/igdb/recent?limit=20");
+    const response = await apiRequest("GET", `/api/igdb/recent?limit=20${platformParam}`);
     const games = await response.json();
     return filterGames(games);
-  }, [filterGames]);
+  }, [filterGames, platformParam]);
 
   const fetchUpcomingGames = useCallback(async (): Promise<Game[]> => {
-    const response = await apiRequest("GET", "/api/igdb/upcoming?limit=20");
+    const response = await apiRequest("GET", `/api/igdb/upcoming?limit=20${platformParam}`);
     const games = await response.json();
     return filterGames(games);
-  }, [filterGames]);
+  }, [filterGames, platformParam]);
 
   const fetchGamesByGenre = useCallback(async (): Promise<Game[]> => {
     // Validate selectedGenre against known genres before making API call
@@ -614,11 +649,11 @@ export default function DiscoverPage() {
 
     const response = await apiRequest(
       "GET",
-      `/api/igdb/genre/${encodeURIComponent(debouncedGenre)}?limit=20`
+      `/api/igdb/genre/${encodeURIComponent(debouncedGenre)}?limit=20${platformParam}`
     );
     const games = await response.json();
     return filterGames(games);
-  }, [debouncedGenre, genres, genresSettled, filterGames]);
+  }, [debouncedGenre, genres, genresSettled, filterGames, platformParam]);
 
   const fetchGamesByPlatform = useCallback(async (): Promise<Game[]> => {
     // Validate selectedPlatform against the platforms the Platforms setting
@@ -659,6 +694,16 @@ export default function DiscoverPage() {
       ...(displayPlatforms.length > 0 ? [{ id: "discover-platform", label: "By platform" }] : []),
     ],
     [heroRows, topMode, currentYear, birthYear, displayPlatforms.length]
+  );
+
+  // A remembered platform filter waits for the platform catalog (the server needs exact IGDB
+  // names), so rows don't flash unfiltered games first.
+  const rowsPending = Boolean(platformFilter) && !platformsSettled;
+  const rowsPlaceholder = (
+    <div className="space-y-3" data-testid="discover-rows-pending" aria-busy="true">
+      <Skeleton className="h-6 w-40" />
+      <Skeleton className="h-48 w-full" />
+    </div>
   );
 
   if (config && !config.igdb.configured) {
@@ -704,6 +749,35 @@ export default function DiscoverPage() {
 
           <TabsContent value="igdb" className="space-y-8">
             <div className="-mt-4 flex flex-wrap items-center gap-2 sm:justify-end">
+              {platforms.length > 0 && (
+                <Select
+                  value={activePlatform || ALL_PLATFORMS}
+                  onValueChange={(v) => {
+                    // Picking a platform also points "By platform" at it. Doing it here, not in an
+                    // effect, keeps a "By platform" choice restored after Back from a game page.
+                    const next = v === ALL_PLATFORMS ? "" : v;
+                    setPlatformFilter(next);
+                    if (next) setSelectedPlatform(next);
+                  }}
+                >
+                  <SelectTriggerWithSpinner
+                    className="h-9 w-auto max-w-[14rem] gap-2"
+                    aria-label="Platform filter"
+                    data-testid="select-platform-filter"
+                    loading={isFetchingPlatforms}
+                  >
+                    <SelectValue />
+                  </SelectTriggerWithSpinner>
+                  <SelectContent>
+                    <SelectItem value={ALL_PLATFORMS}>All platforms</SelectItem>
+                    {displayPlatforms.map((platform: Platform) => (
+                      <SelectItem key={platform.id} value={platform.name}>
+                        {platform.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
               <LinuxFilterSelect
                 value={linuxFilter}
                 onChange={setLinuxFilter}
@@ -812,99 +886,121 @@ export default function DiscoverPage() {
                 onTrackGame={handleTrackGame}
                 onToggleHidden={handleToggleHidden}
                 isDiscovery={true}
+                highlightPlatform={activePlatform || undefined}
                 renderCaption={renderRecommendationCaption}
                 hideWhenEmpty
               />
             </div>
 
-            {/* Top of the year / all time */}
-            <div id="discover-top" className="space-y-4 scroll-mt-16">
-              <div className="flex flex-wrap items-center justify-end gap-4">
-                <ToggleGroup
-                  type="single"
-                  variant="outline"
-                  size="sm"
-                  value={topMode}
-                  onValueChange={(v) => v && setTopMode(v)}
-                  aria-label="Top games period"
-                >
-                  <ToggleGroupItem value="year" data-testid="top-mode-year">
-                    {currentYear}
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="all" data-testid="top-mode-all">
-                    All time
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              </div>
-              {topMode === "all" ? (
-                <GameCarouselSection
-                  title="Popular Games"
-                  queryKey={["/api/igdb/popular", ...carouselFilterKey]}
-                  queryFn={fetchPopularGames}
-                  staleTime={DISCOVERY_STALE_TIME}
-                  onStatusChange={handleStatusChange}
-                  onTrackGame={handleTrackGame}
-                  onToggleHidden={handleToggleHidden}
-                  isDiscovery={true}
-                />
-              ) : (
-                <GameCarouselSection
-                  title={`Top of ${currentYear}`}
-                  queryKey={["/api/igdb/top-year", currentYear, ...carouselFilterKey]}
-                  queryFn={fetchTopOfYear}
-                  staleTime={DISCOVERY_STALE_TIME}
-                  onStatusChange={handleStatusChange}
-                  onTrackGame={handleTrackGame}
-                  onToggleHidden={handleToggleHidden}
-                  isDiscovery={true}
-                />
-              )}
-            </div>
+            {rowsPending ? (
+              rowsPlaceholder
+            ) : (
+              <>
+                {/* Top of the year / all time */}
+                <div id="discover-top" className="space-y-4 scroll-mt-16">
+                  <div className="flex flex-wrap items-center justify-end gap-4">
+                    <ToggleGroup
+                      type="single"
+                      variant="outline"
+                      size="sm"
+                      value={topMode}
+                      onValueChange={(v) => v && setTopMode(v)}
+                      aria-label="Top games period"
+                    >
+                      <ToggleGroupItem value="year" data-testid="top-mode-year">
+                        {currentYear}
+                      </ToggleGroupItem>
+                      <ToggleGroupItem value="all" data-testid="top-mode-all">
+                        All time
+                      </ToggleGroupItem>
+                    </ToggleGroup>
+                  </div>
+                  {topMode === "all" ? (
+                    <GameCarouselSection
+                      title="Popular Games"
+                      queryKey={["/api/igdb/popular", activePlatform, ...carouselFilterKey]}
+                      queryFn={fetchPopularGames}
+                      staleTime={DISCOVERY_STALE_TIME}
+                      onStatusChange={handleStatusChange}
+                      onTrackGame={handleTrackGame}
+                      onToggleHidden={handleToggleHidden}
+                      isDiscovery={true}
+                      highlightPlatform={activePlatform || undefined}
+                    />
+                  ) : (
+                    <GameCarouselSection
+                      title={`Top of ${currentYear}`}
+                      queryKey={[
+                        "/api/igdb/top-year",
+                        currentYear,
+                        activePlatform,
+                        ...carouselFilterKey,
+                      ]}
+                      queryFn={fetchTopOfYear}
+                      staleTime={DISCOVERY_STALE_TIME}
+                      onStatusChange={handleStatusChange}
+                      onTrackGame={handleTrackGame}
+                      onToggleHidden={handleToggleHidden}
+                      isDiscovery={true}
+                      highlightPlatform={activePlatform || undefined}
+                    />
+                  )}
+                </div>
 
-            {/* From the year the player was born (opt-in via Discovery Settings) */}
-            {birthYear > 0 && (
-              <div id="discover-birth-row" className="scroll-mt-16">
-                <GameCarouselSection
-                  title={`Games from ${birthYear}`}
-                  subtitle="The best rated games released the year you were born"
-                  queryKey={["/api/igdb/top-year", birthYear, ...carouselFilterKey]}
-                  queryFn={fetchBirthYearGames}
-                  staleTime={DISCOVERY_STALE_TIME}
-                  onStatusChange={handleStatusChange}
-                  onTrackGame={handleTrackGame}
-                  onToggleHidden={handleToggleHidden}
-                  isDiscovery={true}
-                />
-              </div>
+                {/* From the year the player was born (opt-in via Discovery Settings) */}
+                {birthYear > 0 && (
+                  <div id="discover-birth-row" className="scroll-mt-16">
+                    <GameCarouselSection
+                      title={`Games from ${birthYear}`}
+                      subtitle="The best rated games released the year you were born"
+                      queryKey={[
+                        "/api/igdb/top-year",
+                        birthYear,
+                        activePlatform,
+                        ...carouselFilterKey,
+                      ]}
+                      queryFn={fetchBirthYearGames}
+                      staleTime={DISCOVERY_STALE_TIME}
+                      onStatusChange={handleStatusChange}
+                      onTrackGame={handleTrackGame}
+                      onToggleHidden={handleToggleHidden}
+                      isDiscovery={true}
+                      highlightPlatform={activePlatform || undefined}
+                    />
+                  </div>
+                )}
+
+                {/* Recent Releases Section */}
+                <div id="discover-recent" className="scroll-mt-16">
+                  <GameCarouselSection
+                    title="Recent Releases"
+                    queryKey={["/api/igdb/recent", activePlatform, ...carouselFilterKey]}
+                    queryFn={fetchRecentGames}
+                    staleTime={DISCOVERY_STALE_TIME}
+                    onStatusChange={handleStatusChange}
+                    onTrackGame={handleTrackGame}
+                    onToggleHidden={handleToggleHidden}
+                    isDiscovery={true}
+                    highlightPlatform={activePlatform || undefined}
+                  />
+                </div>
+
+                {/* Upcoming Releases Section */}
+                <div id="discover-soon" className="scroll-mt-16">
+                  <GameCarouselSection
+                    title="Coming Soon"
+                    queryKey={["/api/igdb/upcoming", activePlatform, ...carouselFilterKey]}
+                    queryFn={fetchUpcomingGames}
+                    staleTime={DISCOVERY_STALE_TIME}
+                    onStatusChange={handleStatusChange}
+                    onTrackGame={handleTrackGame}
+                    onToggleHidden={handleToggleHidden}
+                    isDiscovery={true}
+                    highlightPlatform={activePlatform || undefined}
+                  />
+                </div>
+              </>
             )}
-
-            {/* Recent Releases Section */}
-            <div id="discover-recent" className="scroll-mt-16">
-              <GameCarouselSection
-                title="Recent Releases"
-                queryKey={["/api/igdb/recent", ...carouselFilterKey]}
-                queryFn={fetchRecentGames}
-                staleTime={DISCOVERY_STALE_TIME}
-                onStatusChange={handleStatusChange}
-                onTrackGame={handleTrackGame}
-                onToggleHidden={handleToggleHidden}
-                isDiscovery={true}
-              />
-            </div>
-
-            {/* Upcoming Releases Section */}
-            <div id="discover-soon" className="scroll-mt-16">
-              <GameCarouselSection
-                title="Coming Soon"
-                queryKey={["/api/igdb/upcoming", ...carouselFilterKey]}
-                queryFn={fetchUpcomingGames}
-                staleTime={DISCOVERY_STALE_TIME}
-                onStatusChange={handleStatusChange}
-                onTrackGame={handleTrackGame}
-                onToggleHidden={handleToggleHidden}
-                isDiscovery={true}
-              />
-            </div>
 
             <DiscoverQuiz
               genres={displayGenres}
@@ -916,38 +1012,50 @@ export default function DiscoverPage() {
               onToggleHidden={handleToggleHidden}
             />
 
-            {/* By Genre Section */}
-            <div id="discover-genre" className="space-y-4 scroll-mt-16">
-              <div className="flex items-center gap-4">
-                <h2 className="text-xl font-semibold">By Genre</h2>
-                <Select value={selectedGenre} onValueChange={setSelectedGenre}>
-                  <SelectTriggerWithSpinner
-                    className="w-[180px]"
-                    data-testid="select-genre"
-                    loading={isFetchingGenres}
-                  >
-                    <SelectValue placeholder="Select genre" />
-                  </SelectTriggerWithSpinner>
-                  <SelectContent>
-                    {displayGenres.map((genre: Genre) => (
-                      <SelectItem key={genre.id} value={genre.name}>
-                        {genre.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <GameCarouselSection
-                title={`${selectedGenre} Games`}
-                queryKey={["/api/igdb/genre", debouncedGenre, ...carouselFilterKey]}
-                queryFn={fetchGamesByGenre}
-                staleTime={DISCOVERY_STALE_TIME}
-                onStatusChange={handleStatusChange}
-                onTrackGame={handleTrackGame}
-                onToggleHidden={handleToggleHidden}
-                isDiscovery={true}
-              />
-            </div>
+            {rowsPending ? (
+              rowsPlaceholder
+            ) : (
+              <>
+                {/* By Genre Section */}
+                <div id="discover-genre" className="space-y-4 scroll-mt-16">
+                  <div className="flex items-center gap-4">
+                    <h2 className="text-xl font-semibold">By Genre</h2>
+                    <Select value={selectedGenre} onValueChange={setSelectedGenre}>
+                      <SelectTriggerWithSpinner
+                        className="w-[180px]"
+                        data-testid="select-genre"
+                        loading={isFetchingGenres}
+                      >
+                        <SelectValue placeholder="Select genre" />
+                      </SelectTriggerWithSpinner>
+                      <SelectContent>
+                        {displayGenres.map((genre: Genre) => (
+                          <SelectItem key={genre.id} value={genre.name}>
+                            {genre.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <GameCarouselSection
+                    title={`${selectedGenre} Games`}
+                    queryKey={[
+                      "/api/igdb/genre",
+                      debouncedGenre,
+                      activePlatform,
+                      ...carouselFilterKey,
+                    ]}
+                    queryFn={fetchGamesByGenre}
+                    staleTime={DISCOVERY_STALE_TIME}
+                    onStatusChange={handleStatusChange}
+                    onTrackGame={handleTrackGame}
+                    onToggleHidden={handleToggleHidden}
+                    isDiscovery={true}
+                    highlightPlatform={activePlatform || undefined}
+                  />
+                </div>
+              </>
+            )}
 
             {/* By Platform Section -- hidden entirely (not just skipped-reset)
                 when the Platforms setting selects platforms with zero overlap
@@ -984,6 +1092,7 @@ export default function DiscoverPage() {
                   onTrackGame={handleTrackGame}
                   onToggleHidden={handleToggleHidden}
                   isDiscovery={true}
+                  highlightPlatform={debouncedPlatform}
                 />
               </div>
             )}

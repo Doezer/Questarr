@@ -7,6 +7,19 @@ import type { AppDatabase, DatabaseConnection } from "./types.js";
 
 const { Pool } = pg;
 
+function describeConnectFailure(code: string | undefined, target: string): string {
+  switch (code) {
+    case "ECONNREFUSED":
+      return `Nothing is listening at ${target}. Is the Postgres server running and reachable?`;
+    case "28P01":
+      return "Authentication failed. Check the username and password in DATABASE_URL.";
+    case "3D000":
+      return "That database does not exist. Create it before starting Questarr.";
+    default:
+      return "Check DATABASE_URL and that the server is reachable.";
+  }
+}
+
 /**
  * Postgres backend -- opt in with DB_DIALECT=postgres.
  *
@@ -78,14 +91,7 @@ export function connectPostgres(): DatabaseConnection {
         // Drizzle wraps driver errors, so the pg error code may be one level down.
         const e = err as { code?: string; cause?: { code?: string } };
         const code = e?.code ?? e?.cause?.code;
-        const hint =
-          code === "ECONNREFUSED"
-            ? `Nothing is listening at ${target}. Is the Postgres server running and reachable?`
-            : code === "28P01"
-              ? "Authentication failed. Check the username and password in DATABASE_URL."
-              : code === "3D000"
-                ? "That database does not exist. Create it before starting Questarr."
-                : "Check DATABASE_URL and that the server is reachable.";
+        const hint = describeConnectFailure(code, target);
         logger.error({ err, target }, `Cannot connect to Postgres at ${target}. ${hint}`);
         throw err;
       }

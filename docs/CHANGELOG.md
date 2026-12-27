@@ -85,6 +85,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **Duplicate GOG unlock notifications**: a new unlock could notify twice when the direct GOG sync and the Playnite upload both reported it. Notifications now fire only for growth past the best count stored from any source (Questarr-mgmt#154, #1637).
+- **Faster large libraries**: the library grid and list views render only the rows on screen from 100 games up, and the Wrapped recap loads faster (Questarr-mgmt#163, #164, #1650).
 - **Unknown seeder counts**: torrent results from sources that do not report seeders (the built-in FitGirl source and Hydra catalogs) showed a red **0 seeds** and were dropped by any minimum seeders setting. They now show **?** (or **Seeds unknown** on mobile). A reported 0 still shows as 0 (#1633).
 - **RAR extraction on arm64**: the Docker image shipped an x64 `unrar` that could not run on a Raspberry Pi or other arm64 hosts. The image now builds `unrar` from the checksummed RARLAB source release, so every architecture gets a native binary (Questarr-mgmt#144, #1576).
 - **Clean shutdown in Docker**: `docker stop` ended with a forced kill because Questarr ignored SIGTERM. It now lets running scheduled tasks finish, closes the web server, WebSocket connections and the database, and exits cleanly, with a hard 8-second deadline (Questarr-mgmt#143, #1576).
@@ -95,6 +97,9 @@ All notable changes to this project will be documented in this file.
 
 - **Database values in logs (CWE-532)**: a failed database write logged the values it was writing (profile details, and for other tables possibly personal data or hashes). The logger and the automatic error report now keep the SQL placeholders and the cause and replace the values with `[redacted]`, for every table. A database's own error text can still quote one bad value (#1596).
 - **Docker image on Node.js 26.15.1**: the image was built on Node.js 26.7.0, which is affected by the critical `JSON.parse()` advisory CVE-2026-143945 (Node.js 26.x up to 26.15.0). Both stages of the `Dockerfile` now use `node:26.15.1-alpine`. If you run the 1.7.2 image, update to 1.8.0 or later. (#1574, reported in #1568)
+
+- **Symlinked libraries on delete (CWE-22, CWE-59)**: deleting a game with the delete-files option compared path strings only, so a library path could reach files outside the library through a symlink. Deletion now resolves symlinks, blocks any that leave the allowed platform folder, and removes a symlinked game folder as a link only (Questarr-mgmt#165, #1651).
+- **Screenshot file paths (CWE-200)**: the game screenshot API no longer returns the absolute path of each file on the server. The `url` field is unchanged (Questarr-mgmt#160, #1648).
 
 ### Dependencies
 
@@ -113,6 +118,11 @@ All notable changes to this project will be documented in this file.
 #### Development dependencies
 
 - **postcss-selector-parser** 7.1.6 → 7.2.1 — fixes **CVE-2026-144684** (MODERATE, CWE-407, CWE-1333): quadratic complexity in selector parsing could exhaust the CPU. Build and test tooling only, not shipped to users.
+
+#### First-party
+
+- **Symlinks on game deletion** — fixes **CWE-22** (path traversal) and **CWE-59** (improper link resolution before file access) (#1651).
+- **Screenshot file paths in API responses** — fixes **CWE-200** (information exposure) (#1648).
 
 ## [1.7.3] - 2026-12-25
 

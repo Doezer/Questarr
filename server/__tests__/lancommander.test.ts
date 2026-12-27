@@ -96,6 +96,15 @@ describe("client", () => {
     expect(safeFetchMock.mock.calls[1]?.[1].redirect).toBe("error");
   });
 
+  it("treats HTTP 400 from the login as rejected credentials (LANCommander 2.x)", async () => {
+    safeFetchMock.mockResolvedValueOnce(
+      json({ error: "AuthenticationFailed", message: "User authentication failed." }, 400)
+    );
+    await expect(lanCommanderClient.testConnection(CREDS)).rejects.toThrow(
+      "LANCommander rejected the username or password"
+    );
+  });
+
   it("reports rejected credentials", async () => {
     safeFetchMock.mockResolvedValueOnce(new Response("no", { status: 401 }));
     await expect(lanCommanderClient.testConnection(CREDS)).rejects.toThrow(/rejected/);

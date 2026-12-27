@@ -84,7 +84,7 @@ test.describe("Settings organization", () => {
       patchUserSettings(page, { releaseNameBlacklist: initial.releaseNameBlacklist })
     );
     const igdbId = uniqueId();
-    cleanup.defer(() => removeLibraryGame(page, igdbId));
+    cleanup.defer(() => removeLibraryGame(page, igdbId, `Space Quest ${word}`));
     let termsBefore = "";
     // The only injected fault: the first read of the list fails, to exercise the retry button.
     let reads = 0;

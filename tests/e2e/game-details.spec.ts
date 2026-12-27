@@ -10,7 +10,7 @@ test.describe("Game Details", () => {
     const title = `Cyberpunk ${uniqueWord()}`;
     const igdbId = uniqueId();
     const cleanup = createCleanup();
-    cleanup.defer(() => removeLibraryGame(page, igdbId));
+    cleanup.defer(() => removeLibraryGame(page, igdbId, title));
     try {
       const game = await seedGame(page, { title, igdbId });
       await page.reload();
@@ -38,7 +38,7 @@ test.describe("Game Details", () => {
     const title = `Cyberpunk ${uniqueWord()}`;
     const igdbId = uniqueId();
     const cleanup = createCleanup();
-    cleanup.defer(() => removeLibraryGame(page, igdbId));
+    cleanup.defer(() => removeLibraryGame(page, igdbId, title));
     try {
       const game = await seedGame(page, { title, igdbId });
       await page.goto(`/games/${game.id}`);

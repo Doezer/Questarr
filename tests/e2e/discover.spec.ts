@@ -78,7 +78,7 @@ test.describe("Discover details release actions", () => {
         const second = await startFakeQbittorrent();
         cleanup.defer(() => second.close());
         await page.goto("/");
-        cleanup.defer(() => removeFromLibrary(page, igdbId));
+        cleanup.defer(() => removeFromLibrary(page, igdbId, game.title));
         cleanup.defer(
           await connectFakes(page, {
             indexer,
@@ -181,7 +181,7 @@ test.describe("Discover details library actions", () => {
       await stubIgdb(page, game);
       // Cleanup is registered before seeding, so a failed seed cannot leave a library record behind.
       const cleanup = createCleanup();
-      cleanup.defer(() => removeFromLibrary(page, igdbId));
+      cleanup.defer(() => removeFromLibrary(page, igdbId, game.title));
       try {
         if (scenario === "hide-existing" || scenario === "remove") {
           await seedGame(page, { title: game.title, igdbId });

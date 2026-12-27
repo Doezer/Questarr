@@ -23,7 +23,7 @@ test.describe("v1.5 release feature journeys", () => {
     const title = `Base Quest ${uniqueWord()}`;
     const igdbId = uniqueId();
     const cleanup = createCleanup();
-    cleanup.defer(() => removeLibraryGame(page, igdbId));
+    cleanup.defer(() => removeLibraryGame(page, igdbId, title));
     try {
       const game = await seedGame(page, {
         title,

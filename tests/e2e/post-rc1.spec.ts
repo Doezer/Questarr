@@ -116,7 +116,7 @@ test.describe("v1.5 changes since RC1", () => {
           ["Future Release", "2026-06-10"],
         ] as const) {
           const igdbId = uniqueId();
-          cleanup.defer(() => removeLibraryGame(page, igdbId));
+          cleanup.defer(() => removeLibraryGame(page, igdbId, `${title} ${word}`));
           await seedGame(page, { title: `${title} ${word}`, igdbId, extra: { releaseDate } });
         }
         await page.goto("/calendar");

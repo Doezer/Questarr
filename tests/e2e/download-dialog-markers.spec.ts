@@ -55,7 +55,7 @@ test.describe("Download dialog release markers", () => {
     const word = uniqueWord();
     const igdbId = uniqueId();
     const cleanup = createCleanup();
-    cleanup.defer(() => removeLibraryGame(page, igdbId));
+    cleanup.defer(() => removeLibraryGame(page, igdbId, `Harbor Quest ${word}`));
     try {
       const game = await seedGame(page, {
         title: `Harbor Quest ${word}`,

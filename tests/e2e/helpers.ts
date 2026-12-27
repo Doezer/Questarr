@@ -39,12 +39,15 @@ export async function seedGame(
   return (await response.json()) as { id: string; title: string };
 }
 
-/** Remove a seeded library game by its igdbId; safe to call even if the seed never returned. */
-export async function removeLibraryGame(page: Page, igdbId: number): Promise<void> {
+/**
+ * Remove a seeded library game; safe to call even if the seed never returned. It matches both the
+ * igdbId and the unique title, so an igdbId collision with someone else's game never deletes it.
+ */
+export async function removeLibraryGame(page: Page, igdbId: number, title: string): Promise<void> {
   const response = await page.request.get("/api/games?includeHidden=true");
   if (!response.ok()) throw new Error(`Listing games failed: ${response.status()}`);
-  const games = (await response.json()) as { id: string; igdbId: number }[];
-  const entry = games.find((g) => g.igdbId === igdbId);
+  const games = (await response.json()) as { id: string; igdbId: number; title: string }[];
+  const entry = games.find((g) => g.igdbId === igdbId && g.title === title);
   if (entry) await apiDelete(page, `/api/games/${entry.id}`);
 }
 

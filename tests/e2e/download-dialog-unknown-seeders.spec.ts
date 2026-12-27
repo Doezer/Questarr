@@ -31,7 +31,7 @@ test.describe("Download dialog unknown seeders", () => {
       const igdbId = uniqueId();
       const word = uniqueWord();
       const cleanup = createCleanup();
-      cleanup.defer(() => removeLibraryGame(page, igdbId));
+      cleanup.defer(() => removeLibraryGame(page, igdbId, `Harbor Quest ${word}`));
       try {
         const game = await seedGame(page, { title: `Harbor Quest ${word}`, igdbId });
         const indexer = await startFakeIndexer(word, results(word));

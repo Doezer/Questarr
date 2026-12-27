@@ -81,11 +81,20 @@ const exists = (target: string) =>
     () => false
   );
 
+/** The real location of a path, or the path itself when it cannot be resolved. */
+const canonical = (target: string) => realpath(target).catch(() => target);
+
 /** True when the real location of `target` (symlinks resolved) is inside the real `root`. */
 async function staysInside(root: string, target: string): Promise<boolean> {
   try {
     const [realRoot, realTarget] = await Promise.all([realpath(root), realpath(target)]);
-    return realTarget !== realRoot && realTarget.startsWith(realRoot + path.sep);
+    const relative = path.relative(realRoot, realTarget);
+    return (
+      relative !== "" &&
+      relative !== ".." &&
+      !relative.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(relative)
+    );
   } catch {
     return false;
   }
@@ -124,7 +133,8 @@ export async function findRomPath(
         candidates.push(path.join(root, folder, name), path.join(root, "roms", folder, name));
       }
       for (const candidate of candidates) {
-        if (taken.has(candidate)) continue;
+        // Two names for one file (a link and its target) are one ROM.
+        if (taken.has(candidate) || taken.has(await canonical(candidate))) continue;
         // A symlink must not lead out of the root: the link may later authorize a file deletion.
         if ((await exists(candidate)) && (await staysInside(root, candidate))) return candidate;
       }
@@ -167,7 +177,9 @@ async function importRommLibraryBatchUnlocked(
       ...(await storage.getAllRootFolders()).map((folder) => folder.path),
     ]),
   ].filter(Boolean);
-  const takenPaths = new Set(library.flatMap((g) => (g.libraryPath ? [g.libraryPath] : [])));
+  const takenPaths = new Set(
+    await Promise.all(library.flatMap((g) => (g.libraryPath ? [canonical(g.libraryPath)] : [])))
+  );
   // Games an earlier run of this import created whose file link did not save.
   const unlinked = new Map(
     library
@@ -201,7 +213,8 @@ async function importRommLibraryBatchUnlocked(
           const repaired = await findRomPath(group.roms, roots, takenPaths);
           if (repaired) {
             await storage.updateGame(unlinkedId, { libraryPath: repaired });
-            takenPaths.add(repaired);
+            takenPaths.add(await canonical(repaired));
+            changedGameId ??= unlinkedId;
           }
         }
         results.push({ ...base, outcome: "duplicate" });
@@ -234,7 +247,7 @@ async function importRommLibraryBatchUnlocked(
           routesLogger.warn({ gameId: added.id }, "RomM game saved but its library link failed");
         });
       }
-      if (libraryPath) takenPaths.add(libraryPath);
+      if (libraryPath) takenPaths.add(await canonical(libraryPath));
       changedGameId ??= added.id;
       known.add(igdb.id);
       results.push({ ...base, outcome: "added" });

@@ -112,6 +112,10 @@ describe("RomM grouping and file linking", () => {
       const linked = path.join(root, "snes", "A.sfc");
       expect(await findRomPath([a], [root])).toBe(linked);
       expect(await findRomPath([a], [root], new Set([linked]))).toBeNull();
+      // A second name for the same file is the same ROM.
+      await symlink(path.join(root, "snes"), path.join(root, "alias"));
+      const viaAlias = { ...a, platform_fs_slug: "alias", fs_path: "alias" };
+      expect(await findRomPath([viaAlias], [root], new Set([linked]))).toBeNull();
     } finally {
       await rm(root, { recursive: true, force: true });
       await rm(outside, { recursive: true, force: true });
@@ -206,8 +210,12 @@ describe.each(activeTestDialects())("RomM library import (%s)", (dialect) => {
     const down = await importRommLibraryBatch(userId, [group, other]);
     expect(down.map((r) => r.outcome)).toEqual(["duplicate", "failed"]);
     // The rerun links the files the first run could not.
+    const { notifyUser } = await import("../socket.js");
+    vi.mocked(notifyUser).mockClear();
     const rerun = await importRommLibraryBatch(userId, [group]);
     expect(rerun[0]?.outcome).toBe("duplicate");
+    // Other open tabs hear about the repaired link.
+    expect(notifyUser).toHaveBeenCalledWith("gameUpdated", game.id, userId);
     expect((await ctx.storage.getGame(game.id))?.libraryPath).toBe(
       path.join(root, "lynx", "Tetris.lnx")
     );

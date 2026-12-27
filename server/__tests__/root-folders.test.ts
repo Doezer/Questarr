@@ -105,11 +105,17 @@ describe("refreshAllRootFoldersHealth", () => {
 describe("isWithinDeletableRootFolder", () => {
   it("allows a path inside a root folder that has allowDelete on", async () => {
     const { storage } = await import("../storage.js");
-    vi.mocked(storage.getAllRootFolders).mockResolvedValue([
-      { id: "rf-1", path: "/mnt/old-library", allowDelete: true } as unknown as RootFolder,
-    ]);
+    // The delete guard resolves the root on disk, so it must exist.
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "deletable-root-"));
+    try {
+      vi.mocked(storage.getAllRootFolders).mockResolvedValue([
+        { id: "rf-1", path: root, allowDelete: true } as unknown as RootFolder,
+      ]);
 
-    expect(await isWithinDeletableRootFolder("/mnt/old-library/SomeGame")).toBe(true);
+      expect(await isWithinDeletableRootFolder(path.join(root, "SomeGame"))).toBe(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it.each([

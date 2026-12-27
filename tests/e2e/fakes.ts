@@ -177,7 +177,16 @@ export async function connectFakes(
 ): Promise<() => Promise<void>> {
   const created: string[] = [];
   const remove = async () => {
-    for (const path of created.splice(0).reverse()) await apiSend(page, "DELETE", path);
+    // Try every delete, so one failure does not leave the other registrations behind.
+    const failures: unknown[] = [];
+    for (const path of created.splice(0).reverse()) {
+      try {
+        await apiSend(page, "DELETE", path);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    if (failures.length) throw failures[0];
   };
   try {
     const suffix = Math.random().toString(36).slice(2, 7);
@@ -212,7 +221,7 @@ export async function connectFakes(
     }
   } catch (error) {
     // A half-registered setup must not leave an indexer behind for the next journey.
-    await remove();
+    await remove().catch(() => undefined);
     throw error;
   }
   return remove;

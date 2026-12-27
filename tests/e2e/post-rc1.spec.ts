@@ -433,7 +433,7 @@ test.describe("v1.5 changes since RC1", () => {
 
   // Stays stubbed: the settings endpoint can't clear Apprise once saved (an unconfigured state
   // needs a URL or notification URLs), so a real save would leave the shared account configured.
-  test("round-trips masked Apprise login credentials and warns about HTTP", async ({ page }) => {
+  test("shows masked Apprise login credentials and warns about HTTP", async ({ page }) => {
     const saved = {
       configured: true,
       mode: "api",

@@ -179,15 +179,28 @@ async function walkPathLinks(
     }
     // Removing the final link does not touch what it points to.
     if (index === segments.length - 1) return true;
-    const real = await fs.promises.realpath(current).catch(() => null);
-    if (!real) return false;
-    if (index === 0) {
-      allowed = real;
-    } else if (real !== allowed && !isStrictlyInside(allowed, real)) {
-      return false;
-    }
+    const step = await followLink(current, index === 0, allowed);
+    if (step.verdict !== null) return step.verdict;
+    allowed = step.allowed;
   }
   return null;
+}
+
+/**
+ * Resolves one symlink met while walking a path. A link directly below the root
+ * is trusted and becomes the new allowed area; a deeper one must stay inside
+ * the area allowed so far, otherwise the deletion is refused.
+ */
+async function followLink(
+  link: string,
+  isPlatformLink: boolean,
+  allowed: string
+): Promise<{ verdict: false | null; allowed: string }> {
+  const real = await fs.promises.realpath(link).catch(() => null);
+  if (!real) return { verdict: false, allowed };
+  if (isPlatformLink) return { verdict: null, allowed: real };
+  if (real !== allowed && !isStrictlyInside(allowed, real)) return { verdict: false, allowed };
+  return { verdict: null, allowed };
 }
 
 /**

@@ -51,6 +51,10 @@ describe("parseGrouveeExport", () => {
     );
     expect(games[0]).toMatchObject({ status: "completed", igdbId: undefined });
     expect(games[1]?.status).toBe("owned");
+    const listed = parseGrouveeExport(
+      'name,shelves\nA,"{""Wish Listed"": {}}"\nB,"{""Wishlisted"": {}}"\n'
+    );
+    expect(listed.games.map((g) => g.status)).toEqual(["owned", "wanted"]);
   });
 
   it("keeps a stray quote in an unquoted field literal", () => {

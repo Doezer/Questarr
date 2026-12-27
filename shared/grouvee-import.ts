@@ -31,7 +31,7 @@ const SHELF_STATUS: Array<[RegExp, GameStatus]> = [
   [/^played$|^completed$|^finished$|^beaten$/, "completed"],
   [/^dropped$|^abandoned$|^on hold$|^shelved$|^paused$/, "shelved"],
   [/^backlog$|^owned$|^collection$/, "owned"],
-  [/^wish ?list(ed)?$/, "wanted"],
+  [/^(?:wish list|wishlist|wishlisted)$/, "wanted"],
 ];
 
 /** A game on several shelves takes the most advanced one. */

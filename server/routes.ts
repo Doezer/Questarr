@@ -443,7 +443,12 @@ import {
   LibraryTransferError,
   type LibraryTransferMode,
 } from "./library-transfer.js";
-import { probeRootFolder, isWithinDeletableRootFolder, isStrictlyInside } from "./root-folders.js";
+import {
+  probeRootFolder,
+  isWithinDeletableRootFolder,
+  isStrictlyInside,
+  deletionStaysInRoot,
+} from "./root-folders.js";
 import {
   scanRootFolderById,
   rescanRootFolderById,
@@ -3298,7 +3303,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
             // Strictly inside: a libraryPath that IS the library root (e.g. a
             // manual import confirmed straight into it) must never let one
             // game's deletion wipe every other game's files with it.
-            const insideRoot = isStrictlyInside(resolvedRoot, resolvedTarget);
+            const insideRoot =
+              isStrictlyInside(resolvedRoot, resolvedTarget) &&
+              (await deletionStaysInRoot(resolvedRoot, resolvedTarget));
             // Games discovered by the root-folder scanner live outside the
             // configured library root by design. Allow deleting their files
             // too, but only when the user has explicitly opted that specific

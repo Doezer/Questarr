@@ -162,13 +162,30 @@ export function sessionMinutes(startedAt: Date, endedAt: Date): number {
 
 /** True when `zone` is an IANA time zone name this runtime understands (e.g. `Europe/Paris`). */
 export function isValidTimeZone(zone: string): boolean {
+  const known = validZoneCache.get(zone);
+  if (known !== undefined) return known;
+  let valid: boolean;
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: zone });
-    return true;
+    valid = true;
   } catch {
-    return false;
+    valid = false;
   }
+  // The names come from request parameters: keep the cache bounded.
+  if (validZoneCache.size >= 256) validZoneCache.clear();
+  validZoneCache.set(zone, valid);
+  return valid;
 }
+
+const validZoneCache = new Map<string, boolean>();
+/**
+ * Local time of an instant for the zone used last. Recaps scan the same sessions several times per
+ * request, so a small cache saves most of the `Intl` work. It holds one zone and a few MB at most
+ * (the zone comes from request parameters), and starts over when either limit is hit.
+ */
+let localTimeZone = "";
+let localTimeCache = new Map<number, number>();
+const LOCAL_TIME_CACHE_MAX = 60_000;
 
 /** The viewer's time zone: an IANA name (DST-aware per instant) or a fixed `getTimezoneOffset()`. */
 export type PlayStatsZone = string | number;
@@ -191,20 +208,29 @@ function localizer(zone: PlayStatsZone): (date: Date) => Date {
       second: "numeric",
     });
     return (date) => {
+      if (localTimeZone !== zone) {
+        localTimeZone = zone;
+        localTimeCache = new Map();
+      }
+      const cache = localTimeCache;
+      const instant = date.getTime();
+      const cached = cache.get(instant);
+      if (cached !== undefined) return new Date(cached);
       const parts: Record<string, number> = {};
       for (const part of format.formatToParts(date)) {
         if (part.type !== "literal") parts[part.type] = Number(part.value);
       }
-      return new Date(
-        Date.UTC(
-          parts.year ?? 1970,
-          (parts.month ?? 1) - 1,
-          parts.day ?? 1,
-          parts.hour ?? 0,
-          parts.minute ?? 0,
-          parts.second ?? 0
-        )
+      const local = Date.UTC(
+        parts.year ?? 1970,
+        (parts.month ?? 1) - 1,
+        parts.day ?? 1,
+        parts.hour ?? 0,
+        parts.minute ?? 0,
+        parts.second ?? 0
       );
+      if (cache.size >= LOCAL_TIME_CACHE_MAX) cache.clear();
+      cache.set(instant, local);
+      return new Date(local);
     };
   }
   const offset = typeof zone === "number" ? zone : 0;

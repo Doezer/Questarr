@@ -2,7 +2,7 @@
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import GameGrid from "../src/components/GameGrid";
 
@@ -122,5 +122,57 @@ describe("GameGrid", () => {
     rerender(<GameGrid games={games} viewMode="list" density="compact" isFetching />);
     expect(screen.getByTestId("grid-games")).toHaveAttribute("aria-busy", "true");
     expect(screen.getAllByText("Title").length).toBeGreaterThan(0);
+  });
+
+  describe("large libraries", () => {
+    const many = Array.from({ length: 1000 }, (_, i) => ({
+      id: `m${i}`,
+      title: `Many ${i}`,
+      status: "owned",
+    })) as never;
+
+    // jsdom has no layout: give the scroll container a size so a window can be computed.
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+      vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 1000,
+        bottom: 100,
+        width: 1000,
+        height: 100,
+        toJSON: () => ({}),
+      });
+    });
+    afterEach(() => vi.restoreAllMocks());
+    const scroller = (ui: React.ReactElement) =>
+      render(<div style={{ overflowY: "auto", height: 800 }}>{ui}</div>);
+
+    it("draws only the cards near the screen in the grid view", () => {
+      scroller(<GameGrid games={many} viewMode="grid" />);
+      const drawn = screen.queryAllByTestId(/^game-card-/).length;
+      expect(drawn).toBeGreaterThan(0);
+      expect(drawn).toBeLessThan(200);
+      expect(screen.getByTestId("grid-games")).toBeInTheDocument();
+    });
+
+    it("keeps the list header and draws a window of rows", () => {
+      scroller(<GameGrid games={many} viewMode="list" density="comfortable" />);
+      expect(screen.getByText("Title")).toBeInTheDocument();
+      const drawn = screen.queryAllByTestId(/^compact-card-/).length;
+      expect(drawn).toBeGreaterThan(0);
+      expect(drawn).toBeLessThan(200);
+    });
+
+    it("draws a window of rows on phones too", () => {
+      mobileState.value = true;
+      scroller(<GameGrid games={many} viewMode="list" />);
+      const drawn = screen.queryAllByTestId(/^compact-card-/).length;
+      expect(drawn).toBeGreaterThan(0);
+      expect(drawn).toBeLessThan(200);
+    });
   });
 });

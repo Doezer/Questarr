@@ -155,6 +155,8 @@ export function GaseousSettings() {
     onError: fail("Gaseous scan failed"),
   });
 
+  const sourceChanged =
+    !!data?.url && (!sameUrl(form.url, data.url) || form.username.trim() !== data.username);
   const syncOwned = useOwnershipSync("Gaseous", "gaseous", fail);
 
   if (isLoading) return null;
@@ -346,6 +348,11 @@ export function GaseousSettings() {
             Mark Gaseous games as owned
           </Button>
         </div>
+        {sourceChanged && (
+          <p className="text-sm text-muted-foreground" role="status">
+            Save your changes before marking games as owned: the button uses the saved settings.
+          </p>
+        )}
       </CardContent>
     </Card>
   );

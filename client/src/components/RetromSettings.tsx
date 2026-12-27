@@ -86,6 +86,7 @@ export function RetromSettings() {
     onError: fail("Retrom library update failed"),
   });
 
+  const sourceChanged = !!data?.url && !sameUrl(form.url, data.url);
   const syncOwned = useOwnershipSync("Retrom", "retrom", fail);
 
   if (isLoading) return null;
@@ -204,6 +205,11 @@ export function RetromSettings() {
             Mark Retrom games as owned
           </Button>
         </div>
+        {sourceChanged && (
+          <p className="text-sm text-muted-foreground" role="status">
+            Save your changes before marking games as owned: the button uses the saved settings.
+          </p>
+        )}
       </CardContent>
     </Card>
   );

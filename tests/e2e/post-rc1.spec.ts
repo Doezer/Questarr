@@ -76,6 +76,12 @@ test.describe("v1.5 changes since RC1", () => {
       const feed = (await created.json().catch(() => ({}))) as { id?: string };
       if (feed.id) cleanup.defer(() => apiDelete(page, `/api/rss/feeds/${feed.id}`));
       expect(created.ok()).toBe(true);
+      // Let every refresh already queued (startup run, this feed's first fetch) finish before the
+      // item is published, so the browser's refresh cannot join a run that predates the item.
+      for (let i = 0; i < 2; i++) {
+        const settled = await apiSend(page, "POST", "/api/rss/refresh");
+        expect(settled.ok()).toBe(true);
+      }
       await page.goto("/rss");
       await expect(page.getByText(itemTitle, { exact: true })).toHaveCount(0);
       published = true;

@@ -186,7 +186,7 @@ export async function connectFakes(
         failures.push(error);
       }
     }
-    if (failures.length) throw failures[0];
+    if (failures.length) throw new AggregateError(failures, "Removing fake registrations failed");
   };
   try {
     const suffix = Math.random().toString(36).slice(2, 7);
@@ -220,8 +220,13 @@ export async function connectFakes(
       created.push(`/api/downloaders/${((await res.json()) as { id: string }).id}`);
     }
   } catch (error) {
-    // A half-registered setup must not leave an indexer behind for the next journey.
-    await remove().catch(() => undefined);
+    // A half-registered setup must not leave an indexer behind for the next journey. If the
+    // rollback fails too, report both, with the setup error first.
+    try {
+      await remove();
+    } catch (rollbackError) {
+      throw new AggregateError([error, rollbackError], "Setup failed and its rollback failed");
+    }
     throw error;
   }
   return remove;

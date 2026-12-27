@@ -64,6 +64,21 @@ test.describe("Settings organization", () => {
         .get("/api/settings")
         .then((r) => r.json())
         .then((s) => s.releaseNameBlacklist);
+    // The saved list may come back as an array, a JSON string or a comma list, in any case.
+    const normalized = (value: unknown): string[] => {
+      let list: unknown = value;
+      if (typeof list === "string") {
+        try {
+          list = JSON.parse(list);
+        } catch {
+          list = (list as string).split(",");
+        }
+      }
+      return (Array.isArray(list) ? list : [])
+        .map((t) => String(t).trim().toLowerCase())
+        .filter(Boolean)
+        .sort();
+    };
     const cleanup = createCleanup();
     cleanup.defer(() =>
       patchUserSettings(page, { releaseNameBlacklist: initial.releaseNameBlacklist })
@@ -109,8 +124,11 @@ test.describe("Settings organization", () => {
       expect(remaining.map((r) => r.releaseTitle)).not.toContain(releaseTitle);
       await expect(page.getByText(term, { exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Save Blacklist", exact: true }).click();
-      // The term is new, so the saved list can only contain it if this browser save went through.
-      await expect.poll(async () => JSON.stringify(await savedTerms())).toContain(term);
+      // The term is new (absent from the list read before saving), so the saved list can only
+      // equal the old list plus this term if the browser save went through.
+      const expected = [...normalized(JSON.parse(termsBefore)), term.toLowerCase()].sort();
+      expect(normalized(JSON.parse(termsBefore))).not.toContain(term.toLowerCase());
+      await expect.poll(async () => normalized(await savedTerms())).toEqual(expected);
     } finally {
       await cleanup.run();
     }

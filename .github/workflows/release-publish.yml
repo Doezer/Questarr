@@ -81,6 +81,13 @@ jobs:
             echo "Tag ${TAG} already exists, it will be used as it is."
             echo "TAG_EXISTS=true" >> "$GITHUB_ENV"
             SHA=$(git rev-list -n1 "$TAG")
+            if ! git merge-base --is-ancestor "$SHA" origin/main; then
+              echo "::error::${TAG} is not on main. Delete the tag (git push origin :refs/tags/${TAG}) and run again."
+              exit 1
+            fi
+            if ! git show "${SHA}:.github/workflows/release.yml" | grep -q '^  workflow_dispatch:'; then
+              echo "::warning::${TAG} predates the manual trigger of release.yml; if its draft is incomplete it cannot be rebuilt from here."
+            fi
             PKG=$(git show "${SHA}:package.json" | jq -r .version)
             git show "${SHA}:docs/CHANGELOG.md" > /tmp/changelog-at-tag.md
           else
@@ -108,30 +115,47 @@ jobs:
           echo "Created ${TAG} at $(git rev-parse --short "$TAG^{commit}")."
 
       # A tag pushed with the workflow token does not trigger release.yml, so it is dispatched here.
-      # An existing tag with no release at all (draft or published) gets the same treatment.
-      - name: Make sure a release exists for the tag
+      # On a rerun the draft may exist with some uploads missing: wait for the last Create Release
+      # run, or re-run its failed jobs, so the draft ends up complete before anything is published.
+      - name: Make sure the draft release is complete
         run: |
           set -euo pipefail
-          exists() {
-            gh api --paginate "repos/${GH_REPO}/releases?per_page=100" --jq '.[].tag_name' | grep -qxF "$TAG"
+          RELEASES=$(gh api --paginate "repos/${GH_REPO}/releases?per_page=100" --jq '.[].tag_name')
+          last_run() {
+            gh run list --workflow release.yml --branch "$TAG" --json databaseId,createdAt,status,conclusion \
+              --jq 'sort_by(.createdAt) | last // empty'
           }
-          if exists; then
-            echo "A release for ${TAG} already exists."
-            exit 0
-          fi
-          START=$(date -u -d '1 minute ago' +%Y-%m-%dT%H:%M:%SZ)
-          export START
-          gh workflow run release.yml --ref "$TAG"
-          RUN_ID=""
-          for _ in $(seq 1 30); do
-            sleep 10
-            RUN_ID=$(gh run list --workflow release.yml --branch "$TAG" --event workflow_dispatch --json databaseId,createdAt \
-              --jq '[.[] | select(.createdAt >= env.START)] | sort_by(.createdAt) | last | .databaseId // empty' || true)
-            [ -n "$RUN_ID" ] && break
-          done
-          if [ -z "$RUN_ID" ]; then
-            echo "::error::The Create Release run did not start."
-            exit 1
+          if ! grep -qxF "$TAG" <<< "$RELEASES"; then
+            START=$(date -u -d '1 minute ago' +%Y-%m-%dT%H:%M:%SZ)
+            export START
+            gh workflow run release.yml --ref "$TAG"
+            RUN_ID=""
+            for _ in $(seq 1 30); do
+              sleep 10
+              RUN_ID=$(gh run list --workflow release.yml --branch "$TAG" --event workflow_dispatch --json databaseId,createdAt \
+                --jq '[.[] | select(.createdAt >= env.START)] | sort_by(.createdAt) | last | .databaseId // empty' || true)
+              [ -n "$RUN_ID" ] && break
+            done
+            if [ -z "$RUN_ID" ]; then
+              echo "::error::The Create Release run did not start."
+              exit 1
+            fi
+          else
+            RUN=$(last_run)
+            if [ -z "$RUN" ]; then
+              echo "A release exists for ${TAG} and no Create Release run was found; checking its assets only."
+              exit 0
+            fi
+            RUN_ID=$(jq -r .databaseId <<< "$RUN")
+            if [ "$(jq -r .status <<< "$RUN")" = "completed" ]; then
+              if [ "$(jq -r .conclusion <<< "$RUN")" = "success" ]; then
+                echo "The last Create Release run succeeded."
+                exit 0
+              fi
+              echo "The last Create Release run did not succeed, re-running its failed jobs."
+              gh run rerun "$RUN_ID" --failed
+              sleep 20
+            fi
           fi
           echo "Create Release run: https://github.com/${GH_REPO}/actions/runs/${RUN_ID}"
           gh run watch "$RUN_ID" --exit-status --interval 30
@@ -198,15 +222,26 @@ jobs:
           set -euo pipefail
           ASSETS=$(gh api "repos/${GH_REPO}/releases/${RELEASE_ID}" --jq '.assets[].name')
           echo "$ASSETS"
-          for PATTERN in "QuestarrSetup-${VERSION}-windows-x64.exe" "QuestarrSetup-${VERSION}-windows-x64.exe.sha256"; do
-            if ! grep -qxF "$PATTERN" <<< "$ASSETS"; then
-              echo "::error::${PATTERN} is not attached to the draft release."
-              exit 1
+          MISSING=0
+          for ASSET in \
+            "questarr-${VERSION}-linux-x64.tar.gz" "questarr-${VERSION}-linux-x64.tar.gz.sha256" \
+            "questarr-${VERSION}-linux-arm64.tar.gz" "questarr-${VERSION}-linux-arm64.tar.gz.sha256" \
+            "questarr-${VERSION}-macos-x64.tar.gz" "questarr-${VERSION}-macos-x64.tar.gz.sha256" \
+            "questarr-${VERSION}-macos-arm64.tar.gz" "questarr-${VERSION}-macos-arm64.tar.gz.sha256" \
+            "QuestarrSetup-${VERSION}-windows-x64.exe" "QuestarrSetup-${VERSION}-windows-x64.exe.sha256"; do
+            if ! grep -qxF "$ASSET" <<< "$ASSETS"; then
+              echo "::error::${ASSET} is not attached to the draft release."
+              MISSING=1
             fi
           done
+          if ! grep -q '\.pext$' <<< "$ASSETS" || ! grep -q '\.yaml$' <<< "$ASSETS"; then
+            echo "::error::The Playnite package or installer manifest is not attached."
+            MISSING=1
+          fi
+          exit "$MISSING"
 
       - name: Publish the release
         run: |
           set -euo pipefail
-          gh release edit "$TAG" --draft=false --latest
+          gh api -X PATCH "repos/${GH_REPO}/releases/${RELEASE_ID}" -F draft=false -f make_latest=true --silent
           echo "Published https://github.com/${GH_REPO}/releases/tag/${TAG}" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -77,7 +77,7 @@ Afterwards, check that `latest` and the release tag have the same digest on both
 4. Checks that `latest` and the version tag have the same digest on GHCR and Docker Hub, and that the Windows installer and its checksum are attached to the draft.
 5. Publishes the draft as the latest release.
 
-Nothing is published if an earlier step fails: the draft stays a draft, and fixing the cause and running the workflow again resumes from the existing tag and draft. If the deploy step fails after the tag exists, a patch release is the only fix for an audit or license failure (see above). Pre-release and `-dev.` tags never go through this workflow; weekly builds keep using `weekly-release.yml`.
+Nothing is published if an earlier step fails: the draft stays a draft. Running the workflow again resumes: it reuses the tag (which must be on `main`), waits for or re-runs the failed jobs of the last Create Release run, and publishes only when the draft has every expected asset. If the tag is on an old commit and the fix is on `main`, delete the tag (`git push origin :refs/tags/vX.Y.Z`) and the draft, then run again. Deploy always runs again, which rebuilds the image; if it was queued behind the daily build and got cancelled, just run the workflow again. If a tag ruleset restricts tag creation, the Actions app must be allowed to bypass it. For an audit or license failure in the deploy gate, a patch release is the only fix (see above). Pre-release and `-dev.` tags never go through this workflow; weekly builds keep using `weekly-release.yml`.
 
 ## Helm chart publication
 

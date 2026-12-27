@@ -83,7 +83,8 @@ export function assertCredentialsAllowed(
 
 /** Builds an HTTP Basic `Authorization` header value from a username and password. */
 export function buildBasicAuthHeader(username: string, password: string): string {
-  return `Basic ${Buffer.from(`${username}:${password}`, "utf-8").toString("base64")}`;
+  const credentials = Buffer.from(`${username}:${password}`, "utf-8").toString("base64");
+  return `Basic ${credentials}`;
 }
 
 // Prowlarr (and some Newznab/Torznab indexers) wrap external download URLs in a proxy

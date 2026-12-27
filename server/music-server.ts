@@ -105,9 +105,8 @@ async function request(url: string, init: Parameters<typeof safeFetch>[1]): Prom
     });
   } catch (error) {
     const code = (error as { cause?: { code?: unknown } }).cause?.code;
-    throw new MusicServerError(
-      `Could not reach the music server${typeof code === "string" ? ` (${code})` : ""}`
-    );
+    const detail = typeof code === "string" ? ` (${code})` : "";
+    throw new MusicServerError(`Could not reach the music server${detail}`);
   }
 }
 
@@ -148,9 +147,8 @@ function subsonicError(code: unknown): MusicServerError {
   if (code === 40 || code === 50) {
     return new MusicServerError("The music server refused the credentials");
   }
-  return new MusicServerError(
-    `The music server reported an error${typeof code === "number" ? ` (${code})` : ""}`
-  );
+  const detail = typeof code === "number" ? ` (${code})` : "";
+  return new MusicServerError(`The music server reported an error${detail}`);
 }
 
 function subsonicProvider(settings: MusicServerSettings): MusicProvider {

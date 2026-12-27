@@ -126,20 +126,41 @@ export async function isWithinDeletableRootFolder(resolvedTarget: string): Promi
  */
 export async function deletionStaysInRoot(root: string, target: string): Promise<boolean> {
   const lexicalRoot = path.resolve(root);
-  const relative = path.relative(lexicalRoot, path.resolve(target));
-  if (!isStrictlyInside(lexicalRoot, path.resolve(target))) return false;
+  const resolvedTarget = path.resolve(target);
+  if (!isStrictlyInside(lexicalRoot, resolvedTarget)) return false;
 
-  let realRoot: string;
+  // A root that cannot be resolved (missing, dangling link, I/O error) is not
+  // one we can vouch for, and removing a missing path would report success.
+  const realRoot = await fs.promises.realpath(lexicalRoot).catch(() => null);
+  if (realRoot === null) return false;
+
+  const verdict = await walkPathLinks(
+    lexicalRoot,
+    realRoot,
+    path.relative(lexicalRoot, resolvedTarget).split(path.sep)
+  );
+  if (verdict !== null) return verdict;
+
+  // A trusted platform link can lead back up to the root or above it.
   try {
-    realRoot = await fs.promises.realpath(lexicalRoot);
+    const realTarget = await fs.promises.realpath(resolvedTarget);
+    return realTarget !== realRoot && !isStrictlyInside(realTarget, realRoot);
   } catch (error) {
-    // A root that cannot be resolved (missing, dangling link, I/O error) is not
-    // one we can vouch for, and removing a missing path would report success.
-    void error;
-    return false;
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
   }
+}
+
+/**
+ * Walks the path components below the root and checks every symlink on the
+ * way. Returns a definitive verdict when one is reached, or `null` when the
+ * whole path was walked and the final target still needs checking.
+ */
+async function walkPathLinks(
+  lexicalRoot: string,
+  realRoot: string,
+  segments: string[]
+): Promise<boolean | null> {
   let allowed = realRoot;
-  const segments = relative.split(path.sep);
   let current = lexicalRoot;
   for (const [index, segment] of segments.entries()) {
     current = path.join(current, segment);
@@ -166,13 +187,7 @@ export async function deletionStaysInRoot(root: string, target: string): Promise
       return false;
     }
   }
-  // A trusted platform link can lead back up to the root or above it.
-  try {
-    const realTarget = await fs.promises.realpath(path.resolve(target));
-    return realTarget !== realRoot && !isStrictlyInside(realTarget, realRoot);
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT";
-  }
+  return null;
 }
 
 /**

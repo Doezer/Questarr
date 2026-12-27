@@ -557,6 +557,27 @@ describe("PathMappingService lenient matching and the filesystem", () => {
     }
   });
 
+  it("refuses a Windows-style report when a flat file with backslashes in its name exists (POSIX host)", async () => {
+    if (process.platform === "win32") return;
+    const fs = await import("node:fs/promises");
+    const os = await import("node:os");
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "pms-"));
+    try {
+      const base = path.join(tmp, "base");
+      await fs.mkdir(base);
+      storage.getPathMappings.mockResolvedValue([
+        { id: "a", remotePath: "C:/dl", localPath: base, remoteHost: null },
+      ]);
+      // Nothing flat on disk: the nested reading applies.
+      await expect(service.translatePath("C:/dl/a\\b")).resolves.toBe(path.join(base, "a", "b"));
+      // A flat file named "a\\b" exists too: which item is meant cannot be told.
+      await fs.writeFile(path.join(base, "a\\b"), "x");
+      await expect(service.translatePath("C:/dl/a\\b")).rejects.toThrow("two different items");
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
+
   it("refuses a lenient match whose mapped folder links to another mount, but allows a linked mapped folder", async () => {
     const fs = await import("node:fs/promises");
     const os = await import("node:os");

@@ -268,13 +268,43 @@ export class PathMappingService {
         );
         throw new Error("Refusing to process a path that escapes its downloader path mapping");
       }
-      if (!matchedLiterally || (windowsStyle && relative.includes("\\"))) {
+      const isWindowsHost = process.platform === "win32";
+      const nativeBackslash = !windowsStyle && isWindowsHost && relative.includes("\\");
+      // A Windows-style report on a POSIX host used to name one flat file with backslashes in
+      // its name; it now names nested folders. If the flat name really exists, which one is
+      // meant cannot be told, so neither is picked.
+      if (
+        matchedLiterally &&
+        windowsStyle &&
+        !isWindowsHost &&
+        relative.includes("\\") &&
+        (await fs.pathExists(path.join(localBasePath, trimSeparators(relative, true))))
+      ) {
+        throw new Error(
+          "Refusing to process a path that could mean two different items: a file with " +
+            "backslashes in its name exists. Confirm the source manually."
+        );
+      }
+      if (!matchedLiterally || (windowsStyle && relative.includes("\\")) || nativeBackslash) {
         // A path the lenient pass admitted, or whose backslashes became folders, is read
         // differently than before: a symlink inside the mapped folder must not lead it to another
         // mount, even below a part that does not exist yet. The mapped folder itself may be a
         // symlink (a NAS mount).
         const canonicalBase = await canonicalWithMissingTail(localBasePath);
-        if (!isContained(await canonicalWithMissingTail(localPath), canonicalBase)) {
+        const canonicalLocal = await canonicalWithMissingTail(localPath);
+        let allowed = isContained(canonicalLocal, canonicalBase);
+        if (!allowed && nativeBackslash) {
+          // On a Windows host this spelling already meant folders before, so a link into
+          // another configured mount keeps working; only a link out of every mount is refused.
+          for (const m of mappings) {
+            const root = await canonicalWithMissingTail(path.resolve(m.localPath));
+            if (isContained(canonicalLocal, root)) {
+              allowed = true;
+              break;
+            }
+          }
+        }
+        if (!allowed) {
           throw new Error("Refusing to process a path that escapes its downloader path mapping");
         }
       }

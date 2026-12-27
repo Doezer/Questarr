@@ -7,11 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApiError, apiRequest } from "@/lib/queryClient";
 import { toast } from "@/hooks/use-toast";
 import { MAX_GAME_NOTE_LENGTH } from "@shared/schema";
-import {
-  deleteConflictedDraft,
-  getConflictedDraft,
-  setConflictedDraft,
-} from "@/lib/booklet-drafts";
+import { acquireNotesStore, type NoteStatus, type NotesStore } from "@/lib/booklet-drafts";
 
 export interface BookletData {
   title: string;
@@ -80,54 +76,12 @@ function PageSheet({
 
 const SAVE_DELAY_MS = 1500;
 
-/** Note state owned by the viewer, so it outlives the notes page while the book stays open. */
-interface NotesStore {
-  /** Last text the server confirmed, once a save has succeeded. */
-  confirmed: string | undefined;
-  /** Text typed but not confirmed saved. */
-  unsaved: string | null;
-  /** What the notes field currently holds, shared by every visit to the notes page. */
-  latest: string | undefined;
-  /** Saves run through this chain, so an older request can never land after a newer one. */
-  queue: Promise<void>;
-  /** Status setter of the notes page that is on screen now, if any. */
-  setStatus: ((status: NoteStatus) => void) | undefined;
-  /** A save failed, so the server may or may not hold the confirmed text. */
-  uncertain: boolean;
-  /** Saves queued or running. */
-  pending: number;
-  /** Version of the note the server holds, as last seen; undefined until a save has returned. */
-  revision: number | null | undefined;
-  /** Another tab changed the note after this one loaded it; saving stops until the user picks. */
-  /** `notes` null: restored after reopening, the other version is the one the booklet loaded. */
-  conflict: { notes: string | null; revision: number | null | undefined } | null;
-}
-
-type NoteStatus = "saved" | "saving" | "error" | "conflict";
-
 function parseConflict(error: unknown): NotesStore["conflict"] {
   if (!(error instanceof ApiError) || error.status !== 409) return null;
   const data = error.data as { notes?: unknown; revision?: unknown } | null;
   return {
     notes: typeof data?.notes === "string" ? data.notes : "",
     revision: typeof data?.revision === "number" ? data.revision : null,
-  };
-}
-
-function createNotesStore(gameId: string): NotesStore {
-  const draft = getConflictedDraft(gameId);
-  return {
-    confirmed: undefined,
-    unsaved: draft ?? null,
-    latest: draft,
-    setStatus: undefined,
-    // The server holds someone else's text, so the draft must be sent if the user keeps it.
-    uncertain: draft !== undefined,
-    pending: 0,
-    revision: undefined,
-    // The other tab's text is fetched again with the booklet; the choice is offered on reopening.
-    conflict: draft === undefined ? null : { notes: null, revision: undefined },
-    queue: Promise.resolve(),
   };
 }
 
@@ -197,7 +151,6 @@ function NotesPage({
           const conflict = parseConflict(error);
           if (conflict) {
             store.conflict = conflict;
-            setConflictedDraft(gameId, store.latest ?? "");
             store.setStatus?.("conflict");
             if (!store.setStatus) {
               toast({
@@ -244,9 +197,8 @@ function NotesPage({
     const theirs = store.conflict;
     if (!theirs) return;
     store.conflict = null;
-    deleteConflictedDraft(gameId);
-    const theirNotes = theirs.notes ?? initial;
-    store.revision = theirs.revision === undefined ? initialRevision : theirs.revision;
+    const theirNotes = theirs.notes;
+    store.revision = theirs.revision;
     if (keepMine) {
       store.uncertain = true; // the server text differs from ours, so the next save must be sent
       setStatus("saving");
@@ -432,9 +384,8 @@ export default function BookletViewer({
   title,
   onCloseAutoFocus,
 }: BookletViewerProps) {
-  const notesStore = useRef<NotesStore | null>(null);
-  notesStore.current ??= createNotesStore(gameId);
-  const store = notesStore.current;
+  // Kept per game outside the viewer, so work that is still unsaved (or refused) survives closing.
+  const store = useMemo(() => acquireNotesStore(gameId), [gameId]);
   const query = useQuery<BookletData>({
     queryKey: [`/api/games/${gameId}/booklet`],
     enabled: open,

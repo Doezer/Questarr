@@ -1,23 +1,62 @@
+export type NoteStatus = "saved" | "saving" | "error" | "conflict";
+
+/** Note state shared by every visit to the notes page, and by every opening of the booklet. */
+export interface NotesStore {
+  /** Last text the server confirmed, once a save has succeeded. */
+  confirmed: string | undefined;
+  /** Text typed but not confirmed saved. */
+  unsaved: string | null;
+  /** What the notes field currently holds. */
+  latest: string | undefined;
+  /** Saves run through this chain, so an older request can never land after a newer one. */
+  queue: Promise<void>;
+  /** Status setter of the notes page that is on screen now, if any. */
+  setStatus: ((status: NoteStatus) => void) | undefined;
+  /** A save failed, so the server may or may not hold the confirmed text. */
+  uncertain: boolean;
+  /** Saves queued or running. */
+  pending: number;
+  /** Version of the note the server holds, as last seen; undefined until a save has returned. */
+  revision: number | null | undefined;
+  /** Another tab changed the note after this one loaded it; saving stops until the user picks. */
+  conflict: { notes: string; revision: number | null } | null;
+}
+
+function createNotesStore(): NotesStore {
+  return {
+    confirmed: undefined,
+    unsaved: null,
+    latest: undefined,
+    setStatus: undefined,
+    uncertain: false,
+    pending: 0,
+    revision: undefined,
+    conflict: null,
+    queue: Promise.resolve(),
+  };
+}
+
 /**
- * Booklet notes that hit a save conflict, kept per game for as long as the page stays open so that
- * closing the booklet cannot lose them. Notes belong to the signed-in user, so this is emptied
- * whenever the session ends (see `clearBookletDrafts` in `auth.tsx`).
+ * One store per game, kept outside the viewer: closing the booklet unmounts it, but a save may
+ * still be in flight and may still come back refused. A store that holds work (a save in flight,
+ * unsaved text or an open conflict) is reused when the booklet is opened again, so that work is
+ * never lost; otherwise a fresh store starts from what the server sends. Notes belong to the
+ * signed-in user, so everything is dropped when the session ends (`clearBookletDrafts`, called
+ * from `auth.tsx`); a request that finishes after that only touches a store nobody can reach.
  */
-const conflictedDrafts = new Map<string, string>();
+const stores = new Map<string, NotesStore>();
 
-export function getConflictedDraft(gameId: string): string | undefined {
-  return conflictedDrafts.get(gameId);
+export function acquireNotesStore(gameId: string): NotesStore {
+  const existing = stores.get(gameId);
+  if (existing && (existing.pending > 0 || existing.unsaved !== null || existing.conflict)) {
+    return existing;
+  }
+  const fresh = createNotesStore();
+  stores.set(gameId, fresh);
+  return fresh;
 }
 
-export function setConflictedDraft(gameId: string, draft: string): void {
-  conflictedDrafts.set(gameId, draft);
-}
-
-export function deleteConflictedDraft(gameId: string): void {
-  conflictedDrafts.delete(gameId);
-}
-
-/** Forget every remembered draft: on sign-out, and between tests. */
+/** Forget every remembered note: on sign-out, and between tests. */
 export function clearBookletDrafts(): void {
-  conflictedDrafts.clear();
+  stores.clear();
 }

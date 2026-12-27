@@ -235,6 +235,55 @@ describe("BookletViewer", () => {
     expect(again).toHaveValue("from the other tab");
   });
 
+  it("keeps edits made during a conflict when the booklet is closed and opened again", async () => {
+    conflictWith = { notes: "from the other tab", revision: 200 };
+    const first = renderBooklet();
+    const notes = await goToNotes();
+    fireEvent.change(notes, { target: { value: "mine" } });
+    fireEvent.blur(notes);
+    await screen.findByText(/Changed in another tab/);
+    fireEvent.change(notes, { target: { value: "mine, and more" } });
+    first.unmount();
+
+    renderBooklet();
+    expect(await goToNotes()).toHaveValue("mine, and more");
+  });
+
+  it("shows a refusal that arrives after the booklet was closed and opened again", async () => {
+    conflictWith = { notes: "from the other tab", revision: 200 };
+    let release = () => {};
+    gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = renderBooklet();
+    const notes = await goToNotes();
+    fireEvent.change(notes, { target: { value: "mine" } });
+    fireEvent.blur(notes);
+    await waitFor(() => expect(started).toEqual(["mine"]));
+    first.unmount();
+
+    renderBooklet();
+    const again = await goToNotes();
+    expect(again).toHaveValue("mine");
+    release();
+    expect(await screen.findByText(/Changed in another tab/)).toBeInTheDocument();
+  });
+
+  it("forgets remembered notes when the session ends", async () => {
+    conflictWith = { notes: "from the other tab", revision: 200 };
+    const first = renderBooklet();
+    const notes = await goToNotes();
+    fireEvent.change(notes, { target: { value: "private draft" } });
+    fireEvent.blur(notes);
+    await screen.findByText(/Changed in another tab/);
+    first.unmount();
+    clearBookletDrafts();
+
+    conflictWith = null;
+    renderBooklet();
+    expect(await goToNotes()).toHaveValue("");
+  });
+
   it("takes the other tab's notes when asked", async () => {
     conflictWith = { notes: "from the other tab", revision: 200 };
     renderBooklet();

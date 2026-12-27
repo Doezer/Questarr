@@ -200,9 +200,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
       // in-flight check first so a late 401 from before login can't land on
       // top and null the user out again.
       await queryClient.cancelQueries({ queryKey: ["/api/auth/me"] });
+      const previousUser = queryClient.getQueryData<User | null>(["/api/auth/me"]);
       queryClient.setQueryData(["/api/auth/me"], data.user);
-      // A different account may be taking over this browser: drop the previous one's notes.
-      clearBookletDrafts();
+      // A different account is taking over this browser: drop the previous one's notes. The same
+      // account signing in again keeps its unsaved notes.
+      if (previousUser && previousUser.id !== data.user.id) clearBookletDrafts();
       setUser(data.user);
     },
     onSuccess: () => {

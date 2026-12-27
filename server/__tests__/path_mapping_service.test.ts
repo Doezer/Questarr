@@ -641,4 +641,42 @@ describe("PathMappingService lenient matching and the filesystem", () => {
       await fs.rm(tmp, { recursive: true, force: true });
     }
   });
+
+  it("refuses tails below a dangling link, a backslash child behind a link, and link/.. shortcuts", async () => {
+    const fs = await import("node:fs/promises");
+    const os = await import("node:os");
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "pms-"));
+    try {
+      const base = path.join(tmp, "base");
+      const other = path.join(tmp, "other");
+      await fs.mkdir(path.join(base, "sub"), { recursive: true });
+      await fs.mkdir(path.join(other, "sub"), { recursive: true });
+      await fs.mkdir(path.join(other, "X"));
+      await fs.symlink(path.join(tmp, "not-there-yet"), path.join(base, "dangle"));
+      await fs.symlink(other, path.join(base, "link"));
+      await fs.symlink(path.join(other, "sub"), path.join(base, "sub", "hop"));
+      storage.getPathMappings.mockResolvedValue([
+        { id: "a", remotePath: "/downloads//", localPath: base, remoteHost: null },
+        { id: "b", remotePath: "/posix/", localPath: base, remoteHost: null },
+        { id: "c", remotePath: `${base}//`, localPath: base, remoteHost: null },
+      ]);
+      // Dangling link: a missing child below it is not "inside" the mapped folder.
+      await expect(service.translatePath("/downloads/dangle/Missing")).rejects.toThrow(
+        "escapes its downloader path mapping"
+      );
+      // A literal POSIX match whose tail has a backslash goes through the same check.
+      await expect(service.translatePath("/posix/link\\x")).resolves.toBe(
+        path.join(base, "link\\x")
+      );
+      await expect(service.translatePath("/posix/link/x\\y")).rejects.toThrow(
+        "escapes its downloader path mapping"
+      );
+      // "link/.." is not collapsed before the existence and containment probes.
+      await expect(service.translatePath(`${base}/sub/hop/../X`)).resolves.toBe(
+        path.join(base, "sub", "X")
+      );
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
 });

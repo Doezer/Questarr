@@ -14,6 +14,16 @@ async function canonicalWithMissingTail(target: string): Promise<string> {
       const real = await fs.realpath(current);
       return rest === "" ? real : path.join(real, rest);
     } catch {
+      // An entry that exists but does not resolve is a dangling link: never treat it as a
+      // missing folder, or a link to a place that appears later would pass for contained.
+      if (
+        await fs.lstat(current).then(
+          () => true,
+          () => false
+        )
+      ) {
+        return path.join(path.dirname(current), "\0dangling-link");
+      }
       const parent = path.dirname(current);
       if (parent === current) return path.resolve(target);
       rest = rest === "" ? path.basename(current) : path.join(path.basename(current), rest);
@@ -23,6 +33,8 @@ async function canonicalWithMissingTail(target: string): Promise<string> {
 }
 
 function isContained(candidate: string, base: string): boolean {
+  // The marker of a dangling link (see canonicalWithMissingTail) is never inside anything.
+  if (candidate.includes("\0")) return false;
   const relative = path.relative(base, candidate);
   return (
     relative === "" ||
@@ -130,6 +142,9 @@ export class PathMappingService {
    */
   private async isUsableLocalPath(value: string, mappings: PathMapping[]): Promise<boolean> {
     if (!path.isAbsolute(value)) return false;
+    // "link/../X" opens a different place than path.resolve() makes of it: leave it to the
+    // mapping, which refuses a tail that climbs out.
+    if (value.split(/[\\/]/).includes("..")) return false;
     if (pathKind(value) !== "posix" && process.platform !== "win32") return false;
     const resolved = path.resolve(value);
     const lexicallyInside = mappings.some((m) => isContained(resolved, path.resolve(m.localPath)));
@@ -244,7 +259,7 @@ export class PathMappingService {
         );
         throw new Error("Refusing to process a path that escapes its downloader path mapping");
       }
-      if (!matchedLiterally || (windowsStyle && relative.includes("\\"))) {
+      if (!matchedLiterally || relative.includes("\\")) {
         // A path the lenient pass admitted, or whose backslashes became folders, is read
         // differently than before: a symlink inside the mapped folder must not lead it to another
         // mount, even below a part that does not exist yet. The mapped folder itself may be a

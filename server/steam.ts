@@ -117,7 +117,7 @@ interface SteamPlayerAchievementsResponse {
 
 interface SteamGlobalPercentagesResponse {
   achievementpercentages?: {
-    achievements?: { name: string; percent: number }[];
+    achievements?: { name: string; percent: unknown }[];
   };
 }
 
@@ -152,7 +152,17 @@ async function fetchGlobalAchievementPercentages(appId: number): Promise<Map<str
   const data = (await response.json()) as SteamGlobalPercentagesResponse;
   const percentages = new Map<string, number>();
   for (const entry of data.achievementpercentages?.achievements ?? []) {
-    percentages.set(entry.name, entry.percent);
+    // Some Steam apps return percentages as decimal strings.
+    let percent = entry.percent;
+    if (
+      typeof percent === "string" &&
+      /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(percent.trim())
+    ) {
+      percent = Number(percent);
+    }
+    if (typeof percent === "number" && Number.isFinite(percent) && percent >= 0 && percent <= 100) {
+      percentages.set(entry.name, percent);
+    }
   }
   globalPercentCache.set(appId, { data: percentages, expiry: Date.now() + GLOBAL_PERCENT_TTL_MS });
   return percentages;

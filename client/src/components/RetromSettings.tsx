@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useOwnershipSync } from "@/hooks/use-ownership-sync";
+import { sameUrl, useOwnershipSync } from "@/hooks/use-ownership-sync";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { SettingRow } from "@/components/ui/setting-row";
@@ -34,17 +34,6 @@ async function errorMessage(error: unknown): Promise<string> {
   } catch {
     return body;
   }
-}
-
-/** The server saves the URL trimmed and without trailing slashes. */
-function sameUrl(a: string, b: string): boolean {
-  const clean = (url: string) => {
-    let end = url.trim().length;
-    const text = url.trim();
-    while (end > 0 && text[end - 1] === "/") end--;
-    return text.slice(0, end);
-  };
-  return clean(a) === clean(b);
 }
 
 export function RetromSettings() {

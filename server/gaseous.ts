@@ -2,7 +2,7 @@ import { readConfigSnapshot } from "./config-snapshot.js";
 import { storage } from "./storage.js";
 import { logger } from "./logger.js";
 import { safeFetch } from "./ssrf.js";
-import { readBoundedJson } from "./bounded-body.js";
+import { readBoundedJson, ResponseTooLargeError } from "./bounded-body.js";
 import { stripTrailingSlashes } from "./retrom.js";
 
 /**
@@ -180,7 +180,13 @@ async function login(credentials: Credentials): Promise<string> {
   if (!response.ok)
     throw new GaseousError(`Gaseous answered HTTP ${response.status}`, response.status);
   // The login answer is tiny; a server that sends more is not buffered.
-  const result = (await readBoundedJson(response, MAX_LOGIN_BYTES).catch(() => null)) as {
+  const result = (await readBoundedJson(response, MAX_LOGIN_BYTES).catch((error) => {
+    // An oversized answer is refused outright, so it cannot slip past the two-factor check.
+    if (error instanceof ResponseTooLargeError) {
+      throw new GaseousError("Gaseous sent a login answer that is too large");
+    }
+    return null;
+  })) as {
     requiresTwoFactor?: boolean;
   } | null;
   if (result?.requiresTwoFactor) {

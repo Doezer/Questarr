@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useOwnershipSync } from "@/hooks/use-ownership-sync";
+import { sameUrl, useOwnershipSync } from "@/hooks/use-ownership-sync";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { SettingRow } from "@/components/ui/setting-row";
@@ -337,7 +337,9 @@ export function GaseousSettings() {
               !data?.enabled ||
               data.enabled !== form.enabled ||
               !data.url ||
-              !data.password
+              !data.password ||
+              !sameUrl(form.url, data.url) ||
+              form.username.trim() !== data.username
             }
           >
             {syncOwned.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}

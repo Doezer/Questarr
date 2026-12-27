@@ -8,6 +8,17 @@ interface OwnershipSyncResult {
   marked: number;
 }
 
+/** The server saves the URL trimmed and without trailing slashes. */
+export function sameUrl(a: string, b: string): boolean {
+  const clean = (url: string) => {
+    let end = url.trim().length;
+    const text = url.trim();
+    while (end > 0 && text[end - 1] === "/") end--;
+    return text.slice(0, end);
+  };
+  return clean(a) === clean(b);
+}
+
 /** "Mark library games as owned" for a library integration (`/api/settings/<path>/sync-owned`). */
 export function useOwnershipSync(
   name: string,

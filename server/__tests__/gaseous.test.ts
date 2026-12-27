@@ -172,6 +172,13 @@ describe("client", () => {
     await expect(gaseousClient.listIgdbIds(CREDS)).rejects.toThrow(/cannot read/);
   });
 
+  it("refuses an oversized login answer instead of skipping the two-factor check", async () => {
+    safeFetchMock.mockResolvedValueOnce(
+      new Response("{}", { status: 200, headers: { "content-length": String(1 << 30) } })
+    );
+    await expect(gaseousClient.listIgdbIds(CREDS)).rejects.toThrow(/login answer that is too large/);
+  });
+
   it("reports a listing cut off by the page budget instead of returning it as complete", async () => {
     let page = 0;
     safeFetchMock.mockImplementation(async (url: string) => {

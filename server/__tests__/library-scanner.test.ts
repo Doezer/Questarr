@@ -635,12 +635,16 @@ describe("existing game libraryPath handling", () => {
     const { igdbClient } = await import("../igdb.js");
     vi.mocked(igdbClient.searchGames).mockResolvedValue([{ id: 7, name: "Portal 2" }] as never);
     vi.mocked(storage.addGame).mockClear();
+    vi.mocked(storage.addGameFile).mockClear();
     vi.mocked(storage.updateGame).mockClear();
 
     await scanRootFolderById("rf-manual2", "user-1");
 
     expect(storage.updateGame).not.toHaveBeenCalledWith("manual-1", { igdbId: 7 });
     expect(storage.updateGame).not.toHaveBeenCalledWith("manual-2", { igdbId: 7 });
+    // The folder stays in Needs Review instead of creating or attaching to a game.
+    expect(storage.addGame).not.toHaveBeenCalled();
+    expect(storage.addGameFile).not.toHaveBeenCalled();
     vi.mocked(storage.getUserGames).mockResolvedValue([]);
   });
 

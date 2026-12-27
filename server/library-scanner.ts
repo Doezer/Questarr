@@ -654,7 +654,26 @@ export async function searchUnmatchedFolder(
  * The game a matched IGDB entry belongs to: the one with that IGDB id, else the user's manual
  * game (no IGDB id) with the same title, which then adopts the id instead of being duplicated.
  */
-async function findGameForIgdbMatch(igdb: IGDBGame, igdbId: number, userId: string) {
+async function findGameForIgdbMatch(
+  igdb: IGDBGame,
+  igdbId: number,
+  userId: string
+): Promise<Game | typeof AMBIGUOUS_MANUAL_MATCH | undefined> {
+  // Serialize lookups: overlapping scans must not both adopt the same manual game.
+  const run = adoptionQueue.then(() => lookupGameForIgdbMatch(igdb, igdbId, userId));
+  adoptionQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+/** Returned when several manual games match one IGDB entry, so no single game can be chosen. */
+const AMBIGUOUS_MANUAL_MATCH = Symbol("ambiguous-manual-match");
+
+let adoptionQueue: Promise<void> = Promise.resolve();
+
+async function lookupGameForIgdbMatch(igdb: IGDBGame, igdbId: number, userId: string) {
   const byId = await storage.getGameByIgdbId(igdbId);
   if (byId) return byId;
   const wanted = manualTitleKey(igdb.name);
@@ -664,8 +683,9 @@ async function findGameForIgdbMatch(igdb: IGDBGame, igdbId: number, userId: stri
   const candidates = userGames.filter(
     (g) => g.igdbId == null && manualTitleKey(g.title) === wanted
   );
-  // Adopt only an unambiguous match; with several candidates leave the folder for review.
-  if (candidates.length !== 1) return undefined;
+  if (candidates.length === 0) return undefined;
+  // Adopt only an unambiguous match; with several candidates the caller leaves the folder for review.
+  if (candidates.length > 1) return AMBIGUOUS_MANUAL_MATCH;
   const manual = candidates[0]!;
   return (await storage.updateGame(manual.id, { igdbId })) ?? manual;
 }
@@ -686,7 +706,13 @@ async function upsertMatchedGame(
   userId: string,
   absolutePath: string
 ): Promise<Game> {
-  let game = await findGameForIgdbMatch(igdb, igdbId, userId);
+  const found = await findGameForIgdbMatch(igdb, igdbId, userId);
+  if (found === AMBIGUOUS_MANUAL_MATCH) {
+    throw new Error(
+      "Several manually added games match this title; remove the duplicates and try again"
+    );
+  }
+  let game = found;
   if (!game) {
     game = await storage.addGame(igdbToInsertGame(igdb, userId));
     await storage.updateGame(game.id, { libraryPath: absolutePath });
@@ -846,12 +872,15 @@ async function recordMatchedCandidate(
   userId: string,
   files: Array<{ absolutePath: string; size: number }>,
   progress: ScanProgress
-): Promise<string> {
+): Promise<string | null> {
   // Flag before the first write: any of the writes below can succeed before a
   // later one throws, and clients must still refresh. An extra refresh when
   // nothing ended up written is harmless.
   gamesChangedByScan.add(progress);
-  let game = await findGameForIgdbMatch(best, best.id, userId);
+  const found = await findGameForIgdbMatch(best, best.id, userId);
+  // Several manual games share this title: leave the folder in Needs Review.
+  if (found === AMBIGUOUS_MANUAL_MATCH) return null;
+  let game = found;
   if (!game) {
     game = await storage.addGame(igdbToInsertGame(best, userId));
     await storage.updateGame(game.id, { libraryPath: cand.absolutePath });
@@ -995,8 +1024,11 @@ async function processCandidate(
   );
   const { best, candidates: igdbCandidates, score } = match;
 
-  if (best && score >= AUTO_MATCH_THRESHOLD) {
-    const gameId = await recordMatchedCandidate(cand, best, userId, files, progress);
+  const gameId =
+    best && score >= AUTO_MATCH_THRESHOLD
+      ? await recordMatchedCandidate(cand, best, userId, files, progress)
+      : null;
+  if (gameId) {
     registerSwitchFamilies(files, gameId, switchFamilies);
     progress.matched += 1;
   } else {

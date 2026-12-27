@@ -165,12 +165,31 @@ test.describe("v1.5 release feature journeys", () => {
       await page.getByRole("button", { name: `Scan ${folder}` }).click();
       await expect(page.getByText("Scan Started", { exact: true })).toBeVisible();
     } finally {
-      const response = await page.request.get("/api/root-folders");
-      const folders = (await response.json()) as { id: string; path: string }[];
-      for (const row of folders.filter((f) => f.path === folder)) {
-        await apiSend(page, "DELETE", `/api/root-folders/${row.id}`);
+      try {
+        const folders = (await (await page.request.get("/api/root-folders")).json()) as {
+          id: string;
+          path: string;
+        }[];
+        for (const row of folders.filter((f) => f.path === folder)) {
+          // Let this folder's scan finish before it is deleted and its directory removed.
+          await expect
+            .poll(async () => {
+              const status = (await (
+                await page.request.get("/api/library/scan/status")
+              ).json()) as {
+                rootFolderId: string;
+                status: string;
+              }[];
+              return status.some(
+                (s) => s.rootFolderId === row.id && ["queued", "running"].includes(s.status)
+              );
+            })
+            .toBe(false);
+          await apiSend(page, "DELETE", `/api/root-folders/${row.id}`);
+        }
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
       }
-      rmSync(folder, { recursive: true, force: true });
     }
   });
 });

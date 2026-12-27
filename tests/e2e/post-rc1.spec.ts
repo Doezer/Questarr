@@ -83,22 +83,22 @@ test.describe("v1.5 changes since RC1", () => {
       await page.clock.setFixedTime(new Date("2026-05-29T12:00:00Z"));
       await page.goto("/");
       const word = uniqueWord();
-      const seeded = [];
-      for (const [title, releaseDate] of [
-        ["April Release", "2026-04-10"],
-        ["Yesterday Release", "2026-05-28"],
-        ["Today Release", "2026-05-29"],
-        ["Future Release", "2026-06-10"],
-      ] as const) {
-        seeded.push(
-          await seedGame(page, {
-            title: `${title} ${word}`,
-            igdbId: uniqueId(),
-            extra: { releaseDate },
-          })
-        );
-      }
+      const seeded: { id: string }[] = [];
       try {
+        for (const [title, releaseDate] of [
+          ["April Release", "2026-04-10"],
+          ["Yesterday Release", "2026-05-28"],
+          ["Today Release", "2026-05-29"],
+          ["Future Release", "2026-06-10"],
+        ] as const) {
+          seeded.push(
+            await seedGame(page, {
+              title: `${title} ${word}`,
+              igdbId: uniqueId(),
+              extra: { releaseDate },
+            })
+          );
+        }
         await page.goto("/calendar");
         await expect(
           page.getByRole("heading", { name: "April", exact: true }).locator("../..")
@@ -431,57 +431,52 @@ test.describe("v1.5 changes since RC1", () => {
     await expect(consent).not.toBeChecked();
   });
 
+  // Stays stubbed: the settings endpoint can't clear Apprise once saved (an unconfigured state
+  // needs a URL or notification URLs), so a real save would leave the shared account configured.
   test("round-trips masked Apprise login credentials and warns about HTTP", async ({ page }) => {
     const saved = {
+      configured: true,
       mode: "api",
       apiUrl: "https://apprise.example",
       key: "test-config",
+      urls: "",
       username: "questarr",
       password: "********",
     };
-    await page.goto("/");
-    const previous = await (await page.request.get("/api/settings/apprise")).json();
-    // Saving is real: the password is stored and only ever read back masked.
-    const seeded = await apiSend(page, "POST", "/api/settings/apprise", {
-      ...saved,
-      urls: "",
-      password: "real-secret",
+    let saves = 0;
+    await page.route("/api/settings/apprise", async (route) => {
+      if (route.request().method() === "POST") {
+        expect(route.request().postDataJSON()).toMatchObject({
+          mode: "api",
+          username: "questarr",
+          password: saved.password,
+        });
+        saves += 1;
+        await route.fulfill({ json: { success: true } });
+      } else {
+        await route.fulfill({ json: saved });
+      }
     });
-    expect(seeded.ok(), await seeded.text()).toBe(true);
-    try {
-      await page.goto("/settings");
-      await openSettingsSection(page, "Notifications");
-      await openSettingsRow(page, "Apprise");
-      await expect(page.locator("#apprise-password")).toHaveValue(saved.password);
-      await page.locator("#apprise-api-url").fill("http://apprise:8000");
-      await expect(page.getByText(/This API URL uses http:\/\//)).toBeVisible();
-      await page.locator("#apprise-api-url").fill(saved.apiUrl);
-      await expect(page.getByText(/This API URL uses http:\/\//)).toHaveCount(0);
-      await page.getByRole("button", { name: "Save", exact: true }).click();
-      await expect
-        .poll(async () => (await (await page.request.get("/api/settings/apprise")).json()).apiUrl)
-        .toBe(saved.apiUrl);
-      await page.reload();
-      await openSettingsSection(page, "Notifications");
-      await openSettingsRow(page, "Apprise");
-      await expect(page.locator("#apprise-username")).toHaveValue(saved.username);
-      await expect(page.locator("#apprise-password")).toHaveValue(saved.password);
-      await page.getByLabel("Mode", { exact: true }).click();
-      await page.getByRole("option", { name: "CLI", exact: true }).click();
-      await expect(page.locator("#apprise-password")).toHaveCount(0);
-      await page.getByLabel("Mode", { exact: true }).click();
-      await page.getByRole("option", { name: "API", exact: true }).click();
-      await expect(page.locator("#apprise-password")).toHaveValue(saved.password);
-    } finally {
-      // The stored password cannot be read back, so the test database must start without one.
-      await apiSend(page, "POST", "/api/settings/apprise", {
-        mode: previous.mode,
-        apiUrl: previous.apiUrl,
-        key: previous.key,
-        urls: previous.urls,
-        username: previous.username,
-        password: "",
-      });
-    }
+    await page.goto("/settings");
+    await openSettingsSection(page, "Notifications");
+    await openSettingsRow(page, "Apprise");
+    await expect(page.locator("#apprise-password")).toHaveValue(saved.password);
+    await page.locator("#apprise-api-url").fill("http://apprise:8000");
+    await expect(page.getByText(/This API URL uses http:\/\//)).toBeVisible();
+    await page.locator("#apprise-api-url").fill(saved.apiUrl);
+    await expect(page.getByText(/This API URL uses http:\/\//)).toHaveCount(0);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(() => saves).toBe(1);
+    await page.reload();
+    await openSettingsSection(page, "Notifications");
+    await openSettingsRow(page, "Apprise");
+    await expect(page.locator("#apprise-username")).toHaveValue(saved.username);
+    await expect(page.locator("#apprise-password")).toHaveValue(saved.password);
+    await page.getByLabel("Mode", { exact: true }).click();
+    await page.getByRole("option", { name: "CLI", exact: true }).click();
+    await expect(page.locator("#apprise-password")).toHaveCount(0);
+    await page.getByLabel("Mode", { exact: true }).click();
+    await page.getByRole("option", { name: "API", exact: true }).click();
+    await expect(page.locator("#apprise-password")).toHaveValue(saved.password);
   });
 });

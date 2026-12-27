@@ -33,7 +33,7 @@ test("search page filters results by title terms", async ({ page }) => {
     await expect(page.getByTestId("text-search-results-count")).toContainText("3 results");
 
     await page.getByTestId("button-toggle-filters").click();
-    await page.getByTestId("input-title-contains").fill("nsp");
+    await page.getByTestId("input-title-contains").fill(".nsw.nsp-grp");
     await expect(page.getByText(releases[0]!.title)).toBeVisible();
     await expect(page.getByText(releases[1]!.title)).toHaveCount(0);
     await expect(page.getByText(releases[2]!.title)).toHaveCount(0);

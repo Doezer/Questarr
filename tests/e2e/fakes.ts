@@ -176,39 +176,46 @@ export async function connectFakes(
   }
 ): Promise<() => Promise<void>> {
   const created: string[] = [];
-  const suffix = Math.random().toString(36).slice(2, 7);
-  if (options.indexer) {
-    const res = await apiSend(page, "POST", "/api/indexers", {
-      name: `E2E Indexer ${suffix}`,
-      url: options.indexer.url,
-      apiKey: options.indexer.apiKey,
-      protocol: "torznab",
-      categories: ["4050"],
-      priority: 1,
-      enabled: true,
-      allowInsecureLan: true,
-    });
-    if (!res.ok()) throw new Error(`Adding indexer failed: ${res.status()} ${await res.text()}`);
-    created.push(`/api/indexers/${((await res.json()) as { id: string }).id}`);
-  }
-  if (options.qbittorrent) {
-    const res = await apiSend(page, "POST", "/api/downloaders", {
-      name: options.name ?? `E2E qBittorrent ${suffix}`,
-      type: "qbittorrent",
-      url: options.qbittorrent.url,
-      username: "admin",
-      password: "e2e",
-      downloadPath: "/downloads",
-      priority: options.priority ?? 1,
-      enabled: true,
-      allowInsecureLan: true,
-    });
-    if (!res.ok()) throw new Error(`Adding client failed: ${res.status()} ${await res.text()}`);
-    created.push(`/api/downloaders/${((await res.json()) as { id: string }).id}`);
-  }
-  return async () => {
-    for (const path of created) await apiSend(page, "DELETE", path);
+  const remove = async () => {
+    for (const path of created.splice(0).reverse()) await apiSend(page, "DELETE", path);
   };
+  try {
+    const suffix = Math.random().toString(36).slice(2, 7);
+    if (options.indexer) {
+      const res = await apiSend(page, "POST", "/api/indexers", {
+        name: `E2E Indexer ${suffix}`,
+        url: options.indexer.url,
+        apiKey: options.indexer.apiKey,
+        protocol: "torznab",
+        categories: ["4050"],
+        priority: 1,
+        enabled: true,
+        allowInsecureLan: true,
+      });
+      if (!res.ok()) throw new Error(`Adding indexer failed: ${res.status()} ${await res.text()}`);
+      created.push(`/api/indexers/${((await res.json()) as { id: string }).id}`);
+    }
+    if (options.qbittorrent) {
+      const res = await apiSend(page, "POST", "/api/downloaders", {
+        name: options.name ?? `E2E qBittorrent ${suffix}`,
+        type: "qbittorrent",
+        url: options.qbittorrent.url,
+        username: "admin",
+        password: "e2e",
+        downloadPath: "/downloads",
+        priority: options.priority ?? 1,
+        enabled: true,
+        allowInsecureLan: true,
+      });
+      if (!res.ok()) throw new Error(`Adding client failed: ${res.status()} ${await res.text()}`);
+      created.push(`/api/downloaders/${((await res.json()) as { id: string }).id}`);
+    }
+  } catch (error) {
+    // A half-registered setup must not leave an indexer behind for the next journey.
+    await remove();
+    throw error;
+  }
+  return remove;
 }
 
 /**

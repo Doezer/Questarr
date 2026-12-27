@@ -128,8 +128,7 @@ export async function isLinkOnlyRow(
   download: { downloaderId: string }
 ): Promise<boolean> {
   try {
-    const downloader = await storage.getDownloader(download.downloaderId);
-    return !!downloader && isLinkOnlyDownloader(downloader);
+    return await readLinkOnlyMode(storage, download);
   } catch (error) {
     logger.warn(
       { error, downloaderId: download.downloaderId },
@@ -139,6 +138,18 @@ export async function isLinkOnlyRow(
     // leave the patch out of the replay so the baseline never moves on a guess.
     return true;
   }
+}
+
+/**
+ * Same check, but a failed lookup throws: for callers that can leave the row retryable instead
+ * of guessing (a guess would record, or skip, a version for good).
+ */
+export async function readLinkOnlyMode(
+  storage: Pick<IStorage, "getDownloader">,
+  download: { downloaderId: string }
+): Promise<boolean> {
+  const downloader = await storage.getDownloader(download.downloaderId);
+  return !!downloader && isLinkOnlyDownloader(downloader);
 }
 
 /** False when the patch names a base version that is not the installed one (or none is known). */

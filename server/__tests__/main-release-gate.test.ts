@@ -8,6 +8,7 @@ import {
   applyFailureStatus,
   hasMainReleaseInFlight,
   mainReleaseGate,
+  readLinkOnlyMode,
   recordDeliveredVersion,
   replayAfterMainFailure,
 } from "../main-release-gate.js";
@@ -400,6 +401,19 @@ describe("replay keeps manually imported link-only patches", () => {
     const main = { id: "m", gameId: "g1", category: "main", downloadTitle: "Game.v1.0-GRP" };
     expect(await recordDeliveredVersion(store, main)).toBe(true);
     expect(recordVersion.mock.calls.map((c) => c[2])).toEqual(["Game.v1.0-GRP"]);
+  });
+});
+
+describe("readLinkOnlyMode", () => {
+  it("reports the mode and throws when the lookup fails, so callers can retry", async () => {
+    const torbox = { id: "tb", type: "torbox", settings: null };
+    const sab = { id: "sab", type: "sabnzbd", settings: null };
+    const store = { getDownloader: vi.fn() };
+    store.getDownloader.mockResolvedValueOnce(torbox).mockResolvedValueOnce(sab);
+    expect(await readLinkOnlyMode(store, { downloaderId: "tb" })).toBe(true);
+    expect(await readLinkOnlyMode(store, { downloaderId: "sab" })).toBe(false);
+    store.getDownloader.mockRejectedValueOnce(new Error("db down"));
+    await expect(readLinkOnlyMode(store, { downloaderId: "tb" })).rejects.toThrow("db down");
   });
 });
 

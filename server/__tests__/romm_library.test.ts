@@ -117,20 +117,25 @@ describe("RomM grouping and file linking", () => {
       const viaAlias = { ...a, platform_fs_slug: "alias", fs_path: "alias" };
       expect(await findRomPath([viaAlias], [root], new Set([linked]))).toBeNull();
       // A folder that holds another game's link, or sits inside one, is not handed out either.
-      await mkdir(path.join(root, "snes", "Disc"));
-      await writeFile(path.join(root, "snes", "Disc", "disc.iso"), "x");
-      const folder = { ...rom(4, 4, "Disc", "Disc"), platform_fs_slug: "snes", fs_path: "snes" };
+      await mkdir(path.join(root, "snes", "disc"));
+      await writeFile(path.join(root, "snes", "disc", "disc.iso"), "x");
+      const folder = { ...rom(4, 4, "disc", "disc"), platform_fs_slug: "snes", fs_path: "snes" };
       const inside = {
-        ...rom(5, 5, "Disc", "disc.iso"),
+        ...rom(5, 5, "disc", "disc.iso"),
         platform_fs_slug: "snes",
-        fs_path: "snes/Disc",
+        fs_path: "snes/disc",
       };
-      const folderPath = path.join(root, "snes", "Disc");
+      const folderPath = path.join(root, "snes", "disc");
       expect(await findRomPath([folder], [root])).toBe(folderPath);
       expect(
         await findRomPath([folder], [root], new Set([path.join(folderPath, "disc.iso")]))
       ).toBeNull();
+      expect(await findRomPath([inside], [root])).toBe(path.join(folderPath, "disc.iso"));
       expect(await findRomPath([inside], [root], new Set([folderPath]))).toBeNull();
+      // A name that merely starts with two dots is a child, not a way out.
+      await writeFile(path.join(folderPath, "..disc.iso"), "x");
+      const dots = { ...inside, fs_name: "..disc.iso" };
+      expect(await findRomPath([dots], [root], new Set([folderPath]))).toBeNull();
     } finally {
       await rm(root, { recursive: true, force: true });
       await rm(outside, { recursive: true, force: true });

@@ -196,6 +196,10 @@ export const rommClient = {
       const items = page.items;
       if (roms.length + items.length > MAX_ROMS) throw tooMany();
       roms.push(...items);
+      // A short page that still leaves ROMs unread is a broken answer, not the end of the list.
+      if (items.length < pageSize && page.total != null && roms.length < page.total) {
+        throw new RommError("RomM returned an incomplete ROM list. Try again.");
+      }
       // `total` can be null: only a short page then ends the walk.
       if (items.length < pageSize || (page.total != null && roms.length >= page.total)) break;
     }

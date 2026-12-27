@@ -31,7 +31,8 @@ export function groupRoms(roms: RommRom[]): RommGroup[] {
     if (!group) {
       group = {
         rommGameId: rom.igdb_id,
-        title: rom.name?.trim() || `IGDB ${rom.igdb_id}`,
+        // Kept within what the saved job progress accepts.
+        title: (rom.name?.trim() || `IGDB ${rom.igdb_id}`).slice(0, 500),
         romCount: 0,
         platforms: [],
         roms: [],
@@ -103,7 +104,12 @@ async function staysInside(root: string, target: string): Promise<boolean> {
 /** Whether `inner` is somewhere below `outer`. */
 function nests(outer: string, inner: string): boolean {
   const relative = path.relative(outer, inner);
-  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+  return (
+    relative !== "" &&
+    relative !== ".." &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
+  );
 }
 
 /**

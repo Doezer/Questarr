@@ -21,7 +21,7 @@ vi.mock("../igdb.js", () => ({
   },
 }));
 
-type Mode = "paged" | "legacy-array" | "legacy-huge" | "garbage" | "endless";
+type Mode = "paged" | "legacy-array" | "legacy-huge" | "short-page" | "garbage" | "endless";
 let mode: Mode = "paged";
 const TOTAL = 35_000;
 const TOKEN = "good-token";
@@ -61,6 +61,9 @@ function mockRomm(): http.Server {
     const items = Array.from({ length: Math.max(0, Math.min(limit, TOTAL - offset)) }, (_, k) =>
       rom(offset + k)
     );
+    if (mode === "short-page") {
+      return res.end(JSON.stringify({ items: [rom(0)], total: 500, limit, offset }));
+    }
     if (mode === "legacy-huge") {
       return res.end(JSON.stringify(Array.from({ length: 100_001 }, (_, k) => rom(k))));
     }
@@ -122,6 +125,15 @@ describe("RomM API client and a large import", () => {
     );
     mode = "paged";
   }, 60_000);
+
+  it("refuses a short page that still leaves ROMs unread", async () => {
+    const { readRommSettings, rommClient } = await import("../romm.js");
+    mode = "short-page";
+    await expect(rommClient.listAllRoms(await readRommSettings())).rejects.toThrow(
+      /incomplete ROM list/
+    );
+    mode = "paged";
+  });
 
   it("gives up on a catalog that never ends", async () => {
     const { readRommSettings, rommClient } = await import("../romm.js");

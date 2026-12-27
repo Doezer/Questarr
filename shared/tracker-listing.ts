@@ -1,3 +1,5 @@
+import { joinSpacedVersions } from "./spaced-version.js";
+
 /**
  * Topic titles of trackers such as RuTracker, which describe a release in brackets instead of
  * dot-separated tags:
@@ -16,17 +18,28 @@ export interface TrackerListing {
 
 const YEAR_AND_GENRE = /\((?:19|20)\d\d,[^()]*\)/;
 const BRACKETED = /\(([^()]*)\)/g;
-// The version leads its group ("(1.2.3 + 2 DLC)") and needs a dot, or the word "build".
-const LISTED_VERSION = /^\s*v?\s?(\d+(?:\.\d+)+)(?![\w.])/i;
-const LISTED_BUILD = /^\s*build[\s._-]?(\d+)(?![\w.])/i;
+// A number that is a size ("4.2 GB") rather than a version.
+const NOT_A_SIZE = String.raw`(?![\s_-]*(?:[kmgt]i?b|[кмгт]б)(?![a-zа-я]))`;
+// Without a "v" a version needs a dot.
+const VERSION = String.raw`(?:v\s?(\d+(?:\.\d+)*)|(\d+(?:\.\d+)+))(?![\w.])${NOT_A_SIZE}`;
+const RANGE = String.raw`\s*(?:to|[-–]>?|→)\s*`;
+// The version leads its group ("(1.2.3 + 2 DLC)"); a range ("(v1.0 to v1.2)") leads to its far end.
+const LISTED_VERSION = new RegExp(String.raw`^\s*${VERSION}(?:${RANGE}${VERSION})?`, "i");
+const LISTED_BUILD = new RegExp(
+  String.raw`^\s*build[\s._-]?(\d+)(?![\w.])(?:${RANGE}(?:build[\s._-]?)?(\d+)(?![\w.]))?`,
+  "i"
+);
+// "Hades [II]", "Dishonored [2]": a sequel number in brackets is part of the title, not a tag.
+const SEQUEL_MARKER = /\s*\[(\d{1,2}|(?!i\])[ivx]+)\]/gi;
+const UNCLOSED_BRACKET = /\[[^\]]*$/;
 
 function listedVersion(text: string): string | null {
-  for (const match of text.matchAll(BRACKETED)) {
+  for (const match of joinSpacedVersions(text).matchAll(BRACKETED)) {
     const group = match[1] ?? "";
-    const version = LISTED_VERSION.exec(group)?.[1];
-    if (version) return `v${version}`;
-    const build = LISTED_BUILD.exec(group)?.[1];
-    if (build) return `Build ${build}`;
+    const version = LISTED_VERSION.exec(group);
+    if (version) return `v${version[3] ?? version[4] ?? version[1] ?? version[2]}`;
+    const build = LISTED_BUILD.exec(group);
+    if (build) return `Build ${build[2] ?? build[1]}`;
   }
   return null;
 }
@@ -43,6 +56,8 @@ export function parseTrackerListing(name: string): TrackerListing | null {
     if (close === -1) return null;
     head = head.slice(close + 1).trimStart();
   }
+  if (UNCLOSED_BRACKET.test(head)) return null;
+  head = head.replace(SEQUEL_MARKER, " $1");
   const nextTag = head.indexOf("[");
   const titles = (nextTag === -1 ? head : head.slice(0, nextTag))
     .split(" / ")

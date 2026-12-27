@@ -865,7 +865,16 @@ describe("tracker topic titles", () => {
       { gameTitle: "Nivalis Nights" }
     );
     expect(result.accepted).toBe(true);
-    expect(result.lines.map((line) => line.id)).not.toContain("scene_release");
+    expect(result.lines.map((line) => line.ruleId)).not.toContain("scene_release");
+  });
+
+  it("rejects a sequel numbered in brackets", () => {
+    const result = evaluateRelease(
+      torrent("[DL] Hades [II] [P] [ENG] (2025, Action) (1.0) [Portable]"),
+      { gameTitle: "Hades" }
+    );
+    expect(result.titleMatch).toBe("sequel");
+    expect(result.rejections).toContainEqual({ code: "title_sequel" });
   });
 });
 

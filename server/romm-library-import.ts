@@ -174,7 +174,9 @@ async function importRommLibraryBatchUnlocked(
   const roots = [
     ...new Set([
       importConfig.libraryRoot,
-      ...(await storage.getAllRootFolders()).map((folder) => folder.path),
+      ...(await storage.getAllRootFolders())
+        .filter((folder) => folder.enabled)
+        .map((folder) => folder.path),
     ]),
   ].filter(Boolean);
   const takenPaths = new Set(

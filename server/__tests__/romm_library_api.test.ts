@@ -21,7 +21,7 @@ vi.mock("../igdb.js", () => ({
   },
 }));
 
-type Mode = "paged" | "legacy-array" | "garbage";
+type Mode = "paged" | "legacy-array" | "garbage" | "endless";
 let mode: Mode = "paged";
 const TOTAL = 35_000;
 const TOKEN = "good-token";
@@ -52,6 +52,12 @@ function mockRomm(): http.Server {
         fs_name: `Game ${game} (${i % 2 ? "Europe" : "USA"}).sfc`,
       };
     };
+    // A broken server: full pages for ever and no total.
+    if (mode === "endless") {
+      return res.end(
+        JSON.stringify({ items: Array.from({ length: limit }, (_, k) => rom(offset + k)) })
+      );
+    }
     const items = Array.from({ length: Math.max(0, Math.min(limit, TOTAL - offset)) }, (_, k) =>
       rom(offset + k)
     );
@@ -104,6 +110,15 @@ describe("RomM API client and a large import", () => {
     expect((await rommClient.listAllRoms(settings)).length).toBeGreaterThan(0);
     mode = "paged";
   });
+
+  it("gives up on a catalog that never ends", async () => {
+    const { readRommSettings, rommClient } = await import("../romm.js");
+    mode = "endless";
+    await expect(rommClient.listAllRoms(await readRommSettings())).rejects.toThrow(
+      /catalog read was stopped/
+    );
+    mode = "paged";
+  }, 60_000);
 
   it("adds each game once, keeps unknown platforms untargeted, and a rerun changes nothing", async () => {
     const { groupRoms, importRommLibraryBatch } = await import("../romm-library-import.js");

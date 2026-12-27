@@ -172,7 +172,14 @@ export const rommClient = {
   async listAllRoms(settings: RommSettings): Promise<RommRom[]> {
     const roms: RommRom[] = [];
     const pageSize = 250;
-    for (let offset = 0; ; offset += pageSize) {
+    // A server that keeps answering full pages without a total would never end the walk.
+    const maxPages = 400;
+    for (let offset = 0, pages = 0; ; offset += pageSize) {
+      if (pages++ >= maxPages) {
+        throw new RommError(
+          `RomM returned more than ${maxPages * pageSize} ROMs; the catalog read was stopped.`
+        );
+      }
       const page = await rommRequest<{ items?: RommRom[]; total?: number } | RommRom[]>(
         settings,
         "GET",

@@ -53,6 +53,11 @@ describe("parseGrouveeExport", () => {
     expect(games[1]?.status).toBe("owned");
   });
 
+  it("keeps a stray quote in an unquoted field literal", () => {
+    const { games } = parseGrouveeExport('name,shelves\n5" Screen,"{}"\nGame "Remastered",{}\n');
+    expect(games.map((g) => g.title)).toEqual(['5" Screen', 'Game "Remastered"']);
+  });
+
   it("parses CRLF and BOM", () => {
     expect(parseCsvRows("\uFEFFa,b\r\n1,2\r\n")).toEqual([
       ["a", "b"],

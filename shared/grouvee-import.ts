@@ -53,7 +53,8 @@ export function parseCsvRows(text: string): string[][] {
           i += 1;
         } else quoted = false;
       } else field += ch;
-    } else if (ch === '"') quoted = true;
+    } else if (ch === '"' && field === "") quoted = true;
+    // A quote inside an unquoted field (5" Screen) stays literal.
     else if (ch === ",") {
       row.push(field);
       field = "";

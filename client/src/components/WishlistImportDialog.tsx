@@ -145,12 +145,13 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
   const [grouveeError, setGrouveeError] = useState<string | null>(null);
   const grouveeReadGeneration = useRef(0);
   const readGrouveeFile = async (file: File | undefined) => {
-    if (!file) return;
+    // Cancelling the picker clears the input, so the parsed games must go too.
     setResult(null);
     setGrouveeGames([]);
     setGrouveeError(null);
     grouveeReadGeneration.current += 1;
     const generation = grouveeReadGeneration.current;
+    if (!file) return;
     try {
       const { games } = parseGrouveeExport(await file.text());
       if (generation !== grouveeReadGeneration.current) return;
@@ -158,7 +159,6 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
       setGrouveeError(games.length === 0 ? "No games found in this export." : null);
     } catch {
       if (generation !== grouveeReadGeneration.current) return;
-      setGrouveeGames([]);
       setGrouveeError(
         "This file is not a Grouvee export. Nothing was imported. Use the CSV from your Grouvee export page."
       );

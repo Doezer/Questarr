@@ -127,12 +127,10 @@ const TORRENT_ERROR_GRACE_MS = 30 * 60 * 1000;
 // completed jobs) apart from "removed mid-download".
 const lastSeenRemote = new Map<string, { progress: number; status: DownloadStatus["status"] }>();
 const PROBABLY_FINISHED_PROGRESS = 90;
-const PROBABLY_FINISHED_STATUSES = new Set<DownloadStatus["status"]>([
-  "completed",
-  "seeding",
-  "unpacking",
-  "repairing",
-]);
+// "unpacking" and "repairing" are deliberately absent: they also cover phases that start early
+// (qBittorrent/Deluge "moving", NZBGet par-check), so only the progress threshold can say
+// the job was nearly done. A job that vanishes mid-phase at low progress is a failure.
+const PROBABLY_FINISHED_STATUSES = new Set<DownloadStatus["status"]>(["completed", "seeding"]);
 
 /**
  * Whether a download's progress leaves the game's status alone. Statuses the user chose always

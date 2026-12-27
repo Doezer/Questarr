@@ -245,6 +245,34 @@ describe("Cron - checkDownloadStatus", () => {
     expect(statusWritesFor(baseDownload.gameId)).toEqual([]);
   });
 
+  it("fails a download that vanishes mid-relocation at low progress instead of treating it as finished", async () => {
+    mockGetDownloadingGameDownloads.mockResolvedValue([baseDownload]);
+    mockGetDownloader.mockResolvedValue(baseDownloader);
+    mockGetAllDownloads.mockResolvedValueOnce([
+      {
+        id: baseDownload.downloadHash,
+        name: "Test Game",
+        status: "unpacking",
+        progress: 40,
+        downloadType: "torrent",
+      },
+    ]);
+    await checkDownloadStatus();
+
+    mockGetAllDownloads.mockResolvedValue([]);
+    mockGetDownloadStatus.mockResolvedValue(null);
+    await checkDownloadStatus();
+    await checkDownloadStatus();
+    await checkDownloadStatus();
+
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      baseDownload.id,
+      "failed",
+      expect.any(String)
+    );
+    expect(mockUpdateGameDownloadStatus).not.toHaveBeenCalledWith(baseDownload.id, "completed");
+  });
+
   it("should mark as failed and reset the game to wanted when both bulk and individual checks return null", async () => {
     mockGetDownloadingGameDownloads.mockResolvedValue([baseDownload]);
     mockGetDownloader.mockResolvedValue(baseDownloader);

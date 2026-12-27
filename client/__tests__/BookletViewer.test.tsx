@@ -9,6 +9,7 @@ vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => true }));
 
 import BookletViewer, {
   buildBookletPages,
+  clearConflictedDrafts,
   type BookletData,
 } from "../src/components/BookletViewer";
 import { createTestQueryClient, getRequestUrl } from "./test-utils";
@@ -74,6 +75,7 @@ function json(body: unknown, status = 200): Response {
 }
 
 beforeEach(() => {
+  clearConflictedDrafts();
   booklet = data({ screenshots: [] });
   failBooklet = false;
   failSave = false;
@@ -201,6 +203,36 @@ describe("BookletViewer", () => {
     await waitFor(() => expect(saves).toEqual(["mine"]));
     expect(bases).toEqual([null, 200]);
     expect(await screen.findByText("Saved")).toBeInTheDocument();
+  });
+
+  it("keeps showing the conflict choice while the user keeps typing", async () => {
+    conflictWith = { notes: "from the other tab", revision: 200 };
+    renderBooklet();
+    const notes = await goToNotes();
+    fireEvent.change(notes, { target: { value: "mine" } });
+    fireEvent.blur(notes);
+    await screen.findByText(/Changed in another tab/);
+    fireEvent.change(notes, { target: { value: "mine, more" } });
+    expect(screen.getByRole("button", { name: "Keep mine" })).toBeInTheDocument();
+    expect(screen.queryByText("Saving…")).not.toBeInTheDocument();
+  });
+
+  it("restores a conflicted draft when the booklet is closed and opened again", async () => {
+    conflictWith = { notes: "from the other tab", revision: 200 };
+    const first = renderBooklet();
+    const notes = await goToNotes();
+    fireEvent.change(notes, { target: { value: "my draft" } });
+    fireEvent.blur(notes);
+    await screen.findByText(/Changed in another tab/);
+    first.unmount();
+
+    conflictWith = null;
+    booklet = data({ screenshots: [], notes: "from the other tab", notesRevision: 200 });
+    renderBooklet();
+    const again = await goToNotes();
+    expect(again).toHaveValue("my draft");
+    fireEvent.click(await screen.findByRole("button", { name: "Use theirs" }));
+    expect(again).toHaveValue("from the other tab");
   });
 
   it("takes the other tab's notes when asked", async () => {

@@ -222,6 +222,20 @@ describe("checkGameUpdates", () => {
     expect(sent[0]).toMatchObject({ title: "Game Released", link: "/games/past-manual" });
   });
 
+  it("keeps a manual game retryable when reading preferences fails", async () => {
+    const base = { releaseStatus: "upcoming", userId: "user-1", hidden: false };
+    vi.mocked(storage.getAllGames).mockResolvedValue([
+      { ...base, id: "m1", title: "M1", igdbId: null, releaseDate: "2000-01-01" },
+    ] as Game[]);
+    vi.mocked(storage.updateGame).mockClear();
+    vi.mocked(storage.getUserSettings).mockRejectedValueOnce(new Error("db down"));
+    vi.mocked(igdbClient.getGamesByIds).mockResolvedValue([] as never);
+
+    await expect(checkGameUpdates()).resolves.not.toThrow();
+
+    expect(storage.updateGame).not.toHaveBeenCalled();
+  });
+
   it("should initialize originalReleaseDate if missing", async () => {
     const mockGames: Partial<Game>[] = [
       {

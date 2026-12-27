@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import {
   applyDeliveredStatus,
   applyFailureStatus,
@@ -1099,22 +1100,38 @@ async function releaseDueManualGames(allGames: Game[]): Promise<void> {
     ) {
       continue;
     }
-    const updated = await storage.updateGame(game.id, { releaseStatus: "released" });
-    if (!updated || !game.userId) continue;
-    emitWebhookEvent(
-      "game.released",
-      { gameId: game.id, gameTitle: game.title, releaseDate: game.releaseDate },
-      game.userId
-    );
-    const prefs = await getGameUpdatePrefs(game.userId);
-    if (prefs.gameReleased.inApp) {
-      notifications.push({
+    if (!game.userId) continue;
+    try {
+      // Read preferences first so a failure leaves the game retryable on the next run.
+      const prefs = await getGameUpdatePrefs(game.userId);
+      const updated = await storage.updateGame(game.id, { releaseStatus: "released" });
+      if (!updated) continue;
+      emitWebhookEvent(
+        "game.released",
+        { gameId: game.id, gameTitle: game.title, releaseDate: game.releaseDate },
+        game.userId
+      );
+      const notification: InsertNotification = {
         type: "success",
         title: "Game Released" satisfies keyof typeof GAME_UPDATE_TITLE_TO_EVENT,
         message: `${game.title} has been released!`,
         link: `/games/${encodeURIComponent(game.id)}`,
         userId: game.userId,
-      });
+      };
+      if (prefs.gameReleased.inApp) notifications.push(notification);
+      // Apprise does not depend on the in-app preference.
+      else if (prefs.gameReleased.apprise) {
+        void appriseClient.send({
+          ...notification,
+          id: randomUUID(),
+          link: notification.link ?? null,
+          userId: notification.userId ?? null,
+          createdAt: new Date(),
+          read: false,
+        });
+      }
+    } catch (error) {
+      igdbLogger.error({ error, gameId: game.id }, "Failed to release manual game");
     }
   }
   if (notifications.length === 0) return;

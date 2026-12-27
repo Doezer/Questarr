@@ -38,7 +38,12 @@ async function errorMessage(error: unknown): Promise<string> {
 
 /** The server saves the URL trimmed and without trailing slashes. */
 function sameUrl(a: string, b: string): boolean {
-  const clean = (url: string) => url.trim().replace(/\/+$/, "");
+  const clean = (url: string) => {
+    let end = url.trim().length;
+    const text = url.trim();
+    while (end > 0 && text[end - 1] === "/") end--;
+    return text.slice(0, end);
+  };
   return clean(a) === clean(b);
 }
 

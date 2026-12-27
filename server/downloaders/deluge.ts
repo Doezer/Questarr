@@ -700,7 +700,9 @@ export class DelugeClient implements DownloaderClient {
         downloadStatus = "error";
         break;
       case "Moving":
-        downloadStatus = "downloading";
+        // Relocating files: a post-processing phase that must not count as finished, even at
+        // 100% progress (the completion check excludes "unpacking").
+        downloadStatus = "unpacking";
         break;
       default:
         downloadStatus = "paused";

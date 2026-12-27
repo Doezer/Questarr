@@ -292,8 +292,7 @@ for repeated failed logins.
 ## 7. Version control hygiene
 
 Secret-bearing files are excluded via `.gitignore`: `.env`, `sqlite.db*`,
-`data/*`, `data_test/`, `.sofa/` (SOFA agent credentials —
-see `.claude/sofa-skill.md`), and `gha-creds-*.json`. No `.env` or database
+`data/*`, `data_test/`, `.sofa/` (agent credentials), and `gha-creds-*.json`. No `.env` or database
 file is currently tracked in git. Never commit real credentials in
 `docker-compose*.yml` — use `.env` or a local override file
 (`docker-compose.*local.yml`, also git-ignored) instead.

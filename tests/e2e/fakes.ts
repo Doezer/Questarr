@@ -1,6 +1,6 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { apiDelete, apiSend } from "./helpers";
 
 /**
@@ -247,7 +247,9 @@ export function createCleanup() {
           failures.push(error);
         }
       }
-      if (failures.length) throw failures[0];
+      // A soft assertion records the failure without throwing, so it can neither hide the
+      // test's own error nor be lost when the test body passed.
+      expect.soft(failures.map(String), "e2e cleanup failures").toEqual([]);
     },
   };
 }

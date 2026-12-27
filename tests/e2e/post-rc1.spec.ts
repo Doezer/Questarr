@@ -95,7 +95,7 @@ test.describe("v1.5 changes since RC1", () => {
       await page.clock.setFixedTime(new Date("2026-05-29T12:00:00Z"));
       await page.goto("/");
       const word = uniqueWord();
-      const seeded: { id: string }[] = [];
+      const cleanup = createCleanup();
       try {
         for (const [title, releaseDate] of [
           ["April Release", "2026-04-10"],
@@ -103,13 +103,12 @@ test.describe("v1.5 changes since RC1", () => {
           ["Today Release", "2026-05-29"],
           ["Future Release", "2026-06-10"],
         ] as const) {
-          seeded.push(
-            await seedGame(page, {
-              title: `${title} ${word}`,
-              igdbId: uniqueId(),
-              extra: { releaseDate },
-            })
-          );
+          const game = await seedGame(page, {
+            title: `${title} ${word}`,
+            igdbId: uniqueId(),
+            extra: { releaseDate },
+          });
+          cleanup.defer(() => apiDelete(page, `/api/games/${game.id}`));
         }
         await page.goto("/calendar");
         await expect(
@@ -128,7 +127,7 @@ test.describe("v1.5 changes since RC1", () => {
           page.getByRole("heading", { name: "June", exact: true }).locator("../..")
         ).not.toHaveClass(/opacity-50/);
       } finally {
-        for (const game of seeded) await apiDelete(page, `/api/games/${game.id}`);
+        await cleanup.run();
       }
     });
   });

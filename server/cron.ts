@@ -2200,17 +2200,18 @@ async function handleProbablyFinishedDisappearance(
   );
 
   if (!importConfig.enablePostProcessing) {
-    // Read the mode before settling: a failed lookup leaves the row untouched and retryable
-    // instead of recording (or skipping) a version on a guess.
-    let linkOnly: boolean;
+    // A job that vanished after finishing is complete whatever the lookup says: failing it, or
+    // leaving it for a later pass that no longer has the last-seen record, would lose that
+    // evidence. When the downloader mode cannot be read, settle it without a version (the
+    // baseline never moves on a guess) and log it.
+    let linkOnly = true;
     try {
       linkOnly = await readLinkOnlyMode(storage, download);
     } catch (error) {
       igdbLogger.warn(
         { err: error, downloadId: download.id, gameId: download.gameId },
-        "Could not read the downloader mode for a vanished download; retrying next cycle"
+        "Could not read the downloader mode for a vanished download; settling it without a version"
       );
-      return;
     }
     await storage.updateGameDownloadStatus(download.id, "completed");
     // A link-only job that vanished was never fetched to disk: it must not move the

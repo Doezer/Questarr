@@ -141,8 +141,8 @@ export async function isLinkOnlyRow(
 }
 
 /**
- * Same check, but a failed lookup throws: for callers that can leave the row retryable instead
- * of guessing (a guess would record, or skip, a version for good).
+ * Same check, but a failed lookup throws: for callers that want to tell "could not read" apart
+ * from "confirmed link-only" and decide for themselves.
  */
 export async function readLinkOnlyMode(
   storage: Pick<IStorage, "getDownloader">,

@@ -266,6 +266,14 @@ Mounted under `/api/settings/gamevault` (JWT). See [LIBRARY_IMPORT.md](LIBRARY_I
 | POST   | `/api/settings/gamevault/test`    | JWT + `sensitiveEndpointLimiter` | `{ url?, username?, password?, filesFolder? }` (strict). Never saved                                                                                                                        | `{ success: true, username, filesFolderOk }`; 502 if GameVault is unreachable, rejects the login or the account is not an administrator |
 | POST   | `/api/settings/gamevault/reindex` | JWT + `sensitiveEndpointLimiter` | —                                                                                                                                                                                           | `{ success: true }`; 502 on failure                                                                                                     |
 
+## LANCommander Settings
+
+| Method | Path                              | Auth                             | Body                                                                          | Response                                                                                       |
+| ------ | --------------------------------- | -------------------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| GET    | `/api/settings/lancommander`      | JWT                              | —                                                                             | `{ enabled, url, username, password, uploadAfterImport }`; password is `"********"` when saved |
+| POST   | `/api/settings/lancommander`      | JWT                              | any of `enabled`, `url`, `username`, `password`, `uploadAfterImport` (strict) | `{ success: true }`; 400 when the URL changes without re-entering the password                 |
+| POST   | `/api/settings/lancommander/test` | JWT + `sensitiveEndpointLimiter` | `{ url?, username?, password? }` (strict). Never saved                        | `{ success: true, games }`; 502 if LANCommander is unreachable or rejects the login            |
+
 ## Gaseous Settings
 
 Mounted under `/api/settings/gaseous` (JWT). See [LIBRARY_IMPORT.md](LIBRARY_IMPORT.md#gaseous-integration).
@@ -650,6 +658,8 @@ router), both behind the global auth gate plus explicit `authenticateToken`.
 
 `server/steam-achievements-routes.ts` — turns the Steam achievements sync on or off, runs it and reads
 the stored progress. All routes require a JWT.
+
+Steam achievement percentages are returned as numbers from 0 to 100, including values Steam sends as decimal strings. Missing or invalid percentages are returned as `null`.
 
 | Method | Path                           | Body                   | Response                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ------ | ------------------------------ | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

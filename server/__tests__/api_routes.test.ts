@@ -1785,6 +1785,44 @@ describe("API Routes - Extended Coverage", () => {
       });
     });
 
+    describe("platform filter on the Discover rows", () => {
+      it("passes a known platform on and rejects an unknown one", async () => {
+        vi.mocked(igdbClient.getPlatforms).mockResolvedValue([
+          { id: 130, name: "Nintendo Switch" },
+        ]);
+        vi.mocked(igdbClient.getPopularGames).mockResolvedValue([]);
+        vi.mocked(igdbClient.getGamesByGenre).mockResolvedValue([]);
+
+        const ok = await request(app).get("/api/igdb/popular?platform=Nintendo%20Switch");
+        expect(ok.status).toBe(200);
+        expect(igdbClient.getPopularGames).toHaveBeenLastCalledWith(
+          expect.any(Number),
+          "Nintendo Switch"
+        );
+
+        const genre = await request(app).get("/api/igdb/genre/Action?platform=Nintendo%20Switch");
+        expect(genre.status).toBe(200);
+        expect(igdbClient.getGamesByGenre).toHaveBeenLastCalledWith(
+          "Action",
+          expect.any(Number),
+          0,
+          "Nintendo Switch"
+        );
+
+        // The By platform route takes its platform from the path and ignores the query value.
+        vi.mocked(igdbClient.getGamesByPlatform).mockResolvedValue([]);
+        const byPlatform = await request(app).get(
+          "/api/igdb/platform/Nintendo%20Switch?platform=Not%20A%20Console"
+        );
+        expect(byPlatform.status).toBe(200);
+
+        vi.mocked(igdbClient.getPopularGames).mockClear();
+        const bad = await request(app).get("/api/igdb/popular?platform=Not%20A%20Console");
+        expect(bad.status).toBe(400);
+        expect(igdbClient.getPopularGames).not.toHaveBeenCalled();
+      });
+    });
+
     describe("GET /api/igdb/recent", () => {
       it("should return recent releases", async () => {
         vi.mocked(igdbClient.getRecentReleases).mockResolvedValue([]);
@@ -4568,7 +4606,7 @@ describe("API Routes - Extended Coverage", () => {
       "data:image/png;base64," + Buffer.from("fake-png-data").toString("base64");
 
     beforeEach(() => {
-      vi.stubGlobal("fetch", vi.fn());
+      vi.spyOn(ssrfModule, "safeFetch").mockReset();
     });
 
     it("should return 400 when no webhook is configured", async () => {
@@ -4613,7 +4651,7 @@ describe("API Routes - Extended Coverage", () => {
       vi.mocked(storage.getSystemConfig).mockResolvedValue(
         "https://discord.com/api/webhooks/123/abc"
       );
-      vi.mocked(fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      vi.mocked(ssrfModule.safeFetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
         ok: true,
       });
       const response = await request(app)
@@ -4621,7 +4659,7 @@ describe("API Routes - Extended Coverage", () => {
         .send({ image: validImageDataUrl, message: "My stats" });
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ success: true });
-      expect(fetch).toHaveBeenCalledWith(
+      expect(ssrfModule.safeFetch).toHaveBeenCalledWith(
         "https://discord.com/api/webhooks/123/abc",
         expect.objectContaining({ method: "POST" })
       );
@@ -4631,7 +4669,7 @@ describe("API Routes - Extended Coverage", () => {
       vi.mocked(storage.getSystemConfig).mockResolvedValue(
         "https://discord.com/api/webhooks/123/abc"
       );
-      vi.mocked(fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      vi.mocked(ssrfModule.safeFetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
         ok: false,
         status: 400,
         text: vi.fn().mockResolvedValue("Bad Request"),

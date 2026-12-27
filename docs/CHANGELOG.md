@@ -58,6 +58,10 @@ All notable changes to this project will be documented in this file.
 - **Gaseous library target**: a Gaseous card under **Settings → Import**. After an import, Questarr signs in to Gaseous with a dedicated administrator account and starts a library scan. It is one of the library targets that share the post-import notifier (Questarr-mgmt#24, #1622).
 - **GameVault library target**: a GameVault card under **Settings → Import**. When sync is on, eligible imported archives or installers are linked or copied to GameVault's files folder and GameVault is asked to reindex. A sync problem never interrupts the import (Questarr-mgmt#26, #1623).
 
+- **LANCommander library target**: a LANCommander card under **Settings → Import**. When enabled, an imported game's ZIP archive is uploaded to the LANCommander game with the same title, only when there is exactly one ZIP and one match. An upload problem never interrupts the import (Questarr-mgmt#28, #1624).
+- **Plex and Jellyfin rescan after soundtrack imports**: when an import brings a soundtrack, Questarr can ask Plex and Jellyfin to rescan so the album appears without a manual scan. Off by default; a Test button checks the connection without starting a scan (Questarr-mgmt#142, #1652).
+- **Platform filter on Discover**: a platform selector at the top of Discover filters the rows to one platform and is remembered between visits. Cards show a platform badge (#1636, #1644).
+
 **Game page and calendar**
 
 - **PDF manuals and booklet viewer**: each game page has a **Manuals** block to upload, rename and delete PDF manuals (40 MB limit). Uploads are checked by their content, not their name, and the viewer shows two-page spreads on wide screens and one page at a time on phones. Manuals are kept with the game's screenshots, so backup, restore and game deletion cover them (Questarr-mgmt#129, #1627). The **Find manual** button searches the Internet Archive and imports the PDFs it has (Questarr-mgmt#129). See [Backups](BACKUPS.md).
@@ -85,6 +89,10 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **Download client readings**: SABnzbd reports speed in KB/s and its average age in days, NZBGet's documented statuses such as repairing, unpacking and moving are shown correctly, a refused Synology create call returns a failure instead of an error, Transmission returns the info hash, and qBittorrent's moving and forced metadata states are no longer shown as paused or completed (Questarr-mgmt#157 to #162, #1646).
+- **Steam achievement percentages**: they are always numbers from 0 to 100, including values sent as decimal strings. Missing or invalid values show as unknown (#1656, thanks to @shi1720).
+- **Backups and PDF manuals**: a backup that a restore would refuse now fails before copying, with a message about turning off screenshots and manuals. A PDF whose delete failed is retried later instead of being left behind (Questarr-mgmt#152, #153, #1638).
+- **TorBox from the game dialog**: a download sent from the game dialog is tracked against its game, and a link-only download no longer moves the installed version baseline, so the upgrade loop does not jump to a release you never fetched (Questarr-mgmt#146, #147, #1639).
 - **Duplicate GOG unlock notifications**: a new unlock could notify twice when the direct GOG sync and the Playnite upload both reported it. Notifications now fire only for growth past the best count stored from any source (Questarr-mgmt#154, #1637).
 - **Faster large libraries**: the library grid and list views render only the rows on screen from 100 games up, and the Wrapped recap loads faster (Questarr-mgmt#163, #164, #1650).
 - **Unknown seeder counts**: torrent results from sources that do not report seeders (the built-in FitGirl source and Hydra catalogs) showed a red **0 seeds** and were dropped by any minimum seeders setting. They now show **?** (or **Seeds unknown** on mobile). A reported 0 still shows as 0 (#1633).
@@ -100,6 +108,8 @@ All notable changes to this project will be documented in this file.
 
 - **Symlinked libraries on delete (CWE-22, CWE-59)**: deleting a game with the delete-files option compared path strings only, so a library path could reach files outside the library through a symlink. Deletion now resolves symlinks, blocks any that leave the allowed platform folder, and removes a symlinked game folder as a link only (Questarr-mgmt#165, #1651).
 - **Screenshot file paths (CWE-200)**: the game screenshot API no longer returns the absolute path of each file on the server. The `url` field is unchanged (Questarr-mgmt#160, #1648).
+
+- **HTTPS requests pinned to the checked address**: outgoing HTTPS requests were not pinned to the address that passed the private-network check, so a hostname could resolve to another address before the connection. The connection now goes to the validated address, with certificate checks unchanged (#1642).
 
 ### Dependencies
 
@@ -123,6 +133,7 @@ All notable changes to this project will be documented in this file.
 
 - **Symlinks on game deletion** — fixes **CWE-22** (path traversal) and **CWE-59** (improper link resolution before file access) (#1651).
 - **Screenshot file paths in API responses** — fixes **CWE-200** (information exposure) (#1648).
+- **Outgoing HTTPS requests** — fixes **CWE-367** (time-of-check to time-of-use: the address was checked, then resolved again before connecting, so DNS rebinding could reach a private address) and **CWE-918** (server-side request forgery) (#1642).
 
 ## [1.7.3] - 2026-12-25
 

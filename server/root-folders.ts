@@ -126,20 +126,41 @@ export async function isWithinDeletableRootFolder(resolvedTarget: string): Promi
  */
 export async function deletionStaysInRoot(root: string, target: string): Promise<boolean> {
   const lexicalRoot = path.resolve(root);
-  const relative = path.relative(lexicalRoot, path.resolve(target));
-  if (!isStrictlyInside(lexicalRoot, path.resolve(target))) return false;
+  const resolvedTarget = path.resolve(target);
+  if (!isStrictlyInside(lexicalRoot, resolvedTarget)) return false;
 
-  let realRoot: string;
+  // A root that cannot be resolved (missing, dangling link, I/O error) is not
+  // one we can vouch for, and removing a missing path would report success.
+  const realRoot = await fs.promises.realpath(lexicalRoot).catch(() => null);
+  if (realRoot === null) return false;
+
+  const verdict = await walkPathLinks(
+    lexicalRoot,
+    realRoot,
+    path.relative(lexicalRoot, resolvedTarget).split(path.sep)
+  );
+  if (verdict !== null) return verdict;
+
+  // A trusted platform link can lead back up to the root or above it.
   try {
-    realRoot = await fs.promises.realpath(lexicalRoot);
+    const realTarget = await fs.promises.realpath(resolvedTarget);
+    return realTarget !== realRoot && !isStrictlyInside(realTarget, realRoot);
   } catch (error) {
-    // A root that cannot be resolved (missing, dangling link, I/O error) is not
-    // one we can vouch for, and removing a missing path would report success.
-    void error;
-    return false;
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
   }
+}
+
+/**
+ * Walks the path components below the root and checks every symlink on the
+ * way. Returns a definitive verdict when one is reached, or `null` when the
+ * whole path was walked and the final target still needs checking.
+ */
+async function walkPathLinks(
+  lexicalRoot: string,
+  realRoot: string,
+  segments: string[]
+): Promise<boolean | null> {
   let allowed = realRoot;
-  const segments = relative.split(path.sep);
   let current = lexicalRoot;
   for (const [index, segment] of segments.entries()) {
     current = path.join(current, segment);
@@ -158,21 +179,28 @@ export async function deletionStaysInRoot(root: string, target: string): Promise
     }
     // Removing the final link does not touch what it points to.
     if (index === segments.length - 1) return true;
-    const real = await fs.promises.realpath(current).catch(() => null);
-    if (!real) return false;
-    if (index === 0) {
-      allowed = real;
-    } else if (real !== allowed && !isStrictlyInside(allowed, real)) {
-      return false;
-    }
+    const step = await followLink(current, index === 0, allowed);
+    if (step.verdict !== null) return step.verdict;
+    allowed = step.allowed;
   }
-  // A trusted platform link can lead back up to the root or above it.
-  try {
-    const realTarget = await fs.promises.realpath(path.resolve(target));
-    return realTarget !== realRoot && !isStrictlyInside(realTarget, realRoot);
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT";
-  }
+  return null;
+}
+
+/**
+ * Resolves one symlink met while walking a path. A link directly below the root
+ * is trusted and becomes the new allowed area; a deeper one must stay inside
+ * the area allowed so far, otherwise the deletion is refused.
+ */
+async function followLink(
+  link: string,
+  isPlatformLink: boolean,
+  allowed: string
+): Promise<{ verdict: false | null; allowed: string }> {
+  const real = await fs.promises.realpath(link).catch(() => null);
+  if (!real) return { verdict: false, allowed };
+  if (isPlatformLink) return { verdict: null, allowed: real };
+  if (real !== allowed && !isStrictlyInside(allowed, real)) return { verdict: false, allowed };
+  return { verdict: null, allowed };
 }
 
 /**

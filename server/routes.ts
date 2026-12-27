@@ -420,8 +420,10 @@ import { quickAddGameByTitle } from "./game-quick-add.js";
 import { importRouter } from "./routes/import.js";
 import { rommRouter } from "./routes/romm.js";
 import { retromRouter } from "./routes/retrom.js";
+import { mediaServersRouter } from "./routes/media-servers.js";
 import { gaseousRouter } from "./routes/gaseous.js";
 import { gameVaultRouter } from "./routes/gamevault.js";
+import { lanCommanderRouter } from "./routes/lancommander.js";
 import {
   PlatformRelocationError,
   previewPlatformRelocation,
@@ -442,7 +444,12 @@ import {
   LibraryTransferError,
   type LibraryTransferMode,
 } from "./library-transfer.js";
-import { probeRootFolder, isWithinDeletableRootFolder, isStrictlyInside } from "./root-folders.js";
+import {
+  probeRootFolder,
+  isWithinDeletableRootFolder,
+  isStrictlyInside,
+  deletionStaysInRoot,
+} from "./root-folders.js";
 import {
   scanRootFolderById,
   rescanRootFolderById,
@@ -1190,12 +1197,27 @@ async function fetchFilteredIgdbGames(
     : formattedGames;
 }
 
+/**
+ * Optional `?platform=` filter of the Discover rows. Only names in IGDB's (24h cached) platform
+ * catalog are accepted, so callers cannot grow the shared IGDB response cache with arbitrary
+ * keys. Returns `{ platform: undefined }` without the param and `{ invalid: true }` for an
+ * unknown name.
+ */
+async function platformQueryParam(
+  value: unknown
+): Promise<{ platform?: string; invalid?: boolean }> {
+  if (value === undefined || value === "") return {};
+  if (typeof value !== "string" || value.length > 100) return { invalid: true };
+  const known = await igdbClient.getPlatforms();
+  return known.some((p) => p.name === value) ? { platform: value } : { invalid: true };
+}
+
 /** Registers a simple `?limit=` IGDB list endpoint (popular/recent/upcoming), adult-filtered and privately cached. */
 function registerIgdbListRoute(
   app: Express,
   path: string,
   errorLabel: string,
-  fetchGames: (fetchLimit: number) => Promise<IGDBGame[]>
+  fetchGames: (fetchLimit: number, platform?: string) => Promise<IGDBGame[]>
 ) {
   app.get(path, igdbRateLimiter, async (req, res) => {
     try {
@@ -1203,13 +1225,18 @@ function registerIgdbListRoute(
       const parsed = typeof limit === "string" ? parseInt(limit, 10) : NaN;
       const limitNum = Number.isNaN(parsed) || parsed < 1 ? 20 : Math.min(parsed, 100);
 
-      const formattedGames = await fetchFilteredIgdbGames(req.user!.id, limitNum, fetchGames);
+      const { platform, invalid } = await platformQueryParam(req.query.platform);
+      if (invalid) return res.status(400).json({ error: "Invalid platform parameter" });
+
+      const formattedGames = await fetchFilteredIgdbGames(req.user!.id, limitNum, (fetchLimit) =>
+        fetchGames(fetchLimit, platform)
+      );
 
       res.set("Cache-Control", CC_IGDB_GAME_LIST_PRIVATE);
-      res.json(formattedGames);
+      return res.json(formattedGames);
     } catch (error) {
       routesLogger.error({ error }, `error fetching ${errorLabel}`);
-      res.status(500).json({ error: `Failed to fetch ${errorLabel}` });
+      return res.status(500).json({ error: `Failed to fetch ${errorLabel}` });
     }
   });
 }
@@ -1239,8 +1266,15 @@ function registerIgdbParamListRoute(
   path: string,
   paramName: string,
   errorLabel: string,
-  fetchGames: (paramValue: string, fetchLimit: number, offset: number) => Promise<IGDBGame[]>,
-  cacheControl: string = CC_IGDB_GAME_LIST_PRIVATE
+  fetchGames: (
+    paramValue: string,
+    fetchLimit: number,
+    offset: number,
+    platform?: string
+  ) => Promise<IGDBGame[]>,
+  cacheControl: string = CC_IGDB_GAME_LIST_PRIVATE,
+  /** Whether this route honours the Discover `?platform=` filter (validated when it does). */
+  supportsPlatform: boolean = false
 ) {
   app.get(path, igdbRateLimiter, async (req, res) => {
     try {
@@ -1253,8 +1287,13 @@ function registerIgdbParamListRoute(
         return res.status(400).json({ error: `Invalid ${paramName} parameter` });
       }
 
+      const { platform, invalid } = supportsPlatform
+        ? await platformQueryParam(req.query.platform)
+        : { platform: undefined, invalid: false };
+      if (invalid) return res.status(400).json({ error: "Invalid platform parameter" });
+
       const formattedGames = await fetchFilteredIgdbGames(req.user!.id, limit, (fetchLimit) =>
-        fetchGames(paramValue, fetchLimit, offset)
+        fetchGames(paramValue, fetchLimit, offset, platform)
       );
 
       res.set("Cache-Control", cacheControl);
@@ -2169,8 +2208,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use("/api/imports", importRouter);
   app.use("/api/settings/romm", rommRouter);
   app.use("/api/settings/retrom", retromRouter);
+  app.use("/api/settings/media-servers", mediaServersRouter);
   app.use("/api/settings/gaseous", gaseousRouter);
   app.use("/api/settings/gamevault", gameVaultRouter);
+  app.use("/api/settings/lancommander", lanCommanderRouter);
   app.use("/api/import-tasks", importTasksRouter);
   app.use("/api/system/backups", backupsRouter);
   app.use("/api/system/setup-checks", setupChecksRouter);
@@ -3296,7 +3337,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
             // Strictly inside: a libraryPath that IS the library root (e.g. a
             // manual import confirmed straight into it) must never let one
             // game's deletion wipe every other game's files with it.
-            const insideRoot = isStrictlyInside(resolvedRoot, resolvedTarget);
+            const insideRoot =
+              isStrictlyInside(resolvedRoot, resolvedTarget) &&
+              (await deletionStaysInRoot(resolvedRoot, resolvedTarget));
             // Games discovered by the root-folder scanner live outside the
             // configured library root by design. Allow deleting their files
             // too, but only when the user has explicitly opted that specific
@@ -4013,18 +4056,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Get popular games
-  registerIgdbListRoute(app, "/api/igdb/popular", "popular games", (fetchLimit) =>
-    igdbClient.getPopularGames(fetchLimit)
+  registerIgdbListRoute(app, "/api/igdb/popular", "popular games", (fetchLimit, platform) =>
+    igdbClient.getPopularGames(fetchLimit, platform)
   );
 
   // Get recent releases
-  registerIgdbListRoute(app, "/api/igdb/recent", "recent releases", (fetchLimit) =>
-    igdbClient.getRecentReleases(fetchLimit)
+  registerIgdbListRoute(app, "/api/igdb/recent", "recent releases", (fetchLimit, platform) =>
+    igdbClient.getRecentReleases(fetchLimit, platform)
   );
 
   // Get upcoming releases
-  registerIgdbListRoute(app, "/api/igdb/upcoming", "upcoming releases", (fetchLimit) =>
-    igdbClient.getUpcomingReleases(fetchLimit)
+  registerIgdbListRoute(app, "/api/igdb/upcoming", "upcoming releases", (fetchLimit, platform) =>
+    igdbClient.getUpcomingReleases(fetchLimit, platform)
   );
 
   // Best rated games first released in a given year ("top of the year")
@@ -4033,11 +4076,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     "/api/igdb/top-year/:year",
     "year",
     "top of the year",
-    (year, fetchLimit, offset) => {
+    (year, fetchLimit, offset, platform) => {
       const parsed = /^\d{4}$/.test(year) ? Number.parseInt(year, 10) : NaN;
-      return igdbClient.getTopGamesOfYear(parsed, fetchLimit, offset);
+      return igdbClient.getTopGamesOfYear(parsed, fetchLimit, offset, platform);
     },
-    CC_NO_STORE
+    CC_NO_STORE,
+    true
   );
 
   // Discovery quiz: games matching the answers (genre, theme, mode, era)
@@ -4083,7 +4127,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     "/api/igdb/genre/:genre",
     "genre",
     "genre",
-    (genre, fetchLimit, offset) => igdbClient.getGamesByGenre(genre, fetchLimit, offset)
+    (genre, fetchLimit, offset, platform) =>
+      igdbClient.getGamesByGenre(genre, fetchLimit, offset, platform),
+    CC_IGDB_GAME_LIST_PRIVATE,
+    true
   );
 
   // Get games by platform
@@ -4854,6 +4901,69 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Links a download that was just accepted by a downloader to its game: stores the tracking
+  // row (with the downloader's id, or the temporary correlation tag for async qBittorrent
+  // adds) and moves the game to "downloading". Never throws: the download itself succeeded.
+  const trackAddedDownload = async ({
+    gameId,
+    result,
+    downloadHash,
+    title,
+    downloadType,
+    downloaderType,
+    releaseCategory,
+    userId,
+  }: {
+    userId?: string;
+    downloaderType?: string | undefined;
+    gameId: string | undefined;
+    result: { success?: boolean; downloaderId?: string };
+    downloadHash: string | undefined;
+    title: string;
+    downloadType?: string;
+    releaseCategory?: string;
+  }): Promise<void> => {
+    if (!gameId || !result.success) return;
+    // The user just reviewed and chose this release directly, so any AI hold on it is
+    // resolved -- independent of whether the tracking writes below succeed, so a failure
+    // there can't leave a stale hold blocking auto-download for up to 7 days. Best-effort:
+    // never fail the request over this. Holds are keyed by normalized title (see cron.ts).
+    storage.clearAiAutoDownloadHold(gameId, normalizeTitle(title)).catch((error) => {
+      routesLogger.warn({ error, gameId }, "Failed to clear AI auto-download hold");
+    });
+    if (!downloadHash || !result.downloaderId) return;
+    try {
+      const tracked = await storage.addGameDownload({
+        gameId,
+        downloaderId: result.downloaderId,
+        downloadHash,
+        downloadTitle: title,
+        status: "downloading",
+        // An explicit type wins. Otherwise the downloader decides; TorBox does both, so the
+        // returned id tells them apart (usenet ids carry a prefix).
+        downloadType:
+          downloadType ||
+          (isUsenetDownloaderType(downloaderType ?? "") || isTorBoxUsenetId(downloadHash)
+            ? "usenet"
+            : "torrent"),
+        category: releaseCategory ?? null,
+      });
+      // Already tracked (same downloader id, possibly for another game): the insert did
+      // nothing, so do not flip the game to "downloading" without a row that backs it.
+      if (!tracked) return;
+
+      // An update/DLC grabbed for a game the user is playing (or has
+      // finished/shelved) must not knock it out of that status. The
+      // guard is part of the UPDATE, so a status picked mid-request holds.
+      await storage.updateGameStatus(gameId, { status: "downloading" }, { preserveCurated: true });
+      await storage.updateGameSearchResultsAvailable(gameId, false);
+      (await import("./socket.js")).notifyUser("gameUpdated", gameId, userId);
+    } catch (error) {
+      routesLogger.error({ error, gameId }, "Failed to link download to game");
+      // We don't fail the whole request since the download was added successfully
+    }
+  };
+
   // Add download to downloader
   app.post(
     "/api/downloaders/:id/downloads",
@@ -4863,11 +4973,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
     async (req: Request, res: Response) => {
       try {
         const { id } = req.params as { id: string };
-        const { url, title, category, downloadPath, priority, downloadType, password } = req.body;
+        const {
+          url,
+          title,
+          category,
+          downloadPath,
+          priority,
+          downloadType,
+          password,
+          gameId,
+          releaseCategory,
+        } = req.body;
 
         if (!url || !title) {
           return res.status(400).json({ error: "URL and title are required" });
         }
+
+        // Same ownership check as POST /api/downloads: gameId comes from the request body.
+        if (gameId && !(await resolveOwnedGame(gameId, req.user!.id, res))) return;
 
         const downloader = await storage.getDownloader(id);
         if (!downloader) {
@@ -4886,6 +5009,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
           priority,
           downloadType,
           password,
+        });
+
+        // The dialog knows the game: hand the id the downloader returned to the tracker now,
+        // otherwise a finished remote download (e.g. TorBox local copy) is never staged.
+        const rawDownloadHash = result.id ?? result.correlationTag;
+        await trackAddedDownload({
+          gameId,
+          result: { success: result.success, downloaderId: downloader.id },
+          downloadHash: rawDownloadHash ? normalizeDownloadHash(rawDownloadHash) : undefined,
+          title,
+          downloadType,
+          downloaderType: downloader.type,
+          releaseCategory,
+          userId: req.user!.id,
         });
 
         return res.json(result);
@@ -5661,42 +5798,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const downloadHash = rawDownloadHash
           ? normalizeDownloadHash(rawDownloadHash)
           : rawDownloadHash;
-        if (gameId && result.success) {
-          // The user just reviewed and chose this release directly, so any AI hold on it
-          // is resolved -- independent of whether the tracking writes below succeed, so a
-          // failure there can't leave a stale hold blocking auto-download for up to 7 days.
-          // Best-effort: never fail the request over this. Holds are keyed by normalized
-          // title (see cron.ts), so clear using the same normalization.
-          storage.clearAiAutoDownloadHold(gameId, normalizeTitle(title)).catch((error) => {
-            routesLogger.warn({ error, gameId }, "Failed to clear AI auto-download hold");
-          });
-        }
-        if (gameId && result.success && downloadHash && result.downloaderId) {
-          try {
-            await storage.addGameDownload({
-              gameId,
-              downloaderId: result.downloaderId,
-              downloadHash,
-              downloadTitle: title,
-              status: "downloading",
-              downloadType: downloadType || "torrent",
-              category: releaseCategory ?? null,
-            });
-
-            // An update/DLC grabbed for a game the user is playing (or has
-            // finished/shelved) must not knock it out of that status. The
-            // guard is part of the UPDATE, so a status picked mid-request holds.
-            await storage.updateGameStatus(
-              gameId,
-              { status: "downloading" },
-              { preserveCurated: true }
-            );
-            await storage.updateGameSearchResultsAvailable(gameId, false);
-          } catch (error) {
-            routesLogger.error({ error, gameId }, "Failed to link download to game");
-            // We don't fail the whole request since the download was added successfully
-          }
-        }
+        await trackAddedDownload({
+          gameId,
+          result,
+          downloadHash,
+          title,
+          downloadType,
+          downloaderType: enabledDownloaders.find((d) => d.id === result.downloaderId)?.type,
+          releaseCategory,
+          userId: req.user!.id,
+        });
 
         return res.json(result);
       } catch (error) {

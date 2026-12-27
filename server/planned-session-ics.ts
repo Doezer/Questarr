@@ -54,13 +54,14 @@ export function buildPlannedSessionsIcs(
     ]
       .filter(Boolean)
       .join("\n");
+    const summary = escapeText(`Play ${game?.title ?? "a game"}`);
     lines.push(
       "BEGIN:VEVENT",
       `UID:${session.id}@questarr`,
       `DTSTAMP:${formatUtc(session.updatedAt ?? session.startsAt)}`,
       `DTSTART:${formatUtc(session.startsAt)}`,
       `DTEND:${formatUtc(end)}`,
-      `SUMMARY:${escapeText(`Play ${game?.title ?? "a game"}`)}`
+      `SUMMARY:${summary}`
     );
     if (description) lines.push(`DESCRIPTION:${escapeText(description)}`);
     lines.push("END:VEVENT");

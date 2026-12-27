@@ -2200,9 +2200,18 @@ async function handleProbablyFinishedDisappearance(
   );
 
   if (!importConfig.enablePostProcessing) {
-    // Read the mode before settling: a failed lookup throws, leaving the row retryable
+    // Read the mode before settling: a failed lookup leaves the row untouched and retryable
     // instead of recording (or skipping) a version on a guess.
-    const linkOnly = await readLinkOnlyMode(storage, download);
+    let linkOnly: boolean;
+    try {
+      linkOnly = await readLinkOnlyMode(storage, download);
+    } catch (error) {
+      igdbLogger.warn(
+        { err: error, downloadId: download.id, gameId: download.gameId },
+        "Could not read the downloader mode for a vanished download; retrying next cycle"
+      );
+      return;
+    }
     await storage.updateGameDownloadStatus(download.id, "completed");
     // A link-only job that vanished was never fetched to disk: it must not move the
     // installed-version baseline, but the patches that waited for it can now replay.

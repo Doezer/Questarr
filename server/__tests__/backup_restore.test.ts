@@ -259,6 +259,7 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
     const limits = { maxEntries: 1000, maxBytes: 6 * 1024 * 1024 };
     const created = await svc.createBackup("pre-restore", limits);
     expect(created.manifest.includesScreenshots).toBe(true);
+    expect(created.manifest.files.map((f) => f.path)).toContain("screenshots/g1/big.bin");
     // The retry list is local state and never goes into a backup, even when media does.
     expect(created.manifest.files.some((f) => f.path.endsWith(".pending-delete"))).toBe(false);
     // Media switched off in the settings is the one case where the safety copy has none.
@@ -284,6 +285,11 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
     expect(fs.readFileSync(path.join(shots, "g1", "manuals", "a.pdf"), "utf8")).toBe("from backup");
     expect(fs.existsSync(path.join(shots, "g1", "manuals", ".pending-delete"))).toBe(false);
     expect(fs.existsSync(path.join(shots, "g2", "manuals", ".pending-delete"))).toBe(false);
+    // With no staged media at all, the stale lists are still dropped.
+    fs.rmSync(path.join(paths.getRestoreDir(), boot.STAGED_SCREENSHOTS), { recursive: true });
+    fs.writeFileSync(path.join(shots, "g1", "manuals", ".pending-delete"), "z.pdf\n");
+    expect(boot.applyScreenshots()).toBeUndefined();
+    expect(fs.existsSync(path.join(shots, "g1", "manuals", ".pending-delete"))).toBe(false);
   });
 
   it("refuses a backup from a newer Questarr and a tampered one", async () => {

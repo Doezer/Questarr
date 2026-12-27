@@ -134,41 +134,58 @@ export function applyAuxiliaryFiles(): () => void {
   return undo;
 }
 
+const PENDING_DELETE_FILE = ".pending-delete";
+
+/** Drop every game's retry list; one that cannot be removed does not stop the others. */
+function dropPendingDeletes(root: string): number {
+  let failed = 0;
+  let games: fs.Dirent[];
+  try {
+    games = fs.readdirSync(root, { withFileTypes: true });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    logger.warn({ err }, "Could not list the media folder to clear pending manual deletions");
+    return 1;
+  }
+  for (const game of games) {
+    if (!game.isDirectory()) continue;
+    try {
+      fs.rmSync(path.join(root, game.name, "manuals", PENDING_DELETE_FILE), { force: true });
+    } catch (err) {
+      failed++;
+      logger.warn({ err, game: game.name }, "Could not clear a pending manual deletion list");
+    }
+  }
+  return failed;
+}
+
 /**
  * Merge the staged screenshots into the live folder. Called last, after the database is
  * in place: it only adds or overwrites cover images, so a failure is reported as a warning
  * rather than undoing a restore that otherwise succeeded. Returns the warning, if any.
  */
-const PENDING_DELETE_FILE = ".pending-delete";
-
-function dropPendingDeletes(root: string): void {
-  try {
-    for (const game of fs.readdirSync(root, { withFileTypes: true })) {
-      if (!game.isDirectory()) continue;
-      fs.rmSync(path.join(root, game.name, "manuals", PENDING_DELETE_FILE), { force: true });
-    }
-  } catch (err) {
-    logger.warn({ err }, "Could not clear the pending manual deletions");
-  }
-}
-
 export function applyScreenshots(): string | undefined {
+  const warnings: string[] = [];
   const stagedShots = path.join(getRestoreDir(), STAGED_SCREENSHOTS);
-  if (!fs.existsSync(stagedShots)) return undefined;
-  try {
-    // `.pending-delete` is local state (retried file removals), never taken from a backup, and
-    // any left from before the swap refers to a database that is gone: drop them all.
-    fs.cpSync(stagedShots, getScreenshotsDir(), {
-      recursive: true,
-      force: true,
-      filter: (src) => path.basename(src) !== PENDING_DELETE_FILE,
-    });
-    dropPendingDeletes(getScreenshotsDir());
-    return undefined;
-  } catch (err) {
-    logger.warn({ err }, "Could not copy the screenshots from the backup");
-    return "The screenshots could not be copied from the backup.";
+  if (fs.existsSync(stagedShots)) {
+    try {
+      // `.pending-delete` is local state (retried file removals), never taken from a backup.
+      fs.cpSync(stagedShots, getScreenshotsDir(), {
+        recursive: true,
+        force: true,
+        filter: (src) => path.basename(src) !== PENDING_DELETE_FILE,
+      });
+    } catch (err) {
+      logger.warn({ err }, "Could not copy the screenshots from the backup");
+      warnings.push("The screenshots could not be copied from the backup.");
+    }
   }
+  // Whatever happened above, a retry list left from before the swap refers to a database that is
+  // gone, so it must not be acted on: drop them all, even when no media was restored.
+  if (dropPendingDeletes(getScreenshotsDir()) > 0) {
+    warnings.push("Some pending manual deletions could not be cleared.");
+  }
+  return warnings.length ? warnings.join(" ") : undefined;
 }
 
 function assertSqliteIntegrity(file: string): void {

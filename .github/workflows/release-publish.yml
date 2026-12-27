@@ -1,0 +1,212 @@
+name: Publish Release
+
+# One-button stable release. Run it from the Actions tab (or the GitHub mobile app) on `main`
+# with the version number, for example 1.8.0. It:
+#   1. checks the version (package.json, CHANGELOG section, newest stable tag),
+#   2. creates the vX.Y.Z tag on main when it does not exist yet, and builds the draft release,
+#   3. runs Deploy Web App from the tag as `production` (moves Docker `latest`) with the Windows installer,
+#   4. checks that `latest` and the version tag have the same digest on GHCR and Docker Hub,
+#   5. checks the Windows installer is attached, then publishes the draft as the latest release.
+# Nothing is published unless every earlier step succeeded. Weekly dev tags never come here.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Stable version to release, without the v (for example 1.8.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-publish
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    permissions:
+      contents: write # create the tag, publish the release
+      actions: write # dispatch release.yml and deploy.yml
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Setup Node.js 22.x
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.x
+          package-manager-cache: false
+
+      - name: Check the version
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::Run this workflow from main (selected: ${REF})."
+            exit 1
+          fi
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'${VERSION}' is not a stable version (expected X.Y.Z, no v and no suffix)."
+            exit 1
+          fi
+          TAG="v${VERSION}"
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
+
+          # `latest` must never go backwards: refuse a version below the newest stable tag.
+          NEWEST=$(git tag --list 'v[0-9]*' | grep -v -- '-' | { grep -vx "$TAG" || true; } | sort -V | tail -n1)
+          if [ -n "$NEWEST" ] && [ "$(printf '%s\n%s\n' "${NEWEST#v}" "$VERSION" | sort -V | tail -n1)" != "$VERSION" ]; then
+            echo "::error::${TAG} is older than the existing stable tag ${NEWEST}; this would move latest backwards."
+            exit 1
+          fi
+
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "Tag ${TAG} already exists, it will be used as it is."
+            echo "TAG_EXISTS=true" >> "$GITHUB_ENV"
+            SHA=$(git rev-list -n1 "$TAG")
+            PKG=$(git show "${SHA}:package.json" | jq -r .version)
+            git show "${SHA}:docs/CHANGELOG.md" > /tmp/changelog-at-tag.md
+          else
+            echo "TAG_EXISTS=false" >> "$GITHUB_ENV"
+            PKG=$(jq -r .version package.json)
+            cp docs/CHANGELOG.md /tmp/changelog-at-tag.md
+          fi
+          if [ "$PKG" != "$VERSION" ]; then
+            echo "::error::package.json says ${PKG}, not ${VERSION}. Bump the version first (bump-questarr-version)."
+            exit 1
+          fi
+          if ! grep -qE "^## \[${VERSION//./\\.}\]" /tmp/changelog-at-tag.md; then
+            echo "::error::docs/CHANGELOG.md has no section for ${VERSION}."
+            exit 1
+          fi
+
+      - name: Create the tag on main
+        if: env.TAG_EXISTS == 'false'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Release ${TAG}"
+          git push origin "refs/tags/${TAG}"
+          echo "Created ${TAG} at $(git rev-parse --short "$TAG^{commit}")."
+
+      # A tag pushed with the workflow token does not trigger release.yml, so it is dispatched here.
+      # An existing tag with no release at all (draft or published) gets the same treatment.
+      - name: Make sure a release exists for the tag
+        run: |
+          set -euo pipefail
+          exists() {
+            gh api --paginate "repos/${GH_REPO}/releases?per_page=100" --jq '.[].tag_name' | grep -qxF "$TAG"
+          }
+          if exists; then
+            echo "A release for ${TAG} already exists."
+            exit 0
+          fi
+          START=$(date -u -d '1 minute ago' +%Y-%m-%dT%H:%M:%SZ)
+          export START
+          gh workflow run release.yml --ref "$TAG"
+          RUN_ID=""
+          for _ in $(seq 1 30); do
+            sleep 10
+            RUN_ID=$(gh run list --workflow release.yml --branch "$TAG" --event workflow_dispatch --json databaseId,createdAt \
+              --jq '[.[] | select(.createdAt >= env.START)] | sort_by(.createdAt) | last | .databaseId // empty' || true)
+            [ -n "$RUN_ID" ] && break
+          done
+          if [ -z "$RUN_ID" ]; then
+            echo "::error::The Create Release run did not start."
+            exit 1
+          fi
+          echo "Create Release run: https://github.com/${GH_REPO}/actions/runs/${RUN_ID}"
+          gh run watch "$RUN_ID" --exit-status --interval 30
+
+      - name: Check the draft release
+        run: |
+          set -euo pipefail
+          REL=$(gh api --paginate "repos/${GH_REPO}/releases?per_page=100" --jq ".[] | select(.tag_name == \"${TAG}\")")
+          if [ "$(jq -r .draft <<< "$REL")" != "true" ]; then
+            echo "::error::${TAG} is already published. Nothing to do."
+            exit 1
+          fi
+          if [ -z "$(jq -r '.body // empty' <<< "$REL")" ]; then
+            echo "::error::The draft release for ${TAG} has no notes."
+            exit 1
+          fi
+          echo "RELEASE_ID=$(jq -r .id <<< "$REL")" >> "$GITHUB_ENV"
+
+      # Always `production`: this is the run that moves Docker `latest`. ARM64 is on for production.
+      - name: Deploy as production with the Windows installer
+        run: |
+          set -euo pipefail
+          START=$(date -u -d '1 minute ago' +%Y-%m-%dT%H:%M:%SZ)
+          export START
+          gh workflow run deploy.yml --ref "$TAG" \
+            -f environment=production \
+            -f tag="$TAG" \
+            -f build_windows_installer=true
+          RUN_ID=""
+          for _ in $(seq 1 30); do
+            sleep 10
+            RUN_ID=$(gh run list --workflow deploy.yml --branch "$TAG" --event workflow_dispatch --json databaseId,createdAt \
+              --jq '[.[] | select(.createdAt >= env.START)] | sort_by(.createdAt) | last | .databaseId // empty' || true)
+            [ -n "$RUN_ID" ] && break
+          done
+          if [ -z "$RUN_ID" ]; then
+            echo "::error::The Deploy Web App run did not start."
+            exit 1
+          fi
+          echo "Deploy run: https://github.com/${GH_REPO}/actions/runs/${RUN_ID}"
+          echo "### Deploy run: https://github.com/${GH_REPO}/actions/runs/${RUN_ID}" >> "$GITHUB_STEP_SUMMARY"
+          gh run watch "$RUN_ID" --exit-status --interval 60
+
+      - name: Check that latest moved to the release
+        run: |
+          set -euo pipefail
+          REPO_LC=$(tr '[:upper:]' '[:lower:]' <<< "$GH_REPO")
+          NAME_LC="${REPO_LC#*/}"
+          FAILED=0
+          for IMAGE in "ghcr.io/${REPO_LC}" "docker.io/doezer/${NAME_LC}"; do
+            LATEST=$(docker buildx imagetools inspect "${IMAGE}:latest" --format '{{.Manifest.Digest}}')
+            TAGGED=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{.Manifest.Digest}}')
+            echo "${IMAGE}: latest=${LATEST} ${TAG}=${TAGGED}"
+            echo "- \`${IMAGE}\`: latest \`${LATEST}\`, ${TAG} \`${TAGGED}\`" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$LATEST" != "$TAGGED" ]; then
+              echo "::error::${IMAGE}: latest does not point to ${TAG}."
+              FAILED=1
+            fi
+          done
+          exit "$FAILED"
+
+      - name: Check the release assets
+        run: |
+          set -euo pipefail
+          ASSETS=$(gh api "repos/${GH_REPO}/releases/${RELEASE_ID}" --jq '.assets[].name')
+          echo "$ASSETS"
+          for PATTERN in "QuestarrSetup-${VERSION}-windows-x64.exe" "QuestarrSetup-${VERSION}-windows-x64.exe.sha256"; do
+            if ! grep -qxF "$PATTERN" <<< "$ASSETS"; then
+              echo "::error::${PATTERN} is not attached to the draft release."
+              exit 1
+            fi
+          done
+
+      - name: Publish the release
+        run: |
+          set -euo pipefail
+          gh release edit "$TAG" --draft=false --latest
+          echo "Published https://github.com/${GH_REPO}/releases/tag/${TAG}" | tee -a "$GITHUB_STEP_SUMMARY"

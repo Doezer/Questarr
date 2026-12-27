@@ -6,12 +6,16 @@ on:
       - "v*"
       # Weekly development pre-releases are created by weekly-release.yml
       - "!v*-dev.*"
+  # Used by release-publish.yml, which creates the tag with the workflow token (that push
+  # does not trigger this workflow). Run it from the tag: github.ref_name is then the tag.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   create-release:
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write

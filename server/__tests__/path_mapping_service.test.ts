@@ -586,4 +586,59 @@ describe("PathMappingService lenient matching and the filesystem", () => {
       await fs.rm(tmp, { recursive: true, force: true });
     }
   });
+
+  it("refuses a missing child below an escaping link, and a Windows-style tail that crosses one", async () => {
+    const fs = await import("node:fs/promises");
+    const os = await import("node:os");
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "pms-"));
+    try {
+      const base = path.join(tmp, "base");
+      const other = path.join(tmp, "other");
+      await fs.mkdir(base);
+      await fs.mkdir(other);
+      await fs.symlink(other, path.join(base, "link"));
+      storage.getPathMappings.mockResolvedValue([
+        { id: "a", remotePath: "/downloads//", localPath: base, remoteHost: null },
+        { id: "b", remotePath: "D:\\dl", localPath: base, remoteHost: null },
+      ]);
+      // Lenient match, the child does not exist yet.
+      await expect(service.translatePath("/downloads/link/Missing")).rejects.toThrow(
+        "escapes its downloader path mapping"
+      );
+      // Literal match, but the backslash now separates folders and crosses the link.
+      await expect(service.translatePath("D:\\dl\\link\\Game")).rejects.toThrow(
+        "escapes its downloader path mapping"
+      );
+      // A plain child still maps.
+      await expect(service.translatePath("D:\\dl\\real\\Game")).resolves.toBe(
+        path.join(base, "real", "Game")
+      );
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("does not keep an existing path whose link leaves every local root", async () => {
+    const fs = await import("node:fs/promises");
+    const os = await import("node:os");
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "pms-"));
+    try {
+      const shared = path.join(tmp, "shared");
+      const other = path.join(tmp, "other");
+      const outside = path.join(tmp, "outside");
+      await fs.mkdir(path.join(shared, "games"), { recursive: true });
+      await fs.mkdir(path.join(other, "X"), { recursive: true });
+      await fs.mkdir(path.join(outside, "X"), { recursive: true });
+      await fs.symlink(path.join(outside, "X"), path.join(shared, "games", "X"));
+      storage.getPathMappings.mockResolvedValue([
+        { id: "a", remotePath: `${shared}/games/`, localPath: other, remoteHost: null },
+        { id: "b", remotePath: "/mnt/x", localPath: shared, remoteHost: null },
+      ]);
+      await expect(service.translatePath(`${shared}//games//X`)).resolves.toBe(
+        path.join(other, "X")
+      );
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
 });

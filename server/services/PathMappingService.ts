@@ -3,7 +3,32 @@ import { InsertPathMapping, PathMapping } from "../../shared/schema.js";
 import { logger } from "../logger.js";
 import path from "node:path";
 import fs from "fs-extra";
-import { assertWithinRoots } from "../path-security.js";
+
+// The deepest existing ancestor of a path, resolved through symlinks, plus the part that does
+// not exist yet. A missing child below a link that leaves its folder is caught that way too.
+async function canonicalWithMissingTail(target: string): Promise<string> {
+  let current = path.resolve(target);
+  let rest = "";
+  for (;;) {
+    try {
+      const real = await fs.realpath(current);
+      return rest === "" ? real : path.join(real, rest);
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return path.resolve(target);
+      rest = rest === "" ? path.basename(current) : path.join(path.basename(current), rest);
+      current = parent;
+    }
+  }
+}
+
+function isContained(candidate: string, base: string): boolean {
+  const relative = path.relative(base, candidate);
+  return (
+    relative === "" ||
+    (relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative))
+  );
+}
 
 // Drive-letter and UNC paths use "\\" as a separator. On POSIX a backslash is an ordinary
 // file-name character, so it is only treated as a separator for paths that look Windows-style.
@@ -99,17 +124,22 @@ export class PathMappingService {
     return [...new Set(mappings.map((m) => path.resolve(m.localPath)))];
   }
 
-  /** True when a POSIX path exists and already sits inside one of the mappings' local folders. */
+  /**
+   * True when the path exists as reported and, through any symlinks, sits inside one of the
+   * mappings' local folders. Drive-letter and UNC paths only count on a Windows host.
+   */
   private async isUsableLocalPath(value: string, mappings: PathMapping[]): Promise<boolean> {
-    if (pathKind(value) !== "posix" || !path.isAbsolute(value)) return false;
+    if (!path.isAbsolute(value)) return false;
+    if (pathKind(value) !== "posix" && process.platform !== "win32") return false;
     const resolved = path.resolve(value);
-    const inside = mappings.some((m) => {
-      const relative = path.relative(path.resolve(m.localPath), resolved);
-      return (
-        relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative)
-      );
-    });
-    return inside && (await fs.pathExists(resolved));
+    const lexicallyInside = mappings.some((m) => isContained(resolved, path.resolve(m.localPath)));
+    if (!lexicallyInside || !(await fs.pathExists(value))) return false;
+    const canonical = await canonicalWithMissingTail(resolved);
+    for (const m of mappings) {
+      const root = await canonicalWithMissingTail(m.localPath);
+      if (isContained(canonical, root)) return true;
+    }
+    return false;
   }
 
   async addMapping(mapping: InsertPathMapping): Promise<PathMapping> {
@@ -214,14 +244,15 @@ export class PathMappingService {
         );
         throw new Error("Refusing to process a path that escapes its downloader path mapping");
       }
-      if (!matchedLiterally) {
-        // Newly admitted by the lenient pass: a symlink inside the mapped folder must not lead
-        // to another configured mount. The mapped folder itself may be a symlink (a NAS mount).
-        await assertWithinRoots(
-          localPath,
-          [localBasePath],
-          "Refusing to process a path that escapes its downloader path mapping"
-        );
+      if (!matchedLiterally || (windowsStyle && relative.includes("\\"))) {
+        // A path the lenient pass admitted, or whose backslashes became folders, is read
+        // differently than before: a symlink inside the mapped folder must not lead it to another
+        // mount, even below a part that does not exist yet. The mapped folder itself may be a
+        // symlink (a NAS mount).
+        const canonicalBase = await canonicalWithMissingTail(localBasePath);
+        if (!isContained(await canonicalWithMissingTail(localPath), canonicalBase)) {
+          throw new Error("Refusing to process a path that escapes its downloader path mapping");
+        }
       }
 
       logger.debug(

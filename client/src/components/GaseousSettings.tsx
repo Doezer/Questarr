@@ -280,7 +280,8 @@ export function GaseousSettings() {
           description={
             <>
               Every 6 hours, games in your wishlist that Gaseous already has become owned (matched
-              on IGDB id).
+              on IGDB id). Nothing is created, and playing, shelved or completed games are left
+              alone.
             </>
           }
           checked={form.syncOwned}

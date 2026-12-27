@@ -171,7 +171,7 @@ export function RetromSettings() {
           description={
             <>
               Every 6 hours, games in your wishlist that Retrom already has become owned (matched on
-              IGDB id).
+              IGDB id). Nothing is created, and playing, shelved or completed games are left alone.
             </>
           }
           checked={form.syncOwned}

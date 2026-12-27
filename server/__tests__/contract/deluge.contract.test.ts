@@ -155,7 +155,8 @@ describe("Deluge contract (recorded responses)", () => {
     [{ state: "Paused", progress: 100 }, "completed"],
     [{ state: "Queued", progress: 0 }, "paused"],
     [{ state: "Checking", progress: 12 }, "downloading"],
-    [{ state: "Moving", progress: 100 }, "seeding"],
+    [{ state: "Moving", progress: 100 }, "unpacking"],
+    [{ state: "Moving", progress: 40 }, "unpacking"],
     [{ state: "Error", progress: 5, message: "Error: No space left on device" }, "error"],
   ])("maps %j to %s", async (overrides, expected) => {
     serve({ ...connected, "core.get_torrent_status": delugeTorrentStatus(overrides) });

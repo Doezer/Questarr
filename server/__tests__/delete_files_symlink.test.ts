@@ -231,4 +231,14 @@ describe("DELETE /api/games/:id?deleteFiles=true with symlinks", () => {
     expect(res.body.fileDeletion.deleted).toBe(false);
     expect(fs.existsSync(path.join(root))).toBe(true);
   });
+
+  it("refuses when the library root does not exist", async () => {
+    const game = path.join(root, "PC", "Game");
+    vi.mocked(storage.getGame).mockResolvedValue(gameAt(game));
+    fs.rmSync(root, { recursive: true, force: true });
+
+    const res = await del();
+
+    expect(res.body.fileDeletion.deleted).toBe(false);
+  });
 });

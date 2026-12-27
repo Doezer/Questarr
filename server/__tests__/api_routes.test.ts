@@ -54,6 +54,7 @@ import { appriseClient, readAppriseSettings } from "../apprise.js";
 import { decryptCredential } from "../credential-crypto.js";
 import * as ssrfModule from "../ssrf.js";
 import nodeFs from "fs";
+import os from "os";
 import fsExtra from "fs-extra";
 import { normalizeTitle } from "../../shared/title-utils.js";
 
@@ -128,6 +129,9 @@ vi.mock("../root-folders.js", async () => {
   const actual = await vi.importActual<typeof import("../root-folders.js")>("../root-folders.js");
   return {
     ...actual,
+    // The symlink walk needs real paths; delete_files_symlink.test.ts covers it
+    // on a real filesystem, so these route tests use fake roots and skip it.
+    deletionStaysInRoot: vi.fn().mockResolvedValue(true),
     probeRootFolder: vi.fn().mockResolvedValue({
       accessible: true,
       diskFreeBytes: 1000,
@@ -1564,16 +1568,18 @@ describe("API Routes - Extended Coverage", () => {
 
     it("should delete library files outside the library root when their root folder has allowDelete on", async () => {
       const gameId = "123e4567-e89b-12d3-a456-426614174000";
+      // A real folder: the delete guard resolves the root's real path.
+      const oldLibrary = nodeFs.mkdtempSync(path.join(os.tmpdir(), "old-library-"));
       vi.mocked(storage.getGame).mockResolvedValue({
         id: gameId,
         userId: "user-1",
-        libraryPath: "/mnt/old-library/MyGame",
+        libraryPath: path.join(oldLibrary, "MyGame"),
       } as unknown as Game);
       vi.mocked(storage.getImportConfig).mockResolvedValue({
         libraryRoot: "/data/library",
       } as any);
       vi.mocked(storage.getAllRootFolders).mockResolvedValue([
-        makeRootFolder({ path: "/mnt/old-library", allowDelete: true }),
+        makeRootFolder({ path: oldLibrary, allowDelete: true }),
       ]);
       vi.mocked(storage.removeGame).mockResolvedValue(true);
       vi.mocked(fsExtra.remove).mockResolvedValue(undefined as never);
@@ -1583,9 +1589,10 @@ describe("API Routes - Extended Coverage", () => {
       expect(response.status).toBe(200);
       expect(response.body).toEqual({
         success: true,
-        fileDeletion: { deleted: true, path: "/mnt/old-library/MyGame" },
+        fileDeletion: { deleted: true, path: path.join(oldLibrary, "MyGame") },
       });
-      expect(fsExtra.remove).toHaveBeenCalledWith(path.resolve("/mnt/old-library/MyGame"));
+      expect(fsExtra.remove).toHaveBeenCalledWith(path.resolve(path.join(oldLibrary, "MyGame")));
+      nodeFs.rmSync(oldLibrary, { recursive: true, force: true });
     });
 
     it("should still skip deleting library files outside the library root when their root folder has allowDelete off", async () => {

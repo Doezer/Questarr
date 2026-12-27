@@ -133,9 +133,10 @@ export async function deletionStaysInRoot(root: string, target: string): Promise
   try {
     realRoot = await fs.promises.realpath(lexicalRoot);
   } catch (error) {
-    // A root that does not exist has no links to follow; anything else is unknown.
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
-    realRoot = lexicalRoot;
+    // A root that cannot be resolved (missing, dangling link, I/O error) is not
+    // one we can vouch for, and removing a missing path would report success.
+    void error;
+    return false;
   }
   let allowed = realRoot;
   const segments = relative.split(path.sep);

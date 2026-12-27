@@ -966,8 +966,8 @@ export default function Downloads() {
                       className="text-sm text-muted-foreground"
                       data-testid={`text-link-hint-${download.id}`}
                     >
-                      Ready at your download provider, not saved to disk. Use Download or Copy link
-                      to fetch the files.
+                      Ready at your download provider. Questarr does not save these files for you:
+                      use Download or Copy link to fetch them.
                     </p>
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <Button

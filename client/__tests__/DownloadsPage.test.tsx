@@ -140,7 +140,9 @@ describe("Downloads page", () => {
 
       renderPage();
 
-      expect(await screen.findByTestId("text-link-hint-7")).toHaveTextContent(/not saved to disk/i);
+      expect(await screen.findByTestId("text-link-hint-7")).toHaveTextContent(
+        /does not save these files/i
+      );
     });
 
     it("opens the link in a new tab when downloading", async () => {

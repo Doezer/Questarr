@@ -73,26 +73,27 @@ export function clearBookletDrafts(): void {
   stores.clear();
 }
 
-let saveHold: Promise<void> | null = null;
+const saveHolds = new Set<Promise<void>>();
 
 /**
  * Pause every queued note save, for the moment a sign-in is changing which account the browser
  * speaks for: a save that ran now could reach the server under the new session. The returned
  * function lets them continue, after `clearBookletDrafts` has retired the old account's notes.
+ * Holds can overlap (a second sign-in while the first is running); saves wait for all of them.
  */
 export function holdBookletSaves(): () => void {
   let release = () => {};
   const mine = new Promise<void>((resolve) => {
     release = resolve;
   });
-  saveHold = mine;
+  saveHolds.add(mine);
   return () => {
+    saveHolds.delete(mine);
     release();
-    if (saveHold === mine) saveHold = null;
   };
 }
 
 /** Resolves once no hold is in place. */
 export async function bookletSavesReleased(): Promise<void> {
-  while (saveHold) await saveHold;
+  while (saveHolds.size > 0) await Promise.all([...saveHolds]);
 }

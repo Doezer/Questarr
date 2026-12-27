@@ -337,6 +337,20 @@ describe("BookletViewer", () => {
     await waitFor(() => expect(started).toEqual(["typed during sign-in"]));
   });
 
+  it("keeps holding saves until every overlapping sign-in has finished", async () => {
+    renderBooklet();
+    const notes = await goToNotes();
+    const releaseFirst = holdBookletSaves();
+    const releaseSecond = holdBookletSaves();
+    fireEvent.change(notes, { target: { value: "typed during sign-in" } });
+    fireEvent.blur(notes);
+    releaseSecond();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(started).toEqual([]);
+    releaseFirst();
+    await waitFor(() => expect(started).toEqual(["typed during sign-in"]));
+  });
+
   it("shows the server's newer notes once a save that was running at close has finished", async () => {
     let release = () => {};
     gate = new Promise<void>((resolve) => {

@@ -246,7 +246,7 @@ describe("Synology Download Station contract (recorded responses)", () => {
   it("creates a magnet task with the configured destination and returns its task id", async () => {
     serve({
       ...base,
-      "SYNO.DownloadStation.Task.create": (params) => {
+      "SYNO.DownloadStation.Task.create": (params: URLSearchParams) => {
         expect(params.get("destination")).toBe("downloads/games");
         return synoOk({ task_id: ["dbid_200"] });
       },
@@ -265,7 +265,7 @@ describe("Synology Download Station contract (recorded responses)", () => {
         default_destination: "downloads/default",
         emule_default_destination: "downloads/emule",
       }),
-      "SYNO.DownloadStation.Task.create": (params) => {
+      "SYNO.DownloadStation.Task.create": (params: URLSearchParams) => {
         expect(params.get("destination")).toBe("downloads/default");
         return synoOk({ task_id: ["dbid_201"] });
       },

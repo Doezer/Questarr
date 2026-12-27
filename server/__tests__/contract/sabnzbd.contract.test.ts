@@ -246,6 +246,7 @@ describe("SABnzbd average age", () => {
   ])("reports avg_age %s in days", async (raw, expected) => {
     serve({ queue: () => sabQueue([sabQueueSlot({ avg_age: raw })]) });
     const status = await client().getDownloadStatus("SABnzbd_nzo_abc123");
+    expect(status?.id).toBe("SABnzbd_nzo_abc123");
     if (expected === undefined) expect(status?.age).toBeUndefined();
     else expect(status?.age).toBeCloseTo(expected, 5);
   });

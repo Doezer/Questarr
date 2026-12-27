@@ -111,6 +111,7 @@ describe("NZBGet contract (recorded responses)", () => {
     async (nzbgetStatusName) => {
       serve({ listgroups: [nzbgetGroup({ Status: nzbgetStatusName })] });
       const status = await client().getDownloadStatus("42");
+      expect(status).not.toBeNull();
       expect(status?.status).not.toBe("completed");
       expect(status?.status).not.toBe("error");
     }

@@ -143,7 +143,9 @@ describe("Transmission contract (recorded responses)", () => {
   it("drops the negative eta values Transmission uses for unknown (-1) and unavailable (-2)", async () => {
     for (const eta of [-1, -2]) {
       serve({}, [transmissionTorrent({ eta })]);
-      expect((await client().getDownloadStatus(TRANSMISSION_HASH))?.eta).toBeUndefined();
+      const status = await client().getDownloadStatus(TRANSMISSION_HASH);
+      expect(status?.id).toBe(TRANSMISSION_HASH);
+      expect(status?.eta).toBeUndefined();
     }
   });
 

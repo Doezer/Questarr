@@ -177,12 +177,16 @@ describe("Deluge contract (recorded responses)", () => {
 
   it("drops the 'no ETA' values Deluge uses (0, and absurdly large numbers)", async () => {
     serve({ ...connected, "core.get_torrent_status": delugeTorrentStatus({ eta: 0 }) });
-    expect((await client().getDownloadStatus(DELUGE_HASH))?.eta).toBeUndefined();
+    const first = await client().getDownloadStatus(DELUGE_HASH);
+    expect(first?.id).toBe(DELUGE_HASH);
+    expect(first?.eta).toBeUndefined();
     serve({
       ...connected,
       "core.get_torrent_status": delugeTorrentStatus({ eta: 31536000 * 5 }),
     });
-    expect((await client().getDownloadStatus(DELUGE_HASH))?.eta).toBeUndefined();
+    const status = await client().getDownloadStatus(DELUGE_HASH);
+    expect(status?.id).toBe(DELUGE_HASH);
+    expect(status?.eta).toBeUndefined();
   });
 
   it("lists every torrent keyed by hash", async () => {

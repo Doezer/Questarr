@@ -106,13 +106,15 @@ describe("qBittorrent contract (recorded responses)", () => {
   });
 
   it("filters by hash and returns null when qBittorrent answers an empty array", async () => {
+    let requestedHashes: string | null = null;
     serve({
       "GET /api/v2/torrents/info": (url) => {
-        expect(url.searchParams.get("hashes")).toBe(QB_HASH);
+        requestedHashes = url.searchParams.get("hashes");
         return jsonResponse([]);
       },
     });
     await expect(client().getDownloadStatus(QB_HASH)).resolves.toBeNull();
+    expect(requestedHashes).toBe(QB_HASH);
   });
 
   it.each([
@@ -130,9 +132,10 @@ describe("qBittorrent contract (recorded responses)", () => {
     ["stoppedUP", 1, "completed"],
     ["error", 0.5, "error"],
     ["missingFiles", 0.5, "error"],
-    // Files are being relocated: not finished, so it must not read as completed or paused.
-    ["moving", 1, "seeding"],
-    ["moving", 0.5, "downloading"],
+    // Files are being relocated: a post-processing phase that must not count as finished,
+    // even at 100% progress (the completion check excludes "unpacking").
+    ["moving", 1, "unpacking"],
+    ["moving", 0.5, "unpacking"],
   ])("maps state %s at progress %s to %s", async (state, progress, expected) => {
     serve({ "GET /api/v2/torrents/info": infoRoute([qbTorrent({ state, progress })]) });
     expect((await client().getDownloadStatus(QB_HASH))?.status).toBe(expected);
@@ -140,7 +143,9 @@ describe("qBittorrent contract (recorded responses)", () => {
 
   it("drops qBittorrent's 100-day 'no ETA' sentinel (8640000)", async () => {
     serve({ "GET /api/v2/torrents/info": infoRoute([qbTorrent({ eta: 8640000 })]) });
-    expect((await client().getDownloadStatus(QB_HASH))?.eta).toBeUndefined();
+    const status = await client().getDownloadStatus(QB_HASH);
+    expect(status?.id).toBe(QB_HASH);
+    expect(status?.eta).toBeUndefined();
   });
 
   it("re-authenticates once when the session cookie expires (HTTP 403 on a data call)", async () => {

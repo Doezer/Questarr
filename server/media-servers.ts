@@ -388,10 +388,12 @@ export function requestMediaServerRefreshAfterImport(libraryPath: string): void 
       }
       if (enabled.length === 0) return;
       if (!(await importedSoundtrack(libraryPath))) return;
-      for (const [kind, captured] of enabled) {
-        // Saved settings are read again before every request that changes something, so that
-        // disabling or repointing the integration stops a rescan that is already under way.
-        const settings = captured;
+      for (const [kind] of enabled) {
+        // The detection above takes a while: use what is saved now, and skip a server that was
+        // disabled in the meantime. Settings are read again before every request that changes
+        // something, so that disabling or repointing during a rescan stops the rest of it.
+        const settings = await readMediaServerSettings(kind);
+        if (!settings.enabled || !isMediaServerConfigured(settings)) continue;
         const guard: Guard = async () => {
           const now = await readMediaServerSettings(kind);
           if (!now.enabled || !isMediaServerConfigured(now) || now.url !== settings.url) {

@@ -134,16 +134,25 @@ async function login(credentials: Credentials): Promise<string> {
   if (!credentials.url || !credentials.username || !credentials.password) {
     throw new LanCommanderError("LANCommander URL, username and password are required");
   }
-  const response = await send(
-    `${credentials.url}/api/Auth/Login`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ Username: credentials.username, Password: credentials.password }),
-    },
-    REQUEST_TIMEOUT_MS,
-    "the username or password"
-  );
+  let response: Response;
+  try {
+    response = await send(
+      `${credentials.url}/api/Auth/Login`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ Username: credentials.username, Password: credentials.password }),
+      },
+      REQUEST_TIMEOUT_MS,
+      "the username or password"
+    );
+  } catch (error) {
+    // LANCommander 2.x answers HTTP 400 (AuthenticationFailed), not 401, for a wrong login.
+    if (error instanceof LanCommanderError && error.status === 400) {
+      throw new LanCommanderError("LANCommander rejected the username or password", 401);
+    }
+    throw error;
+  }
   const body = (await response.json().catch(() => null)) as {
     accessToken?: string;
     AccessToken?: string;

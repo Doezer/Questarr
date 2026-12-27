@@ -9,9 +9,9 @@ vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => true }));
 
 import BookletViewer, {
   buildBookletPages,
-  clearConflictedDrafts,
   type BookletData,
 } from "../src/components/BookletViewer";
+import { clearBookletDrafts } from "../src/lib/booklet-drafts";
 import { createTestQueryClient, getRequestUrl } from "./test-utils";
 
 const GAME_ID = "game-1";
@@ -75,7 +75,7 @@ function json(body: unknown, status = 200): Response {
 }
 
 beforeEach(() => {
-  clearConflictedDrafts();
+  clearBookletDrafts();
   booklet = data({ screenshots: [] });
   failBooklet = false;
   failSave = false;

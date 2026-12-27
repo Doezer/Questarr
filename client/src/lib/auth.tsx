@@ -7,6 +7,7 @@ import { disconnectSocket } from "./socket";
 import { useToast } from "@/hooks/use-toast";
 import { loginDestination } from "./login-destination";
 import { authRoute } from "./routes";
+import { clearBookletDrafts } from "./booklet-drafts";
 
 type User = {
   id: string;
@@ -175,6 +176,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       setUser(meData);
     } else if (meData === null) {
       setUser(null);
+      clearBookletDrafts();
     }
   }, [meData]);
 
@@ -241,6 +243,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     disconnectSocket();
     setUser(null);
     queryClient.clear();
+    clearBookletDrafts();
     setLocation("/login");
   };
 

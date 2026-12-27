@@ -7,6 +7,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApiError, apiRequest } from "@/lib/queryClient";
 import { toast } from "@/hooks/use-toast";
 import { MAX_GAME_NOTE_LENGTH } from "@shared/schema";
+import {
+  deleteConflictedDraft,
+  getConflictedDraft,
+  setConflictedDraft,
+} from "@/lib/booklet-drafts";
 
 export interface BookletData {
   title: string;
@@ -75,18 +80,6 @@ function PageSheet({
 
 const SAVE_DELAY_MS = 1500;
 
-/**
- * Drafts that hit a conflict, kept per game for as long as the page is open so that closing the
- * booklet (which unmounts the viewer and its store) cannot lose them. Reopening restores the draft
- * and the "Keep mine" / "Use theirs" choice.
- */
-const conflictedDrafts = new Map<string, string>();
-
-/** For tests: forget every remembered draft. */
-export function clearConflictedDrafts() {
-  conflictedDrafts.clear();
-}
-
 /** Note state owned by the viewer, so it outlives the notes page while the book stays open. */
 interface NotesStore {
   /** Last text the server confirmed, once a save has succeeded. */
@@ -122,7 +115,7 @@ function parseConflict(error: unknown): NotesStore["conflict"] {
 }
 
 function createNotesStore(gameId: string): NotesStore {
-  const draft = conflictedDrafts.get(gameId);
+  const draft = getConflictedDraft(gameId);
   return {
     confirmed: undefined,
     unsaved: draft ?? null,
@@ -204,7 +197,7 @@ function NotesPage({
           const conflict = parseConflict(error);
           if (conflict) {
             store.conflict = conflict;
-            conflictedDrafts.set(gameId, store.latest ?? "");
+            setConflictedDraft(gameId, store.latest ?? "");
             store.setStatus?.("conflict");
             if (!store.setStatus) {
               toast({
@@ -251,7 +244,7 @@ function NotesPage({
     const theirs = store.conflict;
     if (!theirs) return;
     store.conflict = null;
-    conflictedDrafts.delete(gameId);
+    deleteConflictedDraft(gameId);
     const theirNotes = theirs.notes ?? initial;
     store.revision = theirs.revision === undefined ? initialRevision : theirs.revision;
     if (keepMine) {

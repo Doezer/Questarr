@@ -8,6 +8,7 @@ export const normalizeInitialReleaseStatus = <
     releaseDate?: string | null | undefined;
     releaseStatus?: string | null | undefined;
     igdbId?: number | null | undefined;
+    source?: string | null | undefined;
   },
 >(
   gameData: T
@@ -17,9 +18,9 @@ export const normalizeInitialReleaseStatus = <
   if (releaseDate && /^\d{4}-\d{2}-\d{2}$/.test(releaseDate) && releaseDate <= today) {
     return { ...gameData, releaseStatus: "released" };
   }
-  // A game IGDB doesn't know and with no date: nothing will ever flip it from "upcoming", and
+  // A manually added game IGDB doesn't know and with no date: nothing will ever flip it from "upcoming", and
   // auto-search skips unreleased games, so treat it as released.
-  if (!releaseDate && gameData.igdbId == null) {
+  if (!releaseDate && gameData.igdbId == null && gameData.source === "manual") {
     return { ...gameData, releaseStatus: "released" };
   }
   return gameData;

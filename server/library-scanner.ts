@@ -687,7 +687,24 @@ async function lookupGameForIgdbMatch(igdb: IGDBGame, igdbId: number, userId: st
   // Adopt only an unambiguous match; with several candidates the caller leaves the folder for review.
   if (candidates.length > 1) return AMBIGUOUS_MANUAL_MATCH;
   const manual = candidates[0]!;
-  return (await storage.updateGame(manual.id, { igdbId })) ?? manual;
+  // Adopt the IGDB identity and fill in metadata the manual entry lacks, keeping typed values.
+  const meta = igdbToInsertGame(igdb, userId);
+  const fill: Partial<Game> = { igdbId };
+  if (!manual.summary && meta.summary) fill.summary = meta.summary;
+  if (!manual.coverUrl && meta.coverUrl) fill.coverUrl = meta.coverUrl;
+  if (manual.rating == null && meta.rating != null) fill.rating = meta.rating;
+  if (!manual.releaseDate && meta.releaseDate) fill.releaseDate = meta.releaseDate;
+  for (const key of [
+    "genres",
+    "publishers",
+    "developers",
+    "gameModes",
+    "screenshots",
+    "videos",
+  ] as const) {
+    if (!manual[key]?.length && meta[key]?.length) Object.assign(fill, { [key]: meta[key] });
+  }
+  return (await storage.updateGame(manual.id, fill)) ?? manual;
 }
 
 /** Unicode-aware comparison key, so non-Latin titles do not all collapse to the same value. */
@@ -707,12 +724,9 @@ async function upsertMatchedGame(
   absolutePath: string
 ): Promise<Game> {
   const found = await findGameForIgdbMatch(igdb, igdbId, userId);
-  if (found === AMBIGUOUS_MANUAL_MATCH) {
-    throw new Error(
-      "Several manually added games match this title; remove the duplicates and try again"
-    );
-  }
-  let game = found;
+  // The reviewer picked this IGDB entry explicitly: with several manual games sharing the
+  // title none is adopted, and the folder is linked to a separate IGDB-backed game.
+  let game = found === AMBIGUOUS_MANUAL_MATCH ? undefined : found;
   if (!game) {
     game = await storage.addGame(igdbToInsertGame(igdb, userId));
     await storage.updateGame(game.id, { libraryPath: absolutePath });

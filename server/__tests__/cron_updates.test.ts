@@ -224,16 +224,28 @@ describe("checkGameUpdates", () => {
 
   it("keeps a manual game retryable when reading preferences fails", async () => {
     const base = { releaseStatus: "upcoming", userId: "user-1", hidden: false };
-    vi.mocked(storage.getAllGames).mockResolvedValue([
+    const games = [
       { ...base, id: "m1", title: "M1", igdbId: null, releaseDate: "2000-01-01" },
-    ] as Game[]);
+      { ...base, id: "m2", title: "M2", userId: "user-2", igdbId: null, releaseDate: "2000-01-01" },
+      { ...base, id: "hid", title: "Hid", igdbId: null, hidden: true, releaseDate: "2000-01-01" },
+    ] as Game[];
+    vi.mocked(storage.getAllGames).mockResolvedValue(games);
     vi.mocked(storage.updateGame).mockClear();
-    vi.mocked(storage.getUserSettings).mockRejectedValueOnce(new Error("db down"));
+    vi.mocked(storage.updateGame).mockResolvedValue({} as Game);
+    vi.mocked(storage.addNotificationsBatch).mockResolvedValue([] as never);
     vi.mocked(igdbClient.getGamesByIds).mockResolvedValue([] as never);
+    vi.mocked(storage.getUserSettings).mockRejectedValueOnce(new Error("db down"));
 
     await expect(checkGameUpdates()).resolves.not.toThrow();
 
-    expect(storage.updateGame).not.toHaveBeenCalled();
+    // m1's preference read failed so it was not released; m2 still was; hidden is never touched.
+    expect(storage.updateGame).toHaveBeenCalledTimes(1);
+    expect(storage.updateGame).toHaveBeenCalledWith("m2", { releaseStatus: "released" });
+
+    vi.mocked(storage.updateGame).mockClear();
+    await checkGameUpdates();
+    expect(storage.updateGame).toHaveBeenCalledWith("m1", { releaseStatus: "released" });
+    expect(storage.updateGame).not.toHaveBeenCalledWith("hid", expect.anything());
   });
 
   it("should initialize originalReleaseDate if missing", async () => {

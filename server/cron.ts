@@ -1094,6 +1094,7 @@ async function releaseDueManualGames(allGames: Game[]): Promise<void> {
   for (const game of allGames) {
     if (
       game.igdbId != null ||
+      game.hidden ||
       game.releaseStatus === "released" ||
       !game.releaseDate ||
       game.releaseDate.slice(0, 10) > today

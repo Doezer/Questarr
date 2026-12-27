@@ -609,7 +609,10 @@ describe("existing game libraryPath handling", () => {
     await scanRootFolderById("rf-manual", "user-1");
 
     expect(storage.addGame).not.toHaveBeenCalled();
-    expect(storage.updateGame).toHaveBeenCalledWith("manual-1", { igdbId: 7 });
+    expect(storage.updateGame).toHaveBeenCalledWith(
+      "manual-1",
+      expect.objectContaining({ igdbId: 7 })
+    );
     vi.mocked(storage.getUserGames).mockResolvedValue([]);
   });
 

@@ -181,6 +181,28 @@ unencrypted. The token is encrypted at rest and never returned by the API.
 
 If a game sits in a RomM platform folder that none of its platforms belongs to (for example a Switch 2 game in `win/`), choose **Check library folders** in **Settings → Import → RomM**. The list shows each game with its current and expected folder. Confirm the move and Questarr moves each game and updates its path and file records. It never overwrites an existing destination folder and refuses links that lead outside your library. If the database update fails, Questarr tries to roll the move back: after a failure, check your files and the server log. A RomM rescan is requested only when the RomM API and **Rescan RomM after an import** are on. This needs **RomM platform folders** to be on.
 
+## Import a Grouvee library
+
+On the Wishlist page, **Import** has a **Grouvee** tab. Export your library from
+your Grouvee profile (CSV), pick the file, and Questarr matches each game to IGDB
+by title (the export carries a Giant Bomb id, not an IGDB one; an `igdb_id`
+column is used if present).
+
+| Grouvee shelf                   | Questarr status |
+| ------------------------------- | --------------- |
+| Wish List                       | wanted          |
+| Backlog, or only custom shelves | owned           |
+| Playing                         | playing         |
+| Played                          | completed       |
+| Dropped, Abandoned, On Hold     | shelved         |
+
+A game on several shelves takes the most advanced status. Ratings (1-5 stars)
+are doubled to Questarr's 0.5-10 scale. Games already in your library are left
+as they are, and rows IGDB cannot match are reported as not found. Play dates
+and reviews are not imported. A file without the `name` and `shelves` columns is refused and nothing is
+imported. Grouvee does not document its export; the columns follow the public
+parsers of it (Ryot's importer, purarue/grouvee_export, the vglist importer).
+
 ## How completed downloads are imported
 
 Questarr checks completed downloads, translates their paths, determines the

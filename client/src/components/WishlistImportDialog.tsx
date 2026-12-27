@@ -18,6 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useLocalStorageState } from "@/hooks/use-local-storage-state";
 import { apiRequest } from "@/lib/queryClient";
 import { parseWatcharrExport, type WatcharrGameEntry } from "@shared/watcharr-import";
+import { parseGrouveeExport } from "@shared/grouvee-import";
 import { parseWishlistCsv, parseWishlistText } from "@/lib/wishlist-import";
 
 type Store = "gog" | "epic" | "other";
@@ -102,46 +103,78 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
     }
   };
   // Games are sent in batches the server can match against IGDB within one request.
+  const sendGames = async (endpoint: string, games: WatcharrGameEntry[]) => {
+    const total: ImportSummary = { received: 0, added: 0, existing: 0, notFound: 0 };
+    let incomplete = false;
+    for (let i = 0; i < games.length; i += 100) {
+      try {
+        const res = await apiRequest("POST", endpoint, { games: games.slice(i, i + 100) });
+        const part = (await res.json()) as ImportSummary & {
+          failed?: number;
+          unfinished?: number;
+        };
+        total.received += part.received;
+        total.added += part.added;
+        total.existing += part.existing;
+        total.notFound += part.notFound;
+        // Entries whose lookup failed (or that the server did not reach after repeated failures)
+        // are not lost: running the import again skips what is saved and retries them.
+        if (part.failed || part.unfinished) incomplete = true;
+        if (part.unfinished) break;
+      } catch (error) {
+        // Earlier batches are already saved: report them instead of losing the totals. Running
+        // the import again skips what was added and continues with the rest.
+        if (total.received === 0) throw error;
+        incomplete = true;
+        break;
+      }
+    }
+    if (incomplete) {
+      const done = total.added + total.existing + total.notFound;
+      return { ...total, truncated: true, remaining: games.length - done };
+    }
+    return total;
+  };
   const watcharrMutation = useMutation({
-    mutationFn: async () => {
-      const total: ImportSummary = { received: 0, added: 0, existing: 0, notFound: 0 };
-      let incomplete = false;
-      for (let i = 0; i < watcharrGames.length; i += 100) {
-        try {
-          const res = await apiRequest("POST", "/api/watcharr/import", {
-            games: watcharrGames.slice(i, i + 100),
-          });
-          const part = (await res.json()) as ImportSummary & {
-            failed?: number;
-            unfinished?: number;
-          };
-          total.received += part.received;
-          total.added += part.added;
-          total.existing += part.existing;
-          total.notFound += part.notFound;
-          // Entries whose lookup failed (or that the server did not reach after repeated failures)
-          // are not lost: running the import again skips what is saved and retries them.
-          if (part.failed || part.unfinished) incomplete = true;
-          if (part.unfinished) break;
-        } catch (error) {
-          // Earlier batches are already saved: report them instead of losing the totals. Running
-          // the import again skips what was added and continues with the rest.
-          if (total.received === 0) throw error;
-          incomplete = true;
-          break;
-        }
-      }
-      if (incomplete) {
-        const done = total.added + total.existing + total.notFound;
-        return { ...total, truncated: true, remaining: watcharrGames.length - done };
-      }
-      return total;
-    },
+    mutationFn: () => sendGames("/api/watcharr/import", watcharrGames),
     onSuccess,
     onError,
   });
 
-  const busy = gogMutation.isPending || pasteMutation.isPending || watcharrMutation.isPending;
+  const [grouveeGames, setGrouveeGames] = useState<WatcharrGameEntry[]>([]);
+  const [grouveeError, setGrouveeError] = useState<string | null>(null);
+  const grouveeReadGeneration = useRef(0);
+  const readGrouveeFile = async (file: File | undefined) => {
+    // Cancelling the picker clears the input, so the parsed games must go too.
+    setResult(null);
+    setGrouveeGames([]);
+    setGrouveeError(null);
+    grouveeReadGeneration.current += 1;
+    const generation = grouveeReadGeneration.current;
+    if (!file) return;
+    try {
+      const { games } = parseGrouveeExport(await file.text());
+      if (generation !== grouveeReadGeneration.current) return;
+      setGrouveeGames(games);
+      setGrouveeError(games.length === 0 ? "No games found in this export." : null);
+    } catch {
+      if (generation !== grouveeReadGeneration.current) return;
+      setGrouveeError(
+        "This file is not a Grouvee export. Nothing was imported. Use the CSV from your Grouvee export page."
+      );
+    }
+  };
+  const grouveeMutation = useMutation({
+    mutationFn: () => sendGames("/api/grouvee/import", grouveeGames),
+    onSuccess,
+    onError,
+  });
+
+  const busy =
+    gogMutation.isPending ||
+    pasteMutation.isPending ||
+    watcharrMutation.isPending ||
+    grouveeMutation.isPending;
 
   // A slow file read must not overwrite what the user typed or picked after it started.
   const readGeneration = useRef(0);
@@ -171,10 +204,11 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
         </DialogHeader>
 
         <Tabs defaultValue="gog" onValueChange={() => setResult(null)}>
-          <TabsList className="grid w-full grid-cols-3">
+          <TabsList className="grid h-auto w-full grid-cols-2 sm:grid-cols-4">
             <TabsTrigger value="gog">GOG profile</TabsTrigger>
             <TabsTrigger value="paste">Paste or file</TabsTrigger>
             <TabsTrigger value="watcharr">Watcharr</TabsTrigger>
+            <TabsTrigger value="grouvee">Grouvee</TabsTrigger>
           </TabsList>
 
           <TabsContent value="gog" className="space-y-3">
@@ -280,6 +314,33 @@ export default function WishlistImportDialog({ open, onOpenChange }: WishlistImp
             >
               {watcharrMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Import {watcharrGames.length > 0 ? `${watcharrGames.length} games` : ""}
+            </Button>
+          </TabsContent>
+
+          <TabsContent value="grouvee" className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="grouvee-file">Grouvee export file</Label>
+              <input
+                id="grouvee-file"
+                type="file"
+                accept=".csv,text/csv"
+                className="block w-full text-sm"
+                onChange={(e) => void readGrouveeFile(e.target.files?.[0])}
+              />
+              <p className="text-xs text-muted-foreground">
+                Export your library from your Grouvee profile as CSV. Wish List games become wanted;
+                Playing, Played and dropped games keep their status, and 1-5 star ratings become
+                0.5-10. Games already in your library are left as they are.
+              </p>
+              {grouveeError && <p className="text-xs text-destructive">{grouveeError}</p>}
+            </div>
+            <Button
+              className="w-full"
+              disabled={busy || grouveeGames.length === 0}
+              onClick={() => grouveeMutation.mutate()}
+            >
+              {grouveeMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Import {grouveeGames.length > 0 ? `${grouveeGames.length} games` : ""}
             </Button>
           </TabsContent>
         </Tabs>

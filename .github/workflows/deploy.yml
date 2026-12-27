@@ -22,6 +22,11 @@ on:
         required: false
         default: false
         type: boolean
+      allow_rollback:
+        description: "Production only: allow moving latest to a stable tag older than the newest one (deliberate rollback)"
+        required: false
+        default: false
+        type: boolean
       build_arm64:
         description: "Also build ARM64 (slows down build; always on for production)"
         required: false
@@ -134,7 +139,7 @@ jobs:
       # `latest` must never move backwards. This runs in the serialized production job, right before
       # the push, so it also covers manual dispatches and release-publish.yml racing each other.
       - name: Refuse an older stable tag on production
-        if: env.ENVIRONMENT == 'production' && inputs.tag != ''
+        if: env.ENVIRONMENT == 'production' && inputs.tag != '' && inputs.allow_rollback != true
         env:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
@@ -145,7 +150,7 @@ jobs:
           NEWEST=$(git ls-remote --tags --refs origin 'refs/tags/v*' | sed 's|.*refs/tags/||' \
             | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n1)
           if [ -n "$NEWEST" ] && [ "$NEWEST" != "$RELEASE_TAG" ]; then
-            echo "::error::${NEWEST} is newer than ${RELEASE_TAG}; refusing to move latest backwards."
+            echo "::error::${NEWEST} is newer than ${RELEASE_TAG}; refusing to move latest backwards (tick allow_rollback for a deliberate rollback)."
             exit 1
           fi
 

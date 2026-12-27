@@ -377,7 +377,12 @@ export function requestMediaServerRefreshAfterImport(libraryPath: string): void 
       }
       if (enabled.length === 0) return;
       if (!(await importedSoundtrack(libraryPath))) return;
-      for (const [kind, settings] of enabled) {
+      for (const [kind, captured] of enabled) {
+        // The soundtrack check takes a while: use what is saved now, so that disabling or
+        // repointing the integration in the meantime stops the request.
+        const settings = await readMediaServerSettings(kind);
+        if (!settings.enabled || !isMediaServerConfigured(settings)) continue;
+        if (settings.url !== captured.url) continue;
         try {
           await refreshMediaServer(kind, settings);
           await recordStatus(kind, settings.url, null);

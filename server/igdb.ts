@@ -302,6 +302,16 @@ function exactIgdbStringValue(input: string): string {
     .slice(0, 100);
 }
 
+/**
+ * Extra `where` condition restricting a games query to one platform by exact IGDB name, or an
+ * empty string when no platform is given (or its name has nothing left once sanitized).
+ */
+function platformCondition(platform?: string): string {
+  if (!platform) return "";
+  const clean = exactIgdbStringValue(platform.replaceAll("*", ""));
+  return clean ? ` & platforms.name = "${clean}"` : "";
+}
+
 function sanitizeIgdbInput(input: string): string {
   return input
     .replace(SPECIAL_CHARS_REGEX, "") // Remove special characters including square brackets
@@ -447,6 +457,8 @@ class IGDBClient {
   // ⚡ Bolt: Use a Map for in-memory caching to store API responses and reduce redundant calls.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private cache = new Map<string, CacheEntry<any>>();
+  /** Last platform catalog IGDB actually returned, kept so a failed refresh doesn't swap it for the fallback. */
+  private lastGoodPlatforms: Array<{ id: number; name: string }> | null = null;
 
   private async postProcessSearchResults(
     results: IGDBGame[],
@@ -1543,12 +1555,12 @@ class IGDBClient {
     return Math.floor(Date.now() / (HOUR_IN_SECONDS * 1000)) * HOUR_IN_SECONDS;
   }
 
-  async getPopularGames(limit: number = 20): Promise<IGDBGame[]> {
+  async getPopularGames(limit: number = 20, platform?: string): Promise<IGDBGame[]> {
     if (!(await this.ensureConfigured())) return [];
 
     const igdbQuery = `
       fields ${IGDB_GAME_FIELDS};
-      where rating > 80 & rating_count > 10;
+      where rating > 80 & rating_count > 10${platformCondition(platform)};
       sort rating desc;
       limit ${limit};
     `;
@@ -1564,7 +1576,8 @@ class IGDBClient {
   async getTopGamesOfYear(
     year: number,
     limit: number = 20,
-    offset: number = 0
+    offset: number = 0,
+    platform?: string
   ): Promise<IGDBGame[]> {
     if (!(await this.ensureConfigured())) return [];
     if (!Number.isInteger(year) || year < 1970 || year > 2100) return [];
@@ -1573,7 +1586,7 @@ class IGDBClient {
     const end = Date.UTC(year + 1, 0, 1) / 1000 - 1;
     const igdbQuery = `
       fields ${IGDB_GAME_FIELDS};
-      where first_release_date >= ${start} & first_release_date <= ${end} & game_type = (0,8,9,10,11) & cover != null & rating_count > 5;
+      where first_release_date >= ${start} & first_release_date <= ${end} & game_type = (0,8,9,10,11) & cover != null & rating_count > 5${platformCondition(platform)};
       sort rating desc;
       limit ${limit};
       offset ${Math.min(Math.max(0, offset), MAX_OFFSET)};
@@ -1671,7 +1684,7 @@ class IGDBClient {
     return this.makeRequest<IGDBGame[]>("games", igdbQuery, HOUR_IN_SECONDS * 1000);
   }
 
-  async getRecentReleases(limit: number = 20): Promise<IGDBGame[]> {
+  async getRecentReleases(limit: number = 20, platform?: string): Promise<IGDBGame[]> {
     if (!(await this.ensureConfigured())) return [];
 
     // Round timestamps to the nearest hour so the query string (and thus the cache key)
@@ -1681,7 +1694,7 @@ class IGDBClient {
 
     const igdbQuery = `
       fields ${IGDB_GAME_FIELDS};
-      where first_release_date >= ${thirtyDaysAgo} & first_release_date <= ${nowHour};
+      where first_release_date >= ${thirtyDaysAgo} & first_release_date <= ${nowHour}${platformCondition(platform)};
       sort first_release_date desc;
       limit ${limit};
     `;
@@ -1689,7 +1702,7 @@ class IGDBClient {
     return this.makeRequest<IGDBGame[]>("games", igdbQuery, HOUR_IN_SECONDS * 1000);
   }
 
-  async getUpcomingReleases(limit: number = 20): Promise<IGDBGame[]> {
+  async getUpcomingReleases(limit: number = 20, platform?: string): Promise<IGDBGame[]> {
     if (!(await this.ensureConfigured())) return [];
 
     // Round timestamps to the nearest hour for stable cache keys.
@@ -1698,7 +1711,7 @@ class IGDBClient {
 
     const igdbQuery = `
       fields ${IGDB_GAME_FIELDS};
-      where first_release_date >= ${nowHour} & first_release_date <= ${sixMonthsFromNow};
+      where first_release_date >= ${nowHour} & first_release_date <= ${sixMonthsFromNow}${platformCondition(platform)};
       sort first_release_date asc;
       limit ${limit};
     `;
@@ -1974,7 +1987,8 @@ class IGDBClient {
   async getGamesByGenre(
     genre: string,
     limit: number = 20,
-    offset: number = 0
+    offset: number = 0,
+    platform?: string
   ): Promise<IGDBGame[]> {
     if (!(await this.ensureConfigured())) return [];
 
@@ -1988,7 +2002,7 @@ class IGDBClient {
 
     const igdbQuery = `
       fields ${IGDB_GAME_FIELDS};
-      where genres.name ~ *"${cleanGenre}"* & rating > ${MIN_RATING_THRESHOLD} & rating_count > ${MIN_RATING_COUNT};
+      where genres.name ~ *"${cleanGenre}"* & rating > ${MIN_RATING_THRESHOLD} & rating_count > ${MIN_RATING_COUNT}${platformCondition(platform)};
       sort rating desc;
       limit ${validLimit};
       offset ${validOffset};
@@ -2105,20 +2119,20 @@ class IGDBClient {
       // 5 portable console, 6 computer.
       const primary = await fetchAllPlatforms("platform_type = (1, 4, 5, 6)");
       if (primary.length > 0) {
-        return processPlatforms(primary);
+        return (this.lastGoodPlatforms = processPlatforms(primary));
       }
 
       // Fallback query without category filter in case upstream schema/filter behavior changed.
       const broadFallback = await fetchAllPlatforms("name != null");
 
       if (broadFallback.length > 0) {
-        return processPlatforms(broadFallback);
+        return (this.lastGoodPlatforms = processPlatforms(broadFallback));
       }
 
-      return FALLBACK_PLATFORMS;
+      return this.lastGoodPlatforms ?? FALLBACK_PLATFORMS;
     } catch (error) {
-      console.warn("IGDB platforms fetch failed, using fallback list:", error);
-      return FALLBACK_PLATFORMS;
+      console.warn("IGDB platforms fetch failed, using last known or fallback list:", error);
+      return this.lastGoodPlatforms ?? FALLBACK_PLATFORMS;
     }
   }
 

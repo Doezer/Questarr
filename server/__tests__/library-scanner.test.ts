@@ -645,6 +645,9 @@ describe("existing game libraryPath handling", () => {
     // The folder stays in Needs Review instead of creating or attaching to a game.
     expect(storage.addGame).not.toHaveBeenCalled();
     expect(storage.addGameFile).not.toHaveBeenCalled();
+    expect(
+      getAllUnmatched().some((e) => e.rootFolderId === "rf-manual2" && e.folderName === "Portal 2")
+    ).toBe(true);
     vi.mocked(storage.getUserGames).mockResolvedValue([]);
   });
 

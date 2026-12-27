@@ -269,6 +269,45 @@ describe("BookletViewer", () => {
     expect(await screen.findByText(/Changed in another tab/)).toBeInTheDocument();
   });
 
+  it("shows the server's current notes when a remembered conflict is reopened", async () => {
+    conflictWith = { notes: "from the other tab", revision: 200 };
+    const first = renderBooklet();
+    const notes = await goToNotes();
+    fireEvent.change(notes, { target: { value: "my draft" } });
+    fireEvent.blur(notes);
+    await screen.findByText(/Changed in another tab/);
+    first.unmount();
+
+    conflictWith = null;
+    booklet = data({ screenshots: [], notes: "newer still", notesRevision: 300 });
+    renderBooklet();
+    const again = await goToNotes();
+    expect(again).toHaveValue("my draft");
+    fireEvent.click(await screen.findByRole("button", { name: "Use theirs" }));
+    expect(again).toHaveValue("newer still");
+  });
+
+  it("keeps a draft that failed to save measured against the version it was written on", async () => {
+    booklet = data({ screenshots: [], notesRevision: 50 });
+    failSave = true;
+    const first = renderBooklet();
+    const notes = await goToNotes();
+    fireEvent.change(notes, { target: { value: "my draft" } });
+    fireEvent.blur(notes);
+    await waitFor(() => expect(started).toEqual(["my draft"]));
+    await screen.findByText(/could not be saved|Retry/i);
+    first.unmount();
+
+    failSave = false;
+    booklet = data({ screenshots: [], notes: "other tab", notesRevision: 200 });
+    renderBooklet();
+    const again = await goToNotes();
+    expect(again).toHaveValue("my draft");
+    fireEvent.blur(again);
+    await waitFor(() => expect(saves).toEqual(["my draft"]));
+    expect(bases.at(-1)).toBe(50);
+  });
+
   it("forgets remembered notes when the session ends", async () => {
     conflictWith = { notes: "from the other tab", revision: 200 };
     const first = renderBooklet();

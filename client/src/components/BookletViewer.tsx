@@ -101,8 +101,22 @@ function NotesPage({
   initialRevision: number | null;
   store: NotesStore;
 }>) {
+  // The booklet as it was first loaded stays the baseline for the store's whole life, so a draft
+  // that is reopened later is still measured against the version it was written on.
+  store.base ??= { notes: initial, revision: initialRevision };
+  const baseNotes = store.base.notes;
+  const baseRevision = store.base.revision;
+  // A conflict remembered from before still describes the other tab's text as it was then.
+  // Reopening has just fetched what the server holds now, so show that one.
+  const refreshed = useRef(false);
+  if (!refreshed.current) {
+    refreshed.current = true;
+    if (store.conflict && store.conflict.revision !== initialRevision) {
+      store.conflict = { notes: initial, revision: initialRevision };
+    }
+  }
   // What the server is known to hold: the last confirmed save, else the booklet as loaded.
-  const confirmed = store.confirmed ?? initial;
+  const confirmed = store.confirmed ?? baseNotes;
   const start = store.unsaved ?? confirmed;
   const [value, setValue] = useState(start);
   const [status, setStatus] = useState<NoteStatus>(
@@ -131,7 +145,7 @@ function NotesPage({
           store.setStatus?.("conflict");
           return;
         }
-        if (!store.uncertain && body === (store.confirmed ?? initial)) {
+        if (!store.uncertain && body === (store.confirmed ?? baseNotes)) {
           // Typed and then removed again: nothing to send, and nothing left unsaved.
           if (store.latest === body) store.unsaved = null;
           store.setStatus?.(store.latest === body ? "saved" : "saving");
@@ -141,7 +155,7 @@ function NotesPage({
         try {
           const res = await apiRequest("PUT", `/api/games/${gameId}/booklet/notes`, {
             body,
-            baseRevision: store.revision === undefined ? initialRevision : store.revision,
+            baseRevision: store.revision === undefined ? baseRevision : store.revision,
           });
           const saved = (await res.json().catch(() => null)) as { revision?: unknown } | null;
           store.revision = typeof saved?.revision === "number" ? saved.revision : store.revision;
@@ -174,7 +188,7 @@ function NotesPage({
       }
     });
     return store.queue;
-  }, [gameId, initial, initialRevision, store]);
+  }, [gameId, baseNotes, baseRevision, store]);
 
   // Leaving the page (turning it, or closing the book) saves what was typed.
   useEffect(() => {

@@ -201,6 +201,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
       // top and null the user out again.
       await queryClient.cancelQueries({ queryKey: ["/api/auth/me"] });
       queryClient.setQueryData(["/api/auth/me"], data.user);
+      // A different account may be taking over this browser: drop the previous one's notes.
+      clearBookletDrafts();
       setUser(data.user);
     },
     onSuccess: () => {

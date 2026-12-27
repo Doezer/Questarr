@@ -16,6 +16,12 @@ export interface NotesStore {
   uncertain: boolean;
   /** Saves queued or running. */
   pending: number;
+  /**
+   * What the booklet held when this store first loaded it: the text and version that unsaved
+   * edits are measured against. Kept for the store's lifetime, so reopening the booklet while a
+   * draft is unresolved never moves the draft onto a newer version it was not written against.
+   */
+  base: { notes: string; revision: number | null } | undefined;
   /** Version of the note the server holds, as last seen; undefined until a save has returned. */
   revision: number | null | undefined;
   /** Another tab changed the note after this one loaded it; saving stops until the user picks. */
@@ -29,6 +35,7 @@ function createNotesStore(): NotesStore {
     confirmed: undefined,
     unsaved: null,
     latest: undefined,
+    base: undefined,
     setStatus: undefined,
     uncertain: false,
     pending: 0,

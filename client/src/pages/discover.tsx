@@ -320,10 +320,13 @@ export default function DiscoverPage() {
 
   // The lists are "settled" once loaded or failed; before that only the defaults are known.
   const genresSettled = genresLoaded || genresError;
-  // A failed config request or an unconfigured IGDB never starts the catalog query, so those
-  // also count as settled; otherwise a remembered filter would leave the rows on skeletons.
+  // A failed config request with nothing cached, or an unconfigured IGDB, never starts the catalog
+  // query, so those also count as settled; otherwise a remembered filter would leave the rows on skeletons.
   const platformsSettled =
-    platformsLoaded || platformsError || configError || (!!config && !config.igdb.configured);
+    platformsLoaded ||
+    platformsError ||
+    (configError && !config) ||
+    (!!config && !config.igdb.configured);
 
   // Handle errors with toast notifications
 

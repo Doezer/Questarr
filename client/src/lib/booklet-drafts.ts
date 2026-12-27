@@ -72,3 +72,27 @@ export function clearBookletDrafts(): void {
   for (const store of stores.values()) store.ended = true;
   stores.clear();
 }
+
+let saveHold: Promise<void> | null = null;
+
+/**
+ * Pause every queued note save, for the moment a sign-in is changing which account the browser
+ * speaks for: a save that ran now could reach the server under the new session. The returned
+ * function lets them continue, after `clearBookletDrafts` has retired the old account's notes.
+ */
+export function holdBookletSaves(): () => void {
+  let release = () => {};
+  const mine = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  saveHold = mine;
+  return () => {
+    release();
+    if (saveHold === mine) saveHold = null;
+  };
+}
+
+/** Resolves once no hold is in place. */
+export async function bookletSavesReleased(): Promise<void> {
+  while (saveHold) await saveHold;
+}

@@ -7,7 +7,7 @@ import { disconnectSocket } from "./socket";
 import { useToast } from "@/hooks/use-toast";
 import { loginDestination } from "./login-destination";
 import { authRoute } from "./routes";
-import { clearBookletDrafts } from "./booklet-drafts";
+import { clearBookletDrafts, holdBookletSaves } from "./booklet-drafts";
 
 type User = {
   id: string;
@@ -186,32 +186,41 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
   }, [meData]);
 
+  const signIn = async (credentials: { username: string; password: string }) => {
+    const res = await apiRequest("POST", "/api/auth/login", credentials);
+    const data = await res.json();
+    // The server has already set the httpOnly auth + CSRF cookies; nothing
+    // to store client-side. `data.token` is still returned for backward
+    // compatibility with non-browser bearer clients, but the browser
+    // client itself never persists it.
+    //
+    // Also clear any in-memory bearer token migrated from a pre-cookie
+    // session (see migrateLegacyLocalStorageToken): the Authorization
+    // header takes priority over the cookie on every subsequent request,
+    // so a stale/invalid migrated bearer left in place would keep
+    // clobbering this fresh, valid cookie session on every later
+    // /api/auth/me check.
+    setBearerToken(null);
+    // Keep the "/api/auth/me" cache in step with the new session: cancel any
+    // in-flight check first so a late 401 from before login can't land on
+    // top and null the user out again.
+    await queryClient.cancelQueries({ queryKey: ["/api/auth/me"] });
+    // A different account is taking over this browser: drop the previous one's notes. The same
+    // account signing in again keeps its unsaved notes.
+    if (lastUserId.current && lastUserId.current !== data.user.id) clearBookletDrafts();
+    queryClient.setQueryData(["/api/auth/me"], data.user);
+    setUser(data.user);
+  };
+
   const loginMutation = useMutation({
     mutationFn: async (credentials: { username: string; password: string }) => {
-      const res = await apiRequest("POST", "/api/auth/login", credentials);
-      const data = await res.json();
-      // The server has already set the httpOnly auth + CSRF cookies; nothing
-      // to store client-side. `data.token` is still returned for backward
-      // compatibility with non-browser bearer clients, but the browser
-      // client itself never persists it.
-      //
-      // Also clear any in-memory bearer token migrated from a pre-cookie
-      // session (see migrateLegacyLocalStorageToken): the Authorization
-      // header takes priority over the cookie on every subsequent request,
-      // so a stale/invalid migrated bearer left in place would keep
-      // clobbering this fresh, valid cookie session on every later
-      // /api/auth/me check.
-      setBearerToken(null);
-      // Keep the "/api/auth/me" cache in step with the new session: cancel any
-      // in-flight check first so a late 401 from before login can't land on
-      // top and null the user out again.
-      await queryClient.cancelQueries({ queryKey: ["/api/auth/me"] });
-      const previousUser = queryClient.getQueryData<User | null>(["/api/auth/me"]);
-      queryClient.setQueryData(["/api/auth/me"], data.user);
-      // A different account is taking over this browser: drop the previous one's notes. The same
-      // account signing in again keeps its unsaved notes.
-      if (previousUser && previousUser.id !== data.user.id) clearBookletDrafts();
-      setUser(data.user);
+      // Notes still waiting to be saved must not run while the session is being replaced.
+      const releaseSaves = holdBookletSaves();
+      try {
+        await signIn(credentials);
+      } finally {
+        releaseSaves();
+      }
     },
     onSuccess: () => {
       toast({ title: "Logged in successfully" });

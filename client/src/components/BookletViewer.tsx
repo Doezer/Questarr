@@ -7,7 +7,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApiError, apiRequest } from "@/lib/queryClient";
 import { toast } from "@/hooks/use-toast";
 import { MAX_GAME_NOTE_LENGTH } from "@shared/schema";
-import { acquireNotesStore, type NoteStatus, type NotesStore } from "@/lib/booklet-drafts";
+import {
+  acquireNotesStore,
+  bookletSavesReleased,
+  type NoteStatus,
+  type NotesStore,
+} from "@/lib/booklet-drafts";
 
 export interface BookletData {
   title: string;
@@ -101,24 +106,40 @@ function NotesPage({
   initialRevision: number | null;
   store: NotesStore;
 }>) {
+  // What this booklet opening has just fetched can be newer than what a remembered store holds
+  // (a save that was still running when the booklet was closed has finished since, or another tab
+  // has written). Only a newer revision counts, so turning a page back to the notes changes nothing.
+  const reconciled = useRef(false);
+  if (!reconciled.current) {
+    reconciled.current = true;
+    const clean =
+      store.pending === 0 && store.unsaved === null && !store.conflict && !store.uncertain;
+    const known = store.revision ?? store.base?.revision;
+    if (
+      clean &&
+      store.base &&
+      typeof initialRevision === "number" &&
+      (known === null || (known !== undefined && initialRevision > known))
+    ) {
+      // Nothing of the user's is waiting, so take what the server holds now.
+      store.base = { notes: initial, revision: initialRevision };
+      store.confirmed = undefined;
+      store.revision = undefined;
+      store.latest = initial;
+    } else if (
+      store.conflict &&
+      typeof initialRevision === "number" &&
+      (store.conflict.revision === null || initialRevision > store.conflict.revision)
+    ) {
+      // A remembered conflict describes the other tab's text as it was then; show the newer one.
+      store.conflict = { notes: initial, revision: initialRevision };
+    }
+  }
   // The booklet as it was first loaded stays the baseline for the store's whole life, so a draft
   // that is reopened later is still measured against the version it was written on.
   store.base ??= { notes: initial, revision: initialRevision };
   const baseNotes = store.base.notes;
   const baseRevision = store.base.revision;
-  // A conflict remembered from before still describes the other tab's text as it was then.
-  // If reopening fetched something newer than that, show the newer one instead.
-  const refreshed = useRef(false);
-  if (!refreshed.current) {
-    refreshed.current = true;
-    if (
-      store.conflict &&
-      typeof initialRevision === "number" &&
-      (store.conflict.revision === null || initialRevision > store.conflict.revision)
-    ) {
-      store.conflict = { notes: initial, revision: initialRevision };
-    }
-  }
   // What the server is known to hold: the last confirmed save, else the booklet as loaded.
   const confirmed = store.confirmed ?? baseNotes;
   const start = store.unsaved ?? confirmed;
@@ -141,6 +162,7 @@ function NotesPage({
     timer.current = null;
     store.pending += 1;
     store.queue = store.queue.then(async () => {
+      await bookletSavesReleased();
       const body = store.latest ?? "";
       try {
         // The session ended while this save waited: never send one user's text as another's,

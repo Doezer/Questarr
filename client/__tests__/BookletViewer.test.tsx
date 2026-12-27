@@ -11,7 +11,7 @@ import BookletViewer, {
   buildBookletPages,
   type BookletData,
 } from "../src/components/BookletViewer";
-import { clearBookletDrafts } from "../src/lib/booklet-drafts";
+import { clearBookletDrafts, holdBookletSaves } from "../src/lib/booklet-drafts";
 import { createTestQueryClient, getRequestUrl } from "./test-utils";
 
 const GAME_ID = "game-1";
@@ -323,6 +323,37 @@ describe("BookletViewer", () => {
     await screen.findByLabelText("Player notes");
     fireEvent.click(await screen.findByRole("button", { name: "Use theirs" }));
     expect(screen.getByLabelText("Player notes")).toHaveValue("from the other tab");
+  });
+
+  it("holds queued saves while a sign-in is in progress", async () => {
+    renderBooklet();
+    const notes = await goToNotes();
+    const release = holdBookletSaves();
+    fireEvent.change(notes, { target: { value: "typed during sign-in" } });
+    fireEvent.blur(notes);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(started).toEqual([]);
+    release();
+    await waitFor(() => expect(started).toEqual(["typed during sign-in"]));
+  });
+
+  it("shows the server's newer notes once a save that was running at close has finished", async () => {
+    let release = () => {};
+    gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = renderBooklet();
+    const notes = await goToNotes();
+    fireEvent.change(notes, { target: { value: "mine" } });
+    fireEvent.blur(notes);
+    await waitFor(() => expect(started).toEqual(["mine"]));
+    first.unmount();
+
+    booklet = data({ screenshots: [], notes: "theirs", notesRevision: 200 });
+    renderBooklet();
+    release();
+    await waitFor(() => expect(saves).toEqual(["mine"]));
+    expect(await goToNotes()).toHaveValue("theirs");
   });
 
   it("forgets remembered notes when the session ends", async () => {

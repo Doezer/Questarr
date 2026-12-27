@@ -36,6 +36,12 @@ async function errorMessage(error: unknown): Promise<string> {
   }
 }
 
+/** The server saves the URL trimmed and without trailing slashes. */
+function sameUrl(a: string, b: string): boolean {
+  const clean = (url: string) => url.trim().replace(/\/+$/, "");
+  return clean(a) === clean(b);
+}
+
 export function RetromSettings() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -196,7 +202,9 @@ export function RetromSettings() {
           <Button
             variant="outline"
             onClick={() => syncOwned.mutate()}
-            disabled={syncOwned.isPending || !data?.enabled || !data.url || form.url !== data.url}
+            disabled={
+              syncOwned.isPending || !data?.enabled || !data.url || !sameUrl(form.url, data.url)
+            }
           >
             {syncOwned.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
             Mark Retrom games as owned

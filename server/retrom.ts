@@ -172,12 +172,14 @@ export function parseRetromIgdbIds(responses: Uint8Array[]): Set<number> {
   const ids = new Set<number>();
   let readable = true;
   for (const message of responses) {
-    readable &&= forEachField(message, (field, value) => {
+    const outerOk = forEachField(message, (field, value) => {
       if (field !== 2 || typeof value === "number") return;
-      readable &&= forEachField(value, (inner, id) => {
+      const innerOk = forEachField(value, (inner, id) => {
         if (inner === 7 && typeof id === "number" && id > 0) ids.add(id);
       });
+      if (!innerOk) readable = false;
     });
+    if (!outerOk) readable = false;
   }
   // A half-read list would pass for a complete one, so it is refused.
   if (!readable) throw new RetromError("Retrom sent a game list Questarr cannot read");

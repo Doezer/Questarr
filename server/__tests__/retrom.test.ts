@@ -151,6 +151,10 @@ describe("ownership listing", () => {
   it("refuses a game list that is cut off or malformed instead of returning part of it", async () => {
     const good = Uint8Array.from(metadata(1, 7));
     expect(() => parseRetromIgdbIds([good.subarray(0, good.length - 1)])).toThrow(/cannot read/);
+    // The outer length is complete but the nested metadata ends in a truncated tag.
+    expect(() =>
+      parseRetromIgdbIds([Uint8Array.from([0x12, 0x05, 0x08, 0x01, 0x38, 0x07, 0x80])])
+    ).toThrow(/cannot read/);
     expect(() => grpcWebMessages(dataFrame(metadata(1, 7)).subarray(0, 8))).toThrow(/incomplete/);
   });
 

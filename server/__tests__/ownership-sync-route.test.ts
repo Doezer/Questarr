@@ -9,22 +9,18 @@ vi.mock("../logger.js", () => ({ routesLogger: { warn: vi.fn(), info: vi.fn(), e
 
 import { ownershipSyncHandler } from "../routes/ownership-sync.js";
 
-function appWith(settings: { enabled: boolean }, list: () => Promise<Set<number>>) {
+function appWith(
+  settings: { enabled: boolean },
+  list: () => Promise<Set<number>>,
+  readNow: () => Promise<{ enabled: boolean }> = async () => settings,
+  same: () => boolean = () => true
+) {
   const app = express();
   app.use((req, _res, next) => {
     req.user = { id: "u1" } as Express.User;
     next();
   });
-  app.post(
-    "/sync-owned",
-    ownershipSyncHandler(
-      "Retrom",
-      "retrom",
-      async () => settings,
-      list,
-      () => true
-    )
-  );
+  app.post("/sync-owned", ownershipSyncHandler("Retrom", "retrom", readNow, list, same));
   return app;
 }
 
@@ -45,6 +41,24 @@ describe("ownershipSyncHandler", () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ reported: 2, matched: 1, marked: 1 });
     expect(markOwned).toHaveBeenCalledWith("u1", "retrom", ids, expect.any(Function));
+  });
+
+  it("re-checks the settings under the lock and refuses a disabled or replaced source", async () => {
+    markOwned.mockResolvedValue({ reported: 0, matched: 0, marked: 0 });
+    // The first read admits the request; the read under the lock is the one that changes.
+    const check = async (same: () => boolean, later: { enabled: boolean }) => {
+      markOwned.mockClear();
+      let reads = 0;
+      const readNow = async () => (reads++ === 0 ? { enabled: true } : later);
+      await request(appWith({ enabled: true }, async () => new Set([1]), readNow, same)).post(
+        "/sync-owned"
+      );
+      const stillAuthorized = markOwned.mock.calls[0]?.[3] as () => Promise<boolean>;
+      return stillAuthorized();
+    };
+    expect(await check(() => true, { enabled: true })).toBe(true);
+    expect(await check(() => true, { enabled: false })).toBe(false);
+    expect(await check(() => false, { enabled: true })).toBe(false);
   });
 
   it("answers 502 with the reason when the library cannot be read", async () => {

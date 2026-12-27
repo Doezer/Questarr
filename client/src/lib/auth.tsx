@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { useSearch } from "wouter/use-browser-location";
@@ -171,11 +171,17 @@ export function AuthProvider({ children }: AuthProviderProps) {
   });
 
   // Derive user from query data so it stays in sync even when served from cache
+  const lastUserId = useRef<string | null>(null);
   useEffect(() => {
     if (meData) {
+      // The account can change without passing through a signed-out state (for example when a
+      // refetch returns someone else): the previous account's remembered notes must not follow.
+      if (lastUserId.current && lastUserId.current !== meData.id) clearBookletDrafts();
+      lastUserId.current = meData.id;
       setUser(meData);
     } else if (meData === null) {
       setUser(null);
+      lastUserId.current = null;
       clearBookletDrafts();
     }
   }, [meData]);

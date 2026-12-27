@@ -107,11 +107,15 @@ function NotesPage({
   const baseNotes = store.base.notes;
   const baseRevision = store.base.revision;
   // A conflict remembered from before still describes the other tab's text as it was then.
-  // Reopening has just fetched what the server holds now, so show that one.
+  // If reopening fetched something newer than that, show the newer one instead.
   const refreshed = useRef(false);
   if (!refreshed.current) {
     refreshed.current = true;
-    if (store.conflict && store.conflict.revision !== initialRevision) {
+    if (
+      store.conflict &&
+      typeof initialRevision === "number" &&
+      (store.conflict.revision === null || initialRevision > store.conflict.revision)
+    ) {
       store.conflict = { notes: initial, revision: initialRevision };
     }
   }

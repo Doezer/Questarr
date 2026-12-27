@@ -297,6 +297,8 @@ describe("BookletViewer", () => {
     await waitFor(() => expect(started).toEqual(["my draft"]));
     await screen.findByText(/could not be saved|Retry/i);
     first.unmount();
+    // Closing sends the draft once more; let that fail too before the server comes back.
+    await waitFor(() => expect(started).toEqual(["my draft", "my draft"]));
 
     failSave = false;
     booklet = data({ screenshots: [], notes: "other tab", notesRevision: 200 });
@@ -306,6 +308,21 @@ describe("BookletViewer", () => {
     fireEvent.blur(again);
     await waitFor(() => expect(saves).toEqual(["my draft"]));
     expect(bases.at(-1)).toBe(50);
+  });
+
+  it("keeps a newer conflict when the notes page is turned away from and back to", async () => {
+    booklet = data({ screenshots: [], notesRevision: 50 });
+    conflictWith = { notes: "from the other tab", revision: 200 };
+    renderBooklet();
+    const notes = await goToNotes();
+    fireEvent.change(notes, { target: { value: "my draft" } });
+    fireEvent.blur(notes);
+    await screen.findByText(/Changed in another tab/);
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await screen.findByLabelText("Player notes");
+    fireEvent.click(await screen.findByRole("button", { name: "Use theirs" }));
+    expect(screen.getByLabelText("Player notes")).toHaveValue("from the other tab");
   });
 
   it("forgets remembered notes when the session ends", async () => {

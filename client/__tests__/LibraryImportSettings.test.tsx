@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestQueryClient } from "./test-utils";
@@ -32,22 +32,21 @@ describe("library import card", () => {
   });
   afterEach(cleanup);
 
-  it("shows one card with a tab for Steam, itch.io and GOG, and previews GOG games", async () => {
+  it("shows one card with a tab for Steam, itch.io, GOG and RomM, and previews GOG games", async () => {
     render(
       <QueryClientProvider client={createTestQueryClient()}>
         <LibraryImportSettings />
       </QueryClientProvider>
     );
     expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(1);
-    for (const name of ["Steam", "itch.io", "GOG"]) {
+    for (const name of ["Steam", "itch.io", "GOG", "RomM"]) {
       expect(screen.getByRole("tab", { name })).toBeTruthy();
     }
     fireEvent.mouseDown(screen.getByRole("tab", { name: "GOG" }), { button: 0 });
     fireEvent.click(screen.getByRole("tab", { name: "GOG" }));
     const gog = await screen.findByRole("region", { name: "Import owned GOG games" });
     expect(gog.textContent).toContain("Settings → Achievements → GOG");
-    const buttons = screen.getAllByRole("button", { name: "Preview owned games" });
-    fireEvent.click(buttons[buttons.length - 1]!);
+    fireEvent.click(within(gog).getByRole("button", { name: "Preview owned games" }));
     await waitFor(() => expect(screen.getByText("Hades")).toBeTruthy());
     expect(apiRequest).toHaveBeenCalledWith("GET", "/api/gog/library");
   });

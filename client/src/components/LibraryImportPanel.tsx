@@ -90,6 +90,7 @@ export function LibraryImportPanel({
   const jobKey = [`${config.apiBase}/import/jobs/current`];
   const idOf = (row: Record<string, unknown>) => row[config.idKey] as number;
   const [games, setGames] = useState<PreviewGame[] | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
@@ -114,12 +115,16 @@ export function LibraryImportPanel({
 
   const preview = useMutation({
     mutationFn: async () =>
-      (await apiRequest("GET", config.apiBase)).json() as Promise<{ games: PreviewGame[] }>,
+      (await apiRequest("GET", config.apiBase)).json() as Promise<{
+        games: PreviewGame[];
+        note?: string;
+      }>,
     onSuccess: (data) => {
       // A fresh server preview supersedes historical job results (e.g. after deletion).
       // Active/new jobs may still overlay writes made after the preview.
       setPreviewedJobId(active(job) ? null : (job?.id ?? null));
       setGames(data.games);
+      setNote(data.note ?? null);
       setSelected(
         new Set(data.games.filter((game) => !game.alreadyTracked).map((game) => idOf(game)))
       );
@@ -252,6 +257,7 @@ export function LibraryImportPanel({
           <p className="text-sm">
             {count(games.length)} games {config.where} · {count(selectedIds.length)} selected
           </p>
+          {note && <p className="text-xs text-muted-foreground">{note}</p>}
           <Input
             aria-label={`Filter owned ${config.provider} games`}
             placeholder={`Filter owned ${config.provider} games…`}

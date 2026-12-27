@@ -363,6 +363,7 @@ import { wishlistRoutes } from "./wishlist-routes.js";
 import { steamLibraryRoutes } from "./steam-library-routes.js";
 import { itchLibraryRoutes } from "./itch-library-routes.js";
 import { gogLibraryRoutes } from "./gog-library-routes.js";
+import { rommLibraryRoutes } from "./romm-library-routes.js";
 import { steamPlaytimeRoutes } from "./steam-playtime-routes.js";
 import { steamAchievementsRoutes } from "./steam-achievements-routes.js";
 import { retroAchievementsRoutes } from "./retroachievements-routes.js";
@@ -1514,6 +1515,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use(steamLibraryRoutes);
   app.use(itchLibraryRoutes);
   app.use(gogLibraryRoutes);
+  app.use(rommLibraryRoutes);
   app.use(steamPlaytimeRoutes);
   app.use(steamAchievementsRoutes);
   app.use(retroAchievementsRoutes);
@@ -3592,10 +3594,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
   ): Promise<{ libraryRoot: string; scanRoot: string } | null> => {
     if (!game.libraryPath) return null;
     const importConfig = await storage.getImportConfig(userId);
-    const libraryRoot = await realpathOrNull(importConfig.libraryRoot);
     const scanRoot = await realpathOrNull(game.libraryPath);
-    if (!libraryRoot || !scanRoot || !isContained(scanRoot, libraryRoot)) return null;
-    return { libraryRoot, scanRoot };
+    if (!scanRoot) return null;
+    // The library root first, then the extra root folders a game can be linked under.
+    const rootPaths = [
+      importConfig.libraryRoot,
+      ...((await storage.getAllRootFolders()) ?? [])
+        .filter((folder) => folder.enabled)
+        .map((folder) => folder.path),
+    ];
+    for (const rootPath of rootPaths) {
+      const libraryRoot = await realpathOrNull(rootPath);
+      if (libraryRoot && isContained(scanRoot, libraryRoot)) return { libraryRoot, scanRoot };
+    }
+    return null;
   };
 
   // Recursively scan a game library folder. This endpoint is read-only; imports are handled separately.
@@ -3669,7 +3681,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
             if (scanned) files.push(scanned);
           }
         };
-        await walk(scanRoot);
+        // A game linked to a single loose file (a ROM) has that file as its only content.
+        if ((await statOrNull(scanRoot))?.isFile()) {
+          const single = await scanFileEntry(path.basename(scanRoot), scanRoot);
+          if (single) files.push(single);
+        } else {
+          await walk(scanRoot);
+        }
         // A category the user picked by hand wins over the folder/filename guess.
         await applyCategoryOverrides(files, gameId);
         return res.json({ files, truncated });
@@ -3708,7 +3726,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // Check containment on the resolved string before touching the filesystem, then
         // again on the real path so a symlink can't lead outside the game's folder.
         const resolvedPath = path.resolve(roots.scanRoot, requestedPath);
-        if (!resolvedPath.startsWith(roots.scanRoot + path.sep)) {
+        // A game linked to one loose file lists that file itself, so the file's own path is allowed.
+        if (
+          resolvedPath !== roots.scanRoot &&
+          !resolvedPath.startsWith(roots.scanRoot + path.sep)
+        ) {
           return res.status(404).json({ error: "File not found in this game's folder" });
         }
         const filePath = await realpathOrNull(resolvedPath);

@@ -286,6 +286,18 @@ Mounted under `/api/settings/retrom` (JWT). See [LIBRARY_IMPORT.md](LIBRARY_IMPO
 | POST   | `/api/settings/retrom/test` | JWT + `sensitiveEndpointLimiter` | `{ url? }` (strict). Never saved                                              | `{ success: true }`; 502 if Retrom is unreachable           |
 | POST   | `/api/settings/retrom/scan` | JWT + `sensitiveEndpointLimiter` | —                                                                             | `{ success: true }`; 409 if disabled; 502 if Retrom refuses |
 
+## RomM library import
+
+Mounted under `/api/romm/library` (JWT). Same job model as the GOG and itch.io imports; the game id is the IGDB id RomM resolved (`rommGameId`).
+
+| Method | Path                                    | Request Body                                   | Response                                                                                                                 |
+| ------ | --------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| GET    | `/api/romm/library/status`              | —                                              | `{ connected }`: RomM is enabled with a URL and token                                                                    |
+| GET    | `/api/romm/library`                     | —                                              | `{ games: [{ rommGameId, title, romCount, platforms, alreadyTracked }] }`, one per IGDB game; 400 if RomM is not enabled |
+| GET    | `/api/romm/library/import/jobs/current` | —                                              | `{ job }`: the latest import job or `null`                                                                               |
+| POST   | `/api/romm/library/import/jobs`         | `{ rommGameIds: number[] }` (strict, 1-20,000) | 202 `{ job }`; 400 without RomM or IGDB; 409 if an import is running                                                     |
+| POST   | `/api/romm/library/import/jobs/retry`   | —                                              | 202 `{ job }` for the failed and unfinished games; 400 if there are none                                                 |
+
 ## RomM Settings
 
 Mounted under `/api/settings/romm` (JWT). See [LIBRARY_IMPORT.md](LIBRARY_IMPORT.md#romm-integration)

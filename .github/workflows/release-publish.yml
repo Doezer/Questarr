@@ -15,6 +15,11 @@ on:
         description: "Stable version to release, without the v (for example 1.8.0)"
         required: true
         type: string
+      publish:
+        description: "Publish the draft when every check passes (untick to review the notes and screenshots first; the draft is left as it is)"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -34,6 +39,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ inputs.version }}
+      PUBLISH: ${{ inputs.publish }}
 
     steps:
       - name: Harden the runner (Audit all outbound calls)
@@ -82,7 +88,7 @@ jobs:
             echo "TAG_EXISTS=true" >> "$GITHUB_ENV"
             SHA=$(git rev-list -n1 "$TAG")
             if ! git merge-base --is-ancestor "$SHA" origin/main; then
-              echo "::error::${TAG} is not on main. Delete the tag (git push origin :refs/tags/${TAG}) and run again."
+              echo "::error::${TAG} is not on main. Delete the tag (git push origin :refs/tags/${TAG}) and its draft release, then run again."
               exit 1
             fi
             if ! git show "${SHA}:.github/workflows/release.yml" | grep -q '^  workflow_dispatch:'; then
@@ -114,6 +120,17 @@ jobs:
           git push origin "refs/tags/${TAG}"
           echo "Created ${TAG} at $(git rev-parse --short "$TAG^{commit}")."
 
+      # Before any job can touch the release assets: a published release is never modified.
+      - name: Refuse an already published release
+        run: |
+          set -euo pipefail
+          DRAFT=$(gh api --paginate "repos/${GH_REPO}/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"${TAG}\") | .draft")
+          if [ "$DRAFT" = "false" ]; then
+            echo "::error::${TAG} is already published. Nothing to do."
+            exit 1
+          fi
+
       # A tag pushed with the workflow token does not trigger release.yml, so it is dispatched here.
       # On a rerun the draft may exist with some uploads missing: wait for the last Create Release
       # run, or re-run its failed jobs, so the draft ends up complete before anything is published.
@@ -121,11 +138,12 @@ jobs:
         run: |
           set -euo pipefail
           RELEASES=$(gh api --paginate "repos/${GH_REPO}/releases?per_page=100" --jq '.[].tag_name')
+          TAG_SHA=$(git rev-parse "${TAG}^{commit}")
           last_run() {
-            gh run list --workflow release.yml --branch "$TAG" --json databaseId,createdAt,status,conclusion \
+            gh run list --workflow release.yml --branch "$TAG" --json databaseId,createdAt,status,conclusion,headSha \
               --jq 'sort_by(.createdAt) | last // empty'
           }
-          if ! grep -qxF "$TAG" <<< "$RELEASES"; then
+          dispatch_fresh() {
             START=$(date -u -d '1 minute ago' +%Y-%m-%dT%H:%M:%SZ)
             export START
             gh workflow run release.yml --ref "$TAG"
@@ -140,11 +158,18 @@ jobs:
               echo "::error::The Create Release run did not start."
               exit 1
             fi
+          }
+          if ! grep -qxF "$TAG" <<< "$RELEASES"; then
+            dispatch_fresh
           else
             RUN=$(last_run)
             if [ -z "$RUN" ]; then
               echo "A release exists for ${TAG} and no Create Release run was found; checking its assets only."
               exit 0
+            fi
+            if [ "$(jq -r .headSha <<< "$RUN")" != "$TAG_SHA" ]; then
+              echo "::error::The last Create Release run for ${TAG} built another commit. Delete the draft release and run again."
+              exit 1
             fi
             RUN_ID=$(jq -r .databaseId <<< "$RUN")
             if [ "$(jq -r .status <<< "$RUN")" = "completed" ]; then
@@ -153,8 +178,13 @@ jobs:
                 exit 0
               fi
               echo "The last Create Release run did not succeed, re-running its failed jobs."
-              gh run rerun "$RUN_ID" --failed
-              sleep 20
+              # A run older than 30 days cannot be re-run: build the draft again from the tag instead.
+              if gh run rerun "$RUN_ID" --failed; then
+                sleep 20
+              else
+                echo "The run cannot be re-run, dispatching Create Release again."
+                dispatch_fresh
+              fi
             fi
           fi
           echo "Create Release run: https://github.com/${GH_REPO}/actions/runs/${RUN_ID}"
@@ -198,6 +228,11 @@ jobs:
           echo "Deploy run: https://github.com/${GH_REPO}/actions/runs/${RUN_ID}"
           echo "### Deploy run: https://github.com/${GH_REPO}/actions/runs/${RUN_ID}" >> "$GITHUB_STEP_SUMMARY"
           gh run watch "$RUN_ID" --exit-status --interval 60
+          # The run that was requested must be the one that built the release commit.
+          if [ "$(gh run view "$RUN_ID" --json headSha --jq .headSha)" != "$(git rev-parse "${TAG}^{commit}")" ]; then
+            echo "::error::The deploy run did not build ${TAG}."
+            exit 1
+          fi
 
       - name: Check that latest moved to the release
         run: |
@@ -243,5 +278,16 @@ jobs:
       - name: Publish the release
         run: |
           set -euo pipefail
+          if [ "$PUBLISH" != "true" ]; then
+            echo "Images and assets are ready. The draft was left unpublished on purpose; review it and publish it from the Releases page." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Last guard: another run or a manual deploy may have shipped a newer stable version meanwhile.
+          git fetch --tags --force --quiet
+          NEWEST=$(git tag --list 'v[0-9]*' | grep -v -- '-' | sort -V | tail -n1)
+          if [ "$NEWEST" != "$TAG" ]; then
+            echo "::error::${NEWEST} exists now and is newer than ${TAG}; not marking ${TAG} as the latest release."
+            exit 1
+          fi
           gh api -X PATCH "repos/${GH_REPO}/releases/${RELEASE_ID}" -F draft=false -f make_latest=true --silent
           echo "Published https://github.com/${GH_REPO}/releases/tag/${TAG}" | tee -a "$GITHUB_STEP_SUMMARY"

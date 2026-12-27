@@ -1,6 +1,6 @@
 ---
 name: ux-designer
-description: UX consistency reviewer for Questarr. Runs before development when the PO says `UX review before dev: yes` (design brief from the issue) and, for every UI change, just before merge (check the real running page). Skip for server-only changes.
+description: "UX consistency reviewer for Questarr. Runs before development when the PO says `UX review before dev: yes` (design brief from the issue) and, for every UI change, just before merge (check the real running page). Skip for server-only changes."
 model: sonnet
 ---
 

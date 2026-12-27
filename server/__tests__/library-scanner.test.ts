@@ -615,6 +615,7 @@ describe("existing game libraryPath handling", () => {
       {
         id: 7,
         name: "Portal 2",
+        first_release_date: 1577836800,
         summary: "IGDB summary",
         cover: { url: "//images.igdb.com/t_thumb/abc.jpg" },
         genres: [{ name: "Puzzle" }],
@@ -636,8 +637,10 @@ describe("existing game libraryPath handling", () => {
       genres: ["Puzzle"],
       platforms: ["PC (Microsoft Windows)"],
     });
-    // User-entered values are kept.
+    // User-entered values are kept; delay tracking starts from IGDB's date.
     expect(adoption).not.toHaveProperty("summary");
+    expect(adoption).not.toHaveProperty("releaseDate");
+    expect(adoption).toMatchObject({ originalReleaseDate: "2020-01-01" });
     vi.mocked(storage.getUserGames).mockResolvedValue([]);
   });
 

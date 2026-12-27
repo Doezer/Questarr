@@ -693,7 +693,9 @@ async function lookupGameForIgdbMatch(igdb: IGDBGame, igdbId: number, userId: st
   if (!manual.summary && meta.summary) fill.summary = meta.summary;
   if (!manual.coverUrl && meta.coverUrl) fill.coverUrl = meta.coverUrl;
   if (manual.rating == null && meta.rating != null) fill.rating = meta.rating;
-  // The release date is left to the regular IGDB refresh once the game has an IGDB id.
+  // The release date is left to the regular IGDB refresh once the game has an IGDB id. Start the
+  // delay tracking from IGDB's date so the typed date is not mistaken for the original one.
+  if (!manual.originalReleaseDate && meta.releaseDate) fill.originalReleaseDate = meta.releaseDate;
   for (const key of [
     "platforms",
     "genres",

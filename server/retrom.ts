@@ -122,34 +122,44 @@ function readVarint(bytes: Uint8Array, start: number): { value: number; next: nu
   return null;
 }
 
-/** Calls `fn` for each field of a protobuf message: varints by value, the rest as bytes. */
-function forEachField(
+type FieldHandler = (field: number, value: number | Uint8Array) => void;
+
+/** Reads one field value of the given wire type; returns the next offset, or null if unreadable. */
+function readFieldValue(
   bytes: Uint8Array,
-  fn: (field: number, value: number | Uint8Array) => void
-): boolean {
+  offset: number,
+  wire: number,
+  field: number,
+  fn: FieldHandler
+): number | null {
+  if (wire === 0) {
+    const v = readVarint(bytes, offset);
+    if (!v) return null;
+    fn(field, v.value);
+    return v.next;
+  }
+  if (wire === 2) {
+    const len = readVarint(bytes, offset);
+    if (!len || len.next + len.value > bytes.length) return null;
+    fn(field, bytes.subarray(len.next, len.next + len.value));
+    return len.next + len.value;
+  }
+  if (wire === 1 || wire === 5) {
+    const next = offset + (wire === 1 ? 8 : 4);
+    return next > bytes.length ? null : next;
+  }
+  return null;
+}
+
+/** Calls `fn` for each field of a protobuf message: varints by value, the rest as bytes. */
+function forEachField(bytes: Uint8Array, fn: FieldHandler): boolean {
   let offset = 0;
   while (offset < bytes.length) {
     const tag = readVarint(bytes, offset);
     if (!tag) return false;
-    offset = tag.next;
-    const field = Math.floor(tag.value / 8);
-    const wire = tag.value % 8;
-    if (wire === 0) {
-      const v = readVarint(bytes, offset);
-      if (!v) return false;
-      offset = v.next;
-      fn(field, v.value);
-    } else if (wire === 2) {
-      const len = readVarint(bytes, offset);
-      if (!len || len.next + len.value > bytes.length) return false;
-      fn(field, bytes.subarray(len.next, len.next + len.value));
-      offset = len.next + len.value;
-    } else if (wire === 1 || wire === 5) {
-      offset += wire === 1 ? 8 : 4;
-      if (offset > bytes.length) return false;
-    } else {
-      return false;
-    }
+    const next = readFieldValue(bytes, tag.next, tag.value % 8, Math.floor(tag.value / 8), fn);
+    if (next === null) return false;
+    offset = next;
   }
   return true;
 }

@@ -180,9 +180,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
       lastUserId.current = meData.id;
       setUser(meData);
     } else if (meData === null) {
+      // An expired session keeps unsaved notes, so the same user can pick up where they were; a
+      // different account signing in next clears them (above).
       setUser(null);
-      lastUserId.current = null;
-      clearBookletDrafts();
     }
   }, [meData]);
 
@@ -253,6 +253,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     disconnectSocket();
     setUser(null);
     queryClient.clear();
+    lastUserId.current = null;
     clearBookletDrafts();
     setLocation("/login");
   };

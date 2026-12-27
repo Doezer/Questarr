@@ -82,7 +82,12 @@ router.put(
       if (!gameId) return;
       const parsed = updateGameNoteSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ error: "Notes can be at most 10,000 characters" });
+        const badRevision = parsed.error.issues.some((issue) => issue.path[0] === "baseRevision");
+        return res.status(400).json({
+          error: badRevision
+            ? "baseRevision must be a whole number or null"
+            : "Notes can be at most 10,000 characters",
+        });
       }
       // Plain text only: drop control characters but keep tabs and line breaks.
       // eslint-disable-next-line no-control-regex

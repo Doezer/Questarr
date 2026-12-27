@@ -134,6 +134,7 @@ function NotesPage({
   );
   store.latest ??= start;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const save = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -142,8 +143,13 @@ function NotesPage({
     store.queue = store.queue.then(async () => {
       const body = store.latest ?? "";
       try {
-        // The session ended while this save waited: never send one user's text as another's.
-        if (store.ended) return;
+        // The session ended while this save waited: never send one user's text as another's,
+        // and say so instead of showing a save that will never happen.
+        if (store.ended) {
+          if (store.setStatus) store.setStatus("error");
+          else toast({ description: "Your notes could not be saved", variant: "destructive" });
+          return;
+        }
         if (store.conflict) {
           // Sending again would only be refused again; the user has to pick a version first.
           store.setStatus?.("conflict");
@@ -220,6 +226,8 @@ function NotesPage({
     store.conflict = null;
     const theirNotes = theirs.notes;
     store.revision = theirs.revision;
+    // The button that was pressed is about to disappear: keep the keyboard in the notes.
+    textareaRef.current?.focus();
     if (keepMine) {
       store.uncertain = true; // the server text differs from ours, so the next save must be sent
       setStatus("saving");
@@ -242,6 +250,7 @@ function NotesPage({
         Player notes
       </Label>
       <Textarea
+        ref={textareaRef}
         id={`booklet-notes-${gameId}`}
         value={value}
         maxLength={MAX_GAME_NOTE_LENGTH}
@@ -260,7 +269,7 @@ function NotesPage({
           {status === "saving" && "Saving…"}
           {status === "error" && (
             <>
-              Not saved.
+              <span className="text-destructive">Not saved.</span>
               <Button
                 variant="outline"
                 size="sm"
@@ -273,7 +282,10 @@ function NotesPage({
           )}
           {status === "conflict" && (
             <span className="flex w-full flex-col gap-2">
-              Changed in another tab.
+              <span className="text-amber-500">Changed in another tab or window.</span>
+              <span className="line-clamp-2 break-words">
+                Other version: {store.conflict?.notes || "(empty)"}
+              </span>
               <span className="flex gap-2">
                 <Button
                   variant="outline"

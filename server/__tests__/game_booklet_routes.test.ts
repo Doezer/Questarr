@@ -183,6 +183,15 @@ describe("Game booklet routes", () => {
     expect(stale.body).toMatchObject({ notes: "newer", revision: 2000 });
   });
 
+  it("names the base revision when that is what is wrong", async () => {
+    const res = await request(app)
+      .put(`/api/games/${gameId}/booklet/notes`)
+      .send({ body: "fine", baseRevision: -1 });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/baseRevision/);
+    expect(storage.saveGameNoteIfRevision).not.toHaveBeenCalled();
+  });
+
   it("rejects notes over the limit and non-text bodies", async () => {
     const tooLong = await request(app)
       .put(`/api/games/${gameId}/booklet/notes`)

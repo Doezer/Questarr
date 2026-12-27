@@ -360,6 +360,25 @@ describe("BookletViewer", () => {
     expect(started).toEqual(["first"]);
   });
 
+  it("says so when the session ended while the booklet is open", async () => {
+    renderBooklet();
+    const notes = await goToNotes();
+    clearBookletDrafts();
+    fireEvent.change(notes, { target: { value: "typed after the switch" } });
+    fireEvent.blur(notes);
+    expect(await screen.findByText("Not saved.")).toBeInTheDocument();
+    expect(started).toEqual([]);
+  });
+
+  it("shows what the other version says before the user chooses", async () => {
+    conflictWith = { notes: "from the other tab", revision: 200 };
+    renderBooklet();
+    const notes = await goToNotes();
+    fireEvent.change(notes, { target: { value: "mine" } });
+    fireEvent.blur(notes);
+    expect(await screen.findByText(/Other version: from the other tab/)).toBeInTheDocument();
+  });
+
   it("takes the other tab's notes when asked", async () => {
     conflictWith = { notes: "from the other tab", revision: 200 };
     renderBooklet();

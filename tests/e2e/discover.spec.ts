@@ -185,6 +185,8 @@ test.describe("Discover details library actions", () => {
       if (scenario === "hide-existing" || scenario === "remove") {
         await seedGame(page, { title: game.title, igdbId });
       }
+      const cleanup = createCleanup();
+      cleanup.defer(() => removeFromLibrary(page, igdbId));
       try {
         await page.goto("/discover");
         await page.getByTestId(`card-game-${game.id}`).first().click();
@@ -220,7 +222,7 @@ test.describe("Discover details library actions", () => {
           await expect.poll(async () => libraryEntry(page, igdbId)).toBeUndefined();
         }
       } finally {
-        await removeFromLibrary(page, igdbId);
+        await cleanup.run();
       }
     });
   }

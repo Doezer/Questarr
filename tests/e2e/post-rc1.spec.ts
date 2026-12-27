@@ -59,7 +59,12 @@ test.describe("v1.5 changes since RC1", () => {
       for (const other of existing.filter((f) => f.enabled)) {
         const paused = await apiSend(page, "PUT", `/api/rss/feeds/${other.id}`, { enabled: false });
         expect(paused.ok()).toBe(true);
-        cleanup.defer(() => apiSend(page, "PUT", `/api/rss/feeds/${other.id}`, { enabled: true }));
+        cleanup.defer(async () => {
+          const restored = await apiSend(page, "PUT", `/api/rss/feeds/${other.id}`, {
+            enabled: true,
+          });
+          if (!restored.ok()) throw new Error(`Restoring feed ${other.id}: ${restored.status()}`);
+        });
       }
       const created = await apiSend(page, "POST", "/api/rss/feeds", {
         name: feedName,

@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
+import { createCleanup } from "./fakes";
 import {
   apiSend,
   patchUserSettings,
@@ -36,6 +37,8 @@ test.describe("v1.5 release feature journeys", () => {
         ],
       },
     });
+    const cleanup = createCleanup();
+    cleanup.defer(() => apiDelete(page, `/api/games/${game.id}`));
     try {
       await page.reload();
       await page.getByTestId(`card-game-${game.id}`).click();
@@ -50,7 +53,7 @@ test.describe("v1.5 release feature journeys", () => {
         "https://www.igdb.com/games/base-quest-winter"
       );
     } finally {
-      await apiDelete(page, `/api/games/${game.id}`);
+      await cleanup.run();
     }
   });
 
@@ -166,7 +169,9 @@ test.describe("v1.5 release feature journeys", () => {
       await page.getByRole("button", { name: `Scan ${folder}` }).click();
       await expect(page.getByText("Scan Started", { exact: true })).toBeVisible();
     } finally {
-      try {
+      const cleanup = createCleanup();
+      cleanup.defer(() => rmSync(folder, { recursive: true, force: true }));
+      cleanup.defer(async () => {
         const folders = (await (await page.request.get("/api/root-folders")).json()) as {
           id: string;
           path: string;
@@ -191,9 +196,8 @@ test.describe("v1.5 release feature journeys", () => {
             await apiDelete(page, `/api/root-folders/${row.id}`);
           }
         }
-      } finally {
-        rmSync(folder, { recursive: true, force: true });
-      }
+      });
+      await cleanup.run();
     }
   });
 });

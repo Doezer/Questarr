@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { createCleanup } from "./fakes";
 import {
   apiSend,
   openSettingsRow,
@@ -56,19 +57,20 @@ test.describe("Settings organization", () => {
     };
     await page.goto("/");
     const word = uniqueWord();
-    const game = await seedGame(page, { title: `Space Quest ${word}`, igdbId: uniqueId() });
+    const term = `unwanted${word.toLowerCase()}`;
     const releaseTitle = `Space.Quest.${word}-GROUP`;
-    const added = await apiSend(page, "POST", `/api/games/${game.id}/blacklist`, {
-      releaseTitle,
-      indexerName: "Test indexer",
-    });
-    expect(added.ok()).toBe(true);
     const savedTerms = () =>
       page.request
         .get("/api/settings")
         .then((r) => r.json())
         .then((s) => s.releaseNameBlacklist);
-    const termsBefore = JSON.stringify(await savedTerms());
+    const cleanup = createCleanup();
+    cleanup.defer(() =>
+      patchUserSettings(page, { releaseNameBlacklist: initial.releaseNameBlacklist })
+    );
+    const game = await seedGame(page, { title: `Space Quest ${word}`, igdbId: uniqueId() });
+    cleanup.defer(() => apiDelete(page, `/api/games/${game.id}`));
+    let termsBefore = "";
     // The only injected fault: the first read of the list fails, to exercise the retry button.
     let reads = 0;
     await page.route("/api/blacklist", (route) => {
@@ -78,6 +80,12 @@ test.describe("Settings organization", () => {
         : route.fallback();
     });
     try {
+      const added = await apiSend(page, "POST", `/api/games/${game.id}/blacklist`, {
+        releaseTitle,
+        indexerName: "Test indexer",
+      });
+      expect(added.ok()).toBe(true);
+      termsBefore = JSON.stringify(await savedTerms());
       await page.goto("/settings");
       await openSettingsSection(page, "Search & Downloads");
       await openSettingsRow(page, "Release name blacklist");
@@ -86,7 +94,7 @@ test.describe("Settings organization", () => {
       await expect(page.getByText("No blacklisted releases.")).toHaveCount(0);
       await page.getByRole("button", { name: "Retry", exact: true }).click();
       await expect(page.getByText(releaseTitle, { exact: true })).toBeVisible();
-      await page.getByPlaceholder("e.g. HYPERVISOR, CAM, SAMPLE...").fill("unwanted");
+      await page.getByPlaceholder("e.g. HYPERVISOR, CAM, SAMPLE...").fill(term);
       await page.getByPlaceholder("e.g. HYPERVISOR, CAM, SAMPLE...").press("Enter");
       await page.getByText("Release Blacklist", { exact: true }).scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath("settings-release-blacklist.png") });
@@ -98,12 +106,12 @@ test.describe("Settings organization", () => {
         releaseTitle: string;
       }[];
       expect(remaining.map((r) => r.releaseTitle)).not.toContain(releaseTitle);
-      await expect(page.getByText("unwanted", { exact: true })).toBeVisible();
+      await expect(page.getByText(term, { exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Save Blacklist", exact: true }).click();
-      await expect.poll(async () => JSON.stringify(await savedTerms())).toContain("unwanted");
+      // The term is new, so the saved list can only contain it if this browser save went through.
+      await expect.poll(async () => JSON.stringify(await savedTerms())).toContain(term);
     } finally {
-      await patchUserSettings(page, { releaseNameBlacklist: initial.releaseNameBlacklist });
-      await apiDelete(page, `/api/games/${game.id}`);
+      await cleanup.run();
     }
   });
 

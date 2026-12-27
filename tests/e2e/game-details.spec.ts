@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { createCleanup } from "./fakes";
 import { apiSend, seedGame, uniqueId, uniqueWord, apiDelete } from "./helpers";
 
 test.describe("Game Details", () => {
@@ -8,6 +9,8 @@ test.describe("Game Details", () => {
     await page.goto("/");
     const title = `Cyberpunk ${uniqueWord()}`;
     const game = await seedGame(page, { title, igdbId: uniqueId() });
+    const cleanup = createCleanup();
+    cleanup.defer(() => apiDelete(page, `/api/games/${game.id}`));
     try {
       await page.reload();
 
@@ -25,7 +28,7 @@ test.describe("Game Details", () => {
       await page.getByTestId("button-back").click();
       await expect(page).not.toHaveURL(/\/games\//);
     } finally {
-      await apiDelete(page, `/api/games/${game.id}`);
+      await cleanup.run();
     }
   });
 
@@ -33,12 +36,14 @@ test.describe("Game Details", () => {
     await page.goto("/");
     const title = `Cyberpunk ${uniqueWord()}`;
     const game = await seedGame(page, { title, igdbId: uniqueId() });
+    const cleanup = createCleanup();
+    cleanup.defer(() => apiDelete(page, `/api/games/${game.id}`));
     try {
       await page.goto(`/games/${game.id}`);
       await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
       await expect(page).toHaveTitle(new RegExp(title));
     } finally {
-      await apiDelete(page, `/api/games/${game.id}`);
+      await cleanup.run();
     }
   });
 });

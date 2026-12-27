@@ -7,13 +7,6 @@ import type { AppDatabase, DatabaseConnection } from "./types.js";
 
 const { Pool } = pg;
 
-/**
- * Postgres backend -- opt in with DB_DIALECT=postgres.
- *
- * Unlike SQLite there is no file to create or permission to check: the failure
- * modes here are network, authentication and a missing database, so the
- * diagnostics below target those instead.
- */
 function describeConnectFailure(code: string | undefined, target: string): string {
   switch (code) {
     case "ECONNREFUSED":
@@ -27,6 +20,13 @@ function describeConnectFailure(code: string | undefined, target: string): strin
   }
 }
 
+/**
+ * Postgres backend -- opt in with DB_DIALECT=postgres.
+ *
+ * Unlike SQLite there is no file to create or permission to check: the failure
+ * modes here are network, authentication and a missing database, so the
+ * diagnostics below target those instead.
+ */
 export function connectPostgres(): DatabaseConnection {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) {

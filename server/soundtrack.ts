@@ -15,7 +15,7 @@ export const AUDIO_MIME_TYPES: Record<string, string> = {
 };
 
 /** Folder names (lowercase) that mark a soundtrack directory. */
-const SOUNDTRACK_FOLDER_RE = /(sound\s*track|\bost\b|\bbgm\b|music|audio)/i;
+export const SOUNDTRACK_FOLDER_RE = /(sound\s*track|\bost\b|\bbgm\b|music|audio)/i;
 
 const MAX_DEPTH = 4;
 const MAX_TRACKS = 500;

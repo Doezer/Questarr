@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import request from "supertest";
 
-const { store, mockStorage, safeFetchMock, soundtrackMock } = vi.hoisted(() => {
+const { store, mockStorage, safeFetchMock, soundtrackMock, statMock } = vi.hoisted(() => {
   const store = new Map<string, string>();
   return {
     store,
@@ -12,6 +12,7 @@ const { store, mockStorage, safeFetchMock, soundtrackMock } = vi.hoisted(() => {
     },
     safeFetchMock: vi.fn(),
     soundtrackMock: vi.fn(),
+    statMock: vi.fn(),
   };
 });
 
@@ -23,8 +24,12 @@ vi.mock("../credential-crypto.js", () => ({
 }));
 vi.mock("../soundtrack.js", () => ({
   scanSoundtrack: soundtrackMock,
-  musicOnly: (tracks: unknown[]) => tracks,
+  // The real rule: a loose collection above 60 tracks is game data, not an album.
+  musicOnly: (tracks: unknown[]) => (tracks.length <= 60 ? tracks : []),
+  AUDIO_MIME_TYPES: { ".flac": "audio/flac" },
+  SOUNDTRACK_FOLDER_RE: /soundtrack/i,
 }));
+vi.mock("fs-extra", () => ({ default: { stat: statMock } }));
 vi.mock("../middleware.js", () => ({
   sensitiveEndpointLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
@@ -145,6 +150,10 @@ describe("settings storage", () => {
 describe("refresh after an import", () => {
   const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
 
+  beforeEach(() => {
+    statMock.mockResolvedValue({ isFile: () => false });
+  });
+
   it("does nothing when no server is enabled", async () => {
     requestMediaServerRefreshAfterImport("/lib/Game");
     await flush();
@@ -170,6 +179,32 @@ describe("refresh after an import", () => {
     expect(JSON.parse(store.get("mediaserver.jellyfin.status") ?? "{}")).toMatchObject({
       ok: true,
     });
+  });
+
+  it("rescans for a single imported audio file, but not for another kind of file", async () => {
+    await writeMediaServerSettings("jellyfin", jellyfin);
+    safeFetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
+    statMock.mockResolvedValue({ isFile: () => true });
+    requestMediaServerRefreshAfterImport("/lib/Game/Album.flac");
+    await flush();
+    expect(safeFetchMock).toHaveBeenCalledTimes(1);
+    safeFetchMock.mockClear();
+    requestMediaServerRefreshAfterImport("/lib/Game/readme.txt");
+    await flush();
+    expect(safeFetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rescans for a big album placed straight in a soundtrack folder", async () => {
+    await writeMediaServerSettings("jellyfin", jellyfin);
+    safeFetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
+    soundtrackMock.mockResolvedValue(Array.from({ length: 61 }, (_, i) => ({ id: `t${i}` })));
+    requestMediaServerRefreshAfterImport("/lib/Game/Soundtrack");
+    await flush();
+    expect(safeFetchMock).toHaveBeenCalledTimes(1);
+    safeFetchMock.mockClear();
+    requestMediaServerRefreshAfterImport("/lib/Game");
+    await flush();
+    expect(safeFetchMock).not.toHaveBeenCalled();
   });
 
   it("swallows a server outage and shows it in the status", async () => {

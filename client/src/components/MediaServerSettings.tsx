@@ -17,8 +17,10 @@ interface MediaServerView {
   url: string;
   secret: string;
   libraries: string[];
-  status?: { at: string | null; ok: boolean; error: string | null };
+  status?: { url?: string; at: string | null; ok: boolean; error: string | null };
 }
+
+const SECRET_PLACEHOLDER = "********";
 
 const EMPTY: MediaServerView = { enabled: false, url: "", secret: "", libraries: [] };
 
@@ -72,9 +74,16 @@ function MediaServerCard({ kind }: Readonly<{ kind: Kind }>) {
 
   const save = useMutation({
     mutationFn: async () => {
-      await apiRequest("POST", path, payload());
+      const sent = payload();
+      await apiRequest("POST", path, sent);
+      return sent;
     },
-    onSuccess: () => {
+    onSuccess: (sent) => {
+      // The saved credential is not kept in the form: a later Test against another address must
+      // ask for it again. Edits made while the save was pending are left alone.
+      setForm((current) =>
+        current.secret === sent.secret ? { ...current, secret: SECRET_PLACEHOLDER } : current
+      );
       queryClient.invalidateQueries({ queryKey: [path] });
       toast({ title: `${copy.name} settings saved` });
     },
@@ -110,7 +119,12 @@ function MediaServerCard({ kind }: Readonly<{ kind: Kind }>) {
     );
   }
 
-  const status = data?.status;
+  const savedStatus = data?.status;
+  // Only a result recorded for the address now shown means anything for this form.
+  const status =
+    savedStatus?.url === undefined || savedStatus.url === form.url.trim().replace(/\/+$/, "")
+      ? savedStatus
+      : undefined;
   const insecure = /^http:\/\//i.test(form.url);
   return (
     <Card>

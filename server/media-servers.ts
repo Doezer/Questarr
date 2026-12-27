@@ -8,7 +8,9 @@
 import { storage } from "./storage.js";
 import { logger } from "./logger.js";
 import { safeFetch } from "./ssrf.js";
-import { musicOnly, scanSoundtrack } from "./soundtrack.js";
+import path from "node:path";
+import fs from "fs-extra";
+import { AUDIO_MIME_TYPES, musicOnly, scanSoundtrack, SOUNDTRACK_FOLDER_RE } from "./soundtrack.js";
 
 export const MEDIA_SERVER_KINDS = ["plex", "jellyfin"] as const;
 export type MediaServerKind = (typeof MEDIA_SERVER_KINDS)[number];
@@ -136,9 +138,30 @@ async function call(
   return response;
 }
 
+/** A library listing is a few kilobytes; anything near this is not a media server. */
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+async function readLimited(response: Response): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_RESPONSE_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw new RangeError("response too large");
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 async function json(response: Response, what: string): Promise<unknown> {
   try {
-    return await response.json();
+    return JSON.parse(await readLimited(response));
   } catch {
     throw new MediaServerError(`This address does not look like ${what}`);
   }
@@ -328,6 +351,18 @@ export async function refreshMediaServer(
   }
 }
 
+/** True when what was imported is, or holds, a soundtrack. */
+async function importedSoundtrack(imported: string): Promise<boolean> {
+  const stat = await fs.stat(imported).catch(() => null);
+  if (!stat) return false;
+  // A single audio file has no folder to walk.
+  if (stat.isFile()) return path.extname(imported).toLowerCase() in AUDIO_MIME_TYPES;
+  const tracks = await scanSoundtrack(imported);
+  if (musicOnly(tracks).length > 0) return true;
+  // A large album placed straight into a folder named like a soundtrack still counts.
+  return tracks.length > 0 && SOUNDTRACK_FOLDER_RE.test(path.basename(imported));
+}
+
 /**
  * Detached, like the other library targets: a media-server outage never fails an import. Does
  * nothing unless a server is enabled and the imported folder holds a soundtrack.
@@ -341,7 +376,7 @@ export function requestMediaServerRefreshAfterImport(libraryPath: string): void 
         if (settings.enabled && isMediaServerConfigured(settings)) enabled.push([kind, settings]);
       }
       if (enabled.length === 0) return;
-      if (musicOnly(await scanSoundtrack(libraryPath)).length === 0) return;
+      if (!(await importedSoundtrack(libraryPath))) return;
       for (const [kind, settings] of enabled) {
         try {
           await refreshMediaServer(kind, settings);

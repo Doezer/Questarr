@@ -17,6 +17,11 @@ vi.mock("../credential-crypto.js", () => ({
 vi.mock("../soundtrack.js", () => ({
   scanSoundtrack: async () => [{ id: "t" }],
   musicOnly: (tracks: unknown[]) => tracks,
+  AUDIO_MIME_TYPES: { ".flac": "audio/flac" },
+  SOUNDTRACK_FOLDER_RE: /soundtrack/i,
+}));
+vi.mock("fs-extra", () => ({
+  default: { stat: async () => ({ isFile: () => false }) },
 }));
 
 import {
@@ -29,7 +34,7 @@ import {
 } from "../media-servers.js";
 
 // Real HTTP stubs through the real fetch path, to cover slow, failing and unreachable servers.
-let mode: "ok" | "slow" | "error" | "redirect" | "empty" = "ok";
+let mode: "ok" | "slow" | "error" | "redirect" | "empty" | "huge" = "ok";
 const hits: string[] = [];
 let server: http.Server;
 let base = "";
@@ -44,6 +49,11 @@ beforeAll(async () => {
     }
     if (mode === "redirect") {
       res.writeHead(302, { Location: "https://elsewhere.invalid/" }).end();
+      return;
+    }
+    if (mode === "huge") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(" ".repeat(3 * 1024 * 1024));
       return;
     }
     if (req.url === "/library/sections" && mode === "empty") {
@@ -124,6 +134,13 @@ describe("against stub servers", () => {
     mode = "empty";
     await expect(refreshMediaServer("plex", settings())).rejects.toThrow(
       "Plex has no libraries to rescan"
+    );
+  });
+
+  it("refuses an endless or oversized answer instead of buffering it", async () => {
+    mode = "huge";
+    await expect(refreshMediaServer("plex", settings())).rejects.toThrow(
+      "This address does not look like a Plex server"
     );
   });
 

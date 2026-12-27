@@ -1,4 +1,5 @@
 import { categorizeDownload, type DownloadCategory } from "./download-categorizer.js";
+import { parseTrackerListing } from "./tracker-listing.js";
 import type { ReleaseType } from "./typesafe-types.js";
 
 /**
@@ -106,6 +107,9 @@ function joinSpacedVersions(name: string): string {
 export function extractVersionFromReleaseName(rawName: string): string | null {
   const releaseName = joinSpacedVersions(rawName);
   if (QUALIFIED_VERSION.test(releaseName)) return null;
+  // Tracker topic titles give the version in its own brackets, usually without a "v".
+  const listed = parseTrackerListing(rawName)?.version;
+  if (listed) return listed;
   // An update names the version it brings the game to, so what follows "Update" wins over the
   // base version before it ("Game.v1.0.Update.v1.1"), and its highest version wins over its
   // starting one ("Game.Update.v1.0.to.v1.1").

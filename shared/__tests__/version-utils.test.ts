@@ -34,6 +34,12 @@ describe("extractVersionFromReleaseName", () => {
     ["Game.Build.1000.to.1200.Patch-RUNE", "Build 1200"],
     ["Game.Patch.v1.2-RUNE", "v1.2"], // "Patch" names its target like "Update"
     ["Game.Patch.1.2-RUNE", "v1.2"],
+    [
+      "[DL] Nivalis Nights [P] [RUS + ENG + 9 / ENG] (2026, Adventure) (1.1.0071) [Portable]",
+      "v1.1.0071",
+    ],
+    ["[DL] Game [P] [ENG] (2024, RPG) (1.2.3 + 2 DLC) [Scene]", "v1.2.3"],
+    ["[DL] Game [P] [ENG] (2024, RPG) (Build 12345) [Portable]", "Build 12345"],
     ["Game.v1.2.Repack-PREDATOR", "v1.2"], // a group name is not a pre-release tag
     ["Game.Crackfix.v1.2-RUNE", "v1.2"], // "fix" inside a word is no qualifier
   ])("finds the version in %s", (name, expected) => {

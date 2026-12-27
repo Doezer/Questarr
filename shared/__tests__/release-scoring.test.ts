@@ -39,6 +39,15 @@ describe("classifyTitleMatch", () => {
     ["Elden Ring [FitGirl Repack]", "Elden Ring", "exact"],
     ["Stardew Valley v1.6.9 MULTi12 [DODI Repack]", "Stardew Valley", "exact"],
     ["Dishonored.Update.2-CODEX", "Dishonored", "exact"],
+    // tracker topic titles, with their tags in brackets
+    [
+      "[DL] Nivalis Nights [P] [RUS + ENG + 9 / ENG] (2026, Adventure) (1.1.0071) [Portable]",
+      "Nivalis Nights",
+      "exact",
+    ],
+    ["[DL] Аид / Hades [P] [RUS + ENG] (2020, Action) (1.0.1) [Portable]", "Hades", "exact"],
+    ["[DL] Hades II [P] [RUS + ENG] (2025, Action) (1.0) [Portable]", "Hades", "sequel"],
+    ["[DL] DOOM Eternal [P] [RUS + ENG] (2020, Action) (1.0) [Portable]", "DOOM", "spinoff"],
     // spelling differences between IGDB titles and release names
     ["STALKER.Shadow.of.Chernobyl-GOG", "S.T.A.L.K.E.R.: Shadow of Chernobyl", "exact"],
     ["[PC] S.T.A.L.K.E.R.Shadow.of.Chernobyl-GOG", "S.T.A.L.K.E.R.: Shadow of Chernobyl", "exact"],
@@ -846,6 +855,17 @@ describe("classifyTitleMatch on the labeled release dataset (Questarr-mgmt #64)"
 
   it.each(RIGHT_GAME_CASES)("%s is not a mismatch or a sequel for %s", (release, game) => {
     expect(["mismatch", "sequel"]).not.toContain(classifyTitleMatch(release, game));
+  });
+});
+
+describe("tracker topic titles", () => {
+  it("accepts the game and does not read the section tag as a scene group", () => {
+    const result = evaluateRelease(
+      torrent("[DL] Nivalis Nights [P] [RUS + ENG + 9 / ENG] (2026, Adventure) (1.1.0071) [Portable]"),
+      { gameTitle: "Nivalis Nights" }
+    );
+    expect(result.accepted).toBe(true);
+    expect(result.lines.map((line) => line.id)).not.toContain("scene_release");
   });
 });
 

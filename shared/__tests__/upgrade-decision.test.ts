@@ -185,6 +185,15 @@ describe("decideUpgrade", () => {
       });
     });
 
+    it("skips a tracker patch that names two different ranges", () => {
+      const title = "[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) (Update 2.0 to 2.1)";
+      const decision = decideUpgrade([candidate(title, 100, "update")], {
+        installedVersion: "v1.0",
+      });
+      expect(decision.action).toBe("none");
+      expect(skipCodes(decision)).toEqual({ [title]: "version_unreadable" });
+    });
+
     it("does not read a dotted build as the base of a patch", () => {
       const title = "Game.Update.Build.1491.50.to.1492.0-RUNE";
       const decision = decideUpgrade([candidate(title, 100, "update")], {

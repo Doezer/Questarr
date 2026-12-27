@@ -45,6 +45,8 @@ describe("extractVersionFromReleaseName", () => {
     ["[DL] Game [P] [ENG] (2024, RPG) (Build 1000 to Build 1200) [Patch]", "Build 1200"],
     ["[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) [Patch]", "v1.2"],
     ["[DL] Game [P] [ENG] (2024, RPG) (Build 1000 - 1200) [Patch]", "Build 1200"],
+    ["[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) (Update 1.0 to 1.2)", "v1.2"],
+    ["[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) (Update 1.2)", "v1.2"],
     ["[DL] Patch Quest [P] [ENG] (2024, RPG) (1.2)", "v1.2"],
     ["Game.v1.2.Repack-PREDATOR", "v1.2"], // a group name is not a pre-release tag
     ["Game.Crackfix.v1.2-RUNE", "v1.2"], // "fix" inside a word is no qualifier
@@ -73,6 +75,11 @@ describe("extractVersionFromReleaseName", () => {
     "Game.v1.2.Patch-RUNE",
     "[DL] Game [P] [ENG] (2024, RPG) (v1.0) [Patch]",
     "[Patch] Game [P] [ENG] (2024, RPG) (v1.0)",
+    "[DL] Game [P] [ENG] (2024, RPG) (Build 1000 - 1200 MB) [Update]",
+    // an update that disagrees with the listed range
+    "[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) (Update 2.0 to 2.1)",
+    "[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) (Update 1.1 to 1.2)",
+    "[DL] Game [P] [ENG] (2024, RPG) (Build 1000 - 1200) (Update Build 2000 to 2100)",
   ])("finds nothing in %s", (name) => {
     expect(extractVersionFromReleaseName(name)).toBeNull();
   });

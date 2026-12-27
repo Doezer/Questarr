@@ -30,7 +30,7 @@ const RANGE = String.raw`\s*(?:to|[-–]>?|→)\s*`;
 // The version leads its group ("(1.2.3 + 2 DLC)"); a range ("(v1.0 to v1.2)") leads to its far end.
 const LISTED_VERSION = new RegExp(String.raw`^\s*${VERSION}(?:${RANGE}${VERSION})?`, "i");
 const LISTED_BUILD = new RegExp(
-  String.raw`^\s*build[\s._-]?(\d+)(?![\w.])(?:${RANGE}(?:build[\s._-]?)?(\d+)(?![\w.]))?`,
+  String.raw`^\s*build[\s._-]?(\d+)(?![\w.])${NOT_A_SIZE}(?:${RANGE}(?:build[\s._-]?)?(\d+)(?![\w.])${NOT_A_SIZE})?`,
   "i"
 );
 // "Hades [II]", "Dishonored [2]": a sequel number in brackets is part of the title, not a tag.

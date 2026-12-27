@@ -34,6 +34,9 @@ describe("parseTrackerListing", () => {
     ["(v1.0 to v1.2)", "v1.2"],
     ["(1.0 - 1.2)", "v1.2"],
     ["(Build 1000 to 1200)", "Build 1200"],
+    ["(Build 1000 - 1200)", "Build 1200"],
+    ["(Build 1000 - 1200 MB)", "Build 1000"],
+    ["(Build 1200 MB)", null],
   ])("reads the version in %s", (groups, expected) => {
     const name = `[DL] Game [P] [ENG] (2024, RPG) ${groups} [Portable]`;
     expect(parseTrackerListing(name)?.version).toBe(expected);

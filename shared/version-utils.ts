@@ -1,6 +1,6 @@
 import { categorizeDownload, type DownloadCategory } from "./download-categorizer.js";
 import { joinSpacedVersions } from "./spaced-version.js";
-import { parseTrackerListing } from "./tracker-listing.js";
+import { parseTrackerListing, type TrackerListing } from "./tracker-listing.js";
 import type { ReleaseType } from "./typesafe-types.js";
 
 /**
@@ -92,6 +92,7 @@ const UPDATE_MARKER = new RegExp(
 export function extractVersionFromReleaseName(rawName: string): string | null {
   const releaseName = joinSpacedVersions(rawName);
   if (QUALIFIED_VERSION.test(releaseName)) return null;
+  const listing = parseTrackerListing(rawName);
   // An update names the version it brings the game to, so what follows "Update" wins over the
   // base version before it ("Game.v1.0.Update.v1.1"), and its highest version wins over its
   // starting one ("Game.Update.v1.0.to.v1.1").
@@ -101,14 +102,17 @@ export function extractVersionFromReleaseName(rawName: string): string | null {
     const rest = releaseName.slice(update.index);
     const best = highestVVersion(rest, `v${updateVersion}`);
     // Either end of the range may lack the "v" ("Update.1.0.to.1.1", "Update.v1.0.to.1.1").
-    return highestRangeTarget(rest, best);
+    const target = highestRangeTarget(rest, best);
+    return contradictsListedRange(listing, `v${updateVersion}`, target) ? null : target;
   }
   // Likewise for builds: "Update.Build.1000.to.Build.1200" brings the game to Build 1200.
   const updateBuild = UPDATE_BUILD_VERSION.exec(releaseName);
-  if (updateBuild) return highestBuild(releaseName.slice(updateBuild.index));
+  if (updateBuild) {
+    const target = highestBuild(releaseName.slice(updateBuild.index));
+    return contradictsListedRange(listing, `Build ${updateBuild[1]}`, target) ? null : target;
+  }
   // Tracker topic titles give the version in its own brackets, usually without a "v". "Update" or
   // "Patch" counts there only outside the game's title ("Patch Quest"), and a range names its target.
-  const listing = parseTrackerListing(rawName);
   if (listing?.version && (listing.baseVersion || !UPDATE_MARKER.test(listing.tags))) {
     return listing.version;
   }
@@ -125,6 +129,23 @@ export function extractVersionFromReleaseName(rawName: string): string | null {
   }
   // Otherwise the highest of the versions named, then of the builds.
   return highestVVersion(releaseName, null) ?? highestBuild(releaseName);
+}
+
+/**
+ * Whether the version after "Update" or "Patch" disagrees with the range a tracker topic lists
+ * ("(1.0 - 1.2) (Update 2.0 to 2.1)"). Which of them the patch applies to is then unknown.
+ */
+function contradictsListedRange(
+  listing: TrackerListing | null,
+  first: string,
+  target: string | null
+): boolean {
+  if (!listing?.baseVersion) return false;
+  if (compareVersions(target, listing.version) !== 0) return true;
+  return (
+    compareVersions(first, listing.baseVersion) !== 0 &&
+    compareVersions(first, listing.version) !== 0
+  );
 }
 
 function countMatches(text: string, pattern: RegExp): number {

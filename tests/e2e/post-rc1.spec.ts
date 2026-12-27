@@ -14,6 +14,7 @@ import {
   uniqueId,
   uniqueWord,
   apiDelete,
+  removeLibraryGame,
 } from "./helpers";
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "../../shared/schema";
 
@@ -108,12 +109,9 @@ test.describe("v1.5 changes since RC1", () => {
           ["Today Release", "2026-05-29"],
           ["Future Release", "2026-06-10"],
         ] as const) {
-          const game = await seedGame(page, {
-            title: `${title} ${word}`,
-            igdbId: uniqueId(),
-            extra: { releaseDate },
-          });
-          cleanup.defer(() => apiDelete(page, `/api/games/${game.id}`));
+          const igdbId = uniqueId();
+          cleanup.defer(() => removeLibraryGame(page, igdbId));
+          await seedGame(page, { title: `${title} ${word}`, igdbId, extra: { releaseDate } });
         }
         await page.goto("/calendar");
         await expect(
@@ -228,15 +226,20 @@ test.describe("v1.5 changes since RC1", () => {
         })
         .toBe(true);
     } finally {
-      if (folderId) {
+      const cleanup = createCleanup();
+      cleanup.defer(() =>
+        patchUserSettings(page, { enablePostProcessing: initialSettings.enablePostProcessing })
+      );
+      cleanup.defer(() => rm(changedPath, { recursive: true, force: true }));
+      cleanup.defer(() => rm(folderPath, { recursive: true, force: true }));
+      cleanup.defer(async () => {
+        if (!folderId) return;
         const deleted = await page.request.delete(`/api/root-folders/${folderId}`, {
           headers: { "X-CSRF-Token": csrf },
         });
         expect(deleted.status()).toBe(204);
-      }
-      await rm(folderPath, { recursive: true, force: true });
-      await rm(changedPath, { recursive: true, force: true });
-      await patchUserSettings(page, { enablePostProcessing: initialSettings.enablePostProcessing });
+      });
+      await cleanup.run();
     }
   });
 

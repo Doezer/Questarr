@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { test, expect, type Page } from "@playwright/test";
 import { connectFakes, createCleanup, startFakeIndexer, startFakeQbittorrent } from "./fakes";
-import { apiSend, seedGame, uniqueId, uniqueWord, apiDelete } from "./helpers";
+import { apiSend, seedGame, uniqueId, uniqueWord, removeLibraryGame } from "./helpers";
 
 // IGDB is the outside service here and stays stubbed. Everything Questarr does with the result
 // (the library, hiding, ratings, searching, blacklisting, sending to a client) runs for real.
@@ -42,10 +42,7 @@ async function libraryEntry(page: Page, igdbId: number): Promise<LibraryGame | u
   return ((await response.json()) as LibraryGame[]).find((g) => g.igdbId === igdbId);
 }
 
-async function removeFromLibrary(page: Page, igdbId: number) {
-  const entry = await libraryEntry(page, igdbId);
-  if (entry) await apiDelete(page, `/api/games/${entry.id}`);
-}
+const removeFromLibrary = removeLibraryGame;
 
 test.describe("Discover journey", () => {
   // Inherits authenticated state from 'setup' project

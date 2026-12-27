@@ -12,6 +12,7 @@ import {
   uniqueId,
   uniqueWord,
   apiDelete,
+  removeLibraryGame,
 } from "./helpers";
 
 test.describe("v1.5 release feature journeys", () => {
@@ -20,26 +21,27 @@ test.describe("v1.5 release feature journeys", () => {
   test("shows persisted DLC and expansion metadata in game details", async ({ page }) => {
     await page.goto("/");
     const title = `Base Quest ${uniqueWord()}`;
-    const game = await seedGame(page, {
-      title,
-      igdbId: uniqueId(),
-      status: "owned",
-      extra: {
-        expansions: [
-          {
-            id: 42,
-            name: "Base Quest: Winter Expansion",
-            coverUrl: "",
-            releaseDate: "2025-02-01",
-            category: "dlc",
-            igdbUrl: "https://www.igdb.com/games/base-quest-winter",
-          },
-        ],
-      },
-    });
+    const igdbId = uniqueId();
     const cleanup = createCleanup();
-    cleanup.defer(() => apiDelete(page, `/api/games/${game.id}`));
+    cleanup.defer(() => removeLibraryGame(page, igdbId));
     try {
+      const game = await seedGame(page, {
+        title,
+        igdbId,
+        status: "owned",
+        extra: {
+          expansions: [
+            {
+              id: 42,
+              name: "Base Quest: Winter Expansion",
+              coverUrl: "",
+              releaseDate: "2025-02-01",
+              category: "dlc",
+              igdbUrl: "https://www.igdb.com/games/base-quest-winter",
+            },
+          ],
+        },
+      });
       await page.reload();
       await page.getByTestId(`card-game-${game.id}`).click();
       await expect(page).toHaveURL(new RegExp(`/games/${game.id}$`));

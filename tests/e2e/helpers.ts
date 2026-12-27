@@ -39,6 +39,15 @@ export async function seedGame(
   return (await response.json()) as { id: string; title: string };
 }
 
+/** Remove a seeded library game by its igdbId; safe to call even if the seed never returned. */
+export async function removeLibraryGame(page: Page, igdbId: number): Promise<void> {
+  const response = await page.request.get("/api/games?includeHidden=true");
+  if (!response.ok()) throw new Error(`Listing games failed: ${response.status()}`);
+  const games = (await response.json()) as { id: string; igdbId: number }[];
+  const entry = games.find((g) => g.igdbId === igdbId);
+  if (entry) await apiDelete(page, `/api/games/${entry.id}`);
+}
+
 /** A per-run id so a re-run against the same database never collides with earlier data. */
 export function uniqueId(): number {
   return 900_000 + Math.floor(Math.random() * 99_999);

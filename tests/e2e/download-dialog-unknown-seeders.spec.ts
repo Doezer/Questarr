@@ -6,7 +6,7 @@ import {
   startFakeQbittorrent,
   type FakeRelease,
 } from "./fakes";
-import { apiSend, seedGame, uniqueId, uniqueWord, apiDelete } from "./helpers";
+import { apiSend, seedGame, uniqueId, uniqueWord, removeLibraryGame } from "./helpers";
 
 // Torrent results with no seeder count (FitGirl, Hydra) show "unknown" instead of a red 0, and
 // the minimum-seeders filter lets them through while still hiding a reported 0.
@@ -30,10 +30,10 @@ test.describe("Download dialog unknown seeders", () => {
       await page.goto("/");
       const igdbId = uniqueId();
       const word = uniqueWord();
-      const game = await seedGame(page, { title: `Harbor Quest ${word}`, igdbId });
       const cleanup = createCleanup();
-      cleanup.defer(() => apiDelete(page, `/api/games/${game.id}`));
+      cleanup.defer(() => removeLibraryGame(page, igdbId));
       try {
+        const game = await seedGame(page, { title: `Harbor Quest ${word}`, igdbId });
         const indexer = await startFakeIndexer(word, results(word));
         cleanup.defer(() => indexer.close());
         const qbittorrent = await startFakeQbittorrent();

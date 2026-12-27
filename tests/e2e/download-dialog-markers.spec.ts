@@ -6,7 +6,7 @@ import {
   startFakeQbittorrent,
   type FakeRelease,
 } from "./fakes";
-import { apiSend, seedGame, uniqueId, uniqueWord, apiDelete } from "./helpers";
+import { apiSend, seedGame, uniqueId, uniqueWord, removeLibraryGame } from "./helpers";
 
 // The download dialog marks releases already grabbed for the game and releases newer than the
 // installed version. Questarr runs for real: the game, its installed version, the grabs and the
@@ -53,14 +53,15 @@ test.describe("Download dialog release markers", () => {
   }, testInfo) => {
     await page.goto("/");
     const word = uniqueWord();
-    const game = await seedGame(page, {
-      title: `Harbor Quest ${word}`,
-      igdbId: uniqueId(),
-      status: "owned",
-    });
+    const igdbId = uniqueId();
     const cleanup = createCleanup();
-    cleanup.defer(() => apiDelete(page, `/api/games/${game.id}`));
+    cleanup.defer(() => removeLibraryGame(page, igdbId));
     try {
+      const game = await seedGame(page, {
+        title: `Harbor Quest ${word}`,
+        igdbId,
+        status: "owned",
+      });
       const indexer = await startFakeIndexer(word, releases(word));
       cleanup.defer(() => indexer.close());
       const qbittorrent = await startFakeQbittorrent();

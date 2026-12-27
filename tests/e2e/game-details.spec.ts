@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { createCleanup } from "./fakes";
-import { apiSend, seedGame, uniqueId, uniqueWord, apiDelete } from "./helpers";
+import { apiSend, seedGame, uniqueId, uniqueWord, removeLibraryGame } from "./helpers";
 
 test.describe("Game Details", () => {
   // Inherits authenticated state from 'setup' project. The game is a real library record.
@@ -8,10 +8,11 @@ test.describe("Game Details", () => {
   test("should view game details", async ({ page }) => {
     await page.goto("/");
     const title = `Cyberpunk ${uniqueWord()}`;
-    const game = await seedGame(page, { title, igdbId: uniqueId() });
+    const igdbId = uniqueId();
     const cleanup = createCleanup();
-    cleanup.defer(() => apiDelete(page, `/api/games/${game.id}`));
+    cleanup.defer(() => removeLibraryGame(page, igdbId));
     try {
+      const game = await seedGame(page, { title, igdbId });
       await page.reload();
 
       // Look for the game card using test ID for better stability
@@ -35,10 +36,11 @@ test.describe("Game Details", () => {
   test("opens a game directly from its URL, as in a new tab", async ({ page }) => {
     await page.goto("/");
     const title = `Cyberpunk ${uniqueWord()}`;
-    const game = await seedGame(page, { title, igdbId: uniqueId() });
+    const igdbId = uniqueId();
     const cleanup = createCleanup();
-    cleanup.defer(() => apiDelete(page, `/api/games/${game.id}`));
+    cleanup.defer(() => removeLibraryGame(page, igdbId));
     try {
+      const game = await seedGame(page, { title, igdbId });
       await page.goto(`/games/${game.id}`);
       await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
       await expect(page).toHaveTitle(new RegExp(title));

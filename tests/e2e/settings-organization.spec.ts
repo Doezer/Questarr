@@ -8,7 +8,7 @@ import {
   seedGame,
   uniqueId,
   uniqueWord,
-  apiDelete,
+  removeLibraryGame,
 } from "./helpers";
 
 test.describe("Settings organization", () => {
@@ -16,7 +16,6 @@ test.describe("Settings organization", () => {
     const response = await page.request.get("/api/settings");
     expect(response.ok()).toBe(true);
     const initial = (await response.json()) as { importPlatformIds: number[] | null };
-    await patchUserSettings(page, { importPlatformIds: [6] });
     // IGDB is the outside service: only its platform list is stubbed. Saving is real.
     await page.route("/api/igdb/platforms", (route) =>
       route.fulfill({
@@ -27,6 +26,7 @@ test.describe("Settings organization", () => {
       })
     );
     try {
+      await patchUserSettings(page, { importPlatformIds: [6] });
       await page.goto("/settings");
       await expect(page.getByRole("tab", { name: "Platforms", exact: true })).toHaveCount(0);
       await openSettingsSection(page, "General");
@@ -68,8 +68,8 @@ test.describe("Settings organization", () => {
     cleanup.defer(() =>
       patchUserSettings(page, { releaseNameBlacklist: initial.releaseNameBlacklist })
     );
-    const game = await seedGame(page, { title: `Space Quest ${word}`, igdbId: uniqueId() });
-    cleanup.defer(() => apiDelete(page, `/api/games/${game.id}`));
+    const igdbId = uniqueId();
+    cleanup.defer(() => removeLibraryGame(page, igdbId));
     let termsBefore = "";
     // The only injected fault: the first read of the list fails, to exercise the retry button.
     let reads = 0;
@@ -80,6 +80,7 @@ test.describe("Settings organization", () => {
         : route.fallback();
     });
     try {
+      const game = await seedGame(page, { title: `Space Quest ${word}`, igdbId });
       const added = await apiSend(page, "POST", `/api/games/${game.id}/blacklist`, {
         releaseTitle,
         indexerName: "Test indexer",

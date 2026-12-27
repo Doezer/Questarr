@@ -173,14 +173,24 @@ const commitLocks = new Map<string, Promise<unknown>>();
 
 /**
  * Run `task` while no other commit or account change of the same user and provider runs. Sync
- * runs hold it only while they write, never while they wait for the provider.
+ * runs hold it only while they write, never while they wait for the provider. The Playnite upload
+ * shares the lock of its direct provider (see `withFamilyLock`), so their commits never overlap.
  */
 export function withCommitLock<T>(
   provider: AchievementProvider,
   userId: string,
   task: () => Promise<T>
 ): Promise<T> {
-  const key = `${provider.id}:${userId}`;
+  return withFamilyLock(provider.id, userId, task);
+}
+
+/** The commit lock of an achievement family ("gog" for direct GOG and "playnite-gog" alike). */
+export function withFamilyLock<T>(
+  providerId: string,
+  userId: string,
+  task: () => Promise<T>
+): Promise<T> {
+  const key = `${achievementFamily(providerId)}:${userId}`;
   const result = (commitLocks.get(key) ?? Promise.resolve()).then(task, task);
   const tail = result.catch(() => undefined);
   commitLocks.set(key, tail);
@@ -252,6 +262,9 @@ export async function syncAchievements(
       // The sync was turned on or off, or the account changed meanwhile: the user's choice wins.
       if (latest.epoch !== state.epoch) stale = true;
       if (stale) return;
+      // Sibling sources (Playnite) may have written while the provider was read: compare against
+      // the counts stored now, not the ones from before the run.
+      const unlocks = createUnlockTracker(await storage.getUserAchievementProgress(userId));
       const dropped = (dropIds ?? []).filter((id) => previous.has(id));
       if (dropped.length > 0) {
         await storage.deleteAchievementProgress(userId, provider.id, dropped);
@@ -272,10 +285,8 @@ export async function syncAchievements(
         }
         changed = true;
         gamesSynced++;
-        const before = previous.get(game.id);
-        if (before && summary.unlocked > before.unlocked) {
-          unlockedNow.push({ title: game.title, added: summary.unlocked - before.unlocked });
-        }
+        const added = unlocks.record(game.id, provider.id, summary.unlocked, previous.has(game.id));
+        if (added > 0) unlockedNow.push({ title: game.title, added });
       }
       await writeState(provider, userId, {
         ...latest,
@@ -295,6 +306,44 @@ export async function syncAchievements(
     running.delete(lock);
     if (changed) notifyUser("achievementsUpdated", { source: provider.id }, userId);
   }
+}
+
+/** Playnite reports the same GOG and Epic achievements the direct sync reads: one family. */
+const achievementFamily = (provider: string) => provider.replace(/^playnite-/, "");
+
+/**
+ * Tracks the unlocked count each source holds for each game, so one real unlock reported by two
+ * sources of the same achievement set (direct GOG and Playnite GOG) is announced once. Sources of
+ * other sets (Steam, Epic...) never hide each other's unlocks, and a count may go down.
+ */
+export function createUnlockTracker(
+  stored: { gameId: string; provider: string; unlocked: number }[]
+) {
+  const counts = new Map<string, number>();
+  const key = (gameId: string, provider: string) => `${gameId}\u0000${provider}`;
+  for (const row of stored) counts.set(key(row.gameId, row.provider), row.unlocked);
+  const providers = new Map<string, Set<string>>();
+  const remember = (gameId: string, provider: string) => {
+    const k = `${gameId}\u0000${achievementFamily(provider)}`;
+    providers.set(k, (providers.get(k) ?? new Set()).add(provider));
+  };
+  for (const row of stored) remember(row.gameId, row.provider);
+
+  return {
+    /**
+     * Record a source's new count and return the unlocks to announce: the growth past the best
+     * count its family held just before this write. A source without a baseline only records one.
+     */
+    record(gameId: string, provider: string, unlocked: number, hadBaseline: boolean): number {
+      let known = 0;
+      for (const other of providers.get(`${gameId}\u0000${achievementFamily(provider)}`) ?? []) {
+        known = Math.max(known, counts.get(key(gameId, other)) ?? 0);
+      }
+      counts.set(key(gameId, provider), unlocked);
+      remember(gameId, provider);
+      return hadBaseline ? Math.max(0, unlocked - known) : 0;
+    },
+  };
 }
 
 export async function notifyUnlocks(

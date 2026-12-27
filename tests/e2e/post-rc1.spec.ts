@@ -13,6 +13,7 @@ import {
   seedGame,
   uniqueId,
   uniqueWord,
+  apiDelete,
 } from "./helpers";
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "../../shared/schema";
 
@@ -49,6 +50,17 @@ test.describe("v1.5 changes since RC1", () => {
       cleanup.defer(() => new Promise<void>((resolve) => server.close(() => resolve())));
       const feedName = `Release feed ${word}`;
       await page.goto("/");
+      // A fresh server ships enabled public feeds, and a refresh fetches every enabled feed. Pause
+      // them for this journey so only the loopback feed is read, and restore them afterwards.
+      const existing = (await (await page.request.get("/api/rss/feeds")).json()) as {
+        id: string;
+        enabled: boolean;
+      }[];
+      for (const other of existing.filter((f) => f.enabled)) {
+        const paused = await apiSend(page, "PUT", `/api/rss/feeds/${other.id}`, { enabled: false });
+        expect(paused.ok()).toBe(true);
+        cleanup.defer(() => apiSend(page, "PUT", `/api/rss/feeds/${other.id}`, { enabled: true }));
+      }
       const created = await apiSend(page, "POST", "/api/rss/feeds", {
         name: feedName,
         url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/rss`,
@@ -56,7 +68,7 @@ test.describe("v1.5 changes since RC1", () => {
         enabled: true,
       });
       const feed = (await created.json().catch(() => ({}))) as { id?: string };
-      if (feed.id) cleanup.defer(() => apiSend(page, "DELETE", `/api/rss/feeds/${feed.id}`));
+      if (feed.id) cleanup.defer(() => apiDelete(page, `/api/rss/feeds/${feed.id}`));
       expect(created.ok()).toBe(true);
       await page.goto("/rss");
       await expect(page.getByText(itemTitle, { exact: true })).toHaveCount(0);
@@ -116,7 +128,7 @@ test.describe("v1.5 changes since RC1", () => {
           page.getByRole("heading", { name: "June", exact: true }).locator("../..")
         ).not.toHaveClass(/opacity-50/);
       } finally {
-        for (const game of seeded) await apiSend(page, "DELETE", `/api/games/${game.id}`);
+        for (const game of seeded) await apiDelete(page, `/api/games/${game.id}`);
       }
     });
   });

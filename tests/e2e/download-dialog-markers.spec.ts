@@ -6,7 +6,7 @@ import {
   startFakeQbittorrent,
   type FakeRelease,
 } from "./fakes";
-import { apiSend, seedGame, uniqueId, uniqueWord } from "./helpers";
+import { apiSend, seedGame, uniqueId, uniqueWord, apiDelete } from "./helpers";
 
 // The download dialog marks releases already grabbed for the game and releases newer than the
 // installed version. Questarr runs for real: the game, its installed version, the grabs and the
@@ -59,7 +59,7 @@ test.describe("Download dialog release markers", () => {
       status: "owned",
     });
     const cleanup = createCleanup();
-    cleanup.defer(() => apiSend(page, "DELETE", `/api/games/${game.id}`));
+    cleanup.defer(() => apiDelete(page, `/api/games/${game.id}`));
     try {
       const indexer = await startFakeIndexer(word, releases(word));
       cleanup.defer(() => indexer.close());

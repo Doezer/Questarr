@@ -1,7 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { type Page } from "@playwright/test";
-import { apiSend } from "./helpers";
+import { apiDelete, apiSend } from "./helpers";
 
 /**
  * Outside services for the journeys that go through Questarr's own search and download
@@ -181,7 +181,7 @@ export async function connectFakes(
     const failures: unknown[] = [];
     for (const path of created.splice(0).reverse()) {
       try {
-        await apiSend(page, "DELETE", path);
+        await apiDelete(page, path);
       } catch (error) {
         failures.push(error);
       }
@@ -238,7 +238,16 @@ export function createCleanup() {
       steps.push(step);
     },
     async run() {
-      for (const step of steps.reverse()) await Promise.resolve(step()).catch(() => undefined);
+      // Attempt every step, then report what failed so a leftover record is not silent.
+      const failures: unknown[] = [];
+      for (const step of steps.splice(0).reverse()) {
+        try {
+          await step();
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      if (failures.length) throw failures[0];
     },
   };
 }

@@ -7,6 +7,7 @@ import {
   seedGame,
   uniqueId,
   uniqueWord,
+  apiDelete,
 } from "./helpers";
 
 test.describe("Settings organization", () => {
@@ -102,7 +103,7 @@ test.describe("Settings organization", () => {
       await expect.poll(async () => JSON.stringify(await savedTerms())).toContain("unwanted");
     } finally {
       await patchUserSettings(page, { releaseNameBlacklist: initial.releaseNameBlacklist });
-      await apiSend(page, "DELETE", `/api/games/${game.id}`);
+      await apiDelete(page, `/api/games/${game.id}`);
     }
   });
 

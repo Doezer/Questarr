@@ -111,6 +111,14 @@ export async function apiSend(
   return page.request.fetch(url, { method, headers: { "X-CSRF-Token": csrf }, data });
 }
 
+/** Delete through the API and fail loudly: a leftover record would leak into later journeys. */
+export async function apiDelete(page: Page, url: string) {
+  const res = await apiSend(page, "DELETE", url);
+  if (!res.ok() && res.status() !== 404) {
+    throw new Error(`DELETE ${url} failed: ${res.status()} ${await res.text().catch(() => "")}`);
+  }
+}
+
 /** A short letters-only token to put in a title, so a journey's data never matches another's. */
 export function uniqueWord(): string {
   return `Zq${Math.random()

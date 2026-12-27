@@ -10,6 +10,7 @@ import {
   seedGame,
   uniqueId,
   uniqueWord,
+  apiDelete,
 } from "./helpers";
 
 test.describe("v1.5 release feature journeys", () => {
@@ -49,7 +50,7 @@ test.describe("v1.5 release feature journeys", () => {
         "https://www.igdb.com/games/base-quest-winter"
       );
     } finally {
-      await apiSend(page, "DELETE", `/api/games/${game.id}`);
+      await apiDelete(page, `/api/games/${game.id}`);
     }
   });
 
@@ -187,7 +188,7 @@ test.describe("v1.5 release feature journeys", () => {
               })
               .toBe(false);
           } finally {
-            await apiSend(page, "DELETE", `/api/root-folders/${row.id}`);
+            await apiDelete(page, `/api/root-folders/${row.id}`);
           }
         }
       } finally {

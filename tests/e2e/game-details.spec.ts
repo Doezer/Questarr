@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { apiSend, seedGame, uniqueId, uniqueWord } from "./helpers";
+import { apiSend, seedGame, uniqueId, uniqueWord, apiDelete } from "./helpers";
 
 test.describe("Game Details", () => {
   // Inherits authenticated state from 'setup' project. The game is a real library record.
@@ -25,7 +25,7 @@ test.describe("Game Details", () => {
       await page.getByTestId("button-back").click();
       await expect(page).not.toHaveURL(/\/games\//);
     } finally {
-      await apiSend(page, "DELETE", `/api/games/${game.id}`);
+      await apiDelete(page, `/api/games/${game.id}`);
     }
   });
 
@@ -38,7 +38,7 @@ test.describe("Game Details", () => {
       await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
       await expect(page).toHaveTitle(new RegExp(title));
     } finally {
-      await apiSend(page, "DELETE", `/api/games/${game.id}`);
+      await apiDelete(page, `/api/games/${game.id}`);
     }
   });
 });

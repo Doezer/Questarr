@@ -31,7 +31,7 @@ const SHELF_STATUS: Array<[RegExp, GameStatus]> = [
   [/^played$|^completed$|^finished$|^beaten$/, "completed"],
   [/^dropped$|^abandoned$|^on hold$|^shelved$|^paused$/, "shelved"],
   [/^backlog$|^owned$|^collection$/, "owned"],
-  [/wish/, "wanted"],
+  [/^wish ?list(ed)?$/, "wanted"],
 ];
 
 /** A game on several shelves takes the most advanced one. */
@@ -108,15 +108,24 @@ function statusNames(cell: string): string[] {
   }
 }
 
-export function statusFromShelves(shelves: string[]): GameStatus {
+/** Status a list of shelf or status names maps to, or undefined when none is recognized. */
+function recognizedStatus(shelves: string[]): GameStatus | undefined {
   const found = new Set<GameStatus>();
   for (const shelf of shelves) {
     const key = shelf.trim().toLowerCase();
     const hit = SHELF_STATUS.find(([re]) => re.test(key));
     if (hit) found.add(hit[1]);
   }
-  // A custom shelf only: the game is tracked on Grouvee, which says nothing about wanting it.
-  return STATUS_PRIORITY.find((s) => found.has(s)) ?? "owned";
+  return STATUS_PRIORITY.find((s) => found.has(s));
+}
+
+/**
+ * Shelves decide; the `statuses` history (every status the game ever had) is only a fallback when
+ * no shelf is recognized, so an old "Playing" entry never overrides a game now on "Played". A
+ * custom shelf only: the game is tracked on Grouvee, which says nothing about wanting it.
+ */
+export function statusFromShelves(shelves: string[], statuses: string[] = []): GameStatus {
+  return recognizedStatus(shelves) ?? recognizedStatus(statuses) ?? "owned";
 }
 
 /** Grouvee rates in whole stars (1-5); Questarr uses 0.5-10. A 0 or blank means unrated. */
@@ -129,7 +138,7 @@ export function ratingFromGrouvee(raw: string): number | undefined {
 
 const positiveInt = (v: string | undefined): number | undefined => {
   const n = Number((v ?? "").trim());
-  return Number.isInteger(n) && n > 0 ? n : undefined;
+  return Number.isSafeInteger(n) && n > 0 ? n : undefined;
 };
 
 export function parseGrouveeExport(csv: string): GrouveeParseResult {
@@ -157,10 +166,10 @@ export function parseGrouveeExport(csv: string): GrouveeParseResult {
     games.push({
       title: title.slice(0, 500),
       igdbId: igdbCol >= 0 ? positiveInt(row[igdbCol]) : undefined,
-      status: statusFromShelves([
-        ...shelfNames(row[shelvesCol] ?? ""),
-        ...(statusesCol >= 0 ? statusNames(row[statusesCol] ?? "") : []),
-      ]),
+      status: statusFromShelves(
+        shelfNames(row[shelvesCol] ?? ""),
+        statusesCol >= 0 ? statusNames(row[statusesCol] ?? "") : []
+      ),
       rating: ratingCol >= 0 ? ratingFromGrouvee(row[ratingCol] ?? "") : undefined,
     });
   }

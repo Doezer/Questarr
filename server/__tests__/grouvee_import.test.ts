@@ -41,6 +41,18 @@ describe("parseGrouveeExport", () => {
     expect(games[0]?.status).toBe("shelved");
   });
 
+  it("does not let a status history or a custom shelf name change the shelf status", () => {
+    const { games } = parseGrouveeExport(
+      [
+        "name,shelves,statuses,igdb_id",
+        'Played game,"{""Played"": {}}","[{""status"": ""Playing""}]",1e20',
+        'Custom,"{""Not on wishlist"": {}}",,',
+      ].join("\n")
+    );
+    expect(games[0]).toMatchObject({ status: "completed", igdbId: undefined });
+    expect(games[1]?.status).toBe("owned");
+  });
+
   it("parses CRLF and BOM", () => {
     expect(parseCsvRows("\uFEFFa,b\r\n1,2\r\n")).toEqual([
       ["a", "b"],

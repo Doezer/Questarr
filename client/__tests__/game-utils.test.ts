@@ -41,6 +41,11 @@ describe("getReleaseStatus", () => {
     expect(result).toEqual({ label: "TBA", variant: "secondary", isReleased: false });
   });
 
+  it("returns Released for an undated game marked released", () => {
+    const game = { ...baseGame, releaseDate: null, releaseStatus: "released" } as unknown as Game;
+    expect(getReleaseStatus(game)).toMatchObject({ label: "Released", isReleased: true });
+  });
+
   it("returns Upcoming for a future release date", () => {
     const game = {
       ...baseGame,

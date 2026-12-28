@@ -587,6 +587,16 @@ export interface IStorage {
 
   getGameNote(gameId: string, userId: string): Promise<GameNote | undefined>;
   saveGameNote(gameId: string, userId: string, body: string): Promise<GameNote>;
+  /**
+   * Saves only if the stored note is still at `revision` (its `updatedAt` in ms; null means no
+   * note yet). Returns null when someone else saved in between, so the caller can report it.
+   */
+  saveGameNoteIfRevision(
+    gameId: string,
+    userId: string,
+    body: string,
+    revision: number | null
+  ): Promise<GameNote | null>;
 
   // Indexer methods
   getAllIndexers(): Promise<Indexer[]>;
@@ -877,6 +887,12 @@ export interface IStorage {
     userId: string,
     provider?: IntegrationRequestProvider
   ): Promise<IntegrationRequest[]>;
+}
+
+/** A note's revision is its `updatedAt`; every write must move it forward, even within one ms. */
+function nextNoteRevision() {
+  const now = Date.now();
+  return sql`CASE WHEN ${gameNotes.updatedAt} >= ${now} THEN ${gameNotes.updatedAt} + 1 ELSE ${now} END`;
 }
 
 export class MemStorage implements IStorage {
@@ -2027,17 +2043,37 @@ export class MemStorage implements IStorage {
     );
   }
 
-  async saveGameNote(gameId: string, userId: string, body: string): Promise<GameNote> {
-    const existing = await this.getGameNote(gameId, userId);
+  /** Writes a note with a revision strictly newer than the stored one. No awaits, so it is atomic. */
+  private writeGameNote(gameId: string, userId: string, body: string): GameNote {
+    const existing = Array.from(this.gameNotes.values()).find(
+      (n) => n.gameId === gameId && n.userId === userId
+    );
     const note: GameNote = {
       id: existing?.id ?? randomUUID(),
       gameId,
       userId,
       body,
-      updatedAt: new Date(),
+      updatedAt: new Date(Math.max(Date.now(), (existing?.updatedAt?.getTime() ?? 0) + 1)),
     };
     this.gameNotes.set(note.id, note);
     return note;
+  }
+
+  async saveGameNote(gameId: string, userId: string, body: string): Promise<GameNote> {
+    return this.writeGameNote(gameId, userId, body);
+  }
+
+  async saveGameNoteIfRevision(
+    gameId: string,
+    userId: string,
+    body: string,
+    revision: number | null
+  ): Promise<GameNote | null> {
+    const existing = Array.from(this.gameNotes.values()).find(
+      (n) => n.gameId === gameId && n.userId === userId
+    );
+    if ((existing?.updatedAt?.getTime() ?? null) !== revision) return null;
+    return this.writeGameNote(gameId, userId, body);
   }
 
   async updateGameSearchResultsAvailable(gameId: string, available: boolean): Promise<void> {
@@ -5059,10 +5095,40 @@ export class DatabaseStorage implements IStorage {
       .values({ id: randomUUID(), gameId, userId, body, updatedAt: new Date() })
       .onConflictDoUpdate({
         target: [gameNotes.gameId, gameNotes.userId],
-        set: { body, updatedAt: new Date() },
+        set: { body, updatedAt: nextNoteRevision() },
       })
       .returning();
     return firstOrThrow(rows);
+  }
+
+  async saveGameNoteIfRevision(
+    gameId: string,
+    userId: string,
+    body: string,
+    revision: number | null
+  ): Promise<GameNote | null> {
+    const now = new Date();
+    if (revision === null) {
+      // No note yet: lose the race gracefully if another tab inserted one first.
+      const rows = await db
+        .insert(gameNotes)
+        .values({ id: randomUUID(), gameId, userId, body, updatedAt: now })
+        .onConflictDoNothing()
+        .returning();
+      return rows[0] ?? null;
+    }
+    const rows = await db
+      .update(gameNotes)
+      .set({ body, updatedAt: nextNoteRevision() })
+      .where(
+        and(
+          eq(gameNotes.gameId, gameId),
+          eq(gameNotes.userId, userId),
+          eq(gameNotes.updatedAt, new Date(revision))
+        )
+      )
+      .returning();
+    return rows[0] ?? null;
   }
 
   async updateGameSearchResultsAvailable(gameId: string, available: boolean): Promise<void> {

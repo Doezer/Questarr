@@ -79,6 +79,9 @@ describe("extractVersionFromReleaseName", () => {
     // an update that disagrees with the listed range
     "[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) (Update 2.0 to 2.1)",
     "[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) (Update 1.1 to 1.2)",
+    "[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) (Update 1.2 - 2.0)",
+    "[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) (Update 1.2) (Update 2.0 to 2.1)",
+    "[DL] Game [P] [ENG] (2024, RPG) (Build 1000 - 1200) (Update Build 1200 - 1300)",
     "[DL] Game [P] [ENG] (2024, RPG) (Build 1000 - 1200) (Update Build 2000 to 2100)",
   ])("finds nothing in %s", (name) => {
     expect(extractVersionFromReleaseName(name)).toBeNull();

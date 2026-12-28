@@ -37,24 +37,32 @@ const LISTED_BUILD = new RegExp(
 const SEQUEL_MARKER = /\s*\[(\d{1,2}|(?!i\])[ivx]+)\]/gi;
 const UNCLOSED_BRACKET = /\[[^\]]*$/;
 
-function listedVersion(text: string): Pick<TrackerListing, "version" | "baseVersion"> {
+type ListedVersion = Pick<TrackerListing, "version" | "baseVersion">;
+
+/** Reads the version, build or range that `text` starts with, or returns null. */
+export function parseLeadingVersion(text: string): ListedVersion | null {
+  const version = LISTED_VERSION.exec(text);
+  if (version) {
+    const first = `v${version[1] ?? version[2]}`;
+    const target = version[3] ?? version[4];
+    return target
+      ? { version: `v${target}`, baseVersion: first }
+      : { version: first, baseVersion: null };
+  }
+  const build = LISTED_BUILD.exec(text);
+  if (build) {
+    const first = `Build ${build[1]}`;
+    return build[2]
+      ? { version: `Build ${build[2]}`, baseVersion: first }
+      : { version: first, baseVersion: null };
+  }
+  return null;
+}
+
+function listedVersion(text: string): ListedVersion {
   for (const match of joinSpacedVersions(text).matchAll(BRACKETED)) {
-    const group = match[1] ?? "";
-    const version = LISTED_VERSION.exec(group);
-    if (version) {
-      const first = `v${version[1] ?? version[2]}`;
-      const target = version[3] ?? version[4];
-      return target
-        ? { version: `v${target}`, baseVersion: first }
-        : { version: first, baseVersion: null };
-    }
-    const build = LISTED_BUILD.exec(group);
-    if (build) {
-      const first = `Build ${build[1]}`;
-      return build[2]
-        ? { version: `Build ${build[2]}`, baseVersion: first }
-        : { version: first, baseVersion: null };
-    }
+    const listed = parseLeadingVersion(match[1] ?? "");
+    if (listed) return listed;
   }
   return { version: null, baseVersion: null };
 }

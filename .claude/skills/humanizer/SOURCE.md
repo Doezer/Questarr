@@ -1,0 +1,1 @@
+Copied unmodified from https://github.com/blader/humanizer (MIT, Siqi Chen), commit 772ddef05eaca885ea74a24eb3ff56c96a200a3b, SKILL.md version 5.0.2. Reviewed in full before adding. Update by re-reading the new version before replacing it.

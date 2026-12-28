@@ -41,6 +41,7 @@ vi.mock("../storage.js", () => ({
     getIgnoredScanFolders: vi.fn().mockResolvedValue([]),
     addIgnoredScanFolder: vi.fn().mockResolvedValue(undefined),
     getGameByIgdbId: vi.fn(),
+    getUserGames: vi.fn(async () => []),
     addGame: vi.fn(),
     updateGame: vi.fn(),
     updateGameStatus: vi.fn(),
@@ -580,6 +581,105 @@ describe("existing game libraryPath handling", () => {
     // update call should fire, let alone overwrite the managed path.
     expect(storage.updateGameStatus).not.toHaveBeenCalled();
     expect(storage.updateGame).not.toHaveBeenCalled();
+  });
+
+  it("adopts a manual game with the same title instead of adding a duplicate", async () => {
+    const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "questarr-manual-"));
+    await fs.promises.mkdir(path.join(tmpDir, "Portal 2"));
+    await fs.promises.writeFile(path.join(tmpDir, "Portal 2", "setup.exe"), "x");
+    const rootFolder: RootFolder = { ...mockRootFolder, id: "rf-manual", path: tmpDir };
+
+    const { storage } = await import("../storage.js");
+    vi.mocked(storage.getRootFolder).mockResolvedValue(rootFolder);
+    vi.mocked(storage.getGameFiles).mockResolvedValue([]);
+    vi.mocked(storage.addGameFile).mockResolvedValue(undefined as never);
+    vi.mocked(storage.updateGameStatus).mockResolvedValue(undefined as never);
+    vi.mocked(storage.touchRootFolderScanned).mockResolvedValue(undefined);
+    vi.mocked(storage.getGameByIgdbId).mockResolvedValue(undefined);
+    const manual = {
+      id: "manual-1",
+      title: "Portal 2",
+      igdbId: null,
+      status: "wanted",
+      summary: "My own summary",
+      coverUrl: null,
+      genres: [],
+      platforms: [],
+    };
+    vi.mocked(storage.getUserGames).mockResolvedValue([manual] as unknown as Game[]);
+    vi.mocked(storage.updateGame).mockImplementation(
+      async (_id, updates) => ({ ...manual, ...updates }) as unknown as Game
+    );
+    const { igdbClient } = await import("../igdb.js");
+    vi.mocked(igdbClient.searchGames).mockResolvedValue([
+      {
+        id: 7,
+        name: "Portal 2",
+        first_release_date: 1577836800,
+        summary: "IGDB summary",
+        cover: { url: "//images.igdb.com/t_thumb/abc.jpg" },
+        genres: [{ name: "Puzzle" }],
+        platforms: [{ name: "PC (Microsoft Windows)" }],
+      },
+    ] as never);
+    vi.mocked(storage.addGame).mockClear();
+    vi.mocked(storage.updateGame).mockClear();
+
+    await scanRootFolderById("rf-manual", "user-1");
+
+    expect(storage.addGame).not.toHaveBeenCalled();
+    const adoption = vi
+      .mocked(storage.updateGame)
+      .mock.calls.find(([id, u]) => id === "manual-1" && "igdbId" in u)![1];
+    expect(adoption).toMatchObject({
+      igdbId: 7,
+      coverUrl: "https://images.igdb.com/t_cover_big/abc.jpg",
+      genres: ["Puzzle"],
+      platforms: ["PC (Microsoft Windows)"],
+    });
+    // User-entered values are kept; delay tracking starts from IGDB's date.
+    expect(adoption).not.toHaveProperty("summary");
+    expect(adoption).not.toHaveProperty("releaseDate");
+    expect(adoption).toMatchObject({ originalReleaseDate: "2020-01-01" });
+    vi.mocked(storage.getUserGames).mockResolvedValue([]);
+  });
+
+  it("does not adopt when two manual games share the title", async () => {
+    const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "questarr-manual2-"));
+    await fs.promises.mkdir(path.join(tmpDir, "Portal 2"));
+    await fs.promises.writeFile(path.join(tmpDir, "Portal 2", "setup.exe"), "x");
+    const rootFolder: RootFolder = { ...mockRootFolder, id: "rf-manual2", path: tmpDir };
+
+    const { storage } = await import("../storage.js");
+    vi.mocked(storage.getRootFolder).mockResolvedValue(rootFolder);
+    vi.mocked(storage.getGameFiles).mockResolvedValue([]);
+    vi.mocked(storage.addGameFile).mockResolvedValue(undefined as never);
+    vi.mocked(storage.updateGameStatus).mockResolvedValue(undefined as never);
+    vi.mocked(storage.touchRootFolderScanned).mockResolvedValue(undefined);
+    vi.mocked(storage.getGameByIgdbId).mockResolvedValue(undefined);
+    const manual = { id: "manual-1", title: "Portal 2", igdbId: null, status: "wanted" };
+    const other = { id: "manual-2", title: "portal 2", igdbId: null, status: "wanted" };
+    vi.mocked(storage.getUserGames).mockResolvedValue([manual, other] as unknown as Game[]);
+    vi.mocked(storage.updateGame).mockImplementation(
+      async (_id, updates) => ({ ...manual, ...updates }) as unknown as Game
+    );
+    const { igdbClient } = await import("../igdb.js");
+    vi.mocked(igdbClient.searchGames).mockResolvedValue([{ id: 7, name: "Portal 2" }] as never);
+    vi.mocked(storage.addGame).mockClear();
+    vi.mocked(storage.addGameFile).mockClear();
+    vi.mocked(storage.updateGame).mockClear();
+
+    await scanRootFolderById("rf-manual2", "user-1");
+
+    expect(storage.updateGame).not.toHaveBeenCalledWith("manual-1", { igdbId: 7 });
+    expect(storage.updateGame).not.toHaveBeenCalledWith("manual-2", { igdbId: 7 });
+    // The folder stays in Needs Review instead of creating or attaching to a game.
+    expect(storage.addGame).not.toHaveBeenCalled();
+    expect(storage.addGameFile).not.toHaveBeenCalled();
+    expect(
+      getAllUnmatched().some((e) => e.rootFolderId === "rf-manual2" && e.folderName === "Portal 2")
+    ).toBe(true);
+    vi.mocked(storage.getUserGames).mockResolvedValue([]);
   });
 
   it("keeps a playing game's status when a scan finds its folder", async () => {

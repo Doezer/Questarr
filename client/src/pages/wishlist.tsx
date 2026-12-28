@@ -100,10 +100,11 @@ export default function WishlistPage() {
 
         // Bucketize. Only games that can render count, so hidden unreleased games never
         // suppress the empty state.
-        if (!game.releaseDate) {
+        if (!game.releaseDate && game.releaseStatus !== "released") {
           tba.push(game);
           if (showUnreleased) count++;
-        } else if (game.releaseDate <= nowStr) {
+        } else if (!game.releaseDate || game.releaseDate <= nowStr) {
+          // undated games already marked released (e.g. added manually) count as released
           released.push(game);
           count++;
         } else {

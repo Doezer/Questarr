@@ -583,6 +583,16 @@ describe("POST /api/downloads — async qBittorrent tracking", () => {
         // The grab still clears the availability flags.
         expect(storage.updateGameSearchResultsAvailable).toHaveBeenCalledWith(gameId, false);
       });
+
+      it("clears the availability flags when the row vanished before the re-read", async () => {
+        arrange({ id: "nzb43" });
+        vi.mocked(storage.addGameDownload).mockResolvedValue({ id: "gd-10" } as never);
+        vi.mocked(storage.getGameDownload).mockResolvedValue(undefined as never);
+        const res = await send();
+        expect(res.body.tracked).toBe(true);
+        expect(storage.updateGameStatus).not.toHaveBeenCalled();
+        expect(storage.updateGameSearchResultsAvailable).toHaveBeenCalledWith(gameId, false);
+      });
     });
 
     it("clears the AI hold and does not flip the game when the id is already tracked", async () => {

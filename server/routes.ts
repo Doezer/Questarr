@@ -4963,6 +4963,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // would replace "owned" and a later failure could send a working install to "wanted".
       const current = await storage.getGameDownload(tracked.id);
       if (!current) {
+        // The grab happened, so the availability flags clear even though the row is gone.
+        await storage.updateGameSearchResultsAvailable(gameId, false);
         (await import("./socket.js")).notifyUser("gameUpdated", gameId, userId);
         return true;
       }

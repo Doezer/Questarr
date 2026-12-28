@@ -1823,10 +1823,26 @@ async function runDownloadStatusCheck() {
 }
 
 /**
+ * Whether the row is still there. The tick works on a snapshot taken before the downloader was
+ * asked, so a link the user removed meanwhile must not be settled (and must not move the game's
+ * status) by this pass.
+ */
+async function isStillTracked(download: GameDownload): Promise<boolean> {
+  const current = await storage.getGameDownload(download.id);
+  if (current) return true;
+  igdbLogger.info(
+    { downloadId: download.id, gameId: download.gameId },
+    "Download link was removed while its status was being checked; leaving the game alone"
+  );
+  return false;
+}
+
+/**
  * Fails a download that vanished from its client before completing, resets the game to
  * "wanted" unless a sibling download is still on its way, and notifies the user.
  */
 async function failDisappearedDownload(download: GameDownload): Promise<void> {
+  if (!(await isStillTracked(download))) return;
   // Fetch game info for better logging and notification
   const game = await storage.getGame(download.gameId);
   const gameTitle = game ? game.title : download.downloadTitle;
@@ -1902,6 +1918,7 @@ async function handleCompletedDownload(
   downloader: Downloader,
   remoteDownload: DownloadStatus
 ): Promise<void> {
+  if (!(await isStillTracked(download))) return;
   igdbLogger.info(
     {
       item: download.downloadTitle,
@@ -2280,6 +2297,7 @@ async function handleProbablyFinishedDisappearance(
   download: GameDownload,
   lastProgress: number
 ): Promise<void> {
+  if (!(await isStillTracked(download))) return;
   const game = await storage.getGame(download.gameId);
   const gameTitle = game?.title ?? download.downloadTitle;
   const importConfig = await storage.getImportConfig(game?.userId ?? undefined);

@@ -4934,6 +4934,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       routesLogger.warn({ error, gameId }, "Failed to clear AI auto-download hold");
     });
     if (!downloadHash || !result.downloaderId) return false;
+    // Whether the row was saved decides the outcome: a failure in the follow-up writes below
+    // leaves a row that cron still tracks, so the user is not told otherwise.
+    let rowSaved = false;
     try {
       const tracked = await storage.addGameDownload({
         gameId,
@@ -4953,6 +4956,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Already tracked (same downloader id, possibly for another game): the insert did
       // nothing, so do not flip the game to "downloading" without a row that backs it.
       if (!tracked) return false;
+      rowSaved = true;
 
       // The cron may have settled the row before this write (a link-only job can finish
       // within one tick). The row now owns the game's status: a late "downloading" here
@@ -4973,7 +4977,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       routesLogger.error({ error, gameId }, "Failed to link download to game");
       // We don't fail the whole request since the download was added successfully
-      return false;
+      return rowSaved;
     }
   };
 

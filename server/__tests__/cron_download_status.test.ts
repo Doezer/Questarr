@@ -20,6 +20,7 @@ vi.mock("../logger.js", () => ({
 }));
 
 const mockGetDownloadingGameDownloads = vi.fn();
+const mockGetGameDownload = vi.fn();
 const mockGetRecentFailedUsenetDownloads = vi.fn();
 const mockGetDownloader = vi.fn();
 const mockUpdateGameDownloadStatus = vi.fn();
@@ -38,6 +39,7 @@ const mockReplaceGameInstalledVersion = vi.fn();
 vi.mock("../storage.js", () => ({
   storage: {
     getDownloadingGameDownloads: mockGetDownloadingGameDownloads,
+    getGameDownload: mockGetGameDownload,
     getRecentFailedUsenetDownloads: mockGetRecentFailedUsenetDownloads,
     getDownloader: mockGetDownloader,
     updateGameDownloadStatus: mockUpdateGameDownloadStatus,
@@ -141,6 +143,7 @@ const baseDownload = {
 describe("Cron - checkDownloadStatus", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockGetGameDownload.mockImplementation(async (id: string) => ({ id }));
     resetDownloadStatusTracking();
     mockIsImportInFlight.mockReturnValue(false);
     mockGetRecentFailedUsenetDownloads.mockResolvedValue([]);
@@ -1094,6 +1097,28 @@ describe("Cron - checkDownloadStatus", () => {
       true
     );
     expect(mockReplaceGameInstalledVersion).not.toHaveBeenCalled();
+  });
+
+  it("leaves the game alone when the link was removed while the poll was running", async () => {
+    mockGetDownloadingGameDownloads.mockResolvedValue([baseDownload]);
+    mockGetDownloader.mockResolvedValue(baseDownloader);
+    mockGetImportConfig.mockResolvedValue({ enablePostProcessing: false });
+    mockGetAllDownloads.mockResolvedValue([
+      {
+        id: "SABnzbd_nzo_abc123",
+        name: "Test Game",
+        status: "completed",
+        progress: 100,
+        downloadType: "usenet",
+      },
+    ]);
+    // The user removed the automatically created link after the snapshot was taken.
+    mockGetGameDownload.mockResolvedValue(undefined);
+
+    await checkDownloadStatus();
+
+    expect(mockUpdateGameDownloadStatus).not.toHaveBeenCalled();
+    expect(mockUpdateGameStatus).not.toHaveBeenCalled();
   });
 
   it("still fails a download that vanished well before finishing", async () => {

@@ -552,6 +552,16 @@ describe("POST /api/downloads — async qBittorrent tracking", () => {
         expect(res.body.tracked).toBe(false);
       });
 
+      it("still reports tracked: true when a write after the saved row fails", async () => {
+        arrange({ id: "nzb42" });
+        const row = { id: "gd-9", status: "downloading" } as never;
+        vi.mocked(storage.addGameDownload).mockResolvedValue(row);
+        vi.mocked(storage.getGameDownload).mockResolvedValue(row);
+        vi.mocked(storage.updateGameStatus).mockRejectedValueOnce(new Error("db down"));
+        const res = await send();
+        expect(res.body.tracked).toBe(true);
+      });
+
       it("leaves tracked out when no game was given", async () => {
         arrange({ id: "nzb42" });
         const res = await request(app)

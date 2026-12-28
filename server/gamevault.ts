@@ -405,22 +405,53 @@ export const gameVaultClient = {
   },
 };
 
+/** Publishes in flight per game, so two imports of one game never place files at the same time. */
+const publishTails = new Map<string, Promise<void>>();
+/** The newest import requested per game; an older publish that is no longer it must not go out. */
+const latestPublish = new Map<string, symbol>();
+
 /**
  * Places the imported game's archive in GameVault's files folder and reindexes. Detached like the
  * other targets: a GameVault problem must never fail an import. A game that cannot be placed is
  * logged with the reason.
+ *
+ * Publishes of one game run one after the other, and a newer import supersedes an older one: the
+ * folder is read when a publish runs, so an older publish that overlapped a replacement would
+ * otherwise file the new release's archive under the old release's name and version.
  */
 export function requestGameVaultSyncAfterImport(game?: ImportedGame): void {
   if (!game) return;
-  void (async () => {
+  const key = game.title.trim().toLowerCase();
+  const token = Symbol(key);
+  latestPublish.set(key, token);
+  const superseded = () => latestPublish.get(key) !== token;
+  const run = async (): Promise<void> => {
     try {
       const settings = await readGameVaultSettings();
       if (!settings.enabled || !settings.syncAfterImport || !settings.filesFolder) return;
+      if (superseded()) {
+        logger.info(
+          { title: game.title },
+          "Skipped a GameVault publish: a newer import replaced it"
+        );
+        return;
+      }
       const outcome = await placeInGameVault(settings, game);
       if (!outcome.placed) {
         logger.warn(
           { title: game.title },
           `Not adding "${game.title}" to GameVault: ${outcome.reason}`
+        );
+        return;
+      }
+      if (superseded()) {
+        // The folder may have changed while this ran, so the archive could belong to the newer
+        // release. Remove what this publish created (the name was claimed exclusively); the newer
+        // publish places it again under its own metadata.
+        await fs.rm(outcome.target, { force: true }).catch(() => undefined);
+        logger.info(
+          { title: game.title },
+          "Withdrew a GameVault publish: a newer import replaced it while it ran"
         );
         return;
       }
@@ -445,5 +476,13 @@ export function requestGameVaultSyncAfterImport(game?: ImportedGame): void {
     } catch (error) {
       logger.warn({ error }, "Could not sync an import to GameVault");
     }
-  })();
+  };
+  const tail = (publishTails.get(key) ?? Promise.resolve()).then(run);
+  publishTails.set(key, tail);
+  void tail.finally(() => {
+    if (publishTails.get(key) === tail) {
+      publishTails.delete(key);
+      if (latestPublish.get(key) === token) latestPublish.delete(key);
+    }
+  });
 }

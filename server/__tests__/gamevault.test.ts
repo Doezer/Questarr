@@ -336,6 +336,52 @@ describe("post-import sync", () => {
     expect(safeFetchMock).not.toHaveBeenCalled();
   });
 
+  it("never publishes a replacement's archive under the older release's metadata", async () => {
+    configure();
+    await write("library/PC/Minecraft/a.zip", "release 1");
+    safeFetchMock.mockResolvedValue(json([]));
+    // Release 1's publish is in flight when release 2 replaces its archive and is requested.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    mockStorage.getSystemConfigs.mockImplementationOnce(async (keys: string[]) => {
+      await gate;
+      return keys.map((key) => store.get(key));
+    });
+    requestGameVaultSyncAfterImport(game());
+    await write("library/PC/Minecraft/a.zip", "release 2");
+    requestGameVaultSyncAfterImport({ ...game(), version: "2.0" });
+    release();
+    await vi.waitFor(() => expect(safeFetchMock).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await fs.readdir(files)).toEqual(["Minecraft (v2.0) (2011).zip"]);
+    expect(await fs.readFile(path.join(files, "Minecraft (v2.0) (2011).zip"), "utf8")).toBe(
+      "release 2"
+    );
+  });
+
+  it("withdraws a publish that was replaced while it was placing", async () => {
+    configure();
+    await write("library/PC/Minecraft/a.zip", "release 1");
+    safeFetchMock.mockResolvedValue(json([]));
+    const placing = fs.copyFile.bind(fs);
+    // Hold the copy of release 1 so release 2 is requested while it runs.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const spy = vi.spyOn(fs, "copyFile").mockImplementationOnce(async (...args) => {
+      await gate;
+      return placing(...args);
+    });
+    requestGameVaultSyncAfterImport(game());
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    await write("library/PC/Minecraft/a.zip", "release 2");
+    requestGameVaultSyncAfterImport({ ...game(), version: "2.0" });
+    release();
+    await vi.waitFor(() => expect(safeFetchMock).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await fs.readdir(files)).toEqual(["Minecraft (v2.0) (2011).zip"]);
+    spy.mockRestore();
+  });
+
   it("never throws when GameVault is down", async () => {
     configure();
     await write("library/PC/Minecraft/a.zip");

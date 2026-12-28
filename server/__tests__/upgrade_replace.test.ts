@@ -279,6 +279,8 @@ describe("ImportManager: replacing the installed version", () => {
   });
 
   it("sends Version replaced to Apprise when in-app is off", async () => {
+    vi.mocked(notifyUser).mockClear();
+    mockAppriseSend.mockClear();
     const { manager, storage } = setup({ upgradeReplaceMode: "archive" });
     storage.getUserSettings.mockResolvedValue({
       notificationPreferences: JSON.stringify({
@@ -291,7 +293,9 @@ describe("ImportManager: replacing the installed version", () => {
     expect(mockAppriseSend).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Version replaced" })
     );
-    expect(notifyUser).not.toHaveBeenCalledWith("notification", expect.anything(), undefined);
+    expect(vi.mocked(notifyUser).mock.calls.filter(([event]) => event === "notification")).toEqual(
+      []
+    );
   });
 
   it("archive: swaps the folder and moves the old version to .questarr-replaced", async () => {

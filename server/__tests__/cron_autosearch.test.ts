@@ -838,7 +838,7 @@ describe("Cron - checkAutoSearch", () => {
 
       expect(mockAddDownloadWithFallback).toHaveBeenCalledTimes(1);
       expect(mockAppriseSend).toHaveBeenCalledTimes(1);
-      expect(mockNotifyUser).not.toHaveBeenCalledWith("notification", expect.anything(), undefined);
+      expect(mockNotifyUser.mock.calls.filter(([event]) => event === "notification")).toEqual([]);
     });
 
     it("downloads a provably newer version, records why and notifies", async () => {

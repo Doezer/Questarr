@@ -1191,10 +1191,6 @@ describe("Cron - checkDownloadStatus", () => {
       expect.objectContaining({ title: "Download Completed" })
     );
     expect(mockAppriseSend).toHaveBeenCalledTimes(1);
-    expect(mockNotifyUser).not.toHaveBeenCalledWith(
-      "notification",
-      expect.anything(),
-      expect.anything()
-    );
+    expect(mockNotifyUser.mock.calls.filter(([event]) => event === "notification")).toEqual([]);
   });
 });

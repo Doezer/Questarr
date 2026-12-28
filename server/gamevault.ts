@@ -184,21 +184,31 @@ function extensionOf(file: string): string {
 }
 
 export type SourceResult =
-  | { kind: "file"; file: string; extension: string }
-  | { kind: "none" | "ambiguous" | "multipart"; detail: string };
+  | { kind: "file"; file: string; extension: string; candidates: string[] }
+  | { kind: "ambiguous"; detail: string; candidates: string[] }
+  | { kind: "none" | "multipart"; detail: string };
 
 /**
  * The one archive or installer a game folder holds (the folder itself and one level below), or why
  * there is not exactly one. Links and anything GameVault would not recognise are ignored.
  */
+function isInside(file: string, dir: string): boolean {
+  const relative = path.relative(path.resolve(dir), path.resolve(file));
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+}
+
 export async function findGameVaultSource(
   folder: string,
   /** Count only this extension (".zip" for LANCommander); other archives and installers are ignored. Multi-part archives still block. */
   onlyExtension?: string,
   /** A file to leave out, such as the copy this publish just placed when the files folder sits inside the library. */
   exclude?: string,
-  /** A folder to skip, so copies an earlier publish placed in a files folder inside the library never count. */
-  skipDir?: string
+  /**
+   * When several archives are found, the ones outside this folder win: a copy an earlier publish
+   * placed in a files folder inside the library is not the import's archive. An archive that sits
+   * only inside it still counts.
+   */
+  preferOutside?: string
 ): Promise<SourceResult> {
   const found: string[] = [];
   // Files that ride along with a release and say nothing about whether it is an extracted game.
@@ -236,7 +246,6 @@ export async function findGameVaultSource(
       const full = path.join(dir, entry.name);
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
-        if (skipDir && path.resolve(full) === path.resolve(skipDir)) continue;
         if (depth < 1) await scan(full, depth + 1);
         continue;
       }
@@ -253,19 +262,32 @@ export async function findGameVaultSource(
   if (found.length === 0) {
     return { kind: "none", detail: "no archive or installer was found (turn auto-unpack off)" };
   }
+  let chosen = found;
+  if (preferOutside && found.length > 1) {
+    const outside = found.filter((f) => !isInside(f, preferOutside));
+    if (outside.length > 0) chosen = outside;
+  }
   if (unreadable) {
-    return { kind: "ambiguous", detail: "a folder inside the release could not be read" };
+    return {
+      kind: "ambiguous",
+      detail: "a folder inside the release could not be read",
+      candidates: found,
+    };
   }
-  if (found.length > 1) {
-    return { kind: "ambiguous", detail: `${found.length} archives or installers were found` };
+  if (chosen.length > 1) {
+    return {
+      kind: "ambiguous",
+      detail: `${chosen.length} archives or installers were found`,
+      candidates: found,
+    };
   }
-  const file = found[0] as string;
+  const file = chosen[0] as string;
   const extension = extensionOf(file);
   if (otherFiles.length > 0 && (INSTALLER_EXTENSIONS as readonly string[]).includes(extension)) {
     // Game.exe next to its data files is an extracted game: copying the .exe alone would break it.
     return { kind: "none", detail: "the folder is an extracted game, not a single installer" };
   }
-  return { kind: "file", file, extension };
+  return { kind: "file", file, extension, candidates: found };
 }
 
 async function signatureOf(file: string): Promise<string | null> {
@@ -281,10 +303,41 @@ async function signatureOf(file: string): Promise<string | null> {
 export async function captureSourceSignature(
   folder: string,
   exclude?: string,
-  skipDir?: string
+  preferOutside?: string
 ): Promise<string | null> {
-  const source = await findGameVaultSource(folder, undefined, exclude, skipDir);
+  const source = await findGameVaultSource(folder, undefined, exclude, preferOutside);
   return source.kind === "file" ? signatureOf(source.file) : null;
+}
+
+export interface SourceCandidate {
+  file: string;
+  signature: string;
+}
+
+/**
+ * Every archive the folder holds right now, with its signature. Taken without any settings so it
+ * can run the moment an import finishes; pickSourceSignature narrows it once settings are known.
+ */
+export async function captureSourceCandidates(folder: string): Promise<SourceCandidate[] | null> {
+  const source = await findGameVaultSource(folder);
+  if (source.kind !== "file" && source.kind !== "ambiguous") return null;
+  const candidates: SourceCandidate[] = [];
+  for (const file of source.candidates) {
+    const signature = await signatureOf(file);
+    if (signature) candidates.push({ file, signature });
+  }
+  return candidates;
+}
+
+/** The signature of the import's archive among the candidates, or null when there is not exactly one. */
+export function pickSourceSignature(
+  candidates: SourceCandidate[] | null,
+  filesFolder?: string
+): string | null {
+  if (!candidates) return null;
+  const outside = filesFolder ? candidates.filter((c) => !isInside(c.file, filesFolder)) : [];
+  const pool = outside.length > 0 ? outside : candidates;
+  return pool.length === 1 ? (pool[0] as SourceCandidate).signature : null;
 }
 
 export type PlacementOutcome =
@@ -458,19 +511,15 @@ export function requestGameVaultSyncAfterImport(game?: ImportedGame): void {
   const superseded = () => latestPublish.get(key) !== token;
   // Taken right away, not when the queue reaches this publish: the archive this import produced is
   // what gets published, even when a later import replaces it while earlier publishes are running.
-  const prepared = readGameVaultSettings()
-    .then((s) => s.filesFolder || undefined)
-    .catch(() => undefined)
-    // The files folder is skipped: a copy placed there by an earlier publish is not this import's archive.
-    .then((skipDir) => captureSourceSignature(game.libraryPath, undefined, skipDir));
-  prepared.catch(() => undefined);
+  const prepared = captureSourceCandidates(game.libraryPath).catch(() => null);
   const place = async (): Promise<GameVaultSettings | null> => {
     try {
-      const signature = await prepared;
+      const candidates = await prepared;
       // Settings are read when the queue reaches this publish, so a switch-off or a new
       // destination saved while it waited is honoured.
       const settings = await readGameVaultSettings();
       if (!settings.enabled || !settings.syncAfterImport || !settings.filesFolder) return null;
+      const signature = pickSourceSignature(candidates, settings.filesFolder);
       if (!signature) {
         // Nothing can be shown to belong to this import, so nothing is published.
         logger.warn(

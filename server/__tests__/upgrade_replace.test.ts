@@ -6,6 +6,7 @@ import fs from "fs-extra";
 import os from "node:os";
 import path from "node:path";
 import { ImportManager } from "../services/ImportManager.js";
+import { notifyUser } from "../socket.js";
 import { ArchiveService } from "../services/ArchiveService.js";
 import {
   REPLACED_ARCHIVE_DIR,
@@ -18,6 +19,8 @@ import { makeGame, makeImportConfig } from "./helpers/import-test-helpers.js";
 import type { ImportConfig } from "../../shared/schema.js";
 
 vi.mock("../socket.js", () => ({ notifyUser: vi.fn() }));
+const mockAppriseSend = vi.hoisted(() => vi.fn());
+vi.mock("../apprise.js", () => ({ appriseClient: { send: mockAppriseSend } }));
 vi.mock("../romm.js", () => ({
   isRommPlatformFoldersEnabled: vi.fn().mockResolvedValue(false),
   requestRommScanAfterImport: vi.fn(),
@@ -273,6 +276,22 @@ describe("ImportManager: replacing the installed version", () => {
     expect(statuses(storage)).toContain("manual_review_required");
     expect(await read(path.join(oldDir(), "game.exe"))).toBe("v1");
     expect(storage.addDownloadEvent).not.toHaveBeenCalled();
+  });
+
+  it("sends Version replaced to Apprise when in-app is off", async () => {
+    const { manager, storage } = setup({ upgradeReplaceMode: "archive" });
+    storage.getUserSettings.mockResolvedValue({
+      notificationPreferences: JSON.stringify({
+        downloadCompleted: { inApp: false, apprise: true },
+      }),
+    });
+
+    await manager.processImport("dl-1", path.join(downloads, RELEASE));
+
+    expect(mockAppriseSend).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Version replaced" })
+    );
+    expect(notifyUser).not.toHaveBeenCalledWith("notification", expect.anything(), undefined);
   });
 
   it("archive: swaps the folder and moves the old version to .questarr-replaced", async () => {

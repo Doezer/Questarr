@@ -1098,7 +1098,7 @@ export class ImportManager {
 
     try {
       const prefs = resolvePrefs(await this.storage.getUserSettings(userId));
-      if (prefs.downloadCompleted.inApp) {
+      if (prefs.downloadCompleted.inApp || prefs.downloadCompleted.apprise) {
         const notification = await this.storage.addNotification({
           userId: game.userId ?? undefined,
           type: failed ? "warning" : "success",
@@ -1106,7 +1106,8 @@ export class ImportManager {
           message: `${game.title}: ${message.charAt(0).toLowerCase()}${message.slice(1)}`,
           link: `/games/${encodeURIComponent(game.id)}`,
         });
-        notifyUser("notification", notification, notification.userId);
+        if (prefs.downloadCompleted.inApp)
+          notifyUser("notification", notification, notification.userId);
         if (prefs.downloadCompleted.apprise) void appriseClient.send(notification);
       }
     } catch (error) {

@@ -1166,4 +1166,35 @@ describe("Cron - checkDownloadStatus", () => {
       expect.objectContaining({ title: "Download Completed" })
     );
   });
+
+  it("sends Download Completed to Apprise when in-app is off", async () => {
+    mockGetDownloadingGameDownloads.mockResolvedValue([baseDownload]);
+    mockGetDownloader.mockResolvedValue(baseDownloader);
+    mockGetUserSettings.mockResolvedValue({
+      notificationPreferences: JSON.stringify({
+        downloadCompleted: { inApp: false, apprise: true },
+      }),
+    });
+    mockGetAllDownloads.mockResolvedValue([
+      {
+        id: "SABnzbd_nzo_abc123",
+        name: "Test Game",
+        status: "completed",
+        progress: 100,
+        downloadType: "usenet",
+      },
+    ]);
+
+    await checkDownloadStatus();
+
+    expect(mockAddNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Download Completed" })
+    );
+    expect(mockAppriseSend).toHaveBeenCalledTimes(1);
+    expect(mockNotifyUser).not.toHaveBeenCalledWith(
+      "notification",
+      expect.anything(),
+      expect.anything()
+    );
+  });
 });

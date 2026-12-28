@@ -1983,7 +1983,10 @@ async function handleCompletedDownload(
   emitDownloadCompleted(download, gameTitle, game?.userId);
   const dlSettings = await storage.getUserSettings(game?.userId ?? "");
   const dlPrefs = resolvePrefs(dlSettings);
-  if (shouldSendCompletionNotification && dlPrefs.downloadCompleted.inApp) {
+  if (
+    shouldSendCompletionNotification &&
+    (dlPrefs.downloadCompleted.inApp || dlPrefs.downloadCompleted.apprise)
+  ) {
     const notification = await storage.addNotification({
       type: "success",
       title: "Download Completed",
@@ -1991,7 +1994,8 @@ async function handleCompletedDownload(
       link: `/games/${encodeURIComponent(download.gameId)}`,
       userId: game?.userId ?? undefined,
     });
-    notifyUser("notification", notification, notification.userId);
+    if (dlPrefs.downloadCompleted.inApp)
+      notifyUser("notification", notification, notification.userId);
     if (dlPrefs.downloadCompleted.apprise) void appriseClient.send(notification);
   }
 }
@@ -2538,7 +2542,7 @@ async function notifyGrabStarted(
   title: string,
   message: string
 ): Promise<void> {
-  if (!prefs.autoDownload.inApp) return;
+  if (!prefs.autoDownload.inApp && !prefs.autoDownload.apprise) return;
   try {
     const notification = await storage.addNotification({
       userId,
@@ -2547,7 +2551,7 @@ async function notifyGrabStarted(
       message,
       link: `/games/${encodeURIComponent(game.id)}`,
     });
-    notifyUser("notification", notification, notification.userId);
+    if (prefs.autoDownload.inApp) notifyUser("notification", notification, notification.userId);
     if (prefs.autoDownload.apprise) void appriseClient.send(notification);
   } catch (error) {
     igdbLogger.warn({ gameTitle: game.title, error }, "Failed to notify about the upgrade");
@@ -3033,7 +3037,7 @@ export async function checkAutoSearch() {
 
                           // Notify success
                           const groupSuffix = item.group ? ` [${item.group}]` : "";
-                          if (prefs.autoDownload.inApp) {
+                          if (prefs.autoDownload.inApp || prefs.autoDownload.apprise) {
                             // The download is started and tracked: a failed notification must
                             // neither report otherwise nor skip the matching update below.
                             try {
@@ -3044,7 +3048,8 @@ export async function checkAutoSearch() {
                                 message: `Started downloading ${game.title}${groupSuffix} via ${item.downloadType === "usenet" ? "Usenet" : "Torrent"}`,
                                 link: `/games/${encodeURIComponent(game.id)}`,
                               });
-                              notifyUser("notification", notification, notification.userId);
+                              if (prefs.autoDownload.inApp)
+                                notifyUser("notification", notification, notification.userId);
                               if (prefs.autoDownload.apprise) void appriseClient.send(notification);
                             } catch (error) {
                               igdbLogger.warn(

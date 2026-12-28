@@ -828,6 +828,19 @@ describe("Cron - checkAutoSearch", () => {
       mockGetDownloadsByGameId.mockResolvedValue([]);
     });
 
+    it("sends the upgrade grab to Apprise when in-app is off", async () => {
+      mockGetUserSettings.mockResolvedValue({
+        ...autoSettings,
+        notificationPreferences: JSON.stringify({ autoDownload: { inApp: false, apprise: true } }),
+      });
+
+      await checkAutoSearch();
+
+      expect(mockAddDownloadWithFallback).toHaveBeenCalledTimes(1);
+      expect(mockAppriseSend).toHaveBeenCalledTimes(1);
+      expect(mockNotifyUser).not.toHaveBeenCalledWith("notification", expect.anything(), undefined);
+    });
+
     it("downloads a provably newer version, records why and notifies", async () => {
       await checkAutoSearch();
 
@@ -3019,6 +3032,22 @@ describe("Cron - checkAutoSearch", () => {
         errors: [],
         total: 1,
       });
+    });
+
+    it("sends Download Started to Apprise when in-app is off", async () => {
+      mockGetUserSettings.mockResolvedValue({
+        ...baseSettings,
+        autoDownloadEnabled: true,
+        notificationPreferences: JSON.stringify({ autoDownload: { inApp: false, apprise: true } }),
+      });
+
+      await checkAutoSearch();
+
+      expect(mockAppriseSend).toHaveBeenCalledTimes(1);
+      expect(mockAddNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Download Started" })
+      );
+      expect(mockNotifyUser).not.toHaveBeenCalled();
     });
 
     describe("include updates automatically", () => {

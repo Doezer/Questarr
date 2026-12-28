@@ -324,7 +324,9 @@ export async function captureSourceCandidates(folder: string): Promise<SourceCan
   const candidates: SourceCandidate[] = [];
   for (const file of source.candidates) {
     const signature = await signatureOf(file);
-    if (signature) candidates.push({ file, signature });
+    // An archive that cannot be read leaves the folder's state unknown: publish nothing.
+    if (!signature) return null;
+    candidates.push({ file, signature });
   }
   return candidates;
 }

@@ -54,6 +54,7 @@ import { appriseClient, readAppriseSettings } from "../apprise.js";
 import { decryptCredential } from "../credential-crypto.js";
 import * as ssrfModule from "../ssrf.js";
 import nodeFs from "fs";
+import os from "os";
 import fsExtra from "fs-extra";
 import { normalizeTitle } from "../../shared/title-utils.js";
 
@@ -128,6 +129,11 @@ vi.mock("../root-folders.js", async () => {
   const actual = await vi.importActual<typeof import("../root-folders.js")>("../root-folders.js");
   return {
     ...actual,
+    // The route calls this directly for the library root, which is a fake path in
+    // these tests, so it is stubbed here. The real guard is covered on a real
+    // filesystem by delete_files_symlink.test.ts. isWithinDeletableRootFolder
+    // still uses the real one internally, hence the temp folder further down.
+    deletionStaysInRoot: vi.fn().mockResolvedValue(true),
     probeRootFolder: vi.fn().mockResolvedValue({
       accessible: true,
       diskFreeBytes: 1000,
@@ -812,6 +818,29 @@ describe("API Routes - Extended Coverage", () => {
       const response = await request(app).post("/api/games").send(newGame);
       expect(response.status).toBe(201);
       expect(response.body).toEqual(savedGame);
+    });
+
+    it("adds a manual game without an IGDB id as released, and refuses a duplicate title", async () => {
+      const manual = { title: "Not On IGDB", source: "manual" };
+      vi.mocked(storage.getUserGames).mockResolvedValue([]);
+      vi.mocked(storage.addGame).mockResolvedValue({ ...manual, id: "m1" } as unknown as Game);
+
+      const created = await request(app).post("/api/games").send(manual);
+      expect(created.status).toBe(201);
+      expect(storage.addGame).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Not On IGDB",
+          source: "manual",
+          releaseStatus: "released",
+        })
+      );
+      expect(vi.mocked(storage.addGame).mock.calls.at(-1)![0].igdbId).toBeUndefined();
+
+      vi.mocked(storage.getUserGames).mockResolvedValue([
+        { id: "m1", title: "not on igdb", igdbId: null },
+      ] as unknown as Game[]);
+      const duplicate = await request(app).post("/api/games").send(manual);
+      expect(duplicate.status).toBe(409);
     });
 
     it("marks an already-released game as released when adding it", async () => {
@@ -1564,28 +1593,33 @@ describe("API Routes - Extended Coverage", () => {
 
     it("should delete library files outside the library root when their root folder has allowDelete on", async () => {
       const gameId = "123e4567-e89b-12d3-a456-426614174000";
-      vi.mocked(storage.getGame).mockResolvedValue({
-        id: gameId,
-        userId: "user-1",
-        libraryPath: "/mnt/old-library/MyGame",
-      } as unknown as Game);
-      vi.mocked(storage.getImportConfig).mockResolvedValue({
-        libraryRoot: "/data/library",
-      } as any);
-      vi.mocked(storage.getAllRootFolders).mockResolvedValue([
-        makeRootFolder({ path: "/mnt/old-library", allowDelete: true }),
-      ]);
-      vi.mocked(storage.removeGame).mockResolvedValue(true);
-      vi.mocked(fsExtra.remove).mockResolvedValue(undefined as never);
+      const oldLibrary = nodeFs.mkdtempSync(path.join(os.tmpdir(), "old-library-"));
+      try {
+        vi.mocked(storage.getGame).mockResolvedValue({
+          id: gameId,
+          userId: "user-1",
+          libraryPath: path.join(oldLibrary, "MyGame"),
+        } as unknown as Game);
+        vi.mocked(storage.getImportConfig).mockResolvedValue({
+          libraryRoot: "/data/library",
+        } as any);
+        vi.mocked(storage.getAllRootFolders).mockResolvedValue([
+          makeRootFolder({ path: oldLibrary, allowDelete: true }),
+        ]);
+        vi.mocked(storage.removeGame).mockResolvedValue(true);
+        vi.mocked(fsExtra.remove).mockResolvedValue(undefined as never);
 
-      const response = await request(app).delete(`/api/games/${gameId}?deleteFiles=true`);
+        const response = await request(app).delete(`/api/games/${gameId}?deleteFiles=true`);
 
-      expect(response.status).toBe(200);
-      expect(response.body).toEqual({
-        success: true,
-        fileDeletion: { deleted: true, path: "/mnt/old-library/MyGame" },
-      });
-      expect(fsExtra.remove).toHaveBeenCalledWith(path.resolve("/mnt/old-library/MyGame"));
+        expect(response.status).toBe(200);
+        expect(response.body).toEqual({
+          success: true,
+          fileDeletion: { deleted: true, path: path.join(oldLibrary, "MyGame") },
+        });
+        expect(fsExtra.remove).toHaveBeenCalledWith(path.resolve(path.join(oldLibrary, "MyGame")));
+      } finally {
+        nodeFs.rmSync(oldLibrary, { recursive: true, force: true });
+      }
     });
 
     it("should still skip deleting library files outside the library root when their root folder has allowDelete off", async () => {
@@ -1771,6 +1805,44 @@ describe("API Routes - Extended Coverage", () => {
         vi.mocked(igdbClient.getPopularGames).mockResolvedValue([]);
         const response = await request(app).get("/api/igdb/popular");
         expect(response.status).toBe(200);
+      });
+    });
+
+    describe("platform filter on the Discover rows", () => {
+      it("passes a known platform on and rejects an unknown one", async () => {
+        vi.mocked(igdbClient.getPlatforms).mockResolvedValue([
+          { id: 130, name: "Nintendo Switch" },
+        ]);
+        vi.mocked(igdbClient.getPopularGames).mockResolvedValue([]);
+        vi.mocked(igdbClient.getGamesByGenre).mockResolvedValue([]);
+
+        const ok = await request(app).get("/api/igdb/popular?platform=Nintendo%20Switch");
+        expect(ok.status).toBe(200);
+        expect(igdbClient.getPopularGames).toHaveBeenLastCalledWith(
+          expect.any(Number),
+          "Nintendo Switch"
+        );
+
+        const genre = await request(app).get("/api/igdb/genre/Action?platform=Nintendo%20Switch");
+        expect(genre.status).toBe(200);
+        expect(igdbClient.getGamesByGenre).toHaveBeenLastCalledWith(
+          "Action",
+          expect.any(Number),
+          0,
+          "Nintendo Switch"
+        );
+
+        // The By platform route takes its platform from the path and ignores the query value.
+        vi.mocked(igdbClient.getGamesByPlatform).mockResolvedValue([]);
+        const byPlatform = await request(app).get(
+          "/api/igdb/platform/Nintendo%20Switch?platform=Not%20A%20Console"
+        );
+        expect(byPlatform.status).toBe(200);
+
+        vi.mocked(igdbClient.getPopularGames).mockClear();
+        const bad = await request(app).get("/api/igdb/popular?platform=Not%20A%20Console");
+        expect(bad.status).toBe(400);
+        expect(igdbClient.getPopularGames).not.toHaveBeenCalled();
       });
     });
 
@@ -4557,7 +4629,7 @@ describe("API Routes - Extended Coverage", () => {
       "data:image/png;base64," + Buffer.from("fake-png-data").toString("base64");
 
     beforeEach(() => {
-      vi.stubGlobal("fetch", vi.fn());
+      vi.spyOn(ssrfModule, "safeFetch").mockReset();
     });
 
     it("should return 400 when no webhook is configured", async () => {
@@ -4602,7 +4674,7 @@ describe("API Routes - Extended Coverage", () => {
       vi.mocked(storage.getSystemConfig).mockResolvedValue(
         "https://discord.com/api/webhooks/123/abc"
       );
-      vi.mocked(fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      vi.mocked(ssrfModule.safeFetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
         ok: true,
       });
       const response = await request(app)
@@ -4610,7 +4682,7 @@ describe("API Routes - Extended Coverage", () => {
         .send({ image: validImageDataUrl, message: "My stats" });
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ success: true });
-      expect(fetch).toHaveBeenCalledWith(
+      expect(ssrfModule.safeFetch).toHaveBeenCalledWith(
         "https://discord.com/api/webhooks/123/abc",
         expect.objectContaining({ method: "POST" })
       );
@@ -4620,7 +4692,7 @@ describe("API Routes - Extended Coverage", () => {
       vi.mocked(storage.getSystemConfig).mockResolvedValue(
         "https://discord.com/api/webhooks/123/abc"
       );
-      vi.mocked(fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      vi.mocked(ssrfModule.safeFetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
         ok: false,
         status: 400,
         text: vi.fn().mockResolvedValue("Bad Request"),

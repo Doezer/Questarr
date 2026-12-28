@@ -182,6 +182,14 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
 
   it("round-trips the data through a staged restore", async () => {
     const { db, tables } = await seed();
+    // A manual game: no IGDB id, no cover, no metadata.
+    await db.insert(tables.games).values({
+      id: "g2",
+      userId: "u1",
+      title: "Not On IGDB",
+      source: "manual",
+      status: "wanted",
+    } as never);
     const svc = await import("../backup/backup-service.js");
     const restore = await import("../backup/restore.js");
     const { eq } = await import("drizzle-orm");
@@ -190,6 +198,7 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
 
     // Change the data after the backup.
     await db.delete(tables.games).where(eq(tables.games.id, "g1"));
+    await db.delete(tables.games).where(eq(tables.games.id, "g2"));
     await db.delete(tables.users).where(eq(tables.users.id, "u1"));
 
     await restore.stageRestore(path.join(process.env.BACKUP_DIR!, created.name), created.name);
@@ -203,9 +212,12 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
       const boot = await import("../backup/restore-boot.js");
       expect(boot.applyPendingSqliteRestore()).toBe(true);
       const file = new Database(process.env.TEST_DB_FILE!, { readonly: true });
-      const rows = file.prepare("SELECT id, title, hidden FROM games").all();
+      const rows = file.prepare("SELECT id, title, hidden, igdb_id FROM games ORDER BY id").all();
       file.close();
-      expect(rows).toEqual([{ id: "g1", title: "Zelda Breath", hidden: 1 }]);
+      expect(rows).toEqual([
+        { id: "g1", title: "Zelda Breath", hidden: 1, igdb_id: 7346 },
+        { id: "g2", title: "Not On IGDB", hidden: 0, igdb_id: null },
+      ]);
       expect(fs.existsSync(`${process.env.TEST_DB_FILE}.pre-restore`)).toBe(true);
       expect(boot.readPendingRestore()).toBeNull();
     } else {
@@ -230,6 +242,66 @@ describe.each(activeTestDialects())("backup and restore on %s", (name) => {
     const entries = created.manifest.files.map((f) => f.path);
     expect(entries).toContain("screenshots/g1/a.png");
     expect(entries.some((e) => e.includes(".deleting-"))).toBe(true);
+  });
+
+  it("fails a backup whose media would exceed the restore limit, instead of saving it", async () => {
+    await seed();
+    const shots = path.join(process.env.TEST_CONFIG_DIR!, "screenshots", "g1");
+    fs.mkdirSync(shots, { recursive: true });
+    fs.writeFileSync(path.join(shots, "big.bin"), Buffer.alloc(8 * 1024 * 1024));
+    const svc = await import("../backup/backup-service.js");
+    // Room for the database, but not for 8 MiB of media.
+    const limits = { maxEntries: 1000, maxBytes: 6 * 1024 * 1024 };
+    await svc.saveBackupSettings({ ...(await svc.getBackupSettings()), includeScreenshots: true });
+    await expect(svc.createBackup("manual", limits)).rejects.toThrow(/refused by Restore/);
+    expect(await svc.listBackups()).toEqual([]);
+    // Without media the same data fits.
+    await svc.saveBackupSettings({ ...(await svc.getBackupSettings()), includeScreenshots: false });
+    await expect(svc.createBackup("manual", limits)).resolves.toBeDefined();
+  });
+
+  it("never refuses a pre-restore backup for its size, and keeps the media a restore overwrites", async () => {
+    await seed();
+    const shots = path.join(process.env.TEST_CONFIG_DIR!, "screenshots", "g1");
+    fs.mkdirSync(shots, { recursive: true });
+    fs.writeFileSync(path.join(shots, "big.bin"), Buffer.alloc(8 * 1024 * 1024));
+    fs.writeFileSync(path.join(shots, ".pending-delete"), "x.pdf\n");
+    const svc = await import("../backup/backup-service.js");
+    await svc.saveBackupSettings({ ...(await svc.getBackupSettings()), includeScreenshots: true });
+    const limits = { maxEntries: 1000, maxBytes: 6 * 1024 * 1024 };
+    const created = await svc.createBackup("pre-restore", limits);
+    expect(created.manifest.includesScreenshots).toBe(true);
+    expect(created.manifest.files.map((f) => f.path)).toContain("screenshots/g1/big.bin");
+    // The retry list is local state and never goes into a backup, even when media does.
+    expect(created.manifest.files.some((f) => f.path.endsWith(".pending-delete"))).toBe(false);
+    // Media switched off in the settings is the one case where the safety copy has none.
+    await svc.saveBackupSettings({ ...(await svc.getBackupSettings()), includeScreenshots: false });
+    const restore = await import("../backup/restore.js");
+    const small = await svc.createBackup("manual");
+    const staged = await restore.stageRestore(path.join(process.env.BACKUP_DIR!, small.name), "t");
+    expect(staged.safetyCopyIncludesMedia).toBe(false);
+  });
+
+  it("never restores or keeps a pending-delete list when applying screenshots", async () => {
+    const boot = await import("../backup/restore-boot.js");
+    const paths = await import("../backup/paths.js");
+    const staged = path.join(paths.getRestoreDir(), boot.STAGED_SCREENSHOTS, "g1", "manuals");
+    fs.mkdirSync(staged, { recursive: true });
+    fs.writeFileSync(path.join(staged, "a.pdf"), "from backup");
+    fs.writeFileSync(path.join(staged, ".pending-delete"), "live.pdf\n");
+    const live = path.join(paths.getScreenshotsDir(), "g2", "manuals");
+    fs.mkdirSync(live, { recursive: true });
+    fs.writeFileSync(path.join(live, ".pending-delete"), "old.pdf\n");
+    expect(boot.applyScreenshots()).toBeUndefined();
+    const shots = paths.getScreenshotsDir();
+    expect(fs.readFileSync(path.join(shots, "g1", "manuals", "a.pdf"), "utf8")).toBe("from backup");
+    expect(fs.existsSync(path.join(shots, "g1", "manuals", ".pending-delete"))).toBe(false);
+    expect(fs.existsSync(path.join(shots, "g2", "manuals", ".pending-delete"))).toBe(false);
+    // With no staged media at all, the stale lists are still dropped.
+    fs.rmSync(path.join(paths.getRestoreDir(), boot.STAGED_SCREENSHOTS), { recursive: true });
+    fs.writeFileSync(path.join(shots, "g1", "manuals", ".pending-delete"), "z.pdf\n");
+    expect(boot.applyScreenshots()).toBeUndefined();
+    expect(fs.existsSync(path.join(shots, "g1", "manuals", ".pending-delete"))).toBe(false);
   });
 
   it("refuses a backup from a newer Questarr and a tampered one", async () => {

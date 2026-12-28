@@ -135,6 +135,16 @@ describe("Downloads page", () => {
       expect(toastSpy).toHaveBeenCalledWith(expect.objectContaining({ title: "Link copied" }));
     });
 
+    it("tells the user the files are at the provider and not on disk", async () => {
+      mockLinkFetch({ ok: true, json: async () => ({ url: "https://cdn.example/zip" }) });
+
+      renderPage();
+
+      expect(await screen.findByTestId("text-link-hint-7")).toHaveTextContent(
+        /does not save these files/i
+      );
+    });
+
     it("opens the link in a new tab when downloading", async () => {
       const open = vi.spyOn(window, "open").mockReturnValue(null);
       mockLinkFetch({ ok: true, json: async () => ({ url: "https://cdn.example/one" }) });

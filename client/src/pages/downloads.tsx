@@ -961,28 +961,37 @@ export default function Downloads() {
               </CardHeader>
               <CardContent>
                 {download.linkOnly && download.status === "completed" ? (
-                  <div className="flex flex-col gap-2 sm:flex-row">
-                    <Button
-                      className="min-h-11 flex-1 sm:flex-none"
-                      onClick={() => handleOpenLink(download)}
-                      disabled={linkBusyId === download.id}
-                      aria-label={`Download ${download.name || "files"} from the cloud`}
-                      data-testid={`button-download-link-${download.id}`}
+                  <div className="space-y-2">
+                    <p
+                      className="text-sm text-muted-foreground"
+                      data-testid={`text-link-hint-${download.id}`}
                     >
-                      <Download className="h-4 w-4 mr-2" />
-                      Download
-                    </Button>
-                    <Button
-                      variant="outline"
-                      className="min-h-11 flex-1 sm:flex-none"
-                      onClick={() => handleCopyLink(download)}
-                      disabled={linkBusyId === download.id}
-                      aria-label={`Copy download link for ${download.name || "files"}`}
-                      data-testid={`button-copy-link-${download.id}`}
-                    >
-                      <Copy className="h-4 w-4 mr-2" />
-                      Copy link
-                    </Button>
+                      Ready at your download provider. Questarr does not save these files for you:
+                      use Download or Copy link to fetch them.
+                    </p>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <Button
+                        className="min-h-11 flex-1 sm:flex-none"
+                        onClick={() => handleOpenLink(download)}
+                        disabled={linkBusyId === download.id}
+                        aria-label={`Download ${download.name || "files"} from the cloud`}
+                        data-testid={`button-download-link-${download.id}`}
+                      >
+                        <Download className="h-4 w-4 mr-2" />
+                        Download
+                      </Button>
+                      <Button
+                        variant="outline"
+                        className="min-h-11 flex-1 sm:flex-none"
+                        onClick={() => handleCopyLink(download)}
+                        disabled={linkBusyId === download.id}
+                        aria-label={`Copy download link for ${download.name || "files"}`}
+                        data-testid={`button-copy-link-${download.id}`}
+                      >
+                        <Copy className="h-4 w-4 mr-2" />
+                        Copy link
+                      </Button>
+                    </div>
                   </div>
                 ) : (
                   <div className="space-y-2">

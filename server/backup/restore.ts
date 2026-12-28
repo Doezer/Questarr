@@ -124,12 +124,15 @@ export async function inspectBackup(zipPath: string): Promise<BackupManifest> {
   return manifest;
 }
 
+/** The staged backup's manifest, plus whether the safety copy of the current state has media. */
+export type StagedRestore = BackupManifest & { safetyCopyIncludesMedia: boolean };
+
 /**
  * Validate a backup, snapshot the current data, and stage the backup for the next start.
  * Nothing live is touched: the swap happens at boot (SQLite) or right after migrations
  * (Postgres).
  */
-export function stageRestore(zipPath: string, source: string): Promise<BackupManifest> {
+export function stageRestore(zipPath: string, source: string): Promise<StagedRestore> {
   // One at a time: each run clears the shared staging directory before it extracts.
   const run = stagingQueue.then(() => stageRestoreLocked(zipPath, source));
   stagingQueue = run.catch(() => undefined);
@@ -169,7 +172,7 @@ function probeStagedSqlite(staging: string): void {
   }
 }
 
-async function stageRestoreLocked(zipPath: string, source: string): Promise<BackupManifest> {
+async function stageRestoreLocked(zipPath: string, source: string): Promise<StagedRestore> {
   // An accepted restore must survive: staging another would wipe its files first.
   if (readPendingRestore()) {
     throw new RestoreError(
@@ -178,6 +181,7 @@ async function stageRestoreLocked(zipPath: string, source: string): Promise<Back
   }
   const manifest = await inspectBackup(zipPath);
   const staging = getRestoreDir();
+  let safetyCopyIncludesMedia: boolean;
   await fs.promises.rm(staging, { recursive: true, force: true });
   await fs.promises.mkdir(staging, { recursive: true, mode: 0o700 });
   try {
@@ -192,7 +196,7 @@ async function stageRestoreLocked(zipPath: string, source: string): Promise<Back
 
     // Safety net before anything can be overwritten: if this fails, the restore stops here.
     try {
-      await createBackup("pre-restore");
+      safetyCopyIncludesMedia = (await createBackup("pre-restore")).manifest.includesScreenshots;
     } catch (err) {
       if (getBackupState().running) {
         throw new RestoreError("A backup is running. Try again when it finishes.");
@@ -212,7 +216,7 @@ async function stageRestoreLocked(zipPath: string, source: string): Promise<Back
     throw err;
   }
   logger.info({ source }, "Restore staged; it applies at the next start");
-  return manifest;
+  return { ...manifest, safetyCopyIncludesMedia };
 }
 
 /** Postgres: replace the tables with the staged export. Call after migrations have run. */

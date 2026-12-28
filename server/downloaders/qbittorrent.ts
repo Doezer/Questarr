@@ -1327,8 +1327,14 @@ export class QBittorrentClient implements DownloaderClient {
       case "queuedDL":
       case "allocating":
       case "metaDL":
+      case "forcedMetaDL":
       case "checkingResumeData":
         status = "downloading";
+        break;
+      case "moving":
+        // Files are being relocated: a post-processing phase, not finished until the move ends.
+        // "unpacking" is excluded from the completion check even at 100% progress.
+        status = "unpacking";
         break;
       case "pausedDL":
       case "stoppedDL": // qBittorrent v5+ equivalent of pausedDL

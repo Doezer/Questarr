@@ -93,6 +93,18 @@ describe("finding the file to place", () => {
     expect(result).toMatchObject({ kind: "file", extension: ".7z" });
   });
 
+  it("counts only the wanted extension when asked, so a zip next to an installer is found", async () => {
+    await write("library/PC/Minecraft/game.zip");
+    await write("library/PC/Minecraft/setup.exe");
+    expect(await findGameVaultSource(library)).toMatchObject({ kind: "ambiguous" });
+    expect(await findGameVaultSource(library, ".zip")).toMatchObject({
+      kind: "file",
+      extension: ".zip",
+    });
+    await write("library/PC/Minecraft/other.zip");
+    expect(await findGameVaultSource(library, ".zip")).toMatchObject({ kind: "ambiguous" });
+  });
+
   it("reads compound extensions", async () => {
     await write("library/PC/Minecraft/game.tar.gz");
     expect(await findGameVaultSource(library)).toMatchObject({ extension: ".tar.gz" });

@@ -345,7 +345,8 @@ export function pickSourceSignature(
 /** Who a placed file is, so a withdrawal removes that file and not one that took its name. */
 async function fileIdentity(file: string, method: "hardlink" | "copy"): Promise<string | null> {
   try {
-    const stat = await fs.lstat(file);
+    // Exact numbers: a plain number loses precision on very large inode values (NTFS).
+    const stat = await fs.lstat(file, { bigint: true });
     return method === "copy" ? `${stat.dev}:${stat.ino}:${stat.size}` : `${stat.dev}:${stat.ino}`;
   } catch {
     return null;
@@ -393,12 +394,15 @@ export async function placeInGameVault(
   try {
     if (settings.placement === "hardlink") {
       try {
+        const before = await fileIdentity(source.file, "hardlink");
         await fs.link(source.file, target);
+        // A link shares the source's identity. Anything else at the name is not ours to withdraw.
+        const after = await fileIdentity(target, "hardlink");
         return {
           placed: true,
           target,
           method: "hardlink",
-          identity: await fileIdentity(target, "hardlink"),
+          identity: before !== null && after === before ? after : null,
         };
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
@@ -410,10 +414,14 @@ export async function placeInGameVault(
     // Copy beside the target and publish with an exclusive link, so a half-written archive is never
     // visible and a failure only ever removes the temporary file this attempt created.
     const temp = path.join(root, `.${name}.${randomUUID()}.part`);
+    let linkedIdentity: string | null = null;
     try {
       await fs.copyFile(source.file, temp, fs.constants.COPYFILE_EXCL);
       try {
+        const before = await fileIdentity(temp, "copy");
         await fs.link(temp, target);
+        const after = await fileIdentity(target, "copy");
+        linkedIdentity = before !== null && after === before ? after : null;
       } catch (linkError) {
         if ((linkError as NodeJS.ErrnoException).code === "EEXIST") throw linkError;
         // A file system without hardlinks: free the temporary copy first, then claim the name with
@@ -427,6 +435,7 @@ export async function placeInGameVault(
           await fs.copyFile(source.file, target);
           // The claimed file was created with the process umask; give it the source's mode.
           await fs.chmod(target, mode);
+          linkedIdentity = await fileIdentity(target, "copy");
         } catch (copyError) {
           await fs.rm(target, { force: true }).catch(() => undefined);
           throw copyError;
@@ -435,7 +444,7 @@ export async function placeInGameVault(
     } finally {
       await fs.rm(temp, { force: true }).catch(() => undefined);
     }
-    return { placed: true, target, method: "copy", identity: await fileIdentity(target, "copy") };
+    return { placed: true, target, method: "copy", identity: linkedIdentity };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EEXIST") {
       return { placed: false, reason: `${name} already exists` };
@@ -587,9 +596,11 @@ export function requestGameVaultSyncAfterImport(game?: ImportedGame): void {
       if (superseded() || changed) {
         // The newer import publishes its own archive under its own metadata. Remove what this
         // publish created (the name was claimed exclusively) so the two never coexist.
-        // Only the file this publish created: the importer may have moved things around and put
-        // another file (even the new release's only copy) at that name, and an unreadable
-        // identity is not proof either, so those stay.
+        // Only a file that matches what this publish created: the importer may have put another
+        // file (even the new release's only copy) at that name, and an unreadable identity is not
+        // proof either, so those stay. Node has no compare-and-unlink, so a swap between this
+        // check and the removal is still possible; the check sits right before the removal to keep
+        // that window as small as it can be.
         try {
           const now = await fileIdentity(outcome.target, outcome.method);
           if (outcome.identity === null || now !== outcome.identity) {

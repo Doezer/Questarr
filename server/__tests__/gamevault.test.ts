@@ -551,6 +551,53 @@ describe("post-import sync", () => {
     warn.mockRestore();
   });
 
+  it("leaves a file in place that took the name right after the link", async () => {
+    configure({ placement: "hardlink" });
+    await write("library/PC/Minecraft/a.zip", "release 1");
+    safeFetchMock.mockResolvedValue(json([]));
+    const target = path.join(files, "Minecraft (v1.12) (2011).zip");
+    const linking = fs.link.bind(fs);
+    const spy = vi.spyOn(fs, "link").mockImplementationOnce(async (...args) => {
+      await linking(...args);
+      // Another file takes the name before its identity is recorded, and the source changes too.
+      await fs.rm(target);
+      await fs.writeFile(target, "the new release's only copy");
+      await write("library/PC/Minecraft/a.zip", "release 2, replaced after placing");
+    });
+    const warn = vi.spyOn(logger, "warn");
+    requestGameVaultSyncAfterImport(game());
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining("Left a GameVault")
+      )
+    );
+    expect(await fs.readFile(target, "utf8")).toBe("the new release's only copy");
+    expect(safeFetchMock).not.toHaveBeenCalled();
+    spy.mockRestore();
+    warn.mockRestore();
+  });
+
+  it("reads placed-file identities with exact (bigint) numbers", async () => {
+    configure({ placement: "hardlink" });
+    await write("library/PC/Minecraft/a.zip", "release 1");
+    safeFetchMock.mockResolvedValue(json([]));
+    const reading = fs.lstat.bind(fs);
+    const calls: unknown[] = [];
+    const lstat = vi.spyOn(fs, "lstat").mockImplementation(((
+      p: Parameters<typeof fs.lstat>[0],
+      options?: unknown
+    ) => {
+      if (String(p).startsWith(files)) calls.push(options);
+      return (reading as (...a: unknown[]) => unknown)(p, options);
+    }) as unknown as typeof fs.lstat);
+    requestGameVaultSyncAfterImport(game());
+    await vi.waitFor(() => expect(safeFetchMock).toHaveBeenCalled());
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((o) => (o as { bigint?: boolean } | undefined)?.bigint === true)).toBe(true);
+    lstat.mockRestore();
+  });
+
   it("leaves a placed file in place when its identity cannot be read", async () => {
     configure({ placement: "hardlink" });
     await write("library/PC/Minecraft/a.zip", "release 1");
@@ -566,13 +613,19 @@ describe("post-import sync", () => {
       await linking(...args);
       await write("library/PC/Minecraft/a.zip", "release 2, replaced after placing");
     });
+    const warn = vi.spyOn(logger, "warn");
     requestGameVaultSyncAfterImport(game());
-    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining("Left a GameVault")
+      )
+    );
     expect(await fs.readdir(files)).toEqual(["Minecraft (v1.12) (2011).zip"]);
     expect(safeFetchMock).not.toHaveBeenCalled();
     lstat.mockRestore();
     spy.mockRestore();
+    warn.mockRestore();
   });
 
   it("publishes a re-import when an earlier copy in the files folder cannot be read", async () => {

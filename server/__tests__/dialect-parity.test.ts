@@ -327,6 +327,22 @@ describe.each(activeTestDialects())("storage behaviour on %s", (dialect) => {
         { ...sync, allowWanted: true }
       );
       expect(promoted?.status).toBe("owned");
+
+      // `onlyFrom` makes the write conditional on the status it was decided on: a game that has
+      // moved on since (here to a synced "playing") is left alone.
+      await storage().updateGameStatus(
+        game.id,
+        { status: "playing" },
+        { ...sync, allowWanted: true }
+      );
+      expect(
+        await storage().updateGameStatus(
+          game.id,
+          { status: "owned" },
+          { ...sync, allowWanted: true, onlyFrom: "wanted" }
+        )
+      ).toBeUndefined();
+      expect((await storage().getGame(game.id))?.status).toBe("playing");
     });
 
     it("records a status event when a game is added and on every real status change", async () => {

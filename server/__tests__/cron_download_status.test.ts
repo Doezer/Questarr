@@ -1121,6 +1121,27 @@ describe("Cron - checkDownloadStatus", () => {
     expect(mockUpdateGameStatus).not.toHaveBeenCalled();
   });
 
+  it("does not fail a download or reset the game when the link was removed during an error poll", async () => {
+    mockGetDownloadingGameDownloads.mockResolvedValue([baseDownload]);
+    mockGetDownloader.mockResolvedValue(baseDownloader);
+    mockGetAllDownloads.mockResolvedValue([
+      {
+        id: "SABnzbd_nzo_abc123",
+        name: "Test Game",
+        status: "error",
+        progress: 20,
+        error: "Aborted",
+        downloadType: "usenet",
+      },
+    ]);
+    mockGetGameDownload.mockResolvedValue(undefined);
+
+    await checkDownloadStatus();
+
+    expect(mockUpdateGameDownloadStatus).not.toHaveBeenCalled();
+    expect(mockUpdateGameStatus).not.toHaveBeenCalled();
+  });
+
   it("still fails a download that vanished well before finishing", async () => {
     mockGetDownloadingGameDownloads.mockResolvedValue([torrentDownload]);
     mockGetDownloader.mockResolvedValue(torrentDownloader);

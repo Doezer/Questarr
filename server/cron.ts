@@ -2084,6 +2084,8 @@ async function syncRunningDownloadStatus(
 
   const previousErrorMessage = download.errorMessage ?? null;
   const shouldUpdateStatus = download.status !== newDownloadStatus;
+  // Only a pass that is about to write needs to know the link is still there.
+  if ((shouldUpdateStatus || isDefinitiveError) && !(await isStillTracked(download))) return;
   const shouldUpdateErrorMessage = previousErrorMessage !== newErrorMessage;
   const shouldPersistDownloadUpdate = shouldUpdateStatus || shouldUpdateErrorMessage;
 

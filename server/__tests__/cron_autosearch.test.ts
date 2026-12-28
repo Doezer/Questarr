@@ -583,6 +583,38 @@ describe("Cron - checkAutoSearch", () => {
     }
   );
 
+  it.each([
+    ["gameAvailable", "Game Available", "wanted", ["Test Game"]],
+    ["multipleResults", "Multiple Results Found", "wanted", ["Test Game-A", "Test Game-B"]],
+    ["gameUpdates", "Game Updates Available", "owned", ["Test Game Update v1.1"]],
+    ["gameUpdates", "Game Packs Available", "owned", ["Test Game Content Pack"]],
+  ] as const)(
+    "sends %s (%s) to Apprise when in-app is off",
+    async (key, title, status, releases) => {
+      const game = { ...baseGame, status };
+      mockGetWantedGamesGroupedByUser.mockResolvedValue(
+        new Map([[userId, status === "wanted" ? [game] : []]])
+      );
+      mockGetUserGames.mockResolvedValue(status === "owned" ? [game] : []);
+      mockGetUserSettings.mockResolvedValue({
+        ...baseSettings,
+        autoDownloadEnabled: false,
+        notificationPreferences: JSON.stringify({ [key]: { inApp: false, apprise: true } }),
+      });
+      mockSearchAllIndexers.mockResolvedValue({
+        items: releases.map((name) => ({ ...UPDATE_ITEM, title: name, link: `${name}.torrent` })),
+        errors: [],
+        total: releases.length,
+      });
+
+      await checkAutoSearch();
+
+      expect(mockAddNotification).toHaveBeenCalledWith(expect.objectContaining({ title }));
+      expect(mockAppriseSend).toHaveBeenCalledTimes(1);
+      expect(mockNotifyUser).not.toHaveBeenCalled();
+    }
+  );
+
   it("should not notify updates that are not newer than the installed version", async () => {
     const game = {
       ...baseGame,

@@ -650,6 +650,75 @@ export async function searchUnmatchedFolder(
   return entry.candidates;
 }
 
+/**
+ * The game a matched IGDB entry belongs to: the one with that IGDB id, else the user's manual
+ * game (no IGDB id) with the same title, which then adopts the id instead of being duplicated.
+ */
+async function findGameForIgdbMatch(
+  igdb: IGDBGame,
+  igdbId: number,
+  userId: string
+): Promise<Game | typeof AMBIGUOUS_MANUAL_MATCH | undefined> {
+  // Serialize lookups: overlapping scans must not both adopt the same manual game.
+  const run = adoptionQueue.then(() => lookupGameForIgdbMatch(igdb, igdbId, userId));
+  adoptionQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+/** Returned when several manual games match one IGDB entry, so no single game can be chosen. */
+const AMBIGUOUS_MANUAL_MATCH = Symbol("ambiguous-manual-match");
+
+let adoptionQueue: Promise<void> = Promise.resolve();
+
+async function lookupGameForIgdbMatch(igdb: IGDBGame, igdbId: number, userId: string) {
+  const byId = await storage.getGameByIgdbId(igdbId);
+  if (byId) return byId;
+  const wanted = manualTitleKey(igdb.name);
+  // An empty key (a title with no letters or digits) never identifies a game.
+  if (!wanted) return undefined;
+  const userGames = await storage.getUserGames(userId, true);
+  const candidates = userGames.filter(
+    (g) => g.igdbId == null && manualTitleKey(g.title) === wanted
+  );
+  if (candidates.length === 0) return undefined;
+  // Adopt only an unambiguous match; with several candidates the caller leaves the folder for review.
+  if (candidates.length > 1) return AMBIGUOUS_MANUAL_MATCH;
+  const manual = candidates[0]!;
+  // Adopt the IGDB identity and fill in metadata the manual entry lacks, keeping typed values.
+  const meta = igdbToInsertGame(igdb, userId);
+  const fill: Partial<Game> = { igdbId };
+  if (!manual.summary && meta.summary) fill.summary = meta.summary;
+  if (!manual.coverUrl && meta.coverUrl) fill.coverUrl = meta.coverUrl;
+  if (manual.rating == null && meta.rating != null) fill.rating = meta.rating;
+  // The release date is left to the regular IGDB refresh once the game has an IGDB id. Start the
+  // delay tracking from IGDB's date so the typed date is not mistaken for the original one.
+  if (!manual.originalReleaseDate && meta.releaseDate) fill.originalReleaseDate = meta.releaseDate;
+  for (const key of [
+    "platforms",
+    "genres",
+    "publishers",
+    "developers",
+    "gameModes",
+    "screenshots",
+    "videos",
+  ] as const) {
+    if (!manual[key]?.length && meta[key]?.length) Object.assign(fill, { [key]: meta[key] });
+  }
+  return (await storage.updateGame(manual.id, fill)) ?? manual;
+}
+
+/** Unicode-aware comparison key, so non-Latin titles do not all collapse to the same value. */
+function manualTitleKey(title: string): string {
+  return title
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
 /** Finds or creates the game picked for a folder, marking it owned and linking the folder. */
 async function upsertMatchedGame(
   igdb: IGDBGame,
@@ -657,7 +726,10 @@ async function upsertMatchedGame(
   userId: string,
   absolutePath: string
 ): Promise<Game> {
-  let game = await storage.getGameByIgdbId(igdbId);
+  const found = await findGameForIgdbMatch(igdb, igdbId, userId);
+  // The reviewer picked this IGDB entry explicitly: with several manual games sharing the
+  // title none is adopted, and the folder is linked to a separate IGDB-backed game.
+  let game = found === AMBIGUOUS_MANUAL_MATCH ? undefined : found;
   if (!game) {
     game = await storage.addGame(igdbToInsertGame(igdb, userId));
     await storage.updateGame(game.id, { libraryPath: absolutePath });
@@ -817,12 +889,15 @@ async function recordMatchedCandidate(
   userId: string,
   files: Array<{ absolutePath: string; size: number }>,
   progress: ScanProgress
-): Promise<string> {
+): Promise<string | null> {
   // Flag before the first write: any of the writes below can succeed before a
   // later one throws, and clients must still refresh. An extra refresh when
   // nothing ended up written is harmless.
   gamesChangedByScan.add(progress);
-  let game = await storage.getGameByIgdbId(best.id);
+  const found = await findGameForIgdbMatch(best, best.id, userId);
+  // Several manual games share this title: leave the folder in Needs Review.
+  if (found === AMBIGUOUS_MANUAL_MATCH) return null;
+  let game = found;
   if (!game) {
     game = await storage.addGame(igdbToInsertGame(best, userId));
     await storage.updateGame(game.id, { libraryPath: cand.absolutePath });
@@ -966,8 +1041,11 @@ async function processCandidate(
   );
   const { best, candidates: igdbCandidates, score } = match;
 
-  if (best && score >= AUTO_MATCH_THRESHOLD) {
-    const gameId = await recordMatchedCandidate(cand, best, userId, files, progress);
+  const gameId =
+    best && score >= AUTO_MATCH_THRESHOLD
+      ? await recordMatchedCandidate(cand, best, userId, files, progress)
+      : null;
+  if (gameId) {
     registerSwitchFamilies(files, gameId, switchFamilies);
     progress.matched += 1;
   } else {

@@ -196,7 +196,9 @@ export async function findGameVaultSource(
   /** Count only this extension (".zip" for LANCommander); other archives and installers are ignored. Multi-part archives still block. */
   onlyExtension?: string,
   /** A file to leave out, such as the copy this publish just placed when the files folder sits inside the library. */
-  exclude?: string
+  exclude?: string,
+  /** A folder to skip, so copies an earlier publish placed in a files folder inside the library never count. */
+  skipDir?: string
 ): Promise<SourceResult> {
   const found: string[] = [];
   // Files that ride along with a release and say nothing about whether it is an extracted game.
@@ -234,6 +236,7 @@ export async function findGameVaultSource(
       const full = path.join(dir, entry.name);
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
+        if (skipDir && path.resolve(full) === path.resolve(skipDir)) continue;
         if (depth < 1) await scan(full, depth + 1);
         continue;
       }
@@ -277,9 +280,10 @@ async function signatureOf(file: string): Promise<string | null> {
 /** Identifies the archive a game folder holds right now, so a later replacement can be told apart. */
 export async function captureSourceSignature(
   folder: string,
-  exclude?: string
+  exclude?: string,
+  skipDir?: string
 ): Promise<string | null> {
-  const source = await findGameVaultSource(folder, undefined, exclude);
+  const source = await findGameVaultSource(folder, undefined, exclude, skipDir);
   return source.kind === "file" ? signatureOf(source.file) : null;
 }
 
@@ -302,7 +306,7 @@ export async function placeInGameVault(
   } catch {
     return { placed: false, reason: `the GameVault files folder ${root} is not reachable` };
   }
-  const source = await findGameVaultSource(game.libraryPath);
+  const source = await findGameVaultSource(game.libraryPath, undefined, undefined, root);
   if (source.kind !== "file") return { placed: false, reason: source.detail };
   if (expectedSignature && (await signatureOf(source.file)) !== expectedSignature) {
     return { placed: false, reason: "the archive changed after this import finished" };
@@ -454,7 +458,11 @@ export function requestGameVaultSyncAfterImport(game?: ImportedGame): void {
   const superseded = () => latestPublish.get(key) !== token;
   // Taken right away, not when the queue reaches this publish: the archive this import produced is
   // what gets published, even when a later import replaces it while earlier publishes are running.
-  const prepared = captureSourceSignature(game.libraryPath);
+  const prepared = readGameVaultSettings()
+    .then((s) => s.filesFolder || undefined)
+    .catch(() => undefined)
+    // The files folder is skipped: a copy placed there by an earlier publish is not this import's archive.
+    .then((skipDir) => captureSourceSignature(game.libraryPath, undefined, skipDir));
   prepared.catch(() => undefined);
   const place = async (): Promise<GameVaultSettings | null> => {
     try {
@@ -487,10 +495,22 @@ export function requestGameVaultSyncAfterImport(game?: ImportedGame): void {
         return null;
       }
       // The archive is read by path while placing; a replacement in that gap is caught here.
-      // A source that is gone for the moment (the importer moves it aside while replacing it) is
-      // not proof that it changed; only a different archive is.
-      const current = await captureSourceSignature(game.libraryPath, outcome.target);
-      const changed = current !== null && current !== signature;
+      // A source that is gone for a moment (the importer moves it aside while replacing it) gets a
+      // few short retries to settle; one that stays missing or ambiguous counts as replaced.
+      let current = await captureSourceSignature(
+        game.libraryPath,
+        outcome.target,
+        settings.filesFolder
+      );
+      for (let attempt = 0; attempt < 5 && current === null; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        current = await captureSourceSignature(
+          game.libraryPath,
+          outcome.target,
+          settings.filesFolder
+        );
+      }
+      const changed = current !== signature;
       if (superseded() || changed) {
         // The newer import publishes its own archive under its own metadata. Remove what this
         // publish created (the name was claimed exclusively) so the two never coexist.

@@ -461,6 +461,43 @@ describe("post-import sync", () => {
     expect(await fs.readdir(inside)).toEqual(["Minecraft (v1.12) (2011).zip"]);
   });
 
+  it("withdraws a publish whose source went missing and stayed missing", async () => {
+    configure({ placement: "hardlink" });
+    await write("library/PC/Minecraft/a.zip", "release 1");
+    safeFetchMock.mockResolvedValue(json([]));
+    const linking = fs.link.bind(fs);
+    const spy = vi.spyOn(fs, "link").mockImplementationOnce(async (...args) => {
+      await linking(...args);
+      await fs.rm(path.join(library, "a.zip"), { force: true });
+    });
+    const info = vi.spyOn(logger, "info");
+    requestGameVaultSyncAfterImport(game());
+    await vi.waitFor(
+      () =>
+        expect(info).toHaveBeenCalledWith(expect.anything(), expect.stringContaining("Withdrew")),
+      { timeout: 4000 }
+    );
+    expect(await fs.readdir(files)).toEqual([]);
+    expect(safeFetchMock).not.toHaveBeenCalled();
+    spy.mockRestore();
+    info.mockRestore();
+  });
+
+  it("publishes a re-import when an earlier copy sits in a files folder inside the game folder", async () => {
+    const inside = path.join(library, "vault");
+    await fs.mkdir(inside, { recursive: true });
+    configure({ filesFolder: inside });
+    await write("library/PC/Minecraft/vault/Minecraft (v1.11) (2011).zip", "old copy");
+    await write("library/PC/Minecraft/a.zip", "release 2");
+    safeFetchMock.mockResolvedValue(json([]));
+    requestGameVaultSyncAfterImport(game());
+    await vi.waitFor(() => expect(safeFetchMock).toHaveBeenCalled());
+    expect((await fs.readdir(inside)).sort()).toEqual([
+      "Minecraft (v1.11) (2011).zip",
+      "Minecraft (v1.12) (2011).zip",
+    ]);
+  });
+
   it("never throws when GameVault is down", async () => {
     configure();
     await write("library/PC/Minecraft/a.zip");

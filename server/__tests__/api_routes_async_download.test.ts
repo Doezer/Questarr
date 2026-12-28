@@ -580,6 +580,8 @@ describe("POST /api/downloads — async qBittorrent tracking", () => {
         const res = await send();
         expect(res.body.tracked).toBe(true);
         expect(storage.updateGameStatus).not.toHaveBeenCalled();
+        // The grab still clears the availability flags.
+        expect(storage.updateGameSearchResultsAvailable).toHaveBeenCalledWith(gameId, false);
       });
     });
 

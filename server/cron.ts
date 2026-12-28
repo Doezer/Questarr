@@ -2332,7 +2332,9 @@ async function handleProbablyFinishedDisappearance(
       emitDownloadCompleted(download, gameTitle, game?.userId);
       return;
     }
-    await storage.updateGameDownloadStatus(download.id, "completed", undefined, linkOnly);
+    // The mode is inferred from the downloader's current setting, not observed on the job, so
+    // it is not stored as provenance: replay keeps reading the setting for this row.
+    await storage.updateGameDownloadStatus(download.id, "completed");
     // A link-only job that vanished was never fetched to disk: it must not move the
     // installed-version baseline, but the patches that waited for it can now replay.
     if (linkOnly) {

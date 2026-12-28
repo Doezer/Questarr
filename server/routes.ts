@@ -4962,7 +4962,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // within one tick). The row now owns the game's status: a late "downloading" here
       // would replace "owned" and a later failure could send a working install to "wanted".
       const current = await storage.getGameDownload(tracked.id);
-      if (!current || current.status !== "downloading") {
+      if (!current) {
         (await import("./socket.js")).notifyUser("gameUpdated", gameId, userId);
         return true;
       }
@@ -4970,7 +4970,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // An update/DLC grabbed for a game the user is playing (or has
       // finished/shelved) must not knock it out of that status. The
       // guard is part of the UPDATE, so a status picked mid-request holds.
-      await storage.updateGameStatus(gameId, { status: "downloading" }, { preserveCurated: true });
+      if (current.status === "downloading") {
+        await storage.updateGameStatus(
+          gameId,
+          { status: "downloading" },
+          { preserveCurated: true }
+        );
+      }
+      // The grab happened whatever became of the row, so the availability flags clear either way.
       await storage.updateGameSearchResultsAvailable(gameId, false);
       (await import("./socket.js")).notifyUser("gameUpdated", gameId, userId);
       return true;

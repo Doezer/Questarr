@@ -1056,12 +1056,7 @@ describe("Cron - checkDownloadStatus", () => {
     mockGetDownloadStatus.mockResolvedValue(null);
     for (let i = 0; i < 3; i++) await checkDownloadStatus();
 
-    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
-      baseDownload.id,
-      "completed",
-      undefined,
-      false
-    );
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(baseDownload.id, "completed");
     expect(mockUpdateGameStatus).toHaveBeenCalledWith(
       baseDownload.gameId,
       { status: "owned" },
@@ -1090,12 +1085,7 @@ describe("Cron - checkDownloadStatus", () => {
     mockGetDownloadStatus.mockResolvedValue(null);
     for (let i = 0; i < 3; i++) await checkDownloadStatus();
 
-    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
-      versioned.id,
-      "completed",
-      undefined,
-      true
-    );
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(versioned.id, "completed");
     expect(mockReplaceGameInstalledVersion).not.toHaveBeenCalled();
   });
 

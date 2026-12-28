@@ -51,8 +51,9 @@ test.describe("v1.5 changes since RC1", () => {
       cleanup.defer(() => new Promise<void>((resolve) => server.close(() => resolve())));
       const feedName = `Release feed ${word}`;
       await page.goto("/");
-      // A fresh server ships enabled public feeds, and a refresh fetches every enabled feed. Pause
-      // them for this journey so only the loopback feed is read, and restore them afterwards.
+      // The setup project already turned the default public feeds off. Pause any feed that is
+      // enabled anyway (a re-run on an old database) so only the loopback feed is read, and
+      // restore it afterwards.
       const existing = (await (await page.request.get("/api/rss/feeds")).json()) as {
         id: string;
         enabled: boolean;

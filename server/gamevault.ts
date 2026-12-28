@@ -405,9 +405,9 @@ export const gameVaultClient = {
   },
 };
 
-/** Publishes in flight per game, so two imports of one game never place files at the same time. */
+/** Publishes in flight per game folder, so two imports of one folder never place files at the same time. */
 const publishTails = new Map<string, Promise<void>>();
-/** The newest import requested per game; an older publish that is no longer it must not go out. */
+/** The newest import requested per game folder; an older publish that is no longer it must not go out. */
 const latestPublish = new Map<string, symbol>();
 
 /**
@@ -421,7 +421,8 @@ const latestPublish = new Map<string, symbol>();
  */
 export function requestGameVaultSyncAfterImport(game?: ImportedGame): void {
   if (!game) return;
-  const key = game.title.trim().toLowerCase();
+  // The folder, not the title: a PC and a Switch release of one game are different imports.
+  const key = path.resolve(game.libraryPath);
   const token = Symbol(key);
   latestPublish.set(key, token);
   const superseded = () => latestPublish.get(key) !== token;

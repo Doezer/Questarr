@@ -382,6 +382,21 @@ describe("post-import sync", () => {
     spy.mockRestore();
   });
 
+  it("does not let an import of another folder with the same title supersede a publish", async () => {
+    configure();
+    const other = path.join(tmp, "library", "Switch", "Minecraft");
+    await write("library/PC/Minecraft/a.zip", "pc");
+    await write("library/Switch/Minecraft/b.zip", "switch");
+    safeFetchMock.mockResolvedValue(json([]));
+    requestGameVaultSyncAfterImport(game());
+    requestGameVaultSyncAfterImport({ ...game(), version: "2.0", libraryPath: other });
+    await vi.waitFor(() => expect(safeFetchMock).toHaveBeenCalledTimes(2));
+    expect((await fs.readdir(files)).sort()).toEqual([
+      "Minecraft (v1.12) (2011).zip",
+      "Minecraft (v2.0) (2011).zip",
+    ]);
+  });
+
   it("never throws when GameVault is down", async () => {
     configure();
     await write("library/PC/Minecraft/a.zip");

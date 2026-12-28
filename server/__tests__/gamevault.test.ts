@@ -414,8 +414,8 @@ describe("post-import sync", () => {
     await vi.waitFor(() => expect(spy).toHaveBeenCalled());
     await write("library/PC/Minecraft/a.zip", "release B!");
     requestGameVaultSyncAfterImport({ ...game(), version: "B" });
-    await vi.waitFor(() => expect(mockStorage.getSystemConfigs).toHaveBeenCalledTimes(2));
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    // B captures its archive right away, while A is still placing.
+    await new Promise((resolve) => setTimeout(resolve, 50));
     await write("library/PC/Minecraft/a.zip", "release C, much longer");
     // B refuses to publish: the archive is no longer the one its import produced.
     const warn = vi.spyOn(logger, "warn");
@@ -448,6 +448,17 @@ describe("post-import sync", () => {
     expect(safeFetchMock).not.toHaveBeenCalled();
     spy.mockRestore();
     info.mockRestore();
+  });
+
+  it("publishes when the files folder sits inside the game folder", async () => {
+    const inside = path.join(library, "vault");
+    await fs.mkdir(inside, { recursive: true });
+    configure({ filesFolder: inside });
+    await write("library/PC/Minecraft/a.zip", "release 1");
+    safeFetchMock.mockResolvedValue(json([]));
+    requestGameVaultSyncAfterImport(game());
+    await vi.waitFor(() => expect(safeFetchMock).toHaveBeenCalled());
+    expect(await fs.readdir(inside)).toEqual(["Minecraft (v1.12) (2011).zip"]);
   });
 
   it("never throws when GameVault is down", async () => {

@@ -51,6 +51,7 @@ import {
   type Downloader,
   type DownloadStatus,
   type Game,
+  type UserSettings,
   type GameDownload,
   type InsertNotification,
   type NotificationEvent,
@@ -2626,6 +2627,177 @@ async function tryGrabCompanionUpdate(input: {
   return true;
 }
 
+/** What one user's auto-search cycle shares between its games. */
+interface AutoSearchRun {
+  userId: string;
+  settings: UserSettings;
+  prefs: ReturnType<typeof resolvePrefs>;
+  scoring: AutoSearchScoring | undefined;
+  preferredGroups: ReturnType<typeof parseJsonStringArray>;
+  preferredPlatform: string | null;
+  blacklistTerms: ReturnType<typeof parseJsonStringArray>;
+  indexerPriorityMap: Map<string, number>;
+}
+
+/** Searches updates and packs for one owned game, then flags, upgrades and notifies. */
+async function searchOwnedGameUpdates(game: Game, run: AutoSearchRun): Promise<void> {
+  const {
+    userId,
+    settings,
+    prefs,
+    scoring,
+    preferredGroups,
+    preferredPlatform,
+    blacklistTerms,
+    indexerPriorityMap,
+  } = run;
+  // "off": the user doesn't want update/pack tracking for this game, so don't search
+  // and clear any badge left from before the policy changed.
+  const upgradePolicy = resolveUpgradePolicy(game.upgradePolicy, settings.upgradePolicy);
+  if (upgradePolicy === "off") {
+    if (
+      game.searchResultsAvailable ||
+      game.updateSearchResultsAvailable ||
+      game.packsSearchResultsAvailable
+    ) {
+      await storage.updateGameSearchResultsByCategory(game.id, {
+        updates: false,
+        packs: false,
+      });
+    }
+    return;
+  }
+
+  // Skip unreleased games if configured to do so
+  if (!settings.autoSearchUnreleased && game.releaseStatus !== "released") {
+    return;
+  }
+
+  const searchResult = await searchAndCategorizeItemsForGame(
+    game,
+    settings.downloadRules,
+    indexerPriorityMap,
+    blacklistTerms,
+    // "auto" may grab, so like auto-download it waits while xREL cannot be checked.
+    scoring && upgradePolicy === "auto" ? { ...scoring, deferOnXrelUnavailable: true } : scoring
+  );
+  if (searchResult === AUTO_SEARCH_DEFERRED) return;
+  if (!searchResult) {
+    await storage.updateGameSearchResultsAvailable(game.id, false);
+    return;
+  }
+
+  const wasUpdateAvailable = game.updateSearchResultsAvailable;
+  const wasPacksAvailable = game.packsSearchResultsAvailable;
+
+  const effectivePlatform = resolveGamePlatformPreference(game, preferredPlatform);
+  const platformFilteredUpdate = applyPreferredPlatformFilter(
+    searchResult.updateItems,
+    effectivePlatform
+  );
+  const groupFilteredUpdate = scoring
+    ? platformFilteredUpdate
+    : applyPreferredGroupsFilter(
+        platformFilteredUpdate,
+        preferredGroups,
+        settings.filterByPreferredGroups ?? false
+      );
+  // Drop update releases whose version is provably not newer than the one the user
+  // has installed, so a game already on v1.5 isn't flagged for a v1.4 patch.
+  const versionFilteredUpdate = groupFilteredUpdate.filter((item) =>
+    isReleasePossiblyNewer(item.title, game.installedVersion)
+  );
+  const updateItems = deduplicateByTitle(versionFilteredUpdate, indexerPriorityMap);
+
+  // Packs/add-ons are content for owned games, surfaced like updates.
+  const platformFilteredPacks = applyPreferredPlatformFilter(
+    searchResult.packsItems,
+    effectivePlatform
+  );
+  const groupFilteredPacks = scoring
+    ? platformFilteredPacks
+    : applyPreferredGroupsFilter(
+        platformFilteredPacks,
+        preferredGroups,
+        settings.filterByPreferredGroups ?? false
+      );
+  const packsItems = deduplicateByTitle(groupFilteredPacks, indexerPriorityMap);
+
+  // The search can take a while: re-read the policy so an opt-out saved meanwhile
+  // is not undone by this (now stale) result.
+  const [freshGame, freshSettings] = await Promise.all([
+    storage.getGame(game.id),
+    storage.getUserSettings(userId),
+  ]);
+  const freshPolicy = freshGame
+    ? resolveUpgradePolicy(freshGame.upgradePolicy, freshSettings?.upgradePolicy)
+    : upgradePolicy;
+  if (freshPolicy === "off") return;
+
+  await storage.updateGameSearchResultsByCategory(game.id, {
+    updates: updateItems.length > 0,
+    packs: packsItems.length > 0,
+  });
+
+  // "auto": take a provably newer version by itself. It needs the scoring profile
+  // (the releases it may take are the ones the profile accepts); anything it does
+  // not take is still flagged below, as with "notify".
+  let upgraded = false;
+  // Both: only a search that started under "auto" waited for the xREL nuke check, so
+  // a policy switched to "auto" meanwhile takes effect at the next cycle.
+  if (upgradePolicy === "auto" && freshPolicy === "auto" && scoring) {
+    try {
+      upgraded = await tryAutoUpgrade({
+        game: freshGame ?? game,
+        userId,
+        mainItems: deduplicateByTitle(
+          applyPreferredPlatformFilter(searchResult.mainItems, effectivePlatform),
+          indexerPriorityMap
+        ),
+        updateItems,
+        indexerPriorityMap,
+        platform: effectivePlatform,
+        prefs,
+        downloadRules: (freshSettings ?? settings).downloadRules,
+      });
+    } catch (error) {
+      igdbLogger.error({ gameTitle: game.title, error }, "Failed to auto-upgrade");
+    }
+  }
+
+  // Keep availability badges current even when this status is muted.
+  if (
+    (game.status === "shelved" && prefs.gameUpdates.includeShelved === false) ||
+    (game.status === "completed" && prefs.gameUpdates.includeCompleted === false)
+  ) {
+    return;
+  }
+
+  if (!upgraded && updateItems.length > 0 && !wasUpdateAvailable && prefs.gameUpdates.inApp) {
+    const notification = await storage.addNotification({
+      userId,
+      type: "info",
+      title: "Game Updates Available",
+      message: `${updateItems.length} update(s) found for ${game.title}`,
+      link: `modal:game:${game.id}`,
+    });
+    notifyUser("notification", notification, notification.userId);
+    if (prefs.gameUpdates.apprise) void appriseClient.send(notification);
+  }
+
+  if (packsItems.length > 0 && !wasPacksAvailable && prefs.gameUpdates.inApp) {
+    const notification = await storage.addNotification({
+      userId,
+      type: "info",
+      title: "Game Packs Available",
+      message: `${packsItems.length} pack/add-on result(s) found for ${game.title}`,
+      link: `modal:game:${game.id}`,
+    });
+    notifyUser("notification", notification, notification.userId);
+    if (prefs.gameUpdates.apprise) void appriseClient.send(notification);
+  }
+}
+
 /**
  * Runs the scheduled auto-search for every user's wanted and owned games, applying the
  * user's release filters (global blacklist, preferred groups, platform, download rules)
@@ -3085,158 +3257,16 @@ export async function checkAutoSearch() {
         // Search owned games for update packs only.
         for (const game of ownedGames) {
           try {
-            // "off": the user doesn't want update/pack tracking for this game, so don't search
-            // and clear any badge left from before the policy changed.
-            const upgradePolicy = resolveUpgradePolicy(game.upgradePolicy, settings.upgradePolicy);
-            if (upgradePolicy === "off") {
-              if (
-                game.searchResultsAvailable ||
-                game.updateSearchResultsAvailable ||
-                game.packsSearchResultsAvailable
-              ) {
-                await storage.updateGameSearchResultsByCategory(game.id, {
-                  updates: false,
-                  packs: false,
-                });
-              }
-              continue;
-            }
-
-            // Skip unreleased games if configured to do so
-            if (!settings.autoSearchUnreleased && game.releaseStatus !== "released") {
-              continue;
-            }
-
-            const searchResult = await searchAndCategorizeItemsForGame(
-              game,
-              settings.downloadRules,
-              indexerPriorityMap,
+            await searchOwnedGameUpdates(game, {
+              userId,
+              settings,
+              prefs,
+              scoring,
+              preferredGroups,
+              preferredPlatform,
               blacklistTerms,
-              // "auto" may grab, so like auto-download it waits while xREL cannot be checked.
-              scoring && upgradePolicy === "auto"
-                ? { ...scoring, deferOnXrelUnavailable: true }
-                : scoring
-            );
-            if (searchResult === AUTO_SEARCH_DEFERRED) continue;
-            if (!searchResult) {
-              await storage.updateGameSearchResultsAvailable(game.id, false);
-              continue;
-            }
-
-            const wasUpdateAvailable = game.updateSearchResultsAvailable;
-            const wasPacksAvailable = game.packsSearchResultsAvailable;
-
-            const effectivePlatform = resolveGamePlatformPreference(game, preferredPlatform);
-            const platformFilteredUpdate = applyPreferredPlatformFilter(
-              searchResult.updateItems,
-              effectivePlatform
-            );
-            const groupFilteredUpdate = scoring
-              ? platformFilteredUpdate
-              : applyPreferredGroupsFilter(
-                  platformFilteredUpdate,
-                  preferredGroups,
-                  settings.filterByPreferredGroups ?? false
-                );
-            // Drop update releases whose version is provably not newer than the one the user
-            // has installed, so a game already on v1.5 isn't flagged for a v1.4 patch.
-            const versionFilteredUpdate = groupFilteredUpdate.filter((item) =>
-              isReleasePossiblyNewer(item.title, game.installedVersion)
-            );
-            const updateItems = deduplicateByTitle(versionFilteredUpdate, indexerPriorityMap);
-
-            // Packs/add-ons are content for owned games, surfaced like updates.
-            const platformFilteredPacks = applyPreferredPlatformFilter(
-              searchResult.packsItems,
-              effectivePlatform
-            );
-            const groupFilteredPacks = scoring
-              ? platformFilteredPacks
-              : applyPreferredGroupsFilter(
-                  platformFilteredPacks,
-                  preferredGroups,
-                  settings.filterByPreferredGroups ?? false
-                );
-            const packsItems = deduplicateByTitle(groupFilteredPacks, indexerPriorityMap);
-
-            // The search can take a while: re-read the policy so an opt-out saved meanwhile
-            // is not undone by this (now stale) result.
-            const [freshGame, freshSettings] = await Promise.all([
-              storage.getGame(game.id),
-              storage.getUserSettings(userId),
-            ]);
-            const freshPolicy = freshGame
-              ? resolveUpgradePolicy(freshGame.upgradePolicy, freshSettings?.upgradePolicy)
-              : upgradePolicy;
-            if (freshPolicy === "off") continue;
-
-            await storage.updateGameSearchResultsByCategory(game.id, {
-              updates: updateItems.length > 0,
-              packs: packsItems.length > 0,
+              indexerPriorityMap,
             });
-
-            // "auto": take a provably newer version by itself. It needs the scoring profile
-            // (the releases it may take are the ones the profile accepts); anything it does
-            // not take is still flagged below, as with "notify".
-            let upgraded = false;
-            // Both: only a search that started under "auto" waited for the xREL nuke check, so
-            // a policy switched to "auto" meanwhile takes effect at the next cycle.
-            if (upgradePolicy === "auto" && freshPolicy === "auto" && scoring) {
-              try {
-                upgraded = await tryAutoUpgrade({
-                  game: freshGame ?? game,
-                  userId,
-                  mainItems: deduplicateByTitle(
-                    applyPreferredPlatformFilter(searchResult.mainItems, effectivePlatform),
-                    indexerPriorityMap
-                  ),
-                  updateItems,
-                  indexerPriorityMap,
-                  platform: effectivePlatform,
-                  prefs,
-                  downloadRules: (freshSettings ?? settings).downloadRules,
-                });
-              } catch (error) {
-                igdbLogger.error({ gameTitle: game.title, error }, "Failed to auto-upgrade");
-              }
-            }
-
-            // Keep availability badges current even when this status is muted.
-            if (
-              (game.status === "shelved" && prefs.gameUpdates.includeShelved === false) ||
-              (game.status === "completed" && prefs.gameUpdates.includeCompleted === false)
-            ) {
-              continue;
-            }
-
-            if (
-              !upgraded &&
-              updateItems.length > 0 &&
-              !wasUpdateAvailable &&
-              prefs.gameUpdates.inApp
-            ) {
-              const notification = await storage.addNotification({
-                userId,
-                type: "info",
-                title: "Game Updates Available",
-                message: `${updateItems.length} update(s) found for ${game.title}`,
-                link: `modal:game:${game.id}`,
-              });
-              notifyUser("notification", notification, notification.userId);
-              if (prefs.gameUpdates.apprise) void appriseClient.send(notification);
-            }
-
-            if (packsItems.length > 0 && !wasPacksAvailable && prefs.gameUpdates.inApp) {
-              const notification = await storage.addNotification({
-                userId,
-                type: "info",
-                title: "Game Packs Available",
-                message: `${packsItems.length} pack/add-on result(s) found for ${game.title}`,
-                link: `modal:game:${game.id}`,
-              });
-              notifyUser("notification", notification, notification.userId);
-              if (prefs.gameUpdates.apprise) void appriseClient.send(notification);
-            }
           } catch (error) {
             igdbLogger.error(
               { gameTitle: game.title, error },

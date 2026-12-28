@@ -459,6 +459,14 @@ export function requestGameVaultSyncAfterImport(game?: ImportedGame): void {
       const prep = await prepared;
       if (!prep) return null;
       const { settings, signature } = prep;
+      if (!signature) {
+        // Nothing can be shown to belong to this import, so nothing is published.
+        logger.warn(
+          { title: game.title },
+          `Not adding "${game.title}" to GameVault: the folder did not hold exactly one archive when the import finished`
+        );
+        return null;
+      }
       if (superseded()) {
         logger.info(
           { title: game.title },

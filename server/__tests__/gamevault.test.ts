@@ -430,6 +430,26 @@ describe("post-import sync", () => {
     }
   });
 
+  it("withdraws a publish whose archive changed while it was being placed", async () => {
+    configure({ placement: "hardlink" });
+    await write("library/PC/Minecraft/a.zip", "release 1");
+    safeFetchMock.mockResolvedValue(json([]));
+    const linking = fs.link.bind(fs);
+    const spy = vi.spyOn(fs, "link").mockImplementationOnce(async (...args) => {
+      await linking(...args);
+      await write("library/PC/Minecraft/a.zip", "release 2, replaced after placing");
+    });
+    const info = vi.spyOn(logger, "info");
+    requestGameVaultSyncAfterImport(game());
+    await vi.waitFor(() =>
+      expect(info).toHaveBeenCalledWith(expect.anything(), expect.stringContaining("Withdrew"))
+    );
+    expect(await fs.readdir(files)).toEqual([]);
+    expect(safeFetchMock).not.toHaveBeenCalled();
+    spy.mockRestore();
+    info.mockRestore();
+  });
+
   it("never throws when GameVault is down", async () => {
     configure();
     await write("library/PC/Minecraft/a.zip");

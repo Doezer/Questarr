@@ -540,7 +540,12 @@ describe("Cron - checkDownloadStatus", () => {
 
     await checkDownloadStatus();
 
-    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(baseDownload.id, "completed");
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      baseDownload.id,
+      "completed",
+      undefined,
+      false
+    );
     expect(mockUpdateGameStatus).toHaveBeenCalledWith(
       baseDownload.gameId,
       { status: "owned" },
@@ -594,7 +599,12 @@ describe("Cron - checkDownloadStatus", () => {
 
     await checkDownloadStatus();
 
-    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(versioned.id, "completed");
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      versioned.id,
+      "completed",
+      undefined,
+      true
+    );
     expect(mockReplaceGameInstalledVersion).not.toHaveBeenCalled();
   });
 
@@ -639,7 +649,12 @@ describe("Cron - checkDownloadStatus", () => {
 
     await checkDownloadStatus();
 
-    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(baseDownload.id, "completed");
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      baseDownload.id,
+      "completed",
+      undefined,
+      false
+    );
     expect(mockUpdateGameStatus).not.toHaveBeenCalled();
   });
 
@@ -1038,7 +1053,12 @@ describe("Cron - checkDownloadStatus", () => {
     mockGetDownloadStatus.mockResolvedValue(null);
     for (let i = 0; i < 3; i++) await checkDownloadStatus();
 
-    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(baseDownload.id, "completed");
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      baseDownload.id,
+      "completed",
+      undefined,
+      false
+    );
     expect(mockUpdateGameStatus).toHaveBeenCalledWith(
       baseDownload.gameId,
       { status: "owned" },
@@ -1067,7 +1087,12 @@ describe("Cron - checkDownloadStatus", () => {
     mockGetDownloadStatus.mockResolvedValue(null);
     for (let i = 0; i < 3; i++) await checkDownloadStatus();
 
-    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(versioned.id, "completed");
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      versioned.id,
+      "completed",
+      undefined,
+      true
+    );
     expect(mockReplaceGameInstalledVersion).not.toHaveBeenCalled();
   });
 

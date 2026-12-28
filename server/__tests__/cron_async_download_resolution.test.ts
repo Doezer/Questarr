@@ -426,7 +426,12 @@ describe("Cron — async qBittorrent correlation tag resolution", () => {
     expect(mockUpdateGameDownloadHash).toHaveBeenCalledWith("gd-async-3", "donehash999");
 
     // After resolution, the download was matched and marked completed + owned.
-    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith("gd-async-3", "completed");
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      "gd-async-3",
+      "completed",
+      undefined,
+      false
+    );
     expect(mockUpdateGameStatus).toHaveBeenCalledWith(
       "game-1",
       { status: "owned" },
@@ -450,7 +455,12 @@ describe("Cron — async qBittorrent correlation tag resolution", () => {
 
     await checkDownloadStatus();
 
-    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith("gd-patch-1", "completed");
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      "gd-patch-1",
+      "completed",
+      undefined,
+      false
+    );
     expect(mockUpdateGameStatus).not.toHaveBeenCalledWith(
       "game-1",
       { status: "owned" },

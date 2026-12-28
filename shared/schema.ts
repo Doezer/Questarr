@@ -414,6 +414,11 @@ export const gameDownloads = sqliteTable(
     // The category the user picked when claiming the download (main, update, dlc...); null when
     // it was only ever inferred from the title.
     category: text("category"),
+    // How a completed row was delivered: true when nothing was fetched (the files stay at the
+    // provider, e.g. TorBox link mode), false when they were copied locally. Null for rows that
+    // never completed or completed before this was recorded; those fall back to the downloader's
+    // current mode.
+    linkOnly: integer("link_only", { mode: "boolean" }),
     addedAt: integer("added_at", { mode: "timestamp_ms" }).default(
       sql`(strftime('%s', 'now') * 1000)`
     ),

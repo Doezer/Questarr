@@ -1,0 +1,1 @@
+ALTER TABLE `game_downloads` ADD `link_only` integer;

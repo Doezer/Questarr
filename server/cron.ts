@@ -1963,7 +1963,12 @@ async function handleCompletedDownload(
     }
   } else {
     // Update DB - mark as completed
-    await storage.updateGameDownloadStatus(download.id, "completed");
+    await storage.updateGameDownloadStatus(
+      download.id,
+      "completed",
+      undefined,
+      !!remoteDownload.linkOnly
+    );
     // With post-processing on, the import records it once the files are in place
     // (a link-only download is never imported: the user fetches it from the link, so its
     // files are not installed and the installed-version baseline must stay where it is).
@@ -2307,7 +2312,7 @@ async function handleProbablyFinishedDisappearance(
       emitDownloadCompleted(download, gameTitle, game?.userId);
       return;
     }
-    await storage.updateGameDownloadStatus(download.id, "completed");
+    await storage.updateGameDownloadStatus(download.id, "completed", undefined, linkOnly);
     // A link-only job that vanished was never fetched to disk: it must not move the
     // installed-version baseline, but the patches that waited for it can now replay.
     if (linkOnly) {

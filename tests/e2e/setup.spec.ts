@@ -45,6 +45,27 @@ test.describe("Initial Setup", () => {
         submitBtn.click(),
       ]);
 
+      // A fresh server ships public RSS feeds (FitGirl, DODI) and refreshes them once, a few
+      // seconds after boot (STARTUP_DELAY_MS in server/task-registry.ts). In CI that is a real
+      // network fetch whose items are matched against IGDB through the same rate-limited queue a
+      // manual search waits on, so every later search could stall for seconds. The refresh reads
+      // the enabled feeds when it starts, so turning them off here, right after the account is
+      // created and well inside that delay, leaves it nothing to fetch. The RSS journey creates
+      // its own feed.
+      const csrf =
+        (await page.context().cookies()).find((cookie) => cookie.name === "questarr_csrf")?.value ??
+        "";
+      const feedsResponse = await page.request.get("/api/rss/feeds");
+      expect(feedsResponse.ok(), "listing the default RSS feeds").toBeTruthy();
+      for (const feed of (await feedsResponse.json()) as { id: string; enabled: boolean }[]) {
+        if (!feed.enabled) continue;
+        const paused = await page.request.put(`/api/rss/feeds/${feed.id}`, {
+          headers: { "X-CSRF-Token": csrf },
+          data: { enabled: false },
+        });
+        expect(paused.ok(), `pausing default RSS feed ${feed.id}`).toBeTruthy();
+      }
+
       // Wait for redirect, but if it lags, at least we know backend succeeded
       try {
         await expect(page).toHaveURL(/\/(setup-wizard)?$/, { timeout: 15000 });
@@ -61,24 +82,6 @@ test.describe("Initial Setup", () => {
           logger.info("Manually navigating to / after success...");
           await page.goto("/");
         }
-      }
-
-      // A fresh server ships public RSS feeds (FitGirl, DODI) and refreshes them on startup. In CI
-      // that is a real network fetch whose items are matched against IGDB through the same
-      // rate-limited queue a manual search waits on, so every later search could stall for
-      // seconds. Turn them off before the startup refresh; the RSS journey creates its own feed.
-      const csrf =
-        (await page.context().cookies()).find((cookie) => cookie.name === "questarr_csrf")?.value ??
-        "";
-      const feedsResponse = await page.request.get("/api/rss/feeds");
-      expect(feedsResponse.ok(), "listing the default RSS feeds").toBeTruthy();
-      for (const feed of (await feedsResponse.json()) as { id: string; enabled: boolean }[]) {
-        if (!feed.enabled) continue;
-        const paused = await page.request.put(`/api/rss/feeds/${feed.id}`, {
-          headers: { "X-CSRF-Token": csrf },
-          data: { enabled: false },
-        });
-        expect(paused.ok(), `pausing default RSS feed ${feed.id}`).toBeTruthy();
       }
 
       // Save storage state to be used by other tests

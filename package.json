@@ -38,7 +38,7 @@
     "check:overrides": "node scripts/check-overrides.mjs",
     "audit:prod": "node scripts/audit-prod.mjs",
     "check:deprecated": "node scripts/check-deprecated-deps.mjs",
-    "dev:test": "tsx scripts/clean-test-db.ts && cross-env SQLITE_DB_PATH=data/test.db PORT=5100 DISABLE_RATE_LIMITS=true FITGIRL_SEARCH=false npm run dev",
+    "dev:test": "tsx scripts/clean-test-db.ts && cross-env SQLITE_DB_PATH=data/test.db tsx scripts/seed-test-feeds.ts && cross-env SQLITE_DB_PATH=data/test.db PORT=5100 DISABLE_RATE_LIMITS=true FITGIRL_SEARCH=false npm run dev",
     "prepare": "husky"
   },
   "dependencies": {

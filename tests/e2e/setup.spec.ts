@@ -45,13 +45,11 @@ test.describe("Initial Setup", () => {
         submitBtn.click(),
       ]);
 
-      // A fresh server ships public RSS feeds (FitGirl, DODI) and refreshes them once, a few
-      // seconds after boot (STARTUP_DELAY_MS in server/task-registry.ts). In CI that is a real
-      // network fetch whose items are matched against IGDB through the same rate-limited queue a
-      // manual search waits on, so every later search could stall for seconds. The refresh reads
-      // the enabled feeds when it starts, so turning them off here, right after the account is
-      // created and well inside that delay, leaves it nothing to fetch. The RSS journey creates
-      // its own feed.
+      // `dev:test` seeds the public RSS feeds (FitGirl, DODI) already disabled, before the server
+      // boots (scripts/seed-test-feeds.ts), so the startup refresh never fetches the live sites or
+      // queues their items behind IGDB lookups. This keeps a server started another way, or an old
+      // database, honest: any default feed still enabled is turned off right after the account is
+      // created, which is inside the startup delay (STARTUP_DELAY_MS in server/task-registry.ts).
       const csrf =
         (await page.context().cookies()).find((cookie) => cookie.name === "questarr_csrf")?.value ??
         "";

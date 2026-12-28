@@ -433,7 +433,7 @@ describe("Cron — async qBittorrent correlation tag resolution", () => {
       "gd-async-3",
       "completed",
       undefined,
-      false
+      undefined
     );
     expect(mockUpdateGameStatus).toHaveBeenCalledWith(
       "game-1",
@@ -462,7 +462,7 @@ describe("Cron — async qBittorrent correlation tag resolution", () => {
       "gd-patch-1",
       "completed",
       undefined,
-      false
+      undefined
     );
     expect(mockUpdateGameStatus).not.toHaveBeenCalledWith(
       "game-1",

@@ -1828,7 +1828,17 @@ async function runDownloadStatusCheck() {
  * status) by this pass.
  */
 async function isStillTracked(download: GameDownload): Promise<boolean> {
-  const current = await storage.getGameDownload(download.id);
+  let current: GameDownload | undefined;
+  try {
+    current = await storage.getGameDownload(download.id);
+  } catch (error) {
+    // A failed read is not a confirmed removal: settle as before rather than drop the outcome.
+    igdbLogger.warn(
+      { err: error, downloadId: download.id },
+      "Could not confirm the download link is still there; continuing"
+    );
+    return true;
+  }
   if (current) return true;
   igdbLogger.info(
     { downloadId: download.id, gameId: download.gameId },
@@ -1984,7 +1994,9 @@ async function handleCompletedDownload(
       download.id,
       "completed",
       undefined,
-      !!remoteDownload.linkOnly
+      // Only what the adapter reported: an answer without the flag (an error response, say)
+      // leaves the mode unrecorded, and replay falls back to the downloader's setting.
+      remoteDownload.linkOnly
     );
     // With post-processing on, the import records it once the files are in place
     // (a link-only download is never imported: the user fetches it from the link, so its
@@ -2332,9 +2344,9 @@ async function handleProbablyFinishedDisappearance(
       emitDownloadCompleted(download, gameTitle, game?.userId);
       return;
     }
-    // The mode is inferred from the downloader's current setting, not observed on the job, so
-    // it is not stored as provenance: replay keeps reading the setting for this row.
-    await storage.updateGameDownloadStatus(download.id, "completed");
+    // Store the mode this settlement acted on, so a later switch of the downloader's setting
+    // cannot make replay treat the row differently from how its own version was handled here.
+    await storage.updateGameDownloadStatus(download.id, "completed", undefined, linkOnly);
     // A link-only job that vanished was never fetched to disk: it must not move the
     // installed-version baseline, but the patches that waited for it can now replay.
     if (linkOnly) {

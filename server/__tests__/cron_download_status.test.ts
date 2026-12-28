@@ -547,7 +547,7 @@ describe("Cron - checkDownloadStatus", () => {
       baseDownload.id,
       "completed",
       undefined,
-      false
+      undefined
     );
     expect(mockUpdateGameStatus).toHaveBeenCalledWith(
       baseDownload.gameId,
@@ -656,7 +656,7 @@ describe("Cron - checkDownloadStatus", () => {
       baseDownload.id,
       "completed",
       undefined,
-      false
+      undefined
     );
     expect(mockUpdateGameStatus).not.toHaveBeenCalled();
   });
@@ -1056,7 +1056,12 @@ describe("Cron - checkDownloadStatus", () => {
     mockGetDownloadStatus.mockResolvedValue(null);
     for (let i = 0; i < 3; i++) await checkDownloadStatus();
 
-    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(baseDownload.id, "completed");
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      baseDownload.id,
+      "completed",
+      undefined,
+      false
+    );
     expect(mockUpdateGameStatus).toHaveBeenCalledWith(
       baseDownload.gameId,
       { status: "owned" },
@@ -1085,7 +1090,12 @@ describe("Cron - checkDownloadStatus", () => {
     mockGetDownloadStatus.mockResolvedValue(null);
     for (let i = 0; i < 3; i++) await checkDownloadStatus();
 
-    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(versioned.id, "completed");
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      versioned.id,
+      "completed",
+      undefined,
+      true
+    );
     expect(mockReplaceGameInstalledVersion).not.toHaveBeenCalled();
   });
 
@@ -1130,6 +1140,31 @@ describe("Cron - checkDownloadStatus", () => {
 
     expect(mockUpdateGameDownloadStatus).not.toHaveBeenCalled();
     expect(mockUpdateGameStatus).not.toHaveBeenCalled();
+  });
+
+  it("settles as before when the link-presence read itself fails", async () => {
+    mockGetDownloadingGameDownloads.mockResolvedValue([baseDownload]);
+    mockGetDownloader.mockResolvedValue(baseDownloader);
+    mockGetImportConfig.mockResolvedValue({ enablePostProcessing: false });
+    mockGetAllDownloads.mockResolvedValue([
+      {
+        id: "SABnzbd_nzo_abc123",
+        name: "Test Game",
+        status: "completed",
+        progress: 100,
+        downloadType: "usenet",
+      },
+    ]);
+    mockGetGameDownload.mockRejectedValue(new Error("db down"));
+
+    await checkDownloadStatus();
+
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      baseDownload.id,
+      "completed",
+      undefined,
+      undefined
+    );
   });
 
   it("still fails a download that vanished well before finishing", async () => {

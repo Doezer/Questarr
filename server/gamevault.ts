@@ -449,9 +449,11 @@ export function requestGameVaultSyncAfterImport(game?: ImportedGame): void {
   // Read right away, not when the queue reaches this publish: the archive this import produced is
   // what gets published, even when a later import replaces it while earlier publishes are running.
   const prepared = (async () => {
+    // The archive first: the settings read is awaited, and a later replacement must not be signed.
+    const signature = await captureSourceSignature(game.libraryPath);
     const settings = await readGameVaultSettings();
     if (!settings.enabled || !settings.syncAfterImport || !settings.filesFolder) return null;
-    return { settings, signature: await captureSourceSignature(game.libraryPath) };
+    return { settings, signature };
   })();
   prepared.catch(() => undefined);
   const place = async (): Promise<GameVaultSettings | null> => {
@@ -482,7 +484,9 @@ export function requestGameVaultSyncAfterImport(game?: ImportedGame): void {
         );
         return null;
       }
-      if (superseded()) {
+      // The archive is read by path while placing; a replacement in that gap is caught here.
+      const unchanged = (await captureSourceSignature(game.libraryPath)) === signature;
+      if (superseded() || !unchanged) {
         // The newer import publishes its own archive under its own metadata. Remove what this
         // publish created (the name was claimed exclusively) so the two never coexist.
         try {

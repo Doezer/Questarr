@@ -40,6 +40,7 @@ import {
   writeGameVaultSettings,
 } from "../gamevault.js";
 import { gameVaultRouter } from "../routes/gamevault.js";
+import { logger } from "../logger.js";
 
 const CREDS = { url: "http://gv.lan:8080", username: "admin", password: "pw" };
 const json = (body: unknown, status = 200) =>
@@ -416,9 +417,14 @@ describe("post-import sync", () => {
     await vi.waitFor(() => expect(mockStorage.getSystemConfigs).toHaveBeenCalledTimes(2));
     await new Promise((resolve) => setTimeout(resolve, 30));
     await write("library/PC/Minecraft/a.zip", "release C, much longer");
+    // B refuses to publish: the archive is no longer the one its import produced.
+    const warn = vi.spyOn(logger, "warn");
     release();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(expect.anything(), expect.stringContaining("changed after"))
+    );
     spy.mockRestore();
+    warn.mockRestore();
     for (const name of await fs.readdir(files)) {
       expect(await fs.readFile(path.join(files, name), "utf8")).not.toBe("release C, much longer");
     }

@@ -39,6 +39,7 @@ import { apiFetch, apiRequest } from "@/lib/queryClient";
 import { getAddGamePendingQuery, clearAddGamePendingQuery } from "@/lib/add-game-store";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { resolveTargetPlatform } from "@shared/title-utils";
+import ManualGameForm from "@/components/ManualGameForm";
 
 interface SearchResult extends Game {
   inCollection?: boolean;
@@ -63,6 +64,7 @@ export default function AddGameModal({ children, initialQuery }: AddGameModalPro
   const [selectedPlatform, setSelectedPlatform] = useState("all");
   const [releaseYear, setReleaseYear] = useState("");
   const [targetPlatforms, setTargetPlatforms] = useState<Record<string, string>>({});
+  const [manualMode, setManualMode] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const isMobile = useIsMobile();
@@ -132,6 +134,7 @@ export default function AddGameModal({ children, initialQuery }: AddGameModalPro
       setSelectedPlatform("all");
       setReleaseYear("");
       setTargetPlatforms({});
+      setManualMode(false);
     }
   }, [open, initialQuery]);
 
@@ -338,6 +341,31 @@ export default function AddGameModal({ children, initialQuery }: AddGameModalPro
   const isAddingGame = (igdbId: number | null | undefined) =>
     addGameMutation.isPending && addGameMutation.variables?.igdbId === igdbId;
 
+  const manualButton = (className?: string) => (
+    <Button
+      type="button"
+      variant="outline"
+      className={className}
+      onClick={() => setManualMode(true)}
+      data-testid="button-add-manually"
+    >
+      <Plus className="mr-1 h-4 w-4 flex-shrink-0" />
+      <span className="truncate">
+        {searchQuery.trim() ? `Add "${searchQuery.trim()}" manually` : "Add a game manually"}
+      </span>
+    </Button>
+  );
+
+  const renderManualForm = (compact: boolean) => (
+    <ManualGameForm
+      initialTitle={searchQuery.trim()}
+      platforms={config?.igdb?.configured ? displayPlatforms : []}
+      compact={compact}
+      onBack={() => setManualMode(false)}
+      onAdded={() => setOpen(false)}
+    />
+  );
+
   // ─── Mobile layout (bottom sheet) ────────────────────────────────────────────
 
   if (isMobile) {
@@ -346,13 +374,19 @@ export default function AddGameModal({ children, initialQuery }: AddGameModalPro
         <DrawerTrigger asChild>{children}</DrawerTrigger>
         <DrawerContent className="h-[92vh] flex flex-col">
           <DrawerHeader className="pt-2 pb-0 px-4">
-            <DrawerTitle className="text-base">Add Game</DrawerTitle>
+            <DrawerTitle className="text-base">
+              {manualMode ? "Add Game Manually" : "Add Game"}
+            </DrawerTitle>
             <DrawerDescription className="sr-only">
-              Search for games to add to your collection
+              {manualMode
+                ? "Enter the details of a game that is not on IGDB"
+                : "Search for games to add to your collection"}
             </DrawerDescription>
           </DrawerHeader>
 
-          {igdbNotConfigured ? (
+          {manualMode ? (
+            renderManualForm(true)
+          ) : igdbNotConfigured ? (
             <div className="flex flex-col items-center justify-center flex-1 py-8 text-center space-y-4 px-6">
               <div className="bg-muted p-4 rounded-full">
                 <AlertCircle className="h-8 w-8 text-muted-foreground" />
@@ -366,6 +400,7 @@ export default function AddGameModal({ children, initialQuery }: AddGameModalPro
                   Go to Settings
                 </Button>
               </Link>
+              {manualButton("w-full h-11")}
             </div>
           ) : (
             <div className="flex-1 flex flex-col overflow-hidden min-h-0">
@@ -405,7 +440,8 @@ export default function AddGameModal({ children, initialQuery }: AddGameModalPro
 
                 {!isSearching && debouncedQuery && resultsWithCollectionStatus.length === 0 && (
                   <div className="text-center py-10 text-sm text-muted-foreground">
-                    No games found. Try a different search term.
+                    <p>No games found. Try a different search term.</p>
+                    {manualButton("mt-4 h-11 w-full max-w-full")}
                   </div>
                 )}
 
@@ -488,6 +524,13 @@ export default function AddGameModal({ children, initialQuery }: AddGameModalPro
                     </div>
                   </div>
                 ))}
+
+                {resultsWithCollectionStatus.length > 0 && (
+                  <div className="pt-2 text-center">
+                    <p className="text-xs text-muted-foreground">Can&apos;t find it?</p>
+                    {manualButton("mt-1 h-11 w-full")}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -503,11 +546,17 @@ export default function AddGameModal({ children, initialQuery }: AddGameModalPro
       <DialogTrigger asChild>{children}</DialogTrigger>
       <DialogContent className="max-w-4xl max-h-[80vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Add Game to Collection</DialogTitle>
-          <DialogDescription>Search for games to add to your collection</DialogDescription>
+          <DialogTitle>{manualMode ? "Add Game Manually" : "Add Game to Collection"}</DialogTitle>
+          <DialogDescription>
+            {manualMode
+              ? "Enter the details of a game that is not on IGDB"
+              : "Search for games to add to your collection"}
+          </DialogDescription>
         </DialogHeader>
 
-        {igdbNotConfigured ? (
+        {manualMode ? (
+          renderManualForm(false)
+        ) : igdbNotConfigured ? (
           <div className="flex flex-col items-center justify-center py-8 text-center space-y-4">
             <div className="bg-muted p-4 rounded-full">
               <AlertCircle className="h-8 w-8 text-muted-foreground" />
@@ -519,6 +568,7 @@ export default function AddGameModal({ children, initialQuery }: AddGameModalPro
             <Link href="/settings/connections#igdb-config">
               <Button onClick={() => setOpen(false)}>Go to Settings</Button>
             </Link>
+            {manualButton()}
           </div>
         ) : (
           <>
@@ -554,7 +604,8 @@ export default function AddGameModal({ children, initialQuery }: AddGameModalPro
 
               {!isSearching && debouncedQuery && resultsWithCollectionStatus.length === 0 && (
                 <div className="text-center py-8 text-muted-foreground">
-                  No games found. Try a different search term.
+                  <p>No games found. Try a different search term.</p>
+                  {manualButton("mt-4 max-w-full")}
                 </div>
               )}
 
@@ -653,6 +704,13 @@ export default function AddGameModal({ children, initialQuery }: AddGameModalPro
                   </CardContent>
                 </Card>
               ))}
+
+              {resultsWithCollectionStatus.length > 0 && (
+                <div className="text-center">
+                  <p className="mb-2 text-sm text-muted-foreground">Can&apos;t find it?</p>
+                  {manualButton("max-w-full")}
+                </div>
+              )}
             </div>
           </>
         )}

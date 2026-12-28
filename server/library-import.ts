@@ -179,6 +179,20 @@ async function tryAddWatcharrEntry(
   }
 }
 
+/** Maps a finished Watcharr add attempt to the counter it feeds and the result row it reports. */
+function describeWatcharrOutcome(
+  attempt: QuickAddResult,
+  base: { externalId: string | undefined; title: string }
+): { count: keyof WishlistImportCounts; result: LibraryImportResult } {
+  if (attempt.outcome === "not_found") {
+    return { count: "notFound", result: { ...base, result: "not_found" } };
+  }
+  if (attempt.outcome === "duplicate") {
+    return { count: "existing", result: { ...base, result: "existing", gameId: attempt.game.id } };
+  }
+  return { count: "added", result: { ...base, result: "added", gameId: attempt.game.id } };
+}
+
 /**
  * Adds games from a Watcharr export. A planned game becomes "wanted"; the others are games the
  * user has played, so they are added with the matching status (playing, completed, shelved) and rating. A game
@@ -215,21 +229,14 @@ export async function importWatcharr(
         continue;
       }
       consecutiveFailures = 0;
-      if (attempt.outcome === "not_found") {
-        counts.notFound += 1;
-        results.push({ ...base, result: "not_found" });
-        continue;
+      if (attempt.outcome === "added") {
+        if (attempt.game.igdbId != null) byIgdb.add(attempt.game.igdbId);
+        noteTitle(attempt.game.title, attempt.game.igdbId);
+        notifyUser("gameUpdated", attempt.game.id, userId);
       }
-      if (attempt.outcome === "duplicate") {
-        counts.existing += 1;
-        results.push({ ...base, result: "existing", gameId: attempt.game.id });
-        continue;
-      }
-      if (attempt.game.igdbId != null) byIgdb.add(attempt.game.igdbId);
-      noteTitle(attempt.game.title, attempt.game.igdbId);
-      notifyUser("gameUpdated", attempt.game.id, userId);
-      counts.added += 1;
-      results.push({ ...base, result: "added", gameId: attempt.game.id });
+      const { count, result } = describeWatcharrOutcome(attempt, base);
+      counts[count] += 1;
+      results.push(result);
     }
     return { counts, results, failed };
   });

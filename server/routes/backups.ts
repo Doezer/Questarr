@@ -165,6 +165,8 @@ backupsRouter.post("/restore", sensitiveEndpointLimiter, (req, res) => {
       return res.status(202).json({
         staged: true,
         appVersion: manifest.appVersion,
+        backupHasMedia: manifest.includesScreenshots,
+        safetyCopyHasMedia: manifest.safetyCopyIncludesMedia,
         restarting: scheduleRestart(),
       });
     } catch (err) {
@@ -184,9 +186,13 @@ backupsRouter.post("/:name/restore", sensitiveEndpointLimiter, async (req, res) 
   }
   try {
     const manifest = await stageRestore(file, path.basename(file));
-    return res
-      .status(202)
-      .json({ staged: true, appVersion: manifest.appVersion, restarting: scheduleRestart() });
+    return res.status(202).json({
+      staged: true,
+      appVersion: manifest.appVersion,
+      backupHasMedia: manifest.includesScreenshots,
+      safetyCopyHasMedia: manifest.safetyCopyIncludesMedia,
+      restarting: scheduleRestart(),
+    });
   } catch (err) {
     return describeRestoreFailure(res, err);
   }

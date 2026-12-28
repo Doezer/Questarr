@@ -836,7 +836,7 @@ describe("DelugeClient", () => {
       { state: "Paused", expected: "paused", progress: 50 },
       { state: "Queued", expected: "paused", progress: 50 },
       { state: "Error", expected: "error", progress: 10 },
-      { state: "Moving", expected: "downloading", progress: 80 },
+      { state: "Moving", expected: "unpacking", progress: 80 },
       { state: "Paused", expected: "completed", progress: 100 },
     ])("maps Deluge state '$state' to '$expected'", async ({ state, expected, progress }) => {
       const client = new DelugeClient(createDownloader());

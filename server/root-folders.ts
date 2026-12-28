@@ -94,12 +94,113 @@ export async function refreshAllRootFoldersHealth(): Promise<void> {
  */
 export async function isWithinDeletableRootFolder(resolvedTarget: string): Promise<boolean> {
   const folders = await storage.getAllRootFolders();
-  return folders.some((folder) => {
-    if (!folder.allowDelete) return false;
+  for (const folder of folders) {
+    if (!folder.allowDelete) continue;
     const resolvedFolder = path.resolve(folder.path);
     // Strictly inside the root folder, never the root folder itself.
-    return isStrictlyInside(resolvedFolder, resolvedTarget);
-  });
+    if (
+      isStrictlyInside(resolvedFolder, resolvedTarget) &&
+      (await deletionStaysInRoot(resolvedFolder, resolvedTarget))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether removing `target` (already known to be lexically inside `root`)
+ * can only touch files that belong to that root, once symlinks are followed.
+ *
+ * Linking a disk or NAS share into the library is a normal layout, so this
+ * does not refuse symlinks outright:
+ * - the root itself may be a symlink (it is resolved first);
+ * - a symlink directly below the root (a platform folder pointing at another
+ *   disk) is trusted: the game must then lie inside what it points to;
+ * - a symlink deeper down is only followed while it stays inside that same
+ *   platform folder. One that leads anywhere else refuses the deletion, since
+ *   it was not placed by the library layout and would remove files that
+ *   Questarr never organised.
+ * A final component that is itself a symlink is fine: removing it only removes
+ * the link.
+ */
+export async function deletionStaysInRoot(root: string, target: string): Promise<boolean> {
+  const lexicalRoot = path.resolve(root);
+  const resolvedTarget = path.resolve(target);
+  if (!isStrictlyInside(lexicalRoot, resolvedTarget)) return false;
+
+  // A root that cannot be resolved (missing, dangling link, I/O error) is not
+  // one we can vouch for, and removing a missing path would report success.
+  const realRoot = await fs.promises.realpath(lexicalRoot).catch(() => null);
+  if (realRoot === null) return false;
+
+  const verdict = await walkPathLinks(
+    lexicalRoot,
+    realRoot,
+    path.relative(lexicalRoot, resolvedTarget).split(path.sep)
+  );
+  if (verdict !== null) return verdict;
+
+  // A trusted platform link can lead back up to the root or above it.
+  try {
+    const realTarget = await fs.promises.realpath(resolvedTarget);
+    return realTarget !== realRoot && !isStrictlyInside(realTarget, realRoot);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
+
+/**
+ * Walks the path components below the root and checks every symlink on the
+ * way. Returns a definitive verdict when one is reached, or `null` when the
+ * whole path was walked and the final target still needs checking.
+ */
+async function walkPathLinks(
+  lexicalRoot: string,
+  realRoot: string,
+  segments: string[]
+): Promise<boolean | null> {
+  let allowed = realRoot;
+  let current = lexicalRoot;
+  for (const [index, segment] of segments.entries()) {
+    current = path.join(current, segment);
+    let stat: fs.Stats;
+    try {
+      stat = await fs.promises.lstat(current);
+    } catch (error) {
+      // Nothing further exists, so nothing further can be followed. Any other
+      // failure (EIO, ESTALE...) leaves the rest unchecked, so refuse.
+      return (error as NodeJS.ErrnoException).code === "ENOENT";
+    }
+    if (!stat.isSymbolicLink()) {
+      // A plain platform folder: later links must stay inside it.
+      if (index === 0) allowed = path.join(allowed, segment);
+      continue;
+    }
+    // Removing the final link does not touch what it points to.
+    if (index === segments.length - 1) return true;
+    const step = await followLink(current, index === 0, allowed);
+    if (step.verdict !== null) return step.verdict;
+    allowed = step.allowed;
+  }
+  return null;
+}
+
+/**
+ * Resolves one symlink met while walking a path. A link directly below the root
+ * is trusted and becomes the new allowed area; a deeper one must stay inside
+ * the area allowed so far, otherwise the deletion is refused.
+ */
+async function followLink(
+  link: string,
+  isPlatformLink: boolean,
+  allowed: string
+): Promise<{ verdict: false | null; allowed: string }> {
+  const real = await fs.promises.realpath(link).catch(() => null);
+  if (!real) return { verdict: false, allowed };
+  if (isPlatformLink) return { verdict: null, allowed: real };
+  if (real !== allowed && !isStrictlyInside(allowed, real)) return { verdict: false, allowed };
+  return { verdict: null, allowed };
 }
 
 /**

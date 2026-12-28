@@ -1,9 +1,11 @@
+import { randomUUID } from "crypto";
 import {
   applyDeliveredStatus,
   applyFailureStatus,
-  replayAfterMainFailure,
   hasMainReleaseInFlight,
   recordDeliveredVersion,
+  readLinkOnlyMode,
+  replayAfterMainFailure,
 } from "./main-release-gate.js";
 import { storage } from "./storage.js";
 import { normalizeDownloadHash } from "./download-hash.js";
@@ -126,12 +128,10 @@ const TORRENT_ERROR_GRACE_MS = 30 * 60 * 1000;
 // completed jobs) apart from "removed mid-download".
 const lastSeenRemote = new Map<string, { progress: number; status: DownloadStatus["status"] }>();
 const PROBABLY_FINISHED_PROGRESS = 90;
-const PROBABLY_FINISHED_STATUSES = new Set<DownloadStatus["status"]>([
-  "completed",
-  "seeding",
-  "unpacking",
-  "repairing",
-]);
+// "unpacking" and "repairing" are deliberately absent: they also cover phases that start early
+// (qBittorrent/Deluge "moving", NZBGet par-check), so only the progress threshold can say
+// the job was nearly done. A job that vanishes mid-phase at low progress is a failure.
+const PROBABLY_FINISHED_STATUSES = new Set<DownloadStatus["status"]>(["completed", "seeding"]);
 
 /**
  * Whether a download's progress leaves the game's status alone. Statuses the user chose always
@@ -1074,10 +1074,87 @@ async function logClientVersions(): Promise<void> {
 }
 
 /** Refreshes tracked game metadata and queues notifications for release changes. */
+
+/**
+ * Manual games (no IGDB id) are never refreshed from IGDB, so flip them to "released" once their
+ * typed release date has passed, and raise the same release webhook and notification the IGDB
+ * path does, only after the status write succeeded.
+ */
+async function releaseDueManualGames(allGames: Game[]): Promise<void> {
+  const today = new Date().toISOString().slice(0, 10);
+  const notifications: InsertNotification[] = [];
+  const gameUpdatePrefsCache = new Map<string, NotificationPreferences>();
+  const getGameUpdatePrefs = async (userId: string): Promise<NotificationPreferences> => {
+    if (!gameUpdatePrefsCache.has(userId)) {
+      gameUpdatePrefsCache.set(userId, resolvePrefs(await storage.getUserSettings(userId)));
+    }
+    return gameUpdatePrefsCache.get(userId)!;
+  };
+  for (const game of allGames) {
+    if (
+      game.igdbId != null ||
+      game.hidden ||
+      game.releaseStatus === "released" ||
+      !game.releaseDate ||
+      game.releaseDate.slice(0, 10) > today
+    ) {
+      continue;
+    }
+    if (!game.userId) continue;
+    try {
+      // Read preferences first so a failure leaves the game retryable on the next run.
+      const prefs = await getGameUpdatePrefs(game.userId);
+      const updated = await storage.updateGame(game.id, { releaseStatus: "released" });
+      if (!updated) continue;
+      emitWebhookEvent(
+        "game.released",
+        { gameId: game.id, gameTitle: game.title, releaseDate: game.releaseDate },
+        game.userId
+      );
+      const notification: InsertNotification = {
+        type: "success",
+        title: "Game Released" satisfies keyof typeof GAME_UPDATE_TITLE_TO_EVENT,
+        message: `${game.title} has been released!`,
+        link: `/games/${encodeURIComponent(game.id)}`,
+        userId: game.userId,
+      };
+      if (prefs.gameReleased.inApp) notifications.push(notification);
+      // Apprise does not depend on the in-app preference.
+      else if (prefs.gameReleased.apprise) {
+        void appriseClient.send({
+          ...notification,
+          id: randomUUID(),
+          link: notification.link ?? null,
+          userId: notification.userId ?? null,
+          createdAt: new Date(),
+          read: false,
+        });
+      }
+    } catch (error) {
+      igdbLogger.error({ error, gameId: game.id }, "Failed to release manual game");
+    }
+  }
+  if (notifications.length === 0) return;
+  try {
+    const added = await storage.addNotificationsBatch(notifications);
+    for (const notification of added) {
+      notifyUser("notification", notification, notification.userId);
+      const prefs =
+        gameUpdatePrefsCache.get(notification.userId ?? "") ?? DEFAULT_NOTIFICATION_PREFERENCES;
+      const eventKey = GAME_UPDATE_TITLE_TO_EVENT[notification.title];
+      if (eventKey && prefs[eventKey].apprise) void appriseClient.send(notification);
+    }
+  } catch (error) {
+    igdbLogger.error({ error }, "Failed to add manual game release notifications");
+  }
+}
+
 export async function checkGameUpdates() {
   igdbLogger.info("Checking for game updates...");
 
   const allGames = await storage.getAllGames();
+
+  await releaseDueManualGames(allGames);
 
   // Filter games that are tracked (have IGDB ID) and not hidden
   const gamesToCheck = allGames.filter((g) => g.igdbId !== null && !g.hidden);
@@ -1878,8 +1955,13 @@ async function handleCompletedDownload(
     // Update DB - mark as completed
     await storage.updateGameDownloadStatus(download.id, "completed");
     // With post-processing on, the import records it once the files are in place
-    // (a link-only download is never imported: the user fetches it from the link).
-    await recordDeliveredVersion(storage, download);
+    // (a link-only download is never imported: the user fetches it from the link, so its
+    // files are not installed and the installed-version baseline must stay where it is).
+    if (!remoteDownload.linkOnly) {
+      await recordDeliveredVersion(storage, download);
+    } else {
+      await replayAfterLinkOnlySettle(download);
+    }
 
     // Update Game status to 'owned' (which means we have the files), unless
     // the user already moved it past that (e.g. an update for a game they're playing).
@@ -2154,6 +2236,31 @@ async function shouldResetGameAfterFailure(
   return !siblings.some((s) => s.id !== download.id && ACTIVE_DOWNLOAD_STATUSES.has(s.status));
 }
 
+/**
+ * Patches delivered locally while a link-only main was in flight waited for it: replay them now
+ * that it settled, without taking the main's own version. The game is read again (an import may
+ * have recorded the installed version meanwhile) and the replay only lands on a version that is
+ * really installed, since a link-only main put nothing on disk. Best effort, with one retry for
+ * a transient failure: the main row is already completed, so no later pass revisits it, and
+ * library settlement must not wait on it.
+ */
+async function replayAfterLinkOnlySettle(download: GameDownload): Promise<void> {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const settledGame = await storage.getGame(download.gameId);
+      if (settledGame?.installedVersion?.trim()) {
+        await replayAfterMainFailure(storage, download);
+      }
+      return;
+    } catch (error) {
+      igdbLogger.warn(
+        { err: error, downloadId: download.id, gameId: download.gameId, attempt },
+        "Could not replay patches after a link-only completion"
+      );
+    }
+  }
+}
+
 async function handleProbablyFinishedDisappearance(
   download: GameDownload,
   lastProgress: number
@@ -2169,8 +2276,35 @@ async function handleProbablyFinishedDisappearance(
   );
 
   if (!importConfig.enablePostProcessing) {
+    // The delivery mode decides whether this job put files on disk. When it cannot be read, park
+    // the row for review instead of guessing: completing it would either record a version for
+    // files that were never fetched or drop the version of files that were, for good.
+    let linkOnly: boolean;
+    try {
+      linkOnly = await readLinkOnlyMode(storage, download);
+    } catch (error) {
+      igdbLogger.warn(
+        { err: error, downloadId: download.id, gameId: download.gameId },
+        "Could not read the downloader mode for a vanished download; leaving it for review"
+      );
+      await storage.updateGameDownloadStatus(
+        download.id,
+        "manual_review_required",
+        "The download client removed this download once it finished, and its delivery mode " +
+          "could not be read. Review it to record the installed version."
+      );
+      notifyUser("downloadUpdate", download.gameId);
+      emitDownloadCompleted(download, gameTitle, game?.userId);
+      return;
+    }
     await storage.updateGameDownloadStatus(download.id, "completed");
-    await recordDeliveredVersion(storage, download);
+    // A link-only job that vanished was never fetched to disk: it must not move the
+    // installed-version baseline, but the patches that waited for it can now replay.
+    if (linkOnly) {
+      await replayAfterLinkOnlySettle(download);
+    } else {
+      await recordDeliveredVersion(storage, download);
+    }
     await applyDeliveredStatus(storage, download, game);
     notifyUser("downloadUpdate", download.gameId);
     emitDownloadCompleted(download, gameTitle, game?.userId);

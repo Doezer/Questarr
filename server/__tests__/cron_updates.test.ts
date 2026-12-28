@@ -191,6 +191,63 @@ describe("checkGameUpdates", () => {
     expect(game2Update).toBeUndefined();
   });
 
+  it("releases manual games whose date has passed and notifies, leaving the rest alone", async () => {
+    const base = { releaseStatus: "upcoming", userId: "user-1", hidden: false };
+    const mockGames: Partial<Game>[] = [
+      { ...base, id: "past-manual", title: "Past", igdbId: null, releaseDate: "2000-01-01" },
+      { ...base, id: "future-manual", title: "Future", igdbId: null, releaseDate: "2999-01-01" },
+      { ...base, id: "past-igdb", title: "Igdb", igdbId: 5, releaseDate: "2000-01-01" },
+      {
+        ...base,
+        id: "done-manual",
+        title: "Done",
+        igdbId: null,
+        releaseDate: "2000-01-01",
+        releaseStatus: "released",
+      },
+    ];
+    vi.mocked(storage.getAllGames).mockResolvedValue(mockGames as Game[]);
+    vi.mocked(storage.updateGame).mockResolvedValue({} as Game);
+    vi.mocked(storage.addNotificationsBatch).mockResolvedValue([
+      { id: "n1", userId: "user-1", title: "Game Released" },
+    ] as never);
+    vi.mocked(igdbClient.getGamesByIds).mockResolvedValue([] as never);
+
+    await checkGameUpdates();
+
+    expect(storage.updateGame).toHaveBeenCalledTimes(1);
+    expect(storage.updateGame).toHaveBeenCalledWith("past-manual", { releaseStatus: "released" });
+    const sent = vi.mocked(storage.addNotificationsBatch).mock.calls[0]![0];
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ title: "Game Released", link: "/games/past-manual" });
+  });
+
+  it("keeps a manual game retryable when reading preferences fails", async () => {
+    const base = { releaseStatus: "upcoming", userId: "user-1", hidden: false };
+    const games = [
+      { ...base, id: "m1", title: "M1", igdbId: null, releaseDate: "2000-01-01" },
+      { ...base, id: "m2", title: "M2", userId: "user-2", igdbId: null, releaseDate: "2000-01-01" },
+      { ...base, id: "hid", title: "Hid", igdbId: null, hidden: true, releaseDate: "2000-01-01" },
+    ] as Game[];
+    vi.mocked(storage.getAllGames).mockResolvedValue(games);
+    vi.mocked(storage.updateGame).mockClear();
+    vi.mocked(storage.updateGame).mockResolvedValue({} as Game);
+    vi.mocked(storage.addNotificationsBatch).mockResolvedValue([] as never);
+    vi.mocked(igdbClient.getGamesByIds).mockResolvedValue([] as never);
+    vi.mocked(storage.getUserSettings).mockRejectedValueOnce(new Error("db down"));
+
+    await expect(checkGameUpdates()).resolves.not.toThrow();
+
+    // m1's preference read failed so it was not released; m2 still was; hidden is never touched.
+    expect(storage.updateGame).toHaveBeenCalledTimes(1);
+    expect(storage.updateGame).toHaveBeenCalledWith("m2", { releaseStatus: "released" });
+
+    vi.mocked(storage.updateGame).mockClear();
+    await checkGameUpdates();
+    expect(storage.updateGame).toHaveBeenCalledWith("m1", { releaseStatus: "released" });
+    expect(storage.updateGame).not.toHaveBeenCalledWith("hid", expect.anything());
+  });
+
   it("should initialize originalReleaseDate if missing", async () => {
     const mockGames: Partial<Game>[] = [
       {

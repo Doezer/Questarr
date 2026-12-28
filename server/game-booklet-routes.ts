@@ -61,6 +61,7 @@ router.get(
         summary: summary ?? null,
         screenshots: game.screenshots ?? [],
         notes: note?.body ?? "",
+        notesRevision: note?.updatedAt?.getTime() ?? null,
       });
     } catch (error) {
       routesLogger.error({ error }, "Error building the booklet");
@@ -81,14 +82,33 @@ router.put(
       if (!gameId) return;
       const parsed = updateGameNoteSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ error: "Notes can be at most 10,000 characters" });
+        const badRevision = parsed.error.issues.some((issue) => issue.path[0] === "baseRevision");
+        return res.status(400).json({
+          error: badRevision
+            ? "baseRevision must be a whole number or null"
+            : "Notes can be at most 10,000 characters",
+        });
       }
       // Plain text only: drop control characters but keep tabs and line breaks.
       // eslint-disable-next-line no-control-regex
       const body = parsed.data.body.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
       const user = req.user as User;
-      const saved = await storage.saveGameNote(gameId, user.id, body);
-      return res.json({ notes: saved.body, updatedAt: saved.updatedAt });
+      const { baseRevision } = parsed.data;
+      if (baseRevision === undefined) {
+        const saved = await storage.saveGameNote(gameId, user.id, body);
+        return res.json({ notes: saved.body, revision: saved.updatedAt?.getTime() ?? null });
+      }
+      const saved = await storage.saveGameNoteIfRevision(gameId, user.id, body, baseRevision);
+      if (!saved) {
+        // Another tab (or a late request) saved first: hand back what is stored now.
+        const current = await storage.getGameNote(gameId, user.id);
+        return res.status(409).json({
+          error: "The notes were changed elsewhere",
+          notes: current?.body ?? "",
+          revision: current?.updatedAt?.getTime() ?? null,
+        });
+      }
+      return res.json({ notes: saved.body, revision: saved.updatedAt?.getTime() ?? null });
     } catch (error) {
       routesLogger.error({ error }, "Error saving the booklet notes");
       return res.status(500).json({ error: "Could not save the notes" });

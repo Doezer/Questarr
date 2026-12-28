@@ -311,7 +311,8 @@ export async function captureSourceSignature(
 
 export interface SourceCandidate {
   file: string;
-  signature: string;
+  /** Null when the file could not be read; it still counts as a candidate. */
+  signature: string | null;
 }
 
 /**
@@ -323,10 +324,9 @@ export async function captureSourceCandidates(folder: string): Promise<SourceCan
   if (source.kind !== "file" && source.kind !== "ambiguous") return null;
   const candidates: SourceCandidate[] = [];
   for (const file of source.candidates) {
-    const signature = await signatureOf(file);
-    // An archive that cannot be read leaves the folder's state unknown: publish nothing.
-    if (!signature) return null;
-    candidates.push({ file, signature });
+    // A file that cannot be read stays in the list: it still counts when deciding which archive is
+    // the import's, and the import is refused only if the chosen one is the unreadable one.
+    candidates.push({ file, signature: await signatureOf(file) });
   }
   return candidates;
 }
@@ -342,8 +342,25 @@ export function pickSourceSignature(
   return pool.length === 1 ? (pool[0] as SourceCandidate).signature : null;
 }
 
+/** Who a placed file is, so a withdrawal removes that file and not one that took its name. */
+async function fileIdentity(file: string, method: "hardlink" | "copy"): Promise<string | null> {
+  try {
+    const stat = await fs.lstat(file);
+    return method === "copy" ? `${stat.dev}:${stat.ino}:${stat.size}` : `${stat.dev}:${stat.ino}`;
+  } catch {
+    return null;
+  }
+}
+
 export type PlacementOutcome =
-  { placed: true; target: string; method: "hardlink" | "copy" } | { placed: false; reason: string };
+  | {
+      placed: true;
+      target: string;
+      method: "hardlink" | "copy";
+      /** Null when it could not be read; such a file is never withdrawn. */
+      identity: string | null;
+    }
+  | { placed: false; reason: string };
 
 /** Links or copies the game's archive into GameVault's files folder under its naming convention. */
 export async function placeInGameVault(
@@ -377,7 +394,12 @@ export async function placeInGameVault(
     if (settings.placement === "hardlink") {
       try {
         await fs.link(source.file, target);
-        return { placed: true, target, method: "hardlink" };
+        return {
+          placed: true,
+          target,
+          method: "hardlink",
+          identity: await fileIdentity(target, "hardlink"),
+        };
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
         if (code === "EEXIST") return { placed: false, reason: `${name} already exists` };
@@ -413,7 +435,7 @@ export async function placeInGameVault(
     } finally {
       await fs.rm(temp, { force: true }).catch(() => undefined);
     }
-    return { placed: true, target, method: "copy" };
+    return { placed: true, target, method: "copy", identity: await fileIdentity(target, "copy") };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EEXIST") {
       return { placed: false, reason: `${name} already exists` };
@@ -565,12 +587,23 @@ export function requestGameVaultSyncAfterImport(game?: ImportedGame): void {
       if (superseded() || changed) {
         // The newer import publishes its own archive under its own metadata. Remove what this
         // publish created (the name was claimed exclusively) so the two never coexist.
+        // Only the file this publish created: the importer may have moved things around and put
+        // another file (even the new release's only copy) at that name, and an unreadable
+        // identity is not proof either, so those stay.
         try {
-          await fs.rm(outcome.target, { force: true });
-          logger.info(
-            { title: game.title },
-            "Withdrew a GameVault publish: a newer import replaced it while it ran"
-          );
+          const now = await fileIdentity(outcome.target, outcome.method);
+          if (outcome.identity === null || now !== outcome.identity) {
+            logger.warn(
+              { target: outcome.target },
+              "Left a GameVault file in place: it could not be confirmed as the one this publish created"
+            );
+          } else {
+            await fs.rm(outcome.target, { force: true });
+            logger.info(
+              { title: game.title },
+              "Withdrew a GameVault publish: a newer import replaced it while it ran"
+            );
+          }
         } catch (error) {
           logger.warn(
             { error, target: outcome.target },

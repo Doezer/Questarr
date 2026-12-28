@@ -262,13 +262,30 @@ export async function findGameVaultSource(
   return { kind: "file", file, extension };
 }
 
+async function signatureOf(file: string): Promise<string | null> {
+  try {
+    const stat = await fs.stat(file);
+    return `${file}:${stat.size}:${stat.mtimeMs}:${stat.ino}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Identifies the archive a game folder holds right now, so a later replacement can be told apart. */
+export async function captureSourceSignature(folder: string): Promise<string | null> {
+  const source = await findGameVaultSource(folder);
+  return source.kind === "file" ? signatureOf(source.file) : null;
+}
+
 export type PlacementOutcome =
   { placed: true; target: string; method: "hardlink" | "copy" } | { placed: false; reason: string };
 
 /** Links or copies the game's archive into GameVault's files folder under its naming convention. */
 export async function placeInGameVault(
   settings: Pick<GameVaultSettings, "filesFolder" | "placement">,
-  game: ImportedGame
+  game: ImportedGame,
+  /** The archive this import produced (see captureSourceSignature); another one is not placed. */
+  expectedSignature?: string | null
 ): Promise<PlacementOutcome> {
   const root = settings.filesFolder;
   if (!root || !path.isAbsolute(root)) {
@@ -281,6 +298,9 @@ export async function placeInGameVault(
   }
   const source = await findGameVaultSource(game.libraryPath);
   if (source.kind !== "file") return { placed: false, reason: source.detail };
+  if (expectedSignature && (await signatureOf(source.file)) !== expectedSignature) {
+    return { placed: false, reason: "the archive changed after this import finished" };
+  }
 
   const name = gameVaultBaseName(game) + source.extension;
   const target = path.join(root, name);
@@ -426,40 +446,70 @@ export function requestGameVaultSyncAfterImport(game?: ImportedGame): void {
   const token = Symbol(key);
   latestPublish.set(key, token);
   const superseded = () => latestPublish.get(key) !== token;
-  const run = async (): Promise<void> => {
+  // Read right away, not when the queue reaches this publish: the archive this import produced is
+  // what gets published, even when a later import replaces it while earlier publishes are running.
+  const prepared = (async () => {
+    const settings = await readGameVaultSettings();
+    if (!settings.enabled || !settings.syncAfterImport || !settings.filesFolder) return null;
+    return { settings, signature: await captureSourceSignature(game.libraryPath) };
+  })();
+  prepared.catch(() => undefined);
+  const place = async (): Promise<GameVaultSettings | null> => {
     try {
-      const settings = await readGameVaultSettings();
-      if (!settings.enabled || !settings.syncAfterImport || !settings.filesFolder) return;
+      const prep = await prepared;
+      if (!prep) return null;
+      const { settings, signature } = prep;
       if (superseded()) {
         logger.info(
           { title: game.title },
           "Skipped a GameVault publish: a newer import replaced it"
         );
-        return;
+        return null;
       }
-      const outcome = await placeInGameVault(settings, game);
+      const outcome = await placeInGameVault(settings, game, signature);
       if (!outcome.placed) {
         logger.warn(
           { title: game.title },
           `Not adding "${game.title}" to GameVault: ${outcome.reason}`
         );
-        return;
+        return null;
       }
       if (superseded()) {
-        // The folder may have changed while this ran, so the archive could belong to the newer
-        // release. Remove what this publish created (the name was claimed exclusively); the newer
-        // publish places it again under its own metadata.
-        await fs.rm(outcome.target, { force: true }).catch(() => undefined);
-        logger.info(
-          { title: game.title },
-          "Withdrew a GameVault publish: a newer import replaced it while it ran"
-        );
-        return;
+        // The newer import publishes its own archive under its own metadata. Remove what this
+        // publish created (the name was claimed exclusively) so the two never coexist.
+        try {
+          await fs.rm(outcome.target, { force: true });
+          logger.info(
+            { title: game.title },
+            "Withdrew a GameVault publish: a newer import replaced it while it ran"
+          );
+        } catch (error) {
+          logger.warn(
+            { error, target: outcome.target },
+            "Could not remove a superseded GameVault publish"
+          );
+        }
+        return null;
       }
       logger.info(
         { title: game.title, method: outcome.method },
         "Placed a game in GameVault's files folder"
       );
+      return settings;
+    } catch (error) {
+      logger.warn({ error }, "Could not sync an import to GameVault");
+      return null;
+    }
+  };
+  // Only placing is queued. The reindex is a network call and must not hold up the next publish.
+  const tail = (publishTails.get(key) ?? Promise.resolve()).then(place);
+  const queued = tail.then(() => {
+    if (publishTails.get(key) === queued) publishTails.delete(key);
+  });
+  publishTails.set(key, queued);
+  void tail
+    .then(async (settings) => {
+      if (!settings) return;
       if (settings.password && settings.url && settings.username) {
         await gameVaultClient.reindex(settings);
         logger.info("Asked GameVault to reindex after an import");
@@ -474,16 +524,9 @@ export function requestGameVaultSyncAfterImport(game?: ImportedGame): void {
           "Placed the game in GameVault, but skipped the reindex: the URL, username or saved password is missing or unreadable"
         );
       }
-    } catch (error) {
-      logger.warn({ error }, "Could not sync an import to GameVault");
-    }
-  };
-  const tail = (publishTails.get(key) ?? Promise.resolve()).then(run);
-  publishTails.set(key, tail);
-  void tail.finally(() => {
-    if (publishTails.get(key) === tail) {
-      publishTails.delete(key);
+    })
+    .catch((error) => logger.warn({ error }, "Could not sync an import to GameVault"))
+    .finally(() => {
       if (latestPublish.get(key) === token) latestPublish.delete(key);
-    }
-  });
+    });
 }

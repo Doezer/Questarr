@@ -397,6 +397,33 @@ describe("post-import sync", () => {
     ]);
   });
 
+  it("never publishes a later replacement under a queued import's metadata", async () => {
+    configure();
+    await write("library/PC/Minecraft/a.zip", "release A");
+    safeFetchMock.mockResolvedValue(json([]));
+    const placing = fs.copyFile.bind(fs);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    // Publish A is busy placing when import B is queued behind it and import C replaces the archive.
+    const spy = vi.spyOn(fs, "copyFile").mockImplementationOnce(async (...args) => {
+      await gate;
+      return placing(...args);
+    });
+    requestGameVaultSyncAfterImport({ ...game(), version: "A" });
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    await write("library/PC/Minecraft/a.zip", "release B!");
+    requestGameVaultSyncAfterImport({ ...game(), version: "B" });
+    await vi.waitFor(() => expect(mockStorage.getSystemConfigs).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await write("library/PC/Minecraft/a.zip", "release C, much longer");
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    spy.mockRestore();
+    for (const name of await fs.readdir(files)) {
+      expect(await fs.readFile(path.join(files, name), "utf8")).not.toBe("release C, much longer");
+    }
+  });
+
   it("never throws when GameVault is down", async () => {
     configure();
     await write("library/PC/Minecraft/a.zip");

@@ -22,6 +22,11 @@ on:
         required: false
         default: false
         type: boolean
+      allow_rollback:
+        description: "Production only: allow moving latest to a stable tag older than the newest one (deliberate rollback)"
+        required: false
+        default: false
+        type: boolean
       build_arm64:
         description: "Also build ARM64 (slows down build; always on for production)"
         required: false
@@ -130,6 +135,25 @@ jobs:
           # Full owner/repo, lowercased (GHCR requires lowercase image references)
           REPO_LC=$(echo "$REPOSITORY" | tr '[:upper:]' '[:lower:]')
           echo "REPO_LC=$REPO_LC" >> $GITHUB_ENV
+
+      # `latest` must never move backwards. This runs in the serialized production job, right before
+      # the push, so it also covers manual dispatches and release-publish.yml racing each other.
+      - name: Refuse an older stable tag on production
+        if: env.ENVIRONMENT == 'production' && inputs.tag != '' && inputs.allow_rollback != true
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            exit 0
+          fi
+          TAGS=$(git ls-remote --tags --refs origin 'refs/tags/v*' | sed 's|.*refs/tags/||')
+          NEWEST=$(printf '%s\n%s\n' "$TAGS" "$RELEASE_TAG" \
+            | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n1)
+          if [ -n "$NEWEST" ] && [ "$NEWEST" != "$RELEASE_TAG" ]; then
+            echo "::error::${NEWEST} is newer than ${RELEASE_TAG}; refusing to move latest backwards (tick allow_rollback for a deliberate rollback)."
+            exit 1
+          fi
 
       # Single source of truth for whether this run builds ARM64, so the
       # "Set up QEMU" condition below and the `platforms:` expression in the
@@ -397,7 +421,9 @@ jobs:
   # is explicitly set to true on a manual dispatch.
   windows-installer:
     runs-on: windows-latest
-    needs: sca-gate
+    # Waits for build-and-push so a production run refused by the rollback guard never
+    # replaces the installer attached to a release.
+    needs: [sca-gate, build-and-push]
     if: github.event_name == 'workflow_dispatch' && inputs.build_windows_installer == true
     permissions:
       contents: write

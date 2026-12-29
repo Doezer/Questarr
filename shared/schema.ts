@@ -414,6 +414,11 @@ export const gameDownloads = sqliteTable(
     // The category the user picked when claiming the download (main, update, dlc...); null when
     // it was only ever inferred from the title.
     category: text("category"),
+    // How a completed row was delivered: true when nothing was fetched (the files stay at the
+    // provider, e.g. TorBox link mode), false when they were copied locally. Null for rows that
+    // never completed or completed before this was recorded; those fall back to the downloader's
+    // current mode.
+    linkOnly: integer("link_only", { mode: "boolean" }),
     addedAt: integer("added_at", { mode: "timestamp_ms" }).default(
       sql`(strftime('%s', 'now') * 1000)`
     ),
@@ -1896,6 +1901,11 @@ export const MAX_GAME_NOTE_LENGTH = 10_000;
 
 export const updateGameNoteSchema = z.object({
   body: z.string().max(MAX_GAME_NOTE_LENGTH),
+  /**
+   * The revision the editor last saw (`null`: no note yet). When given, the save is refused with
+   * 409 if the note changed since, so a stale tab cannot overwrite newer text.
+   */
+  baseRevision: z.number().int().nonnegative().nullable().optional(),
 });
 
 export type XrelNotifiedRelease = typeof xrelNotifiedReleases.$inferSelect;

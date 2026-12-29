@@ -109,6 +109,7 @@ export default function ManualViewer({
 }: ManualViewerProps) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!open) return;
@@ -144,7 +145,7 @@ export default function ManualViewer({
       controller.abort();
       void task?.destroy();
     };
-  }, [open, url]);
+  }, [open, url, attempt]);
 
   return (
     <BookViewer
@@ -156,6 +157,7 @@ export default function ManualViewer({
       error={error}
       loadingText="Opening manual…"
       errorText="Could not open this manual."
+      onRetry={() => setAttempt((n) => n + 1)}
       resetKey={url}
       onCloseAutoFocus={onCloseAutoFocus}
       renderPage={(n, box) =>

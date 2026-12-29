@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { useSearch } from "wouter/use-browser-location";
@@ -7,6 +7,7 @@ import { disconnectSocket } from "./socket";
 import { useToast } from "@/hooks/use-toast";
 import { loginDestination } from "./login-destination";
 import { authRoute } from "./routes";
+import { clearBookletDrafts, holdBookletSaves } from "./booklet-drafts";
 
 type User = {
   id: string;
@@ -170,36 +171,56 @@ export function AuthProvider({ children }: AuthProviderProps) {
   });
 
   // Derive user from query data so it stays in sync even when served from cache
+  const lastUserId = useRef<string | null>(null);
   useEffect(() => {
     if (meData) {
+      // The account can change without passing through a signed-out state (for example when a
+      // refetch returns someone else): the previous account's remembered notes must not follow.
+      if (lastUserId.current && lastUserId.current !== meData.id) clearBookletDrafts();
+      lastUserId.current = meData.id;
       setUser(meData);
     } else if (meData === null) {
+      // An expired session keeps unsaved notes, so the same user can pick up where they were; a
+      // different account signing in next clears them (above).
       setUser(null);
     }
   }, [meData]);
 
+  const signIn = async (credentials: { username: string; password: string }) => {
+    const res = await apiRequest("POST", "/api/auth/login", credentials);
+    const data = await res.json();
+    // The server has already set the httpOnly auth + CSRF cookies; nothing
+    // to store client-side. `data.token` is still returned for backward
+    // compatibility with non-browser bearer clients, but the browser
+    // client itself never persists it.
+    //
+    // Also clear any in-memory bearer token migrated from a pre-cookie
+    // session (see migrateLegacyLocalStorageToken): the Authorization
+    // header takes priority over the cookie on every subsequent request,
+    // so a stale/invalid migrated bearer left in place would keep
+    // clobbering this fresh, valid cookie session on every later
+    // /api/auth/me check.
+    setBearerToken(null);
+    // Keep the "/api/auth/me" cache in step with the new session: cancel any
+    // in-flight check first so a late 401 from before login can't land on
+    // top and null the user out again.
+    await queryClient.cancelQueries({ queryKey: ["/api/auth/me"] });
+    // A different account is taking over this browser: drop the previous one's notes. The same
+    // account signing in again keeps its unsaved notes.
+    if (lastUserId.current && lastUserId.current !== data.user.id) clearBookletDrafts();
+    queryClient.setQueryData(["/api/auth/me"], data.user);
+    setUser(data.user);
+  };
+
   const loginMutation = useMutation({
     mutationFn: async (credentials: { username: string; password: string }) => {
-      const res = await apiRequest("POST", "/api/auth/login", credentials);
-      const data = await res.json();
-      // The server has already set the httpOnly auth + CSRF cookies; nothing
-      // to store client-side. `data.token` is still returned for backward
-      // compatibility with non-browser bearer clients, but the browser
-      // client itself never persists it.
-      //
-      // Also clear any in-memory bearer token migrated from a pre-cookie
-      // session (see migrateLegacyLocalStorageToken): the Authorization
-      // header takes priority over the cookie on every subsequent request,
-      // so a stale/invalid migrated bearer left in place would keep
-      // clobbering this fresh, valid cookie session on every later
-      // /api/auth/me check.
-      setBearerToken(null);
-      // Keep the "/api/auth/me" cache in step with the new session: cancel any
-      // in-flight check first so a late 401 from before login can't land on
-      // top and null the user out again.
-      await queryClient.cancelQueries({ queryKey: ["/api/auth/me"] });
-      queryClient.setQueryData(["/api/auth/me"], data.user);
-      setUser(data.user);
+      // Notes still waiting to be saved must not run while the session is being replaced.
+      const releaseSaves = holdBookletSaves();
+      try {
+        await signIn(credentials);
+      } finally {
+        releaseSaves();
+      }
     },
     onSuccess: () => {
       toast({ title: "Logged in successfully" });
@@ -241,6 +262,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
     disconnectSocket();
     setUser(null);
     queryClient.clear();
+    lastUserId.current = null;
+    clearBookletDrafts();
     setLocation("/login");
   };
 

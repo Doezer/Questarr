@@ -2,6 +2,7 @@ import { readConfigSnapshot } from "./config-snapshot.js";
 import { storage } from "./storage.js";
 import { logger } from "./logger.js";
 import { safeFetch } from "./ssrf.js";
+import { readBoundedJson, ResponseTooLargeError } from "./bounded-body.js";
 import { stripTrailingSlashes } from "./retrom.js";
 
 /**
@@ -23,6 +24,7 @@ export const GASEOUS_CONFIG_KEYS = {
   password: "gaseous.password",
   libraryId: "gaseous.libraryId",
   scanAfterImport: "gaseous.scanAfterImport",
+  syncOwned: "gaseous.syncOwned",
 } as const;
 
 export interface GaseousSettings {
@@ -36,6 +38,8 @@ export interface GaseousSettings {
   /** Library to scan; empty scans every library. */
   libraryId: string;
   scanAfterImport: boolean;
+  /** Every 6 hours, mark wanted games that Gaseous already has as owned. */
+  syncOwned: boolean;
 }
 
 export class GaseousError extends Error {
@@ -51,10 +55,22 @@ const RPC_TIMEOUT_MS = 15_000;
 const MAX_SESSIONS = 20;
 const SESSION_TTL_MS = 10 * 60 * 1000;
 
-export async function readGaseousSettings(): Promise<GaseousSettings> {
-  const [enabled, url, username, password, libraryId, scanAfterImport] = await readConfigSnapshot(
-    Object.values(GASEOUS_CONFIG_KEYS)
+const GAME_PAGE_SIZE = 500;
+const MAX_GAME_PAGES = 1000;
+const MAX_LOGIN_BYTES = 1024 * 1024;
+// One page of 500 minimal game items is well under this.
+const MAX_PAGE_BYTES = 16 * 1024 * 1024;
+
+/** Gaseous's `MetadataSources` enum (IGDB = 1) comes back as a number or, in some builds, a name. */
+function isIgdbSource(source: unknown): boolean {
+  return (
+    source === 1 || (typeof source === "string" && ["1", "igdb"].includes(source.toLowerCase()))
   );
+}
+
+export async function readGaseousSettings(): Promise<GaseousSettings> {
+  const [enabled, url, username, password, libraryId, scanAfterImport, syncOwned] =
+    await readConfigSnapshot(Object.values(GASEOUS_CONFIG_KEYS));
   let plainPassword: string | null = null;
   if (password) {
     try {
@@ -73,6 +89,7 @@ export async function readGaseousSettings(): Promise<GaseousSettings> {
     passwordStored: Boolean(password),
     libraryId: libraryId ?? "",
     scanAfterImport: scanAfterImport !== "false",
+    syncOwned: syncOwned === "true",
   };
 }
 
@@ -84,6 +101,7 @@ export interface GaseousSettingsUpdate {
   password?: string | undefined;
   libraryId?: string | undefined;
   scanAfterImport?: boolean | undefined;
+  syncOwned?: boolean | undefined;
 }
 
 export async function writeGaseousSettings(update: GaseousSettingsUpdate): Promise<void> {
@@ -92,6 +110,8 @@ export async function writeGaseousSettings(update: GaseousSettingsUpdate): Promi
   if (update.enabled !== undefined) entries.push({ key: K.enabled, value: String(update.enabled) });
   if (update.scanAfterImport !== undefined)
     entries.push({ key: K.scanAfterImport, value: String(update.scanAfterImport) });
+  if (update.syncOwned !== undefined)
+    entries.push({ key: K.syncOwned, value: String(update.syncOwned) });
   if (update.url !== undefined)
     entries.push({ key: K.url, value: stripTrailingSlashes(update.url.trim()) });
   if (update.username !== undefined)
@@ -159,7 +179,14 @@ async function login(credentials: Credentials): Promise<string> {
   }
   if (!response.ok)
     throw new GaseousError(`Gaseous answered HTTP ${response.status}`, response.status);
-  const result = (await response.json().catch(() => null)) as {
+  // The login answer is tiny; a server that sends more is not buffered.
+  const result = (await readBoundedJson(response, MAX_LOGIN_BYTES).catch((error) => {
+    // An oversized answer is refused outright, so it cannot slip past the two-factor check.
+    if (error instanceof ResponseTooLargeError) {
+      throw new GaseousError("Gaseous sent a login answer that is too large");
+    }
+    return null;
+  })) as {
     requiresTwoFactor?: boolean;
   } | null;
   if (result?.requiresTwoFactor) {
@@ -180,7 +207,8 @@ async function login(credentials: Credentials): Promise<string> {
 async function authed(
   credentials: Credentials,
   method: "GET" | "POST",
-  path: string
+  path: string,
+  body?: unknown
 ): Promise<Response> {
   // A session is only reused for the password it was created with, so a changed or mistyped
   // password is never served a cached session.
@@ -202,7 +230,11 @@ async function authed(
       password,
     };
     sessions.set(key, session);
-    const response = await request(`${credentials.url}${path}`, { method, cookie: session.cookie });
+    const response = await request(`${credentials.url}${path}`, {
+      method,
+      cookie: session.cookie,
+      body,
+    });
     if (response.status !== 401 && response.status !== 403) return response;
     sessions.delete(key);
     cached = undefined;
@@ -210,6 +242,28 @@ async function authed(
     if (!usedCache) break;
   }
   throw new GaseousError("This Gaseous account is not an administrator");
+}
+
+interface GaseousGameItem {
+  id?: unknown;
+  metadataSource?: unknown;
+}
+
+/** The games of one `POST /Games` answer; an answer without a games list is unreadable. */
+function readGamesPage(result: unknown): GaseousGameItem[] {
+  const games = (result as { games?: unknown } | null)?.games;
+  if (!Array.isArray(games))
+    throw new GaseousError("Gaseous sent a game list Questarr cannot read");
+  return games as GaseousGameItem[];
+}
+
+async function readPage(response: Response): Promise<GaseousGameItem[]> {
+  try {
+    return readGamesPage(await readBoundedJson(response, MAX_PAGE_BYTES));
+  } catch (error) {
+    if (error instanceof GaseousError) throw error;
+    throw new GaseousError("Gaseous sent a game list Questarr cannot read");
+  }
 }
 
 export const gaseousClient = {
@@ -220,6 +274,46 @@ export const gaseousClient = {
       throw new GaseousError(`Gaseous answered HTTP ${response.status}`, response.status);
     const libraries = (await response.json()) as GaseousLibrary[];
     return Array.isArray(libraries) ? libraries : [];
+  },
+
+  /**
+   * IGDB ids of the games Gaseous has ROMs for. The games list is a POST with a search body
+   * (empty here) and 1-based pages; each item names the metadata source its `id` belongs to.
+   */
+  async listIgdbIds(credentials: Credentials): Promise<Set<number>> {
+    const ids = new Set<number>();
+    const seen = new Set<string>();
+    let complete = false;
+    for (let page = 1; page <= MAX_GAME_PAGES; page++) {
+      const response = await authed(
+        credentials,
+        "POST",
+        `/api/v1.1/Games?pageNumber=${page}&pageSize=${GAME_PAGE_SIZE}&returnSummary=false&returnGames=true`,
+        {}
+      );
+      if (!response.ok)
+        throw new GaseousError(`Gaseous answered HTTP ${response.status}`, response.status);
+      const games = await readPage(response);
+      let fresh = 0;
+      for (const game of games) {
+        const key = `${String(game.metadataSource)}:${String(game.id)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        fresh++;
+        if (isIgdbSource(game.metadataSource) && typeof game.id === "number" && game.id > 0) {
+          ids.add(game.id);
+        }
+      }
+      // A server may cap the page size below the one asked for, or ignore paging and answer with
+      // the same page every time: stop on an empty page or one that brings nothing new.
+      if (fresh === 0) {
+        complete = true;
+        break;
+      }
+    }
+    // A listing cut off by the page budget would pass for a whole one and leave games wanted.
+    if (!complete) throw new GaseousError("Gaseous has more games than Questarr reads at once");
+    return ids;
   },
 
   /** Starts a scan of one library, or of all of them when no id is given. */

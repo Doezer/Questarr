@@ -363,6 +363,39 @@ describe("replay skips link-only deliveries", () => {
   });
 });
 
+describe("replay trusts the delivery mode recorded on the row", () => {
+  it("keeps a patch fetched locally even after the downloader switched to link-only", async () => {
+    recordVersion.mockClear();
+    const store = storageWith(
+      [
+        {
+          id: "fetched",
+          category: "update",
+          status: "completed",
+          linkOnly: false,
+          downloadTitle: "Game.Update.v1.1-GRP",
+          downloaderId: "tb",
+        },
+        {
+          id: "linked",
+          category: "update",
+          status: "completed",
+          linkOnly: true,
+          downloadTitle: "Game.Update.v1.2-GRP",
+          downloaderId: "tb",
+        },
+      ],
+      { tb: { type: "torbox", settings: JSON.stringify({ fetchMode: "linkOnly" }) } }
+    );
+    const main = { id: "m", gameId: "g1", category: "main", downloadTitle: "Game.v1.0-GRP" };
+    expect(await recordDeliveredVersion(store, main)).toBe(true);
+    expect(recordVersion.mock.calls.map((c) => c[2])).toEqual([
+      "Game.v1.0-GRP",
+      "Game.Update.v1.1-GRP",
+    ]);
+  });
+});
+
 describe("replay keeps manually imported link-only patches", () => {
   it("still records the version of a patch that was imported by hand", async () => {
     recordVersion.mockClear();

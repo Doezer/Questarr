@@ -446,7 +446,10 @@ export class TorBoxClient implements DownloaderClient {
     if (this.isReady(torrent)) {
       // Link-only: ready on TorBox is as done as it gets, nothing is copied or imported.
       if (this.linkOnly) return { ...base, status: "completed", progress: 100, linkOnly: true };
-      return this.stagingStatus(torrent, base, tracked);
+      return this.stagingStatus(torrent, base, tracked).then((staging) =>
+        // Say so when the files were really copied, so the row records local delivery.
+        staging.status === "completed" ? { ...staging, linkOnly: false } : staging
+      );
     }
     if (state.startsWith("paused")) {
       return {

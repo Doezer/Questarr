@@ -642,7 +642,13 @@ export interface IStorage {
   getDownloadsByGameId(
     gameId: string
   ): Promise<(GameDownload & { downloaderName: string | null })[]>;
-  updateGameDownloadStatus(id: string, status: string, errorMessage?: string | null): Promise<void>;
+  // `linkOnly` records how a completed row was delivered (see gameDownloads.linkOnly).
+  updateGameDownloadStatus(
+    id: string,
+    status: string,
+    errorMessage?: string | null,
+    linkOnly?: boolean
+  ): Promise<void>;
   // Resolves a temporary correlation-tag hash (from an async qBittorrent add)
   // to the real torrent hash once it becomes known. No-op if the record already
   // has a real hash or doesn't exist. If another row already tracks the same
@@ -2454,7 +2460,8 @@ export class MemStorage implements IStorage {
   async updateGameDownloadStatus(
     id: string,
     status: string,
-    errorMessage?: string | null
+    errorMessage?: string | null,
+    linkOnly?: boolean
   ): Promise<void> {
     const gd = this.gameDownloads.get(id);
     if (gd) {
@@ -2463,6 +2470,7 @@ export class MemStorage implements IStorage {
         status,
         completedAt: status === "completed" ? new Date() : null,
         ...(errorMessage !== undefined ? { errorMessage } : {}),
+        ...(linkOnly !== undefined ? { linkOnly } : {}),
       });
     }
   }
@@ -2508,6 +2516,7 @@ export class MemStorage implements IStorage {
       errorMessage: insertGameDownload.errorMessage ?? null,
       fileSize: insertGameDownload.fileSize ?? null,
       category: insertGameDownload.category ?? null,
+      linkOnly: insertGameDownload.linkOnly ?? null,
       addedAt: new Date(),
       completedAt: null,
     };
@@ -5498,6 +5507,7 @@ export class DatabaseStorage implements IStorage {
         errorMessage: gameDownloads.errorMessage,
         fileSize: gameDownloads.fileSize,
         category: gameDownloads.category,
+        linkOnly: gameDownloads.linkOnly,
         addedAt: gameDownloads.addedAt,
         completedAt: gameDownloads.completedAt,
         downloaderName: downloaders.name,
@@ -5512,7 +5522,8 @@ export class DatabaseStorage implements IStorage {
   async updateGameDownloadStatus(
     id: string,
     status: string,
-    errorMessage?: string | null
+    errorMessage?: string | null,
+    linkOnly?: boolean
   ): Promise<void> {
     const updates: Partial<typeof gameDownloads.$inferInsert> = {
       status: status as (typeof gameDownloads.$inferInsert)["status"],
@@ -5520,6 +5531,9 @@ export class DatabaseStorage implements IStorage {
     };
     if (errorMessage !== undefined) {
       updates.errorMessage = errorMessage;
+    }
+    if (linkOnly !== undefined) {
+      updates.linkOnly = linkOnly;
     }
     const eventType = DOWNLOAD_STATUS_EVENTS[status];
     const previous = eventType ? await this.getDownloadEventContext(id) : undefined;

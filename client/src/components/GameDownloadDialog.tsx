@@ -854,7 +854,16 @@ export default function GameDownloadDialog({ game, open, onOpenChange }: GameDow
     },
     onSuccess: (result, variables) => {
       if (result.success) {
-        toast({ title: `Download sent to ${variables.downloaderName}` });
+        if (result.tracked === false) {
+          toast({
+            title: `Download sent to ${variables.downloaderName}`,
+            description:
+              "Questarr could not link it to this game, so its progress will not show up here.",
+            variant: "destructive",
+          });
+        } else {
+          toast({ title: `Download sent to ${variables.downloaderName}` });
+        }
         queryClient.invalidateQueries({ queryKey: ["/api/downloads"] });
         queryClient.invalidateQueries({ queryKey: ["/api/downloads/summary"] });
         const gameId = currentGameId();

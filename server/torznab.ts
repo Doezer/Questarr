@@ -76,7 +76,7 @@ export function isNzbLink(link: string | undefined): boolean {
 }
 
 export class TorznabClient {
-  private parser: XMLParser;
+  private readonly parser: XMLParser;
 
   constructor() {
     this.parser = new XMLParser({

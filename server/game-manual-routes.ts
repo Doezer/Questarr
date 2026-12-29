@@ -235,11 +235,9 @@ router.post(
     manualUpload.single("file")(req, res, (err: unknown) => {
       if (err) {
         const tooLarge = err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE";
-        const message = tooLarge
-          ? `Manuals can be at most ${MAX_MANUAL_BYTES / 1_000_000} MB`
-          : err instanceof Error
-            ? err.message
-            : "Invalid upload";
+        let message = "Invalid upload";
+        if (tooLarge) message = `Manuals can be at most ${MAX_MANUAL_BYTES / 1_000_000} MB`;
+        else if (err instanceof Error) message = err.message;
         return res.status(tooLarge ? 413 : 400).json({ error: message });
       }
       return next();

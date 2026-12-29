@@ -127,9 +127,8 @@ async function call(
       );
     }
     const code = cause?.code;
-    throw new MediaServerError(
-      `Could not reach ${what}${typeof code === "string" ? ` (${code})` : ""}`
-    );
+    const codeSuffix = typeof code === "string" ? ` (${code})` : "";
+    throw new MediaServerError(`Could not reach ${what}${codeSuffix}`);
   }
   if (response.status === 401 || response.status === 403) {
     throw new MediaServerError(`${what} refused the credentials`);
@@ -285,11 +284,9 @@ export async function testMediaServer(
   const all = await createMediaServerClient(kind, settings).libraries();
   const { missing } = pickLibraries(all, settings.libraries);
   if (missing.length > 0) {
-    throw new MediaServerError(
-      `No library named ${missing.map((n) => `"${n}"`).join(", ")}. Available: ${
-        all.map((l) => l.name).join(", ") || "none"
-      }`
-    );
+    const missingNames = missing.map((n) => `"${n}"`).join(", ");
+    const available = all.map((l) => l.name).join(", ") || "none";
+    throw new MediaServerError(`No library named ${missingNames}. Available: ${available}`);
   }
   return all.map((l) => l.name);
 }
@@ -330,8 +327,9 @@ async function recordStatus(kind: MediaServerKind, url: string, error: unknown):
     url,
     at: new Date().toISOString(),
     ok: error === null,
-    error: error === null ? null : error instanceof Error ? error.message : "Refresh failed",
+    error: null,
   };
+  if (error !== null) status.error = error instanceof Error ? error.message : "Refresh failed";
   try {
     await storage.setSystemConfig(statusKey(kind), JSON.stringify(status));
   } catch (statusError) {
@@ -354,11 +352,9 @@ export async function refreshMediaServer(
   // Reported, not skipped: a misspelled name must show in the settings, not look like success.
   if (found.length > 0) await client.refresh(found);
   if (missing.length > 0) {
-    throw new MediaServerError(
-      `No library named ${missing.map((n) => `"${n}"`).join(", ")}${
-        found.length > 0 ? " (the others were rescanned)" : ""
-      }`
-    );
+    const missingNames = missing.map((n) => `"${n}"`).join(", ");
+    const rescanNote = found.length > 0 ? " (the others were rescanned)" : "";
+    throw new MediaServerError(`No library named ${missingNames}${rescanNote}`);
   }
 }
 

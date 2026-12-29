@@ -120,13 +120,16 @@ type VersionStorage = Pick<
 
 /**
  * Whether a completed row sits on a link-only downloader (TorBox in link mode): its files stay
- * on the remote side, so it never describes what is installed. Rows only carry the downloader id,
- * so the mode is read from the downloader as configured now.
+ * on the remote side, so it never describes what is installed. Rows completed since the delivery
+ * mode is recorded carry it; older rows only carry the downloader id, so the mode is read from
+ * the downloader as configured now.
  */
 export async function isLinkOnlyRow(
   storage: Pick<IStorage, "getDownloader">,
-  download: { downloaderId: string }
+  download: { downloaderId: string; linkOnly?: boolean | null }
 ): Promise<boolean> {
+  // The delivery mode recorded at completion wins over the downloader's current setting.
+  if (typeof download.linkOnly === "boolean") return download.linkOnly;
   try {
     return await readLinkOnlyMode(storage, download);
   } catch (error) {

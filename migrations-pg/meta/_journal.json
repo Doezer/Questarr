@@ -351,6 +351,13 @@
       "when": 1798186974036,
       "tag": "0049_blushing_enchantress",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798478038936,
+      "tag": "0050_common_red_shift",
+      "breakpoints": true
     }
   ]
 }

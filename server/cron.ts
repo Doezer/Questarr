@@ -1823,10 +1823,36 @@ async function runDownloadStatusCheck() {
 }
 
 /**
+ * Whether the row is still there. The tick works on a snapshot taken before the downloader was
+ * asked, so a link the user removed meanwhile must not be settled (and must not move the game's
+ * status) by this pass.
+ */
+async function isStillTracked(download: GameDownload): Promise<boolean> {
+  let current: GameDownload | undefined;
+  try {
+    current = await storage.getGameDownload(download.id);
+  } catch (error) {
+    // A failed read is not a confirmed removal: settle as before rather than drop the outcome.
+    igdbLogger.warn(
+      { err: error, downloadId: download.id },
+      "Could not confirm the download link is still there; continuing"
+    );
+    return true;
+  }
+  if (current) return true;
+  igdbLogger.info(
+    { downloadId: download.id, gameId: download.gameId },
+    "Download link was removed while its status was being checked; leaving the game alone"
+  );
+  return false;
+}
+
+/**
  * Fails a download that vanished from its client before completing, resets the game to
  * "wanted" unless a sibling download is still on its way, and notifies the user.
  */
 async function failDisappearedDownload(download: GameDownload): Promise<void> {
+  if (!(await isStillTracked(download))) return;
   // Fetch game info for better logging and notification
   const game = await storage.getGame(download.gameId);
   const gameTitle = game ? game.title : download.downloadTitle;
@@ -1902,6 +1928,7 @@ async function handleCompletedDownload(
   downloader: Downloader,
   remoteDownload: DownloadStatus
 ): Promise<void> {
+  if (!(await isStillTracked(download))) return;
   igdbLogger.info(
     {
       item: download.downloadTitle,
@@ -1963,7 +1990,14 @@ async function handleCompletedDownload(
     }
   } else {
     // Update DB - mark as completed
-    await storage.updateGameDownloadStatus(download.id, "completed");
+    await storage.updateGameDownloadStatus(
+      download.id,
+      "completed",
+      undefined,
+      // Only what the adapter reported: an answer without the flag (an error response, say)
+      // leaves the mode unrecorded, and replay falls back to the downloader's setting.
+      remoteDownload.linkOnly
+    );
     // With post-processing on, the import records it once the files are in place
     // (a link-only download is never imported: the user fetches it from the link, so its
     // files are not installed and the installed-version baseline must stay where it is).
@@ -2062,6 +2096,8 @@ async function syncRunningDownloadStatus(
 
   const previousErrorMessage = download.errorMessage ?? null;
   const shouldUpdateStatus = download.status !== newDownloadStatus;
+  // Only a pass that is about to write needs to know the link is still there.
+  if ((shouldUpdateStatus || isDefinitiveError) && !(await isStillTracked(download))) return;
   const shouldUpdateErrorMessage = previousErrorMessage !== newErrorMessage;
   const shouldPersistDownloadUpdate = shouldUpdateStatus || shouldUpdateErrorMessage;
 
@@ -2275,6 +2311,7 @@ async function handleProbablyFinishedDisappearance(
   download: GameDownload,
   lastProgress: number
 ): Promise<void> {
+  if (!(await isStillTracked(download))) return;
   const game = await storage.getGame(download.gameId);
   const gameTitle = game?.title ?? download.downloadTitle;
   const importConfig = await storage.getImportConfig(game?.userId ?? undefined);
@@ -2307,7 +2344,9 @@ async function handleProbablyFinishedDisappearance(
       emitDownloadCompleted(download, gameTitle, game?.userId);
       return;
     }
-    await storage.updateGameDownloadStatus(download.id, "completed");
+    // Store the mode this settlement acted on, so a later switch of the downloader's setting
+    // cannot make replay treat the row differently from how its own version was handled here.
+    await storage.updateGameDownloadStatus(download.id, "completed", undefined, linkOnly);
     // A link-only job that vanished was never fetched to disk: it must not move the
     // installed-version baseline, but the patches that waited for it can now replay.
     if (linkOnly) {

@@ -119,7 +119,7 @@ export function fixNzbUrlEncoding(rawUrl: string): string {
  */
 export function extractHashFromUrl(url: string): string | null {
   // Extract hash from magnet link - supports both hex (40 chars) and base32 (32 chars) formats
-  const magnetMatch = url.match(/xt=urn:btih:([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})/i);
+  const magnetMatch = url.match(/xt=urn:btih:([a-f0-9]{40}|[a-z2-7]{32})/i);
   if (magnetMatch?.[1]) {
     return magnetMatch[1].toLowerCase();
   }

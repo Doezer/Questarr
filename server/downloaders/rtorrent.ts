@@ -370,7 +370,6 @@ export class RTorrentClient implements DownloaderClient {
             : 0;
         let filePriority: DownloadFile["priority"] = "normal";
         if ((priority as number) === 0) filePriority = "off";
-        else if ((priority as number) === 1) filePriority = "normal";
         else if ((priority as number) === 2) filePriority = "high";
 
         return {

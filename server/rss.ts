@@ -102,7 +102,7 @@ const DEFAULT_RSS_FEEDS = [
 ];
 
 export class RssService {
-  private parser: Parser;
+  private readonly parser: Parser;
 
   constructor() {
     this.parser = new Parser();

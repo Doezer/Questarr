@@ -1,0 +1,1 @@
+ALTER TABLE "game_downloads" ADD COLUMN "link_only" boolean;

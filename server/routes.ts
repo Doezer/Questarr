@@ -4904,6 +4904,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Links a download that was just accepted by a downloader to its game: stores the tracking
   // row (with the downloader's id, or the temporary correlation tag for async qBittorrent
   // adds) and moves the game to "downloading". Never throws: the download itself succeeded.
+  // Returns whether a tracking row now backs this download (undefined when no game was given
+  // or the downloader returned nothing to track), so the caller can tell the user when it did not.
   const trackAddedDownload = async ({
     gameId,
     result,
@@ -4922,8 +4924,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     title: string;
     downloadType?: string;
     releaseCategory?: string;
-  }): Promise<void> => {
-    if (!gameId || !result.success) return;
+  }): Promise<boolean | undefined> => {
+    if (!gameId || !result.success) return undefined;
     // The user just reviewed and chose this release directly, so any AI hold on it is
     // resolved -- independent of whether the tracking writes below succeed, so a failure
     // there can't leave a stale hold blocking auto-download for up to 7 days. Best-effort:
@@ -4931,7 +4933,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     storage.clearAiAutoDownloadHold(gameId, normalizeTitle(title)).catch((error) => {
       routesLogger.warn({ error, gameId }, "Failed to clear AI auto-download hold");
     });
-    if (!downloadHash || !result.downloaderId) return;
+    if (!downloadHash || !result.downloaderId) return false;
+    // Whether the row was saved decides the outcome: a failure in the follow-up writes below
+    // leaves a row that cron still tracks, so the user is not told otherwise.
+    let rowSaved = false;
     try {
       const tracked = await storage.addGameDownload({
         gameId,
@@ -4950,17 +4955,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
       // Already tracked (same downloader id, possibly for another game): the insert did
       // nothing, so do not flip the game to "downloading" without a row that backs it.
-      if (!tracked) return;
+      if (!tracked) return false;
+      rowSaved = true;
+
+      // The cron may have settled the row before this write (a link-only job can finish
+      // within one tick). The row now owns the game's status: a late "downloading" here
+      // would replace "owned" and a later failure could send a working install to "wanted".
+      const current = await storage.getGameDownload(tracked.id);
+      if (!current) {
+        // The grab happened, so the availability flags clear even though the row is gone.
+        await storage.updateGameSearchResultsAvailable(gameId, false);
+        (await import("./socket.js")).notifyUser("gameUpdated", gameId, userId);
+        return true;
+      }
 
       // An update/DLC grabbed for a game the user is playing (or has
       // finished/shelved) must not knock it out of that status. The
       // guard is part of the UPDATE, so a status picked mid-request holds.
-      await storage.updateGameStatus(gameId, { status: "downloading" }, { preserveCurated: true });
+      if (current.status === "downloading") {
+        await storage.updateGameStatus(
+          gameId,
+          { status: "downloading" },
+          { preserveCurated: true }
+        );
+      }
+      // The grab happened whatever became of the row, so the availability flags clear either way.
       await storage.updateGameSearchResultsAvailable(gameId, false);
       (await import("./socket.js")).notifyUser("gameUpdated", gameId, userId);
+      return true;
     } catch (error) {
       routesLogger.error({ error, gameId }, "Failed to link download to game");
       // We don't fail the whole request since the download was added successfully
+      return rowSaved;
     }
   };
 
@@ -5014,7 +5040,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // The dialog knows the game: hand the id the downloader returned to the tracker now,
         // otherwise a finished remote download (e.g. TorBox local copy) is never staged.
         const rawDownloadHash = result.id ?? result.correlationTag;
-        await trackAddedDownload({
+        const tracked = await trackAddedDownload({
           gameId,
           result: { success: result.success, downloaderId: downloader.id },
           downloadHash: rawDownloadHash ? normalizeDownloadHash(rawDownloadHash) : undefined,
@@ -5025,7 +5051,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           userId: req.user!.id,
         });
 
-        return res.json(result);
+        // `tracked` is false when the downloader accepted the job but Questarr could not link
+        // it to the game, so the dialog can say so. Absent when no game was given.
+        return res.json(tracked === undefined ? result : { ...result, tracked });
       } catch (error) {
         routesLogger.error({ error }, "error adding download");
         return res.status(500).json({

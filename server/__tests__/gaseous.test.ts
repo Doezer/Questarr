@@ -105,6 +105,92 @@ describe("client", () => {
     expect(scanInit.timeoutMs).toBe(15_000);
   });
 
+  it("lists the IGDB ids across pages, ignoring other metadata sources", async () => {
+    const page1 = Array.from({ length: 500 }, (_, i) => ({ id: i + 1, metadataSource: 1 }));
+    safeFetchMock
+      .mockResolvedValueOnce(loginOk())
+      .mockResolvedValueOnce(json({ games: page1 }))
+      .mockResolvedValueOnce(
+        json({
+          games: [
+            { id: 9001, metadataSource: "IGDB" },
+            { id: 9002, metadataSource: 2 },
+            { id: null, metadataSource: 1 },
+          ],
+        })
+      )
+      .mockResolvedValueOnce(json({ games: [] }));
+    const ids = await gaseousClient.listIgdbIds(CREDS);
+    expect(ids.size).toBe(501);
+    expect(ids.has(9001)).toBe(true);
+    expect(ids.has(9002)).toBe(false);
+    const [url, init] = safeFetchMock.mock.calls[2];
+    expect(url).toContain("/api/v1.1/Games?pageNumber=2&pageSize=500");
+    expect(init.method).toBe("POST");
+  });
+
+  it("keeps paging when the server caps the page size below the one asked for", async () => {
+    const page = (from: number) =>
+      json({ games: Array.from({ length: 100 }, (_, i) => ({ id: from + i, metadataSource: 1 })) });
+    safeFetchMock
+      .mockResolvedValueOnce(loginOk())
+      .mockResolvedValueOnce(page(1))
+      .mockResolvedValueOnce(page(101))
+      .mockResolvedValueOnce(json({ games: [] }));
+    expect((await gaseousClient.listIgdbIds(CREDS)).size).toBe(200);
+  });
+
+  it("stops when a server ignores paging and repeats the same page", async () => {
+    const same = () =>
+      json({ games: Array.from({ length: 500 }, (_, i) => ({ id: i + 1, metadataSource: 1 })) });
+    safeFetchMock.mockResolvedValueOnce(loginOk()).mockImplementation(async () => same());
+    expect((await gaseousClient.listIgdbIds(CREDS)).size).toBe(500);
+    expect(safeFetchMock).toHaveBeenCalledTimes(3); // login + page 1 + the repeated page
+  });
+
+  it("returns an empty set for an empty library", async () => {
+    safeFetchMock.mockResolvedValueOnce(loginOk()).mockResolvedValueOnce(json({ games: [] }));
+    expect((await gaseousClient.listIgdbIds(CREDS)).size).toBe(0);
+  });
+
+  it("refuses an unreadable answer, also on a later page, instead of returning part of the list", async () => {
+    safeFetchMock.mockResolvedValueOnce(loginOk()).mockResolvedValueOnce(json({ games: null }));
+    await expect(gaseousClient.listIgdbIds(CREDS)).rejects.toThrow(/cannot read/);
+    const page1 = Array.from({ length: 500 }, (_, i) => ({ id: i + 1, metadataSource: 1 }));
+    safeFetchMock
+      .mockResolvedValueOnce(json({ games: page1 }))
+      .mockResolvedValueOnce(new Response("<html>", { status: 200 }));
+    await expect(gaseousClient.listIgdbIds(CREDS)).rejects.toThrow(/cannot read/);
+  });
+
+  it("refuses an answer that is far too large", async () => {
+    safeFetchMock
+      .mockResolvedValueOnce(loginOk())
+      .mockResolvedValueOnce(
+        new Response("{}", { status: 200, headers: { "content-length": String(1 << 30) } })
+      );
+    await expect(gaseousClient.listIgdbIds(CREDS)).rejects.toThrow(/cannot read/);
+  });
+
+  it("refuses an oversized login answer instead of skipping the two-factor check", async () => {
+    safeFetchMock.mockResolvedValueOnce(
+      new Response("{}", { status: 200, headers: { "content-length": String(1 << 30) } })
+    );
+    await expect(gaseousClient.listIgdbIds(CREDS)).rejects.toThrow(/login answer that is too large/);
+  });
+
+  it("reports a listing cut off by the page budget instead of returning it as complete", async () => {
+    let page = 0;
+    safeFetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/Account/Login")) return loginOk();
+      const base = page++ * 500;
+      return json({
+        games: Array.from({ length: 500 }, (_, i) => ({ id: base + i + 1, metadataSource: 1 })),
+      });
+    });
+    await expect(gaseousClient.listIgdbIds(CREDS)).rejects.toThrow(/more games/);
+  });
+
   it("scans every library when none is chosen, reusing one login", async () => {
     safeFetchMock
       .mockResolvedValueOnce(loginOk())

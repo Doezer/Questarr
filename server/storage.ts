@@ -307,6 +307,15 @@ export type UpdateGameDownloadHashOutcome = "updated" | "merged" | "noop";
 /** Minimum gap between two "last used" writes for one API key. */
 export const API_KEY_TOUCH_INTERVAL_MS = 60_000;
 
+/** Guards for a status write; every one is enforced in the same statement as the write. */
+export interface GameStatusWriteOptions {
+  preserveCurated?: boolean;
+  syncSource?: string;
+  allowWanted?: boolean;
+  /** Only write while the game still has this status. */
+  onlyFrom?: string;
+}
+
 export interface IStorage {
   // System Config methods
   getSystemConfig(key: string): Promise<string | undefined>;
@@ -350,7 +359,7 @@ export interface IStorage {
   updateGameStatus(
     id: string,
     statusUpdate: UpdateGameStatus,
-    options?: { preserveCurated?: boolean; syncSource?: string; allowWanted?: boolean }
+    options?: GameStatusWriteOptions
   ): Promise<Game | undefined>;
   updateGameHidden(id: string, hidden: boolean): Promise<Game | undefined>;
   updateGameUserRating(
@@ -587,6 +596,16 @@ export interface IStorage {
 
   getGameNote(gameId: string, userId: string): Promise<GameNote | undefined>;
   saveGameNote(gameId: string, userId: string, body: string): Promise<GameNote>;
+  /**
+   * Saves only if the stored note is still at `revision` (its `updatedAt` in ms; null means no
+   * note yet). Returns null when someone else saved in between, so the caller can report it.
+   */
+  saveGameNoteIfRevision(
+    gameId: string,
+    userId: string,
+    body: string,
+    revision: number | null
+  ): Promise<GameNote | null>;
 
   // Indexer methods
   getAllIndexers(): Promise<Indexer[]>;
@@ -623,7 +642,13 @@ export interface IStorage {
   getDownloadsByGameId(
     gameId: string
   ): Promise<(GameDownload & { downloaderName: string | null })[]>;
-  updateGameDownloadStatus(id: string, status: string, errorMessage?: string | null): Promise<void>;
+  // `linkOnly` records how a completed row was delivered (see gameDownloads.linkOnly).
+  updateGameDownloadStatus(
+    id: string,
+    status: string,
+    errorMessage?: string | null,
+    linkOnly?: boolean
+  ): Promise<void>;
   // Resolves a temporary correlation-tag hash (from an async qBittorrent add)
   // to the real torrent hash once it becomes known. No-op if the record already
   // has a real hash or doesn't exist. If another row already tracks the same
@@ -877,6 +902,12 @@ export interface IStorage {
     userId: string,
     provider?: IntegrationRequestProvider
   ): Promise<IntegrationRequest[]>;
+}
+
+/** A note's revision is its `updatedAt`; every write must move it forward, even within one ms. */
+function nextNoteRevision() {
+  const now = Date.now();
+  return sql`CASE WHEN ${gameNotes.updatedAt} >= ${now} THEN ${gameNotes.updatedAt} + 1 ELSE ${now} END`;
 }
 
 export class MemStorage implements IStorage {
@@ -1307,12 +1338,13 @@ export class MemStorage implements IStorage {
   async updateGameStatus(
     id: string,
     statusUpdate: UpdateGameStatus,
-    options?: { preserveCurated?: boolean; syncSource?: string; allowWanted?: boolean }
+    options?: GameStatusWriteOptions
   ): Promise<Game | undefined> {
     const game = this.games.get(id);
     if (!game) return undefined;
     if (options?.preserveCurated && isUserCuratedGameStatus(game.status)) return undefined;
     if (options?.syncSource && isSyncBlocked(game, options.allowWanted)) return undefined;
+    if (options?.onlyFrom && game.status !== options.onlyFrom) return undefined;
 
     const leavingWanted = game.status === "wanted" && statusUpdate.status !== "wanted";
 
@@ -2027,17 +2059,37 @@ export class MemStorage implements IStorage {
     );
   }
 
-  async saveGameNote(gameId: string, userId: string, body: string): Promise<GameNote> {
-    const existing = await this.getGameNote(gameId, userId);
+  /** Writes a note with a revision strictly newer than the stored one. No awaits, so it is atomic. */
+  private writeGameNote(gameId: string, userId: string, body: string): GameNote {
+    const existing = Array.from(this.gameNotes.values()).find(
+      (n) => n.gameId === gameId && n.userId === userId
+    );
     const note: GameNote = {
       id: existing?.id ?? randomUUID(),
       gameId,
       userId,
       body,
-      updatedAt: new Date(),
+      updatedAt: new Date(Math.max(Date.now(), (existing?.updatedAt?.getTime() ?? 0) + 1)),
     };
     this.gameNotes.set(note.id, note);
     return note;
+  }
+
+  async saveGameNote(gameId: string, userId: string, body: string): Promise<GameNote> {
+    return this.writeGameNote(gameId, userId, body);
+  }
+
+  async saveGameNoteIfRevision(
+    gameId: string,
+    userId: string,
+    body: string,
+    revision: number | null
+  ): Promise<GameNote | null> {
+    const existing = Array.from(this.gameNotes.values()).find(
+      (n) => n.gameId === gameId && n.userId === userId
+    );
+    if ((existing?.updatedAt?.getTime() ?? null) !== revision) return null;
+    return this.writeGameNote(gameId, userId, body);
   }
 
   async updateGameSearchResultsAvailable(gameId: string, available: boolean): Promise<void> {
@@ -2408,7 +2460,8 @@ export class MemStorage implements IStorage {
   async updateGameDownloadStatus(
     id: string,
     status: string,
-    errorMessage?: string | null
+    errorMessage?: string | null,
+    linkOnly?: boolean
   ): Promise<void> {
     const gd = this.gameDownloads.get(id);
     if (gd) {
@@ -2417,6 +2470,7 @@ export class MemStorage implements IStorage {
         status,
         completedAt: status === "completed" ? new Date() : null,
         ...(errorMessage !== undefined ? { errorMessage } : {}),
+        ...(linkOnly !== undefined ? { linkOnly } : {}),
       });
     }
   }
@@ -2462,6 +2516,7 @@ export class MemStorage implements IStorage {
       errorMessage: insertGameDownload.errorMessage ?? null,
       fileSize: insertGameDownload.fileSize ?? null,
       category: insertGameDownload.category ?? null,
+      linkOnly: insertGameDownload.linkOnly ?? null,
       addedAt: new Date(),
       completedAt: null,
     };
@@ -4214,7 +4269,7 @@ export class DatabaseStorage implements IStorage {
   async updateGameStatus(
     id: string,
     statusUpdate: UpdateGameStatus,
-    options?: { preserveCurated?: boolean; syncSource?: string; allowWanted?: boolean }
+    options?: GameStatusWriteOptions
   ): Promise<Game | undefined> {
     // The UPDATE and its history row share one queue entry, so the history follows the commit order.
     return this.runPerGame(id, () => this.applyGameStatus(id, statusUpdate, options));
@@ -4223,7 +4278,7 @@ export class DatabaseStorage implements IStorage {
   private async applyGameStatus(
     id: string,
     statusUpdate: UpdateGameStatus,
-    options?: { preserveCurated?: boolean; syncSource?: string; allowWanted?: boolean }
+    options?: GameStatusWriteOptions
   ): Promise<Game | undefined> {
     const existingGame = await this.getGame(id);
     const leavingWanted = existingGame?.status === "wanted" && statusUpdate.status !== "wanted";
@@ -4231,6 +4286,7 @@ export class DatabaseStorage implements IStorage {
     // Every applicable guard is checked in the UPDATE itself, so a status the user picks while a
     // pipeline or a sync runs is never overwritten.
     const guards: SQL[] = [eq(games.id, id)];
+    if (options?.onlyFrom) guards.push(eq(games.status, options.onlyFrom));
     if (options?.syncSource) {
       guards.push(
         not(
@@ -5059,10 +5115,40 @@ export class DatabaseStorage implements IStorage {
       .values({ id: randomUUID(), gameId, userId, body, updatedAt: new Date() })
       .onConflictDoUpdate({
         target: [gameNotes.gameId, gameNotes.userId],
-        set: { body, updatedAt: new Date() },
+        set: { body, updatedAt: nextNoteRevision() },
       })
       .returning();
     return firstOrThrow(rows);
+  }
+
+  async saveGameNoteIfRevision(
+    gameId: string,
+    userId: string,
+    body: string,
+    revision: number | null
+  ): Promise<GameNote | null> {
+    const now = new Date();
+    if (revision === null) {
+      // No note yet: lose the race gracefully if another tab inserted one first.
+      const rows = await db
+        .insert(gameNotes)
+        .values({ id: randomUUID(), gameId, userId, body, updatedAt: now })
+        .onConflictDoNothing()
+        .returning();
+      return rows[0] ?? null;
+    }
+    const rows = await db
+      .update(gameNotes)
+      .set({ body, updatedAt: nextNoteRevision() })
+      .where(
+        and(
+          eq(gameNotes.gameId, gameId),
+          eq(gameNotes.userId, userId),
+          eq(gameNotes.updatedAt, new Date(revision))
+        )
+      )
+      .returning();
+    return rows[0] ?? null;
   }
 
   async updateGameSearchResultsAvailable(gameId: string, available: boolean): Promise<void> {
@@ -5421,6 +5507,7 @@ export class DatabaseStorage implements IStorage {
         errorMessage: gameDownloads.errorMessage,
         fileSize: gameDownloads.fileSize,
         category: gameDownloads.category,
+        linkOnly: gameDownloads.linkOnly,
         addedAt: gameDownloads.addedAt,
         completedAt: gameDownloads.completedAt,
         downloaderName: downloaders.name,
@@ -5435,7 +5522,8 @@ export class DatabaseStorage implements IStorage {
   async updateGameDownloadStatus(
     id: string,
     status: string,
-    errorMessage?: string | null
+    errorMessage?: string | null,
+    linkOnly?: boolean
   ): Promise<void> {
     const updates: Partial<typeof gameDownloads.$inferInsert> = {
       status: status as (typeof gameDownloads.$inferInsert)["status"],
@@ -5443,6 +5531,9 @@ export class DatabaseStorage implements IStorage {
     };
     if (errorMessage !== undefined) {
       updates.errorMessage = errorMessage;
+    }
+    if (linkOnly !== undefined) {
+      updates.linkOnly = linkOnly;
     }
     const eventType = DOWNLOAD_STATUS_EVENTS[status];
     const previous = eventType ? await this.getDownloadEventContext(id) : undefined;

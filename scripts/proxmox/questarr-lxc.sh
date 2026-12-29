@@ -199,7 +199,7 @@ TEMPLATE="$(pveam available --section system |
   tail -n1)"
 [ -n "${TEMPLATE}" ] || die "No Debian LXC template found in the Proxmox catalogue for architecture '${HOST_ARCH}'."
 
-if ! pveam list "${TEMPLATE_STORAGE}" 2>/dev/null | awk '{print $1}' | grep -q "/${TEMPLATE}$"; then
+if ! pveam list "${TEMPLATE_STORAGE}" 2>/dev/null | awk '{print $1}' | grep "/${TEMPLATE}$" >/dev/null; then
   msg "Downloading ${TEMPLATE} to ${TEMPLATE_STORAGE}"
   pveam download "${TEMPLATE_STORAGE}" "${TEMPLATE}" >/dev/null
 fi

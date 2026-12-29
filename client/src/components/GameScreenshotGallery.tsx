@@ -9,7 +9,6 @@ import { withBasePath } from "@/lib/app-path";
 
 interface GameScreenshotWithUrl {
   id: string;
-  filePath: string;
   caption: string | null;
   createdAt: string | null;
   url: string;

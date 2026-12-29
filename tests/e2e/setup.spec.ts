@@ -45,6 +45,25 @@ test.describe("Initial Setup", () => {
         submitBtn.click(),
       ]);
 
+      // `dev:test` seeds the public RSS feeds (FitGirl, DODI) already disabled, before the server
+      // boots (scripts/seed-test-feeds.ts), so the startup refresh never fetches the live sites or
+      // queues their items behind IGDB lookups. This keeps a server started another way, or an old
+      // database, honest: any default feed still enabled is turned off right after the account is
+      // created, which is inside the startup delay (STARTUP_DELAY_MS in server/task-registry.ts).
+      const csrf =
+        (await page.context().cookies()).find((cookie) => cookie.name === "questarr_csrf")?.value ??
+        "";
+      const feedsResponse = await page.request.get("/api/rss/feeds");
+      expect(feedsResponse.ok(), "listing the default RSS feeds").toBeTruthy();
+      for (const feed of (await feedsResponse.json()) as { id: string; enabled: boolean }[]) {
+        if (!feed.enabled) continue;
+        const paused = await page.request.put(`/api/rss/feeds/${feed.id}`, {
+          headers: { "X-CSRF-Token": csrf },
+          data: { enabled: false },
+        });
+        expect(paused.ok(), `pausing default RSS feed ${feed.id}`).toBeTruthy();
+      }
+
       // Wait for redirect, but if it lags, at least we know backend succeeded
       try {
         await expect(page).toHaveURL(/\/(setup-wizard)?$/, { timeout: 15000 });

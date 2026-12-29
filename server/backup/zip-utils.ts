@@ -7,6 +7,8 @@ import yauzl from "yauzl";
 /** Hard limits that keep a hostile or corrupt archive from exhausting memory or disk. */
 export const MAX_ZIP_ENTRIES = 200_000;
 export const MAX_ZIP_UNCOMPRESSED_BYTES = 20 * 1024 * 1024 * 1024;
+/** The manifest lists every file with a checksum, so it grows with the media tree. */
+export const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
 
 export interface ZipEntryInfo {
   name: string;
@@ -95,7 +97,7 @@ function openEntryStream(zip: yauzl.ZipFile, entry: yauzl.Entry): Promise<NodeJS
 export async function readZipText(
   zipPath: string,
   entryName: string,
-  maxBytes = 1024 * 1024
+  maxBytes = MAX_MANIFEST_BYTES
 ): Promise<string> {
   const zip = await openZip(zipPath);
   try {

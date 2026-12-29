@@ -98,10 +98,15 @@ async function writeManualPdf(
     });
   } catch (error) {
     // A failed write can leave a partial file, and a failed insert leaves an unrecorded one.
-    await fs.promises.unlink(filePath).catch((cleanupError: unknown) => {
-      if ((cleanupError as NodeJS.ErrnoException).code !== "ENOENT")
+    try {
+      await fs.promises.unlink(filePath);
+    } catch (cleanupError) {
+      if ((cleanupError as NodeJS.ErrnoException).code !== "ENOENT") {
         routesLogger.warn({ error: cleanupError, filePath }, "Failed to remove orphaned manual");
-    });
+        // Under the game's media lock already; remembered so a later list or delete retries it.
+        await rememberPendingDelete(gameId, fileName);
+      }
+    }
     throw error;
   }
 }
@@ -110,6 +115,79 @@ async function writeManualPdf(
 function manualFilePath(gameId: string, storedName: string): string {
   const dir = manualDirForGame(gameId);
   return resolveWithinDir(dir, path.join(dir, storedName));
+}
+
+/** Names of PDFs whose removal failed after their row was deleted; retried by the sweep. */
+const PENDING_DELETE_FILE = ".pending-delete";
+
+async function readPendingDeletes(dir: string): Promise<string[]> {
+  let raw: string;
+  try {
+    raw = await fs.promises.readFile(path.join(dir, PENDING_DELETE_FILE), "utf8");
+  } catch (error) {
+    // Only a missing file means "nothing pending"; anything else must not look like an empty list.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  return raw.split("\n").filter((name) => /^[\w-]+\.pdf$/i.test(name));
+}
+
+async function writePendingDeletes(dir: string, names: string[]): Promise<void> {
+  const file = path.join(dir, PENDING_DELETE_FILE);
+  if (names.length === 0) {
+    await fs.promises.rm(file, { force: true });
+    return;
+  }
+  // Written beside the list and renamed over it, so a failed write keeps the old list intact.
+  const temp = `${file}.${randomUUID()}.tmp`;
+  try {
+    await fs.promises.writeFile(temp, names.join("\n") + "\n");
+    await fs.promises.rename(temp, file);
+  } catch (error) {
+    await fs.promises.rm(temp, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function rememberPendingDelete(gameId: string, name: string): Promise<void> {
+  try {
+    const dir = manualDirForGame(gameId);
+    await writePendingDeletes(dir, [...(await readPendingDeletes(dir)), name]);
+  } catch (error) {
+    routesLogger.error(
+      { error, gameId, name },
+      "Could not record a pending manual deletion; remove the PDF by hand"
+    );
+  }
+}
+
+/**
+ * Removes the PDFs whose deletion failed earlier. Only files recorded as pending are touched, so a
+ * PDF that merely has no row (for example after restoring an older database) is never deleted.
+ * Runs under the game's media lock; best effort.
+ */
+async function sweepPendingManualDeletes(gameId: string, userId: string): Promise<void> {
+  try {
+    await withGameMediaLock(gameId, async () => {
+      const dir = manualDirForGame(gameId);
+      const pending = await readPendingDeletes(dir);
+      if (pending.length === 0) return;
+      const known = new Set((await storage.getGameManuals(gameId, userId)).map((m) => m.filePath));
+      const stillPending: string[] = [];
+      for (const name of pending) {
+        if (known.has(name)) continue; // A row points at it again: keep the file.
+        try {
+          await fs.promises.rm(resolveWithinDir(dir, path.join(dir, name)), { force: true });
+        } catch (error) {
+          routesLogger.warn({ error, gameId, name }, "Manual file is still not removable");
+          stillPending.push(name);
+        }
+      }
+      await writePendingDeletes(dir, stillPending);
+    });
+  } catch (error) {
+    routesLogger.warn({ error, gameId }, "Could not retry pending manual deletions");
+  }
 }
 
 const manualUpload = multer({
@@ -132,6 +210,7 @@ router.get(
       const gameId = await requireOwnedGame(req, res);
       if (!gameId) return;
       const user = req.user as User;
+      await sweepPendingManualDeletes(gameId, user.id);
       const manuals = await storage.getGameManuals(gameId, user.id);
       return res.json(
         manuals.map(({ filePath: _filePath, ...m }) => ({
@@ -156,11 +235,9 @@ router.post(
     manualUpload.single("file")(req, res, (err: unknown) => {
       if (err) {
         const tooLarge = err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE";
-        const message = tooLarge
-          ? `Manuals can be at most ${MAX_MANUAL_BYTES / 1_000_000} MB`
-          : err instanceof Error
-            ? err.message
-            : "Invalid upload";
+        let message = "Invalid upload";
+        if (tooLarge) message = `Manuals can be at most ${MAX_MANUAL_BYTES / 1_000_000} MB`;
+        else if (err instanceof Error) message = err.message;
         return res.status(tooLarge ? 413 : 400).json({ error: message });
       }
       return next();
@@ -349,13 +426,17 @@ router.delete(
       // entry and its PDF intact, and a leftover file after a successful delete is only logged.
       await withGameMediaLock(gameId, async () => {
         await storage.deleteGameManual(manual.id, gameId, user.id);
-        await fs.promises
-          .unlink(manualFilePath(gameId, manual.filePath))
-          .catch((error: unknown) => {
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-              routesLogger.warn({ error, manualId: manual.id }, "Failed to delete manual file");
-          });
+        try {
+          await fs.promises.unlink(manualFilePath(gameId, manual.filePath));
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+          routesLogger.warn({ error, manualId: manual.id }, "Failed to delete manual file");
+          // Remembered so a later list or delete retries it.
+          await rememberPendingDelete(gameId, manual.filePath);
+        }
       });
+      // PDFs whose unlink failed earlier are retried here.
+      await sweepPendingManualDeletes(gameId, user.id);
       return res.status(204).send();
     } catch (error) {
       routesLogger.error({ error }, "Error deleting manual");

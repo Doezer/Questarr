@@ -112,6 +112,7 @@ export function createStorageMock() {
     deleteGameManual: vi.fn(),
     getGameNote: vi.fn().mockResolvedValue(undefined),
     saveGameNote: vi.fn(),
+    saveGameNoteIfRevision: vi.fn(),
     updateGameSearchResultsAvailable: vi.fn().mockResolvedValue(undefined),
     updateUserPassword: vi.fn(),
     updateGamesBatch: vi.fn(),

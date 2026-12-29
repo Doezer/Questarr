@@ -1,9 +1,11 @@
+import { randomUUID } from "crypto";
 import {
   applyDeliveredStatus,
   applyFailureStatus,
-  replayAfterMainFailure,
   hasMainReleaseInFlight,
   recordDeliveredVersion,
+  readLinkOnlyMode,
+  replayAfterMainFailure,
 } from "./main-release-gate.js";
 import { storage } from "./storage.js";
 import { normalizeDownloadHash } from "./download-hash.js";
@@ -30,6 +32,7 @@ import { steamService } from "./steam.js";
 import { runScheduledSteamPlaytimeSync } from "./steam-playtime.js";
 import { runScheduledSteamAchievementsSync } from "./steam-achievements.js";
 import { runScheduledRommSync } from "./romm-sync.js";
+import { runScheduledOwnershipSync } from "./library-ownership.js";
 import { runScheduledLibraryRescan, LIBRARY_RESCAN_TICK_MS } from "./library-rescan.js";
 import {
   runIntegrityCheck,
@@ -126,12 +129,10 @@ const TORRENT_ERROR_GRACE_MS = 30 * 60 * 1000;
 // completed jobs) apart from "removed mid-download".
 const lastSeenRemote = new Map<string, { progress: number; status: DownloadStatus["status"] }>();
 const PROBABLY_FINISHED_PROGRESS = 90;
-const PROBABLY_FINISHED_STATUSES = new Set<DownloadStatus["status"]>([
-  "completed",
-  "seeding",
-  "unpacking",
-  "repairing",
-]);
+// "unpacking" and "repairing" are deliberately absent: they also cover phases that start early
+// (qBittorrent/Deluge "moving", NZBGet par-check), so only the progress threshold can say
+// the job was nearly done. A job that vanishes mid-phase at low progress is a failure.
+const PROBABLY_FINISHED_STATUSES = new Set<DownloadStatus["status"]>(["completed", "seeding"]);
 
 /**
  * Whether a download's progress leaves the game's status alone. Statuses the user chose always
@@ -939,6 +940,15 @@ function registerCronTasks(): void {
       run: runScheduledRommSync,
     },
     {
+      name: "library-ownership-sync",
+      title: "Retrom and Gaseous ownership sync",
+      description:
+        "Mark wanted games that Retrom or Gaseous already has as owned, when the sync is on.",
+      intervalMs: ROMM_SYNC_INTERVAL_MS,
+      runOnStartup: false,
+      run: runScheduledOwnershipSync,
+    },
+    {
       name: "library-rescan",
       title: "Library rescan",
       description:
@@ -1074,10 +1084,87 @@ async function logClientVersions(): Promise<void> {
 }
 
 /** Refreshes tracked game metadata and queues notifications for release changes. */
+
+/**
+ * Manual games (no IGDB id) are never refreshed from IGDB, so flip them to "released" once their
+ * typed release date has passed, and raise the same release webhook and notification the IGDB
+ * path does, only after the status write succeeded.
+ */
+async function releaseDueManualGames(allGames: Game[]): Promise<void> {
+  const today = new Date().toISOString().slice(0, 10);
+  const notifications: InsertNotification[] = [];
+  const gameUpdatePrefsCache = new Map<string, NotificationPreferences>();
+  const getGameUpdatePrefs = async (userId: string): Promise<NotificationPreferences> => {
+    if (!gameUpdatePrefsCache.has(userId)) {
+      gameUpdatePrefsCache.set(userId, resolvePrefs(await storage.getUserSettings(userId)));
+    }
+    return gameUpdatePrefsCache.get(userId)!;
+  };
+  for (const game of allGames) {
+    if (
+      game.igdbId != null ||
+      game.hidden ||
+      game.releaseStatus === "released" ||
+      !game.releaseDate ||
+      game.releaseDate.slice(0, 10) > today
+    ) {
+      continue;
+    }
+    if (!game.userId) continue;
+    try {
+      // Read preferences first so a failure leaves the game retryable on the next run.
+      const prefs = await getGameUpdatePrefs(game.userId);
+      const updated = await storage.updateGame(game.id, { releaseStatus: "released" });
+      if (!updated) continue;
+      emitWebhookEvent(
+        "game.released",
+        { gameId: game.id, gameTitle: game.title, releaseDate: game.releaseDate },
+        game.userId
+      );
+      const notification: InsertNotification = {
+        type: "success",
+        title: "Game Released" satisfies keyof typeof GAME_UPDATE_TITLE_TO_EVENT,
+        message: `${game.title} has been released!`,
+        link: `/games/${encodeURIComponent(game.id)}`,
+        userId: game.userId,
+      };
+      if (prefs.gameReleased.inApp) notifications.push(notification);
+      // Apprise does not depend on the in-app preference.
+      else if (prefs.gameReleased.apprise) {
+        void appriseClient.send({
+          ...notification,
+          id: randomUUID(),
+          link: notification.link ?? null,
+          userId: notification.userId ?? null,
+          createdAt: new Date(),
+          read: false,
+        });
+      }
+    } catch (error) {
+      igdbLogger.error({ error, gameId: game.id }, "Failed to release manual game");
+    }
+  }
+  if (notifications.length === 0) return;
+  try {
+    const added = await storage.addNotificationsBatch(notifications);
+    for (const notification of added) {
+      notifyUser("notification", notification, notification.userId);
+      const prefs =
+        gameUpdatePrefsCache.get(notification.userId ?? "") ?? DEFAULT_NOTIFICATION_PREFERENCES;
+      const eventKey = GAME_UPDATE_TITLE_TO_EVENT[notification.title];
+      if (eventKey && prefs[eventKey].apprise) void appriseClient.send(notification);
+    }
+  } catch (error) {
+    igdbLogger.error({ error }, "Failed to add manual game release notifications");
+  }
+}
+
 export async function checkGameUpdates() {
   igdbLogger.info("Checking for game updates...");
 
   const allGames = await storage.getAllGames();
+
+  await releaseDueManualGames(allGames);
 
   // Filter games that are tracked (have IGDB ID) and not hidden
   const gamesToCheck = allGames.filter((g) => g.igdbId !== null && !g.hidden);
@@ -1736,10 +1823,36 @@ async function runDownloadStatusCheck() {
 }
 
 /**
+ * Whether the row is still there. The tick works on a snapshot taken before the downloader was
+ * asked, so a link the user removed meanwhile must not be settled (and must not move the game's
+ * status) by this pass.
+ */
+async function isStillTracked(download: GameDownload): Promise<boolean> {
+  let current: GameDownload | undefined;
+  try {
+    current = await storage.getGameDownload(download.id);
+  } catch (error) {
+    // A failed read is not a confirmed removal: settle as before rather than drop the outcome.
+    igdbLogger.warn(
+      { err: error, downloadId: download.id },
+      "Could not confirm the download link is still there; continuing"
+    );
+    return true;
+  }
+  if (current) return true;
+  igdbLogger.info(
+    { downloadId: download.id, gameId: download.gameId },
+    "Download link was removed while its status was being checked; leaving the game alone"
+  );
+  return false;
+}
+
+/**
  * Fails a download that vanished from its client before completing, resets the game to
  * "wanted" unless a sibling download is still on its way, and notifies the user.
  */
 async function failDisappearedDownload(download: GameDownload): Promise<void> {
+  if (!(await isStillTracked(download))) return;
   // Fetch game info for better logging and notification
   const game = await storage.getGame(download.gameId);
   const gameTitle = game ? game.title : download.downloadTitle;
@@ -1815,6 +1928,7 @@ async function handleCompletedDownload(
   downloader: Downloader,
   remoteDownload: DownloadStatus
 ): Promise<void> {
+  if (!(await isStillTracked(download))) return;
   igdbLogger.info(
     {
       item: download.downloadTitle,
@@ -1876,10 +1990,22 @@ async function handleCompletedDownload(
     }
   } else {
     // Update DB - mark as completed
-    await storage.updateGameDownloadStatus(download.id, "completed");
+    await storage.updateGameDownloadStatus(
+      download.id,
+      "completed",
+      undefined,
+      // Only what the adapter reported: an answer without the flag (an error response, say)
+      // leaves the mode unrecorded, and replay falls back to the downloader's setting.
+      remoteDownload.linkOnly
+    );
     // With post-processing on, the import records it once the files are in place
-    // (a link-only download is never imported: the user fetches it from the link).
-    await recordDeliveredVersion(storage, download);
+    // (a link-only download is never imported: the user fetches it from the link, so its
+    // files are not installed and the installed-version baseline must stay where it is).
+    if (!remoteDownload.linkOnly) {
+      await recordDeliveredVersion(storage, download);
+    } else {
+      await replayAfterLinkOnlySettle(download);
+    }
 
     // Update Game status to 'owned' (which means we have the files), unless
     // the user already moved it past that (e.g. an update for a game they're playing).
@@ -1970,6 +2096,8 @@ async function syncRunningDownloadStatus(
 
   const previousErrorMessage = download.errorMessage ?? null;
   const shouldUpdateStatus = download.status !== newDownloadStatus;
+  // Only a pass that is about to write needs to know the link is still there.
+  if ((shouldUpdateStatus || isDefinitiveError) && !(await isStillTracked(download))) return;
   const shouldUpdateErrorMessage = previousErrorMessage !== newErrorMessage;
   const shouldPersistDownloadUpdate = shouldUpdateStatus || shouldUpdateErrorMessage;
 
@@ -2154,10 +2282,36 @@ async function shouldResetGameAfterFailure(
   return !siblings.some((s) => s.id !== download.id && ACTIVE_DOWNLOAD_STATUSES.has(s.status));
 }
 
+/**
+ * Patches delivered locally while a link-only main was in flight waited for it: replay them now
+ * that it settled, without taking the main's own version. The game is read again (an import may
+ * have recorded the installed version meanwhile) and the replay only lands on a version that is
+ * really installed, since a link-only main put nothing on disk. Best effort, with one retry for
+ * a transient failure: the main row is already completed, so no later pass revisits it, and
+ * library settlement must not wait on it.
+ */
+async function replayAfterLinkOnlySettle(download: GameDownload): Promise<void> {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const settledGame = await storage.getGame(download.gameId);
+      if (settledGame?.installedVersion?.trim()) {
+        await replayAfterMainFailure(storage, download);
+      }
+      return;
+    } catch (error) {
+      igdbLogger.warn(
+        { err: error, downloadId: download.id, gameId: download.gameId, attempt },
+        "Could not replay patches after a link-only completion"
+      );
+    }
+  }
+}
+
 async function handleProbablyFinishedDisappearance(
   download: GameDownload,
   lastProgress: number
 ): Promise<void> {
+  if (!(await isStillTracked(download))) return;
   const game = await storage.getGame(download.gameId);
   const gameTitle = game?.title ?? download.downloadTitle;
   const importConfig = await storage.getImportConfig(game?.userId ?? undefined);
@@ -2169,8 +2323,37 @@ async function handleProbablyFinishedDisappearance(
   );
 
   if (!importConfig.enablePostProcessing) {
-    await storage.updateGameDownloadStatus(download.id, "completed");
-    await recordDeliveredVersion(storage, download);
+    // The delivery mode decides whether this job put files on disk. When it cannot be read, park
+    // the row for review instead of guessing: completing it would either record a version for
+    // files that were never fetched or drop the version of files that were, for good.
+    let linkOnly: boolean;
+    try {
+      linkOnly = await readLinkOnlyMode(storage, download);
+    } catch (error) {
+      igdbLogger.warn(
+        { err: error, downloadId: download.id, gameId: download.gameId },
+        "Could not read the downloader mode for a vanished download; leaving it for review"
+      );
+      await storage.updateGameDownloadStatus(
+        download.id,
+        "manual_review_required",
+        "The download client removed this download once it finished, and its delivery mode " +
+          "could not be read. Review it to record the installed version."
+      );
+      notifyUser("downloadUpdate", download.gameId);
+      emitDownloadCompleted(download, gameTitle, game?.userId);
+      return;
+    }
+    // Store the mode this settlement acted on, so a later switch of the downloader's setting
+    // cannot make replay treat the row differently from how its own version was handled here.
+    await storage.updateGameDownloadStatus(download.id, "completed", undefined, linkOnly);
+    // A link-only job that vanished was never fetched to disk: it must not move the
+    // installed-version baseline, but the patches that waited for it can now replay.
+    if (linkOnly) {
+      await replayAfterLinkOnlySettle(download);
+    } else {
+      await recordDeliveredVersion(storage, download);
+    }
     await applyDeliveredStatus(storage, download, game);
     notifyUser("downloadUpdate", download.gameId);
     emitDownloadCompleted(download, gameTitle, game?.userId);

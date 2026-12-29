@@ -343,7 +343,7 @@ describe("TorBoxClient", () => {
 
     await vi.waitFor(() => fs.access(path.join(stagingRoot, "7", STAGING_MARKER)));
     const done = await client.getDownloadStatus("7");
-    expect(done).toMatchObject({ status: "completed", progress: 100 });
+    expect(done).toMatchObject({ status: "completed", progress: 100, linkOnly: false });
     expect(await fs.readFile(path.join(stagingRoot, "7", "My Game", "setup.exe"), "utf8")).toBe(
       "12345"
     );

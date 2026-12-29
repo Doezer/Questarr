@@ -301,6 +301,7 @@ describe("Game journal routes", () => {
 
       expect(response.status).toBe(200);
       expect(response.body[0].url).toBe(`/api/games/${gameId}/screenshots/${screenshotId}/file`);
+      expect(response.body[0]).not.toHaveProperty("filePath");
     });
 
     it("uploads a valid PNG screenshot", async () => {
@@ -323,6 +324,7 @@ describe("Game journal routes", () => {
         expect.objectContaining({ gameId, userId: OWNER_ID, caption: "nice view" })
       );
       expect(response.body.url).toBe(`/api/games/${gameId}/screenshots/${screenshotId}/file`);
+      expect(response.body).not.toHaveProperty("filePath");
     });
 
     it("writes nothing when the game is no longer the user's once the upload holds the lock", async () => {
@@ -426,6 +428,7 @@ describe("Game journal routes", () => {
         .send({ caption: "updated" });
 
       expect(response.status).toBe(200);
+      expect(response.body).not.toHaveProperty("filePath");
       expect(storage.updateGameScreenshotCaption).toHaveBeenCalledWith(
         screenshotId,
         gameId,

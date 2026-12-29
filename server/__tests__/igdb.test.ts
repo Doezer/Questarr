@@ -538,6 +538,23 @@ describe("IGDBClient - Fallback Mechanism", { timeout: 20000 }, () => {
       expect(results).toHaveLength(2);
     });
 
+    it("restricts the Discover rows to one platform by exact IGDB name", async () => {
+      setupMocks();
+      const { igdbClient } = await import("../igdb.js");
+      await igdbClient.getRecentReleases(10, 'Nintendo Switch"; fields *');
+      const body = String(fetchMock.mock.calls[1]?.[1]?.body ?? "");
+      expect(body).toContain('& platforms.name = "Nintendo Switch fields');
+      expect(body).not.toContain('"; fields');
+    });
+
+    it("adds no platform condition without a platform", async () => {
+      setupMocks();
+      const { igdbClient } = await import("../igdb.js");
+      await igdbClient.getPopularGames(10);
+      const body = String(fetchMock.mock.calls[1]?.[1]?.body ?? "");
+      expect(body).not.toContain("& platforms.name");
+    });
+
     it("getUpcomingReleases should return list of games", async () => {
       setupMocks();
       const { igdbClient } = await import("../igdb.js");

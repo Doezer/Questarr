@@ -24,6 +24,8 @@ vi.mock("../middleware.js", () => ({
 
 import {
   parseGrpcWebTrailers,
+  parseRetromIgdbIds,
+  grpcWebMessages,
   readRetromSettings,
   requestRetromScanAfterImport,
   retromClient,
@@ -62,7 +64,12 @@ beforeEach(() => {
 
 describe("Retrom settings", () => {
   it("defaults to disabled with scanning on, and trims the URL", async () => {
-    expect(await readRetromSettings()).toEqual({ enabled: false, url: "", scanAfterImport: true });
+    expect(await readRetromSettings()).toEqual({
+      enabled: false,
+      url: "",
+      scanAfterImport: true,
+      syncOwned: false,
+    });
     await writeRetromSettings({ enabled: true, url: " http://retrom:5101/// " });
     expect(await readRetromSettings()).toMatchObject({ enabled: true, url: "http://retrom:5101" });
   });
@@ -105,14 +112,84 @@ describe("gRPC-web", () => {
   });
 });
 
+describe("ownership listing", () => {
+  const varint = (n: number) => {
+    const out: number[] = [];
+    let v = n;
+    while (v > 127) {
+      out.push((v & 0x7f) | 0x80);
+      v = Math.floor(v / 128);
+    }
+    out.push(v);
+    return out;
+  };
+  // GameMetadata { game_id = 1, igdb_id = 7 } wrapped as GetGamesResponse.metadata (field 2).
+  const metadata = (gameId: number, igdbId?: number) => {
+    const inner = [0x08, ...varint(gameId), ...(igdbId ? [0x38, ...varint(igdbId)] : [])];
+    return [0x12, inner.length, ...inner];
+  };
+  const dataFrame = (payload: number[]) => {
+    const frame = new Uint8Array(5 + payload.length);
+    frame[4] = payload.length;
+    frame.set(payload, 5);
+    return frame;
+  };
+
+  it("reads IGDB ids from the metadata of a GetGames answer", () => {
+    const message = Uint8Array.from([
+      0x0a,
+      2,
+      0x08,
+      1, // a Game (field 1) is skipped
+      ...metadata(1, 1942),
+      ...metadata(2),
+      ...metadata(3, 300_000),
+    ]);
+    expect([...parseRetromIgdbIds([message])].sort((a, b) => a - b)).toEqual([1942, 300_000]);
+  });
+
+  it("refuses a game list that is cut off or malformed instead of returning part of it", async () => {
+    const good = Uint8Array.from(metadata(1, 7));
+    expect(() => parseRetromIgdbIds([good.subarray(0, good.length - 1)])).toThrow(/cannot read/);
+    // The outer length is complete but the nested metadata ends in a truncated tag.
+    expect(() =>
+      parseRetromIgdbIds([Uint8Array.from([0x12, 0x05, 0x08, 0x01, 0x38, 0x07, 0x80])])
+    ).toThrow(/cannot read/);
+    expect(() => grpcWebMessages(dataFrame(metadata(1, 7)).subarray(0, 8))).toThrow(/incomplete/);
+  });
+
+  it("refuses an answer that is far too large", async () => {
+    safeFetchMock.mockResolvedValue(
+      new Response("x", { status: 200, headers: { "content-length": String(1 << 30) } })
+    );
+    await expect(retromClient.listIgdbIds({ url: "http://retrom.lan:5101" })).rejects.toThrow(
+      /too large/
+    );
+  });
+
+  it("asks for metadata and returns the ids, ignoring the trailer frame", async () => {
+    const body = new Uint8Array([
+      ...dataFrame(metadata(1, 7)),
+      ...trailerFrame("grpc-status: 0\r\n"),
+    ]);
+    expect(grpcWebMessages(body)).toHaveLength(1);
+    safeFetchMock.mockResolvedValue(new Response(body, { status: 200 }));
+    const ids = await retromClient.listIgdbIds({ url: "http://retrom.lan:5101" });
+    expect([...ids]).toEqual([7]);
+    const [url, init] = safeFetchMock.mock.calls[0];
+    expect(url).toBe("http://retrom.lan:5101/retrom.GameService/GetGames");
+    expect(Array.from(init.body)).toEqual([0, 0, 0, 0, 2, 0x18, 1]);
+  });
+});
+
 describe("post-import update", () => {
   it("does nothing when disabled or switched off", async () => {
     for (const values of [{ enabled: "false" }, { scanAfterImport: "false" }]) {
       await configure(values);
       mockStorage.getSystemConfig.mockClear();
       requestRetromScanAfterImport();
-      // The notifier reads three settings; wait until it has read them all.
-      await vi.waitFor(() => expect(mockStorage.getSystemConfig).toHaveBeenCalledTimes(3));
+      // The notifier reads four settings; wait until it has read them all.
+      await vi.waitFor(() => expect(mockStorage.getSystemConfig).toHaveBeenCalledTimes(4));
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(safeFetchMock).not.toHaveBeenCalled();
     }

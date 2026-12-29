@@ -111,10 +111,11 @@ inside it) to Retrom as a content directory, mounting it into Retrom's container
 Docker, then use the **Retrom** card in **Settings → Import**. If you already have a Retrom folder
 you would rather keep, you can instead point Questarr's library root at it.
 
-| Setting                       | What it does                                                                                                                                                    |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Connect to Retrom             | Enter the URL of Retrom's service port (5101 by default, not the web client). Retrom has no login, so only use this on a network you trust.                     |
-| Update Retrom after an import | Starts Retrom's library update once an import finishes. A Retrom outage never fails or delays an import. **Update library now** starts the same update by hand. |
+| Setting                             | What it does                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Connect to Retrom                   | Enter the URL of Retrom's service port (5101 by default, not the web client). Retrom has no login, so only use this on a network you trust.                                                                                                                                                                  |
+| Update Retrom after an import       | Starts Retrom's library update once an import finishes. A Retrom outage never fails or delays an import. **Update library now** starts the same update by hand.                                                                                                                                              |
+| Mark games found in Retrom as owned | Every 6 hours, wishlist games that Retrom already has become owned, matched on IGDB id (games Retrom could not match to IGDB are skipped). Nothing is created, and owned, downloading, playing, shelved or completed games are left alone. **Mark Retrom games as owned** runs it on demand. Off by default. |
 
 ## GameVault integration
 
@@ -152,10 +153,29 @@ when it needs to. Use a dedicated administrator account without two-factor authe
 Gaseous's upload endpoints only attach images and manuals to a game, so imports cannot be
 uploaded to a Gaseous on another host: share the folder instead.
 
-| Setting                      | What it does                                                                                                                                 |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Connect to Gaseous           | Enter the Gaseous URL, the administrator login and, optionally, the id of the library to scan (empty scans every library).                   |
-| Scan Gaseous after an import | Starts a Gaseous library scan once an import finishes. A Gaseous outage never fails or delays an import. **Scan now** does the same by hand. |
+| Setting                              | What it does                                                                                                                                                                                                                                              |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connect to Gaseous                   | Enter the Gaseous URL, the administrator login and, optionally, the id of the library to scan (empty scans every library).                                                                                                                                |
+| Scan Gaseous after an import         | Starts a Gaseous library scan once an import finishes. A Gaseous outage never fails or delays an import. **Scan now** does the same by hand.                                                                                                              |
+| Mark games found in Gaseous as owned | Every 6 hours, wishlist games that Gaseous already has ROMs for become owned, matched on IGDB id (games Gaseous matched to another metadata source are skipped). Same rules as Retrom. **Mark Gaseous games as owned** runs it on demand. Off by default. |
+
+## LANCommander integration
+
+[LANCommander](https://lancommander.app) hosts one zip archive per game version. After an import,
+Questarr logs in with an administrator account, finds the LANCommander game with the same title,
+uploads the game's `.zip` in 8 MiB chunks (`/api/Upload/Init`, `/api/Upload/Chunk`) and attaches it
+to that game (`/api/Games/UploadArchive`) with the imported version (or `1.0`).
+
+LANCommander's API has no call that creates a game, so the game must already exist there. The
+upload is skipped and logged when the title matches no game or more than one, or when the import
+folder does not hold exactly one `.zip` (turn auto-unpack off to keep the archive). Other archives
+or installers next to the zip are ignored, but multi-part archives (`.part1.rar`, `.z01`) still
+prevent the upload. Add-on imports (updates, DLC and extras) are not uploaded. The saved
+password is only sent to the saved URL, and a LANCommander outage never fails an import. This
+integration uploads over HTTP, so it works across machines and does not need a shared folder.
+
+Use the **LANCommander** card in **Settings → Import**; **Test connection** logs in and counts the
+games.
 
 ## RomM integration
 

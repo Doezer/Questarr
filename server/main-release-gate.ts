@@ -1,8 +1,10 @@
 import { categorizeDownload } from "../shared/download-categorizer.js";
+import { isLinkOnlyDownloader } from "../shared/downloader-types.js";
 import { isUserCuratedGameStatus } from "../shared/schema.js";
 import { extractPatchBaseVersion } from "../shared/upgrade-decision.js";
 import { compareVersions } from "../shared/version-utils.js";
 import { recordVersionFromCompletedDownload } from "./game-version.js";
+import { logger } from "./logger.js";
 import type { IStorage } from "./storage.js";
 
 /**
@@ -113,8 +115,45 @@ export async function hasMainReleaseInFlight(
 
 type VersionStorage = Pick<
   IStorage,
-  "getGame" | "replaceGameInstalledVersion" | "getDownloadsByGameId"
+  "getGame" | "replaceGameInstalledVersion" | "getDownloadsByGameId" | "getDownloader"
 >;
+
+/**
+ * Whether a completed row sits on a link-only downloader (TorBox in link mode): its files stay
+ * on the remote side, so it never describes what is installed. Rows completed since the delivery
+ * mode is recorded carry it; older rows only carry the downloader id, so the mode is read from
+ * the downloader as configured now.
+ */
+export async function isLinkOnlyRow(
+  storage: Pick<IStorage, "getDownloader">,
+  download: { downloaderId: string; linkOnly?: boolean | null }
+): Promise<boolean> {
+  // The delivery mode recorded at completion wins over the downloader's current setting.
+  if (typeof download.linkOnly === "boolean") return download.linkOnly;
+  try {
+    return await readLinkOnlyMode(storage, download);
+  } catch (error) {
+    logger.warn(
+      { error, downloaderId: download.downloaderId },
+      "Could not read the downloader for the link-only check; leaving the patch out of replay"
+    );
+    // A failed lookup must not strand the completion that is being settled: when unsure,
+    // leave the patch out of the replay so the baseline never moves on a guess.
+    return true;
+  }
+}
+
+/**
+ * Same check, but a failed lookup throws: for callers that want to tell "could not read" apart
+ * from "confirmed link-only" and decide for themselves.
+ */
+export async function readLinkOnlyMode(
+  storage: Pick<IStorage, "getDownloader">,
+  download: { downloaderId: string }
+): Promise<boolean> {
+  const downloader = await storage.getDownloader(download.downloaderId);
+  return !!downloader && isLinkOnlyDownloader(downloader);
+}
 
 /** False when the patch names a base version that is not the installed one (or none is known). */
 async function baseMatchesInstall(
@@ -143,7 +182,16 @@ async function replayPatchVersions(
   );
   const mains = siblings.filter((d) => resolvedCategory(d) === "main");
   if (mains.some((d) => IN_FLIGHT.has(d.status))) return;
-  const waiting = siblings.filter((d) => DELIVERED.has(d.status) && resolvedCategory(d) !== "main");
+  const candidates = siblings.filter(
+    (d) => DELIVERED.has(d.status) && resolvedCategory(d) !== "main"
+  );
+  // A patch that was only made available through a link was never fetched: it must not move
+  // the installed version.
+  const waiting: typeof candidates = [];
+  for (const patch of candidates) {
+    // A manually imported patch has its files on disk, whatever the downloader's mode.
+    if (patch.status === "imported" || !(await isLinkOnlyRow(storage, patch))) waiting.push(patch);
+  }
   if (waiting.length === 0) return;
   if (!mainDelivered && !mains.some((d) => DELIVERED.has(d.status))) {
     const game = await storage.getGame(download.gameId);

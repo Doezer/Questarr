@@ -31,6 +31,7 @@ import { resolvePrefs } from "../notification-prefs.js";
 import { appriseClient } from "../apprise.js";
 import { isRommPlatformFoldersEnabled } from "../romm.js";
 import { requestLibraryTargetScans } from "../library-targets.js";
+import { requestMediaServerRefreshAfterImport } from "../media-servers.js";
 import {
   isValidRommSlug,
   ROMM_SLUG_BY_IGDB_PLATFORM_ID,
@@ -786,7 +787,10 @@ export class ImportManager {
     },
     game: NonNullable<Awaited<ReturnType<IStorage["getGame"]>>>,
     libraryPath: string,
-    addon = false
+    addon = false,
+    // Where this import's files went. For an add-on `libraryPath` is the base game's entry,
+    // which can be a single file, so a soundtrack is looked for here instead.
+    importedPath: string = libraryPath
   ): Promise<void> {
     // null clears an error left by an earlier failed attempt.
     await this.storage.updateGameDownloadStatus(download.id, "imported", null);
@@ -797,6 +801,8 @@ export class ImportManager {
     // the new version must not stay recorded for it.
     await this.recordInstalledVersion(download.id, game, libraryPath);
     await this.notifyLibraryTargets(download, game, libraryPath, addon);
+    // A soundtrack can arrive in any import, add-ons included, so this is not part of the game-only targets.
+    requestMediaServerRefreshAfterImport(importedPath);
   }
 
   /** Tells the library targets about the import; the version is read back after it was recorded. */
@@ -982,7 +988,8 @@ export class ImportManager {
         download,
         game,
         result.libraryEntry ?? result.destDir,
-        result.libraryEntry !== undefined
+        result.libraryEntry !== undefined,
+        result.destDir
       );
     } catch (err) {
       if (replacement) {
@@ -1656,11 +1663,35 @@ export class ImportManager {
     // Before even probing for existence: verifyLocalPath's fs.pathExists() call
     // below would otherwise leak whether an out-of-root path exists on disk to
     // an import flow that should never have been allowed to look at it at all.
-    await assertWithinRoots(
-      localPath,
-      await this.pathService.getConfiguredRoots(),
-      "Refusing to process a path outside the configured downloader roots"
-    );
+    const roots = await this.pathService.getConfiguredRoots();
+    try {
+      await assertWithinRoots(
+        localPath,
+        roots,
+        "Refusing to process a path outside the configured downloader roots"
+      );
+    } catch (err) {
+      // An unchanged path that already sits lexically inside a root (an identity mapping, or a
+      // symlink that leaves it) was matched: keep the real containment error for those.
+      const resolvedLocal = path.resolve(localPath);
+      const insideARoot = roots.some((root) => {
+        const relative = path.relative(root, resolvedLocal);
+        return (
+          relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative)
+        );
+      });
+      if (localPath === remoteDownloadPath && roots.length > 0 && !insideARoot) {
+        // Path mappings exist but none matched, so the client's own path went through
+        // untouched. Say so: the bare "outside the roots" message hides the real cause.
+        throw new Error(
+          `Refusing to process a path outside the configured downloader roots: no path mapping ` +
+            `matches the path reported by ${downloaderName} ("${remoteDownloadPath}"). ` +
+            `Check that a path mapping's remote path is a parent of it.`,
+          { cause: err }
+        );
+      }
+      throw err;
+    }
 
     logger.debug({ localPath }, "[ImportManager] Checking path accessibility");
     if (

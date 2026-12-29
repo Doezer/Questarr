@@ -83,7 +83,8 @@ export function assertCredentialsAllowed(
 
 /** Builds an HTTP Basic `Authorization` header value from a username and password. */
 export function buildBasicAuthHeader(username: string, password: string): string {
-  return `Basic ${Buffer.from(`${username}:${password}`, "utf-8").toString("base64")}`;
+  const credentials = Buffer.from(`${username}:${password}`, "utf-8").toString("base64");
+  return `Basic ${credentials}`;
 }
 
 // Prowlarr (and some Newznab/Torznab indexers) wrap external download URLs in a proxy
@@ -118,7 +119,7 @@ export function fixNzbUrlEncoding(rawUrl: string): string {
  */
 export function extractHashFromUrl(url: string): string | null {
   // Extract hash from magnet link - supports both hex (40 chars) and base32 (32 chars) formats
-  const magnetMatch = url.match(/xt=urn:btih:([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})/i);
+  const magnetMatch = url.match(/xt=urn:btih:([a-f0-9]{40}|[a-z2-7]{32})/i);
   if (magnetMatch?.[1]) {
     return magnetMatch[1].toLowerCase();
   }

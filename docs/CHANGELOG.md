@@ -102,7 +102,7 @@ All notable changes to this project will be documented in this file.
 - **RAR extraction on arm64**: the Docker image shipped an x64 `unrar` that could not run on a Raspberry Pi or other arm64 hosts. The image now builds `unrar` from the checksummed RARLAB source release, so every architecture gets a native binary (Questarr-mgmt#144, #1576).
 - **Clean shutdown in Docker**: `docker stop` ended with a forced kill because Questarr ignored SIGTERM. It now lets running scheduled tasks finish, closes the web server, WebSocket connections and the database, and exits cleanly, with a hard 8-second deadline (Questarr-mgmt#143, #1576).
 - **Playnite play time**: on Playnite 10.67 the start and stop hooks failed with "Cannot index into a null array", so no session reached Questarr. The extension now re-creates its start map when it is missing (#1571, thanks to @MrHoroX).
-- **Apprise alerts for aborted downloads**: with in-app notifications off, a download that a client aborted (or that failed in a usenet client) sent no Apprise alert. Apprise now gets it whenever it is on, whatever the in-app setting (#1591).
+- **Apprise alerts with in-app notifications off**: a download that a client aborted (or that failed in a usenet client) sent no Apprise alert, and neither did Game Available, Multiple Results Found, Game Updates Available, Game Packs Available, Download Started, Download Completed or Version replaced. Apprise now gets them whenever it is on, whatever the in-app setting (#1591, #1675).
 
 ### Security
 

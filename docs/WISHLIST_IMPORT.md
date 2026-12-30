@@ -51,14 +51,13 @@ Your Watcharr rating is kept too (rounded to steps of 0.5, from 0.5 to 10; unrat
 matched by the IGDB id in the export when there is one, otherwise by title, with the same title check as the other
 imports. As with the other imports, a game already in your library is left exactly as it is and nothing is removed.
 The result counts the games added, the ones already in your library and the ones not found. Games that fail while
-IGDB or the database is unreachable are reported as failed, and the import stops after three failures in a row: run
-it again later and the games already added are skipped.
+IGDB or the database is unreachable are reported as failed. The import stops after three failures in a row, and games already in your library do not reset that count, so failures separated by existing games can still stop it. If the third failure is the last title in a batch, the next batch still runs. Run the import again later: the games already added are skipped.
 
 ## What happens to each title
 
 - Each title is matched on IGDB the same way as the library import. A title IGDB does not know is counted as
   **not found**.
-- A new game is added as **Wanted**.
+- A new game from a store wishlist or a title list is added as **Wanted**. Watcharr imports keep the status from the export, so a finished game is added as **Completed**.
 - A game that is already in your library is left untouched, whatever its status, even if you removed it from the
   store wishlist. A title on two stores becomes one game.
 - Nothing is removed when a game leaves the store wishlist.

@@ -14,7 +14,7 @@ Questarr can read the games you own on itch.io (purchases, claimed bundles and f
 
 ## Import
 
-1. In **Settings → Connections**, choose **Preview owned games**.
+1. In **Settings → Connections**, open **Library import**, choose the **itch.io** tab and then choose **Preview owned games**.
 2. Select the games to add. Games that are already in your library cannot be selected.
 3. Choose **Import selected**.
 

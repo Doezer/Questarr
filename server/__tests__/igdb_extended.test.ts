@@ -176,6 +176,26 @@ describe("IGDBClient - extended coverage", { timeout: 20000 }, () => {
     expect(results[0].name).toBe("Popular Game");
   });
 
+  it("getRecommendations never sends a null IGDB id (manual game) in the exclusion list", async () => {
+    fetchMock
+      .mockResolvedValueOnce(authResponse)
+      .mockResolvedValueOnce(gamesResponse([{ id: 1, name: "Genre Game" }]));
+
+    const { igdbClient } = await import("../igdb.js");
+    await igdbClient.getRecommendations(
+      [
+        { genres: ["Action"], platforms: ["PC"], igdbId: 42 },
+        { genres: ["Action"], platforms: ["PC"], igdbId: null as unknown as undefined },
+      ],
+      1
+    );
+
+    const bodies = fetchMock.mock.calls.map((c) => String((c[1] as { body?: string })?.body ?? ""));
+    const query = bodies.find((b) => b.includes("fields"));
+    expect(query).toBeDefined();
+    expect(query).toContain("id != (42)");
+  });
+
   it("getRecommendations uses genre results and stops once the limit is reached", async () => {
     fetchMock
       .mockResolvedValueOnce(authResponse)

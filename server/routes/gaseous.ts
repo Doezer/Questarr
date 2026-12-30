@@ -1,5 +1,6 @@
 import z from "zod";
 import { routesLogger as logger } from "../logger.js";
+import { ownershipSyncHandler } from "./ownership-sync.js";
 import { sensitiveEndpointLimiter } from "../middleware.js";
 import { gaseousClient, readGaseousSettings, writeGaseousSettings } from "../gaseous.js";
 import {
@@ -20,6 +21,7 @@ const settingsSchema = z
       .regex(/^\d{0,9}$/, { message: "Library id must be a number" })
       .optional(),
     scanAfterImport: z.boolean().optional(),
+    syncOwned: z.boolean().optional(),
     // The server URL the form was loaded from: lets the server refuse a save made from a page
     // that another save has since moved to a different server.
     loadedUrl: z.string().max(2048).optional(),
@@ -88,3 +90,16 @@ gaseousRouter.post("/scan", sensitiveEndpointLimiter, async (_req, res) => {
     res.status(502).json({ error: error instanceof Error ? error.message : "Gaseous scan failed" });
   }
 });
+
+gaseousRouter.post(
+  "/sync-owned",
+  sensitiveEndpointLimiter,
+  ownershipSyncHandler(
+    "Gaseous",
+    "gaseous",
+    readGaseousSettings,
+    (settings) => gaseousClient.listIgdbIds(settings),
+    (admitted, current) => admitted.url === current.url && admitted.username === current.username,
+    ["url", "username"]
+  )
+);

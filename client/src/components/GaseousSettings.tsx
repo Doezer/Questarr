@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { sameUrl, useOwnershipSync } from "@/hooks/use-ownership-sync";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { SettingRow } from "@/components/ui/setting-row";
@@ -16,6 +17,7 @@ interface GaseousSettingsView {
   password: string;
   libraryId: string;
   scanAfterImport: boolean;
+  syncOwned: boolean;
 }
 
 interface GaseousLibrary {
@@ -30,6 +32,7 @@ const EMPTY: GaseousSettingsView = {
   password: "",
   libraryId: "",
   scanAfterImport: true,
+  syncOwned: false,
 };
 
 async function errorMessage(error: unknown): Promise<string> {
@@ -152,6 +155,10 @@ export function GaseousSettings() {
     onError: fail("Gaseous scan failed"),
   });
 
+  const sourceChanged =
+    !!data?.url && (!sameUrl(form.url, data.url) || form.username.trim() !== data.username);
+  const syncOwned = useOwnershipSync("Gaseous", "gaseous", fail);
+
   if (isLoading) return null;
   if (isError && !initialized) {
     // Saving the empty fallback form would wipe the stored settings.
@@ -269,6 +276,20 @@ export function GaseousSettings() {
           onCheckedChange={(value) => set("scanAfterImport", value)}
         />
 
+        <SettingRow
+          id="gaseous-sync-owned"
+          label="Mark games found in Gaseous as owned"
+          description={
+            <>
+              Every 6 hours, games in your wishlist that Gaseous already has become owned (matched
+              on IGDB id). Nothing is created, and playing, shelved or completed games are left
+              alone.
+            </>
+          }
+          checked={form.syncOwned}
+          onCheckedChange={(value) => set("syncOwned", value)}
+        />
+
         <div className="flex flex-wrap items-center gap-2">
           <Button
             onClick={() => save.mutate(form)}
@@ -306,7 +327,32 @@ export function GaseousSettings() {
             {scan.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
             Scan now
           </Button>
+          <Button
+            variant="outline"
+            onClick={() =>
+              syncOwned.mutate({ url: data?.url ?? "", username: data?.username ?? "" })
+            }
+            disabled={
+              syncOwned.isPending ||
+              isFetching ||
+              needsResync ||
+              !data?.enabled ||
+              data.enabled !== form.enabled ||
+              !data.url ||
+              !data.password ||
+              !sameUrl(form.url, data.url) ||
+              form.username.trim() !== data.username
+            }
+          >
+            {syncOwned.isPending && <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />}
+            Mark Gaseous games as owned
+          </Button>
         </div>
+        {sourceChanged && (
+          <p className="text-sm text-muted-foreground" role="status">
+            Save your changes before marking games as owned: the button uses the saved settings.
+          </p>
+        )}
       </CardContent>
     </Card>
   );

@@ -111,10 +111,11 @@ inside it) to Retrom as a content directory, mounting it into Retrom's container
 Docker, then use the **Retrom** card in **Settings → Import**. If you already have a Retrom folder
 you would rather keep, you can instead point Questarr's library root at it.
 
-| Setting                       | What it does                                                                                                                                                    |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Connect to Retrom             | Enter the URL of Retrom's service port (5101 by default, not the web client). Retrom has no login, so only use this on a network you trust.                     |
-| Update Retrom after an import | Starts Retrom's library update once an import finishes. A Retrom outage never fails or delays an import. **Update library now** starts the same update by hand. |
+| Setting                             | What it does                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Connect to Retrom                   | Enter the URL of Retrom's service port (5101 by default, not the web client). Retrom has no login, so only use this on a network you trust.                                                                                                                                                                  |
+| Update Retrom after an import       | Starts Retrom's library update once an import finishes. A Retrom outage never fails or delays an import. **Update library now** starts the same update by hand.                                                                                                                                              |
+| Mark games found in Retrom as owned | Every 6 hours, wishlist games that Retrom already has become owned, matched on IGDB id (games Retrom could not match to IGDB are skipped). Nothing is created, and owned, downloading, playing, shelved or completed games are left alone. **Mark Retrom games as owned** runs it on demand. Off by default. |
 
 ## GameVault integration
 
@@ -152,10 +153,11 @@ when it needs to. Use a dedicated administrator account without two-factor authe
 Gaseous's upload endpoints only attach images and manuals to a game, so imports cannot be
 uploaded to a Gaseous on another host: share the folder instead.
 
-| Setting                      | What it does                                                                                                                                 |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Connect to Gaseous           | Enter the Gaseous URL, the administrator login and, optionally, the id of the library to scan (empty scans every library).                   |
-| Scan Gaseous after an import | Starts a Gaseous library scan once an import finishes. A Gaseous outage never fails or delays an import. **Scan now** does the same by hand. |
+| Setting                              | What it does                                                                                                                                                                                                                                              |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connect to Gaseous                   | Enter the Gaseous URL, the administrator login and, optionally, the id of the library to scan (empty scans every library).                                                                                                                                |
+| Scan Gaseous after an import         | Starts a Gaseous library scan once an import finishes. A Gaseous outage never fails or delays an import. **Scan now** does the same by hand.                                                                                                              |
+| Mark games found in Gaseous as owned | Every 6 hours, wishlist games that Gaseous already has ROMs for become owned, matched on IGDB id (games Gaseous matched to another metadata source are skipped). Same rules as Retrom. **Mark Gaseous games as owned** runs it on demand. Off by default. |
 
 ## LANCommander integration
 

@@ -30,6 +30,7 @@ const mockUpdateGameStatus = vi.fn();
 const mockUpdateGameDownloadStatus = vi.fn();
 const mockGetDownloader = vi.fn();
 const mockGetDownloadingGameDownloads = vi.fn();
+const mockGetGameDownload = vi.fn();
 
 vi.mock("../webhooks.js", () => ({
   emitWebhookEvent: mockEmitWebhookEvent,
@@ -80,6 +81,7 @@ vi.mock("../storage.js", () => ({
     updateGameDownloadStatus: mockUpdateGameDownloadStatus,
     getDownloader: mockGetDownloader,
     getDownloadingGameDownloads: mockGetDownloadingGameDownloads,
+    getGameDownload: mockGetGameDownload,
     getRecentFailedUsenetDownloads: async () => [],
   },
 }));
@@ -121,6 +123,7 @@ const qbDownloader = {
 describe("Cron — async qBittorrent correlation tag resolution", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockGetGameDownload.mockImplementation(async (id: string) => ({ id }));
     mockGetGame.mockResolvedValue({
       id: "game-1",
       title: "Test Game",
@@ -426,7 +429,12 @@ describe("Cron — async qBittorrent correlation tag resolution", () => {
     expect(mockUpdateGameDownloadHash).toHaveBeenCalledWith("gd-async-3", "donehash999");
 
     // After resolution, the download was matched and marked completed + owned.
-    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith("gd-async-3", "completed");
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      "gd-async-3",
+      "completed",
+      undefined,
+      undefined
+    );
     expect(mockUpdateGameStatus).toHaveBeenCalledWith(
       "game-1",
       { status: "owned" },
@@ -450,7 +458,12 @@ describe("Cron — async qBittorrent correlation tag resolution", () => {
 
     await checkDownloadStatus();
 
-    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith("gd-patch-1", "completed");
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      "gd-patch-1",
+      "completed",
+      undefined,
+      undefined
+    );
     expect(mockUpdateGameStatus).not.toHaveBeenCalledWith(
       "game-1",
       { status: "owned" },

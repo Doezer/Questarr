@@ -20,6 +20,7 @@ vi.mock("../logger.js", () => ({
 }));
 
 const mockGetDownloadingGameDownloads = vi.fn();
+const mockGetGameDownload = vi.fn();
 const mockGetRecentFailedUsenetDownloads = vi.fn();
 const mockGetDownloader = vi.fn();
 const mockUpdateGameDownloadStatus = vi.fn();
@@ -38,6 +39,7 @@ const mockReplaceGameInstalledVersion = vi.fn();
 vi.mock("../storage.js", () => ({
   storage: {
     getDownloadingGameDownloads: mockGetDownloadingGameDownloads,
+    getGameDownload: mockGetGameDownload,
     getRecentFailedUsenetDownloads: mockGetRecentFailedUsenetDownloads,
     getDownloader: mockGetDownloader,
     updateGameDownloadStatus: mockUpdateGameDownloadStatus,
@@ -141,6 +143,7 @@ const baseDownload = {
 describe("Cron - checkDownloadStatus", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockGetGameDownload.mockImplementation(async (id: string) => ({ id }));
     resetDownloadStatusTracking();
     mockIsImportInFlight.mockReturnValue(false);
     mockGetRecentFailedUsenetDownloads.mockResolvedValue([]);
@@ -540,7 +543,12 @@ describe("Cron - checkDownloadStatus", () => {
 
     await checkDownloadStatus();
 
-    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(baseDownload.id, "completed");
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      baseDownload.id,
+      "completed",
+      undefined,
+      undefined
+    );
     expect(mockUpdateGameStatus).toHaveBeenCalledWith(
       baseDownload.gameId,
       { status: "owned" },
@@ -594,7 +602,12 @@ describe("Cron - checkDownloadStatus", () => {
 
     await checkDownloadStatus();
 
-    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(versioned.id, "completed");
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      versioned.id,
+      "completed",
+      undefined,
+      true
+    );
     expect(mockReplaceGameInstalledVersion).not.toHaveBeenCalled();
   });
 
@@ -639,7 +652,12 @@ describe("Cron - checkDownloadStatus", () => {
 
     await checkDownloadStatus();
 
-    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(baseDownload.id, "completed");
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      baseDownload.id,
+      "completed",
+      undefined,
+      undefined
+    );
     expect(mockUpdateGameStatus).not.toHaveBeenCalled();
   });
 
@@ -1038,7 +1056,12 @@ describe("Cron - checkDownloadStatus", () => {
     mockGetDownloadStatus.mockResolvedValue(null);
     for (let i = 0; i < 3; i++) await checkDownloadStatus();
 
-    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(baseDownload.id, "completed");
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      baseDownload.id,
+      "completed",
+      undefined,
+      false
+    );
     expect(mockUpdateGameStatus).toHaveBeenCalledWith(
       baseDownload.gameId,
       { status: "owned" },
@@ -1067,8 +1090,81 @@ describe("Cron - checkDownloadStatus", () => {
     mockGetDownloadStatus.mockResolvedValue(null);
     for (let i = 0; i < 3; i++) await checkDownloadStatus();
 
-    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(versioned.id, "completed");
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      versioned.id,
+      "completed",
+      undefined,
+      true
+    );
     expect(mockReplaceGameInstalledVersion).not.toHaveBeenCalled();
+  });
+
+  it("leaves the game alone when the link was removed while the poll was running", async () => {
+    mockGetDownloadingGameDownloads.mockResolvedValue([baseDownload]);
+    mockGetDownloader.mockResolvedValue(baseDownloader);
+    mockGetImportConfig.mockResolvedValue({ enablePostProcessing: false });
+    mockGetAllDownloads.mockResolvedValue([
+      {
+        id: "SABnzbd_nzo_abc123",
+        name: "Test Game",
+        status: "completed",
+        progress: 100,
+        downloadType: "usenet",
+      },
+    ]);
+    // The user removed the automatically created link after the snapshot was taken.
+    mockGetGameDownload.mockResolvedValue(undefined);
+
+    await checkDownloadStatus();
+
+    expect(mockUpdateGameDownloadStatus).not.toHaveBeenCalled();
+    expect(mockUpdateGameStatus).not.toHaveBeenCalled();
+  });
+
+  it("does not fail a download or reset the game when the link was removed during an error poll", async () => {
+    mockGetDownloadingGameDownloads.mockResolvedValue([baseDownload]);
+    mockGetDownloader.mockResolvedValue(baseDownloader);
+    mockGetAllDownloads.mockResolvedValue([
+      {
+        id: "SABnzbd_nzo_abc123",
+        name: "Test Game",
+        status: "error",
+        progress: 20,
+        error: "Aborted",
+        downloadType: "usenet",
+      },
+    ]);
+    mockGetGameDownload.mockResolvedValue(undefined);
+
+    await checkDownloadStatus();
+
+    expect(mockUpdateGameDownloadStatus).not.toHaveBeenCalled();
+    expect(mockUpdateGameStatus).not.toHaveBeenCalled();
+  });
+
+  it("settles as before when the link-presence read itself fails", async () => {
+    mockGetDownloadingGameDownloads.mockResolvedValue([baseDownload]);
+    mockGetDownloader.mockResolvedValue(baseDownloader);
+    mockGetImportConfig.mockResolvedValue({ enablePostProcessing: false });
+    mockGetAllDownloads.mockResolvedValue([
+      {
+        id: "SABnzbd_nzo_abc123",
+        name: "Test Game",
+        status: "completed",
+        progress: 100,
+        downloadType: "usenet",
+      },
+    ]);
+    mockGetGameDownload.mockRejectedValue(new Error("db down"));
+
+    await checkDownloadStatus();
+
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      baseDownload.id,
+      "completed",
+      undefined,
+      undefined
+    );
   });
 
   it("still fails a download that vanished well before finishing", async () => {
@@ -1165,5 +1261,32 @@ describe("Cron - checkDownloadStatus", () => {
     expect(mockAddNotification).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Download Completed" })
     );
+  });
+
+  it("sends Download Completed to Apprise when in-app is off", async () => {
+    mockGetDownloadingGameDownloads.mockResolvedValue([baseDownload]);
+    mockGetDownloader.mockResolvedValue(baseDownloader);
+    mockGetUserSettings.mockResolvedValue({
+      notificationPreferences: JSON.stringify({
+        downloadCompleted: { inApp: false, apprise: true },
+      }),
+    });
+    mockGetAllDownloads.mockResolvedValue([
+      {
+        id: "SABnzbd_nzo_abc123",
+        name: "Test Game",
+        status: "completed",
+        progress: 100,
+        downloadType: "usenet",
+      },
+    ]);
+
+    await checkDownloadStatus();
+
+    expect(mockAddNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Download Completed" })
+    );
+    expect(mockAppriseSend).toHaveBeenCalledTimes(1);
+    expect(mockNotifyUser.mock.calls.filter(([event]) => event === "notification")).toEqual([]);
   });
 });

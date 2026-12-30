@@ -7,7 +7,14 @@ import { expect, type Page } from "@playwright/test";
  */
 export async function seedGame(
   page: Page,
-  game: { title: string; igdbId: number; status?: string; timeToBeatNormally?: number }
+  game: {
+    title: string;
+    igdbId: number;
+    status?: string;
+    timeToBeatNormally?: number;
+    /** Any other game field the create endpoint accepts, such as `expansions`. */
+    extra?: Record<string, unknown>;
+  }
 ): Promise<{ id: string; title: string }> {
   const cookies = await page.context().cookies();
   const csrf = cookies.find((c) => c.name === "questarr_csrf")?.value ?? "";
@@ -21,6 +28,7 @@ export async function seedGame(
       platforms: ["PC (Microsoft Windows)"],
       genres: ["Adventure"],
       releaseDate: "2020-01-15",
+      ...game.extra,
     },
   });
   if (!response.ok()) {
@@ -29,6 +37,18 @@ export async function seedGame(
     );
   }
   return (await response.json()) as { id: string; title: string };
+}
+
+/**
+ * Remove a seeded library game; safe to call even if the seed never returned. It matches both the
+ * igdbId and the unique title, so an igdbId collision with someone else's game never deletes it.
+ */
+export async function removeLibraryGame(page: Page, igdbId: number, title: string): Promise<void> {
+  const response = await page.request.get("/api/games?includeHidden=true");
+  if (!response.ok()) throw new Error(`Listing games failed: ${response.status()}`);
+  const games = (await response.json()) as { id: string; igdbId: number; title: string }[];
+  const entry = games.find((g) => g.igdbId === igdbId && g.title === title);
+  if (entry) await apiDelete(page, `/api/games/${entry.id}`);
 }
 
 /** A per-run id so a re-run against the same database never collides with earlier data. */
@@ -101,4 +121,20 @@ export async function apiSend(
   const cookies = await page.context().cookies();
   const csrf = cookies.find((c) => c.name === "questarr_csrf")?.value ?? "";
   return page.request.fetch(url, { method, headers: { "X-CSRF-Token": csrf }, data });
+}
+
+/** Delete through the API and fail loudly: a leftover record would leak into later journeys. */
+export async function apiDelete(page: Page, url: string) {
+  const res = await apiSend(page, "DELETE", url);
+  if (!res.ok() && res.status() !== 404) {
+    throw new Error(`DELETE ${url} failed: ${res.status()} ${await res.text().catch(() => "")}`);
+  }
+}
+
+/** A short letters-only token to put in a title, so a journey's data never matches another's. */
+export function uniqueWord(): string {
+  return `Zq${Math.random()
+    .toString(36)
+    .replace(/[^a-z]/g, "")
+    .slice(0, 6)}`;
 }

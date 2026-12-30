@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import {
   applyDeliveredStatus,
   applyFailureStatus,
@@ -31,6 +32,7 @@ import { steamService } from "./steam.js";
 import { runScheduledSteamPlaytimeSync } from "./steam-playtime.js";
 import { runScheduledSteamAchievementsSync } from "./steam-achievements.js";
 import { runScheduledRommSync } from "./romm-sync.js";
+import { runScheduledOwnershipSync } from "./library-ownership.js";
 import { runScheduledLibraryRescan, LIBRARY_RESCAN_TICK_MS } from "./library-rescan.js";
 import {
   runIntegrityCheck,
@@ -939,6 +941,15 @@ function registerCronTasks(): void {
       run: runScheduledRommSync,
     },
     {
+      name: "library-ownership-sync",
+      title: "Retrom and Gaseous ownership sync",
+      description:
+        "Mark wanted games that Retrom or Gaseous already has as owned, when the sync is on.",
+      intervalMs: ROMM_SYNC_INTERVAL_MS,
+      runOnStartup: false,
+      run: runScheduledOwnershipSync,
+    },
+    {
       name: "library-rescan",
       title: "Library rescan",
       description:
@@ -1074,10 +1085,87 @@ async function logClientVersions(): Promise<void> {
 }
 
 /** Refreshes tracked game metadata and queues notifications for release changes. */
+
+/**
+ * Manual games (no IGDB id) are never refreshed from IGDB, so flip them to "released" once their
+ * typed release date has passed, and raise the same release webhook and notification the IGDB
+ * path does, only after the status write succeeded.
+ */
+async function releaseDueManualGames(allGames: Game[]): Promise<void> {
+  const today = new Date().toISOString().slice(0, 10);
+  const notifications: InsertNotification[] = [];
+  const gameUpdatePrefsCache = new Map<string, NotificationPreferences>();
+  const getGameUpdatePrefs = async (userId: string): Promise<NotificationPreferences> => {
+    if (!gameUpdatePrefsCache.has(userId)) {
+      gameUpdatePrefsCache.set(userId, resolvePrefs(await storage.getUserSettings(userId)));
+    }
+    return gameUpdatePrefsCache.get(userId)!;
+  };
+  for (const game of allGames) {
+    if (
+      game.igdbId != null ||
+      game.hidden ||
+      game.releaseStatus === "released" ||
+      !game.releaseDate ||
+      game.releaseDate.slice(0, 10) > today
+    ) {
+      continue;
+    }
+    if (!game.userId) continue;
+    try {
+      // Read preferences first so a failure leaves the game retryable on the next run.
+      const prefs = await getGameUpdatePrefs(game.userId);
+      const updated = await storage.updateGame(game.id, { releaseStatus: "released" });
+      if (!updated) continue;
+      emitWebhookEvent(
+        "game.released",
+        { gameId: game.id, gameTitle: game.title, releaseDate: game.releaseDate },
+        game.userId
+      );
+      const notification: InsertNotification = {
+        type: "success",
+        title: "Game Released" satisfies keyof typeof GAME_UPDATE_TITLE_TO_EVENT,
+        message: `${game.title} has been released!`,
+        link: `/games/${encodeURIComponent(game.id)}`,
+        userId: game.userId,
+      };
+      if (prefs.gameReleased.inApp) notifications.push(notification);
+      // Apprise does not depend on the in-app preference.
+      else if (prefs.gameReleased.apprise) {
+        void appriseClient.send({
+          ...notification,
+          id: randomUUID(),
+          link: notification.link ?? null,
+          userId: notification.userId ?? null,
+          createdAt: new Date(),
+          read: false,
+        });
+      }
+    } catch (error) {
+      igdbLogger.error({ error, gameId: game.id }, "Failed to release manual game");
+    }
+  }
+  if (notifications.length === 0) return;
+  try {
+    const added = await storage.addNotificationsBatch(notifications);
+    for (const notification of added) {
+      notifyUser("notification", notification, notification.userId);
+      const prefs =
+        gameUpdatePrefsCache.get(notification.userId ?? "") ?? DEFAULT_NOTIFICATION_PREFERENCES;
+      const eventKey = GAME_UPDATE_TITLE_TO_EVENT[notification.title];
+      if (eventKey && prefs[eventKey].apprise) void appriseClient.send(notification);
+    }
+  } catch (error) {
+    igdbLogger.error({ error }, "Failed to add manual game release notifications");
+  }
+}
+
 export async function checkGameUpdates() {
   igdbLogger.info("Checking for game updates...");
 
   const allGames = await storage.getAllGames();
+
+  await releaseDueManualGames(allGames);
 
   // Filter games that are tracked (have IGDB ID) and not hidden
   const gamesToCheck = allGames.filter((g) => g.igdbId !== null && !g.hidden);
@@ -1736,10 +1824,36 @@ async function runDownloadStatusCheck() {
 }
 
 /**
+ * Whether the row is still there. The tick works on a snapshot taken before the downloader was
+ * asked, so a link the user removed meanwhile must not be settled (and must not move the game's
+ * status) by this pass.
+ */
+async function isStillTracked(download: GameDownload): Promise<boolean> {
+  let current: GameDownload | undefined;
+  try {
+    current = await storage.getGameDownload(download.id);
+  } catch (error) {
+    // A failed read is not a confirmed removal: settle as before rather than drop the outcome.
+    igdbLogger.warn(
+      { err: error, downloadId: download.id },
+      "Could not confirm the download link is still there; continuing"
+    );
+    return true;
+  }
+  if (current) return true;
+  igdbLogger.info(
+    { downloadId: download.id, gameId: download.gameId },
+    "Download link was removed while its status was being checked; leaving the game alone"
+  );
+  return false;
+}
+
+/**
  * Fails a download that vanished from its client before completing, resets the game to
  * "wanted" unless a sibling download is still on its way, and notifies the user.
  */
 async function failDisappearedDownload(download: GameDownload): Promise<void> {
+  if (!(await isStillTracked(download))) return;
   // Fetch game info for better logging and notification
   const game = await storage.getGame(download.gameId);
   const gameTitle = game ? game.title : download.downloadTitle;
@@ -1815,6 +1929,7 @@ async function handleCompletedDownload(
   downloader: Downloader,
   remoteDownload: DownloadStatus
 ): Promise<void> {
+  if (!(await isStillTracked(download))) return;
   igdbLogger.info(
     {
       item: download.downloadTitle,
@@ -1876,7 +1991,14 @@ async function handleCompletedDownload(
     }
   } else {
     // Update DB - mark as completed
-    await storage.updateGameDownloadStatus(download.id, "completed");
+    await storage.updateGameDownloadStatus(
+      download.id,
+      "completed",
+      undefined,
+      // Only what the adapter reported: an answer without the flag (an error response, say)
+      // leaves the mode unrecorded, and replay falls back to the downloader's setting.
+      remoteDownload.linkOnly
+    );
     // With post-processing on, the import records it once the files are in place
     // (a link-only download is never imported: the user fetches it from the link, so its
     // files are not installed and the installed-version baseline must stay where it is).
@@ -1906,7 +2028,10 @@ async function handleCompletedDownload(
   emitDownloadCompleted(download, gameTitle, game?.userId);
   const dlSettings = await storage.getUserSettings(game?.userId ?? "");
   const dlPrefs = resolvePrefs(dlSettings);
-  if (shouldSendCompletionNotification && dlPrefs.downloadCompleted.inApp) {
+  if (
+    shouldSendCompletionNotification &&
+    (dlPrefs.downloadCompleted.inApp || dlPrefs.downloadCompleted.apprise)
+  ) {
     const notification = await storage.addNotification({
       type: "success",
       title: "Download Completed",
@@ -1914,7 +2039,8 @@ async function handleCompletedDownload(
       link: `/games/${encodeURIComponent(download.gameId)}`,
       userId: game?.userId ?? undefined,
     });
-    notifyUser("notification", notification, notification.userId);
+    if (dlPrefs.downloadCompleted.inApp)
+      notifyUser("notification", notification, notification.userId);
     if (dlPrefs.downloadCompleted.apprise) void appriseClient.send(notification);
   }
 }
@@ -1975,6 +2101,8 @@ async function syncRunningDownloadStatus(
 
   const previousErrorMessage = download.errorMessage ?? null;
   const shouldUpdateStatus = download.status !== newDownloadStatus;
+  // Only a pass that is about to write needs to know the link is still there.
+  if ((shouldUpdateStatus || isDefinitiveError) && !(await isStillTracked(download))) return;
   const shouldUpdateErrorMessage = previousErrorMessage !== newErrorMessage;
   const shouldPersistDownloadUpdate = shouldUpdateStatus || shouldUpdateErrorMessage;
 
@@ -2188,6 +2316,7 @@ async function handleProbablyFinishedDisappearance(
   download: GameDownload,
   lastProgress: number
 ): Promise<void> {
+  if (!(await isStillTracked(download))) return;
   const game = await storage.getGame(download.gameId);
   const gameTitle = game?.title ?? download.downloadTitle;
   const importConfig = await storage.getImportConfig(game?.userId ?? undefined);
@@ -2220,7 +2349,9 @@ async function handleProbablyFinishedDisappearance(
       emitDownloadCompleted(download, gameTitle, game?.userId);
       return;
     }
-    await storage.updateGameDownloadStatus(download.id, "completed");
+    // Store the mode this settlement acted on, so a later switch of the downloader's setting
+    // cannot make replay treat the row differently from how its own version was handled here.
+    await storage.updateGameDownloadStatus(download.id, "completed", undefined, linkOnly);
     // A link-only job that vanished was never fetched to disk: it must not move the
     // installed-version baseline, but the patches that waited for it can now replay.
     if (linkOnly) {
@@ -2461,7 +2592,7 @@ async function notifyGrabStarted(
   title: string,
   message: string
 ): Promise<void> {
-  if (!prefs.autoDownload.inApp) return;
+  if (!prefs.autoDownload.inApp && !prefs.autoDownload.apprise) return;
   try {
     const notification = await storage.addNotification({
       userId,
@@ -2470,7 +2601,7 @@ async function notifyGrabStarted(
       message,
       link: `/games/${encodeURIComponent(game.id)}`,
     });
-    notifyUser("notification", notification, notification.userId);
+    if (prefs.autoDownload.inApp) notifyUser("notification", notification, notification.userId);
     if (prefs.autoDownload.apprise) void appriseClient.send(notification);
   } catch (error) {
     igdbLogger.warn({ gameTitle: game.title, error }, "Failed to notify about the upgrade");
@@ -2773,7 +2904,12 @@ async function searchOwnedGameUpdates(game: Game, run: AutoSearchRun): Promise<v
     return;
   }
 
-  if (!upgraded && updateItems.length > 0 && !wasUpdateAvailable && prefs.gameUpdates.inApp) {
+  if (
+    !upgraded &&
+    updateItems.length > 0 &&
+    !wasUpdateAvailable &&
+    (prefs.gameUpdates.inApp || prefs.gameUpdates.apprise)
+  ) {
     const notification = await storage.addNotification({
       userId,
       type: "info",
@@ -2781,11 +2917,15 @@ async function searchOwnedGameUpdates(game: Game, run: AutoSearchRun): Promise<v
       message: `${updateItems.length} update(s) found for ${game.title}`,
       link: `modal:game:${game.id}`,
     });
-    notifyUser("notification", notification, notification.userId);
+    if (prefs.gameUpdates.inApp) notifyUser("notification", notification, notification.userId);
     if (prefs.gameUpdates.apprise) void appriseClient.send(notification);
   }
 
-  if (packsItems.length > 0 && !wasPacksAvailable && prefs.gameUpdates.inApp) {
+  if (
+    packsItems.length > 0 &&
+    !wasPacksAvailable &&
+    (prefs.gameUpdates.inApp || prefs.gameUpdates.apprise)
+  ) {
     const notification = await storage.addNotification({
       userId,
       type: "info",
@@ -2793,7 +2933,7 @@ async function searchOwnedGameUpdates(game: Game, run: AutoSearchRun): Promise<v
       message: `${packsItems.length} pack/add-on result(s) found for ${game.title}`,
       link: `modal:game:${game.id}`,
     });
-    notifyUser("notification", notification, notification.userId);
+    if (prefs.gameUpdates.inApp) notifyUser("notification", notification, notification.userId);
     if (prefs.gameUpdates.apprise) void appriseClient.send(notification);
   }
 }
@@ -3127,7 +3267,7 @@ export async function checkAutoSearch() {
 
                           // Notify success
                           const groupSuffix = item.group ? ` [${item.group}]` : "";
-                          if (prefs.autoDownload.inApp) {
+                          if (prefs.autoDownload.inApp || prefs.autoDownload.apprise) {
                             // The download is started and tracked: a failed notification must
                             // neither report otherwise nor skip the matching update below.
                             try {
@@ -3138,7 +3278,8 @@ export async function checkAutoSearch() {
                                 message: `Started downloading ${game.title}${groupSuffix} via ${item.downloadType === "usenet" ? "Usenet" : "Torrent"}`,
                                 link: `/games/${encodeURIComponent(game.id)}`,
                               });
-                              notifyUser("notification", notification, notification.userId);
+                              if (prefs.autoDownload.inApp)
+                                notifyUser("notification", notification, notification.userId);
                               if (prefs.autoDownload.apprise) void appriseClient.send(notification);
                             } catch (error) {
                               igdbLogger.warn(
@@ -3206,7 +3347,7 @@ export async function checkAutoSearch() {
                 }
               } else {
                 // Just notify about availability (only on the false→true transition)
-                if (!wasAvailable && prefs.gameAvailable.inApp) {
+                if (!wasAvailable && (prefs.gameAvailable.inApp || prefs.gameAvailable.apprise)) {
                   const notification = await storage.addNotification({
                     userId,
                     type: "success",
@@ -3214,11 +3355,16 @@ export async function checkAutoSearch() {
                     message: `${game.title} is now available for download`,
                     link: `modal:game:${game.id}`,
                   });
-                  notifyUser("notification", notification, notification.userId);
+                  if (prefs.gameAvailable.inApp)
+                    notifyUser("notification", notification, notification.userId);
                   if (prefs.gameAvailable.apprise) void appriseClient.send(notification);
                 }
               }
-            } else if (mainItems.length === 1 && !wasAvailable && prefs.gameAvailable.inApp) {
+            } else if (
+              mainItems.length === 1 &&
+              !wasAvailable &&
+              (prefs.gameAvailable.inApp || prefs.gameAvailable.apprise)
+            ) {
               // a lone ambiguous match: nothing is taken, but the game does have a result
               const notification = await storage.addNotification({
                 userId,
@@ -3227,12 +3373,13 @@ export async function checkAutoSearch() {
                 message: `${game.title} is now available for download`,
                 link: `modal:game:${game.id}`,
               });
-              notifyUser("notification", notification, notification.userId);
+              if (prefs.gameAvailable.inApp)
+                notifyUser("notification", notification, notification.userId);
               if (prefs.gameAvailable.apprise) void appriseClient.send(notification);
             } else if (
               mainItems.length > 1 &&
               (!wasAvailable || exhaustedSignature !== undefined) &&
-              prefs.multipleResults.inApp
+              (prefs.multipleResults.inApp || prefs.multipleResults.apprise)
             ) {
               // Multiple results found, notify user to choose
               const notification = await storage.addNotification({
@@ -3246,7 +3393,8 @@ export async function checkAutoSearch() {
               if (exhaustedSignature !== undefined) {
                 exhaustedPicks.set(game.id, exhaustedSignature);
               }
-              notifyUser("notification", notification, notification.userId);
+              if (prefs.multipleResults.inApp)
+                notifyUser("notification", notification, notification.userId);
               if (prefs.multipleResults.apprise) void appriseClient.send(notification);
             }
           } catch (error) {

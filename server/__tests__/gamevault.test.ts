@@ -40,6 +40,7 @@ import {
   writeGameVaultSettings,
 } from "../gamevault.js";
 import { gameVaultRouter } from "../routes/gamevault.js";
+import { logger } from "../logger.js";
 
 const CREDS = { url: "http://gv.lan:8080", username: "admin", password: "pw" };
 const json = (body: unknown, status = 200) =>
@@ -334,6 +335,317 @@ describe("post-import sync", () => {
     }
     requestGameVaultSyncAfterImport(undefined);
     expect(safeFetchMock).not.toHaveBeenCalled();
+  });
+
+  it("never publishes a replacement's archive under the older release's metadata", async () => {
+    configure();
+    await write("library/PC/Minecraft/a.zip", "release 1");
+    safeFetchMock.mockResolvedValue(json([]));
+    // Release 1's publish is in flight when release 2 replaces its archive and is requested.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    mockStorage.getSystemConfigs.mockImplementationOnce(async (keys: string[]) => {
+      await gate;
+      return keys.map((key) => store.get(key));
+    });
+    requestGameVaultSyncAfterImport(game());
+    await write("library/PC/Minecraft/a.zip", "release 2");
+    requestGameVaultSyncAfterImport({ ...game(), version: "2.0" });
+    release();
+    await vi.waitFor(() => expect(safeFetchMock).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await fs.readdir(files)).toEqual(["Minecraft (v2.0) (2011).zip"]);
+    expect(await fs.readFile(path.join(files, "Minecraft (v2.0) (2011).zip"), "utf8")).toBe(
+      "release 2"
+    );
+  });
+
+  it("withdraws a publish that was replaced while it was placing", async () => {
+    configure();
+    await write("library/PC/Minecraft/a.zip", "release 1");
+    safeFetchMock.mockResolvedValue(json([]));
+    const placing = fs.copyFile.bind(fs);
+    // Hold the copy of release 1 so release 2 is requested while it runs.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const spy = vi.spyOn(fs, "copyFile").mockImplementationOnce(async (...args) => {
+      await gate;
+      return placing(...args);
+    });
+    requestGameVaultSyncAfterImport(game());
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    await write("library/PC/Minecraft/a.zip", "release 2");
+    requestGameVaultSyncAfterImport({ ...game(), version: "2.0" });
+    release();
+    await vi.waitFor(() => expect(safeFetchMock).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await fs.readdir(files)).toEqual(["Minecraft (v2.0) (2011).zip"]);
+    spy.mockRestore();
+  });
+
+  it("does not let an import of another folder with the same title supersede a publish", async () => {
+    configure();
+    const other = path.join(tmp, "library", "Switch", "Minecraft");
+    await write("library/PC/Minecraft/a.zip", "pc");
+    await write("library/Switch/Minecraft/b.zip", "switch");
+    safeFetchMock.mockResolvedValue(json([]));
+    requestGameVaultSyncAfterImport(game());
+    requestGameVaultSyncAfterImport({ ...game(), version: "2.0", libraryPath: other });
+    await vi.waitFor(() => expect(safeFetchMock).toHaveBeenCalledTimes(2));
+    expect((await fs.readdir(files)).sort()).toEqual([
+      "Minecraft (v1.12) (2011).zip",
+      "Minecraft (v2.0) (2011).zip",
+    ]);
+  });
+
+  it("never publishes a later replacement under a queued import's metadata", async () => {
+    configure();
+    await write("library/PC/Minecraft/a.zip", "release A");
+    safeFetchMock.mockResolvedValue(json([]));
+    const placing = fs.copyFile.bind(fs);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    // Publish A is busy placing when import B is queued behind it and import C replaces the archive.
+    const spy = vi.spyOn(fs, "copyFile").mockImplementationOnce(async (...args) => {
+      await gate;
+      return placing(...args);
+    });
+    requestGameVaultSyncAfterImport({ ...game(), version: "A" });
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    await write("library/PC/Minecraft/a.zip", "release B!");
+    const stat = vi.spyOn(fs, "stat");
+    const seen = stat.mock.calls.length;
+    requestGameVaultSyncAfterImport({ ...game(), version: "B" });
+    // B captures its archive right away, while A is still placing: wait until it has read it.
+    await vi.waitFor(() =>
+      expect(stat.mock.calls.slice(seen).some(([target]) => String(target).endsWith("a.zip"))).toBe(
+        true
+      )
+    );
+    await Promise.all(stat.mock.results.slice(seen).map((r) => r.value));
+    stat.mockRestore();
+    await write("library/PC/Minecraft/a.zip", "release C, much longer");
+    // B refuses to publish: the archive is no longer the one its import produced.
+    const warn = vi.spyOn(logger, "warn");
+    release();
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(expect.anything(), expect.stringContaining("changed after"))
+    );
+    spy.mockRestore();
+    warn.mockRestore();
+    for (const name of await fs.readdir(files)) {
+      expect(await fs.readFile(path.join(files, name), "utf8")).not.toBe("release C, much longer");
+    }
+  });
+
+  it("withdraws a publish whose archive changed while it was being placed", async () => {
+    configure({ placement: "hardlink" });
+    await write("library/PC/Minecraft/a.zip", "release 1");
+    safeFetchMock.mockResolvedValue(json([]));
+    const linking = fs.link.bind(fs);
+    const spy = vi.spyOn(fs, "link").mockImplementationOnce(async (...args) => {
+      await linking(...args);
+      await write("library/PC/Minecraft/a.zip", "release 2, replaced after placing");
+    });
+    const info = vi.spyOn(logger, "info");
+    requestGameVaultSyncAfterImport(game());
+    await vi.waitFor(() =>
+      expect(info).toHaveBeenCalledWith(expect.anything(), expect.stringContaining("Withdrew"))
+    );
+    expect(await fs.readdir(files)).toEqual([]);
+    expect(safeFetchMock).not.toHaveBeenCalled();
+    spy.mockRestore();
+    info.mockRestore();
+  });
+
+  it("publishes when the files folder sits inside the game folder", async () => {
+    const inside = path.join(library, "vault");
+    await fs.mkdir(inside, { recursive: true });
+    configure({ filesFolder: inside });
+    await write("library/PC/Minecraft/a.zip", "release 1");
+    safeFetchMock.mockResolvedValue(json([]));
+    requestGameVaultSyncAfterImport(game());
+    await vi.waitFor(() => expect(safeFetchMock).toHaveBeenCalled());
+    expect(await fs.readdir(inside)).toEqual(["Minecraft (v1.12) (2011).zip"]);
+  });
+
+  it("withdraws a publish whose source went missing and stayed missing", async () => {
+    configure({ placement: "hardlink" });
+    await write("library/PC/Minecraft/a.zip", "release 1");
+    safeFetchMock.mockResolvedValue(json([]));
+    const linking = fs.link.bind(fs);
+    const spy = vi.spyOn(fs, "link").mockImplementationOnce(async (...args) => {
+      await linking(...args);
+      await fs.rm(path.join(library, "a.zip"), { force: true });
+    });
+    const info = vi.spyOn(logger, "info");
+    requestGameVaultSyncAfterImport(game());
+    await vi.waitFor(
+      () =>
+        expect(info).toHaveBeenCalledWith(expect.anything(), expect.stringContaining("Withdrew")),
+      { timeout: 4000 }
+    );
+    expect(await fs.readdir(files)).toEqual([]);
+    expect(safeFetchMock).not.toHaveBeenCalled();
+    spy.mockRestore();
+    info.mockRestore();
+  });
+
+  it("publishes a re-import when an earlier copy sits in a files folder inside the game folder", async () => {
+    const inside = path.join(library, "vault");
+    await fs.mkdir(inside, { recursive: true });
+    configure({ filesFolder: inside });
+    await write("library/PC/Minecraft/vault/Minecraft (v1.11) (2011).zip", "old copy");
+    await write("library/PC/Minecraft/a.zip", "release 2");
+    safeFetchMock.mockResolvedValue(json([]));
+    requestGameVaultSyncAfterImport(game());
+    await vi.waitFor(() => expect(safeFetchMock).toHaveBeenCalled());
+    expect((await fs.readdir(inside)).sort()).toEqual([
+      "Minecraft (v1.11) (2011).zip",
+      "Minecraft (v1.12) (2011).zip",
+    ]);
+  });
+
+  it("publishes an archive that sits only inside the files folder", async () => {
+    const inside = path.join(library, "vault");
+    await fs.mkdir(inside, { recursive: true });
+    configure({ filesFolder: inside });
+    await write("library/PC/Minecraft/vault/a.zip", "release 1");
+    safeFetchMock.mockResolvedValue(json([]));
+    requestGameVaultSyncAfterImport(game());
+    await vi.waitFor(() => expect(safeFetchMock).toHaveBeenCalled());
+    expect(await fs.readdir(inside)).toContain("Minecraft (v1.12) (2011).zip");
+  });
+
+  it("leaves a file in place that is not the one the publish created", async () => {
+    configure({ placement: "hardlink" });
+    await write("library/PC/Minecraft/a.zip", "release 1");
+    safeFetchMock.mockResolvedValue(json([]));
+    const target = path.join(files, "Minecraft (v1.12) (2011).zip");
+    // The game folder is read three times: at the request, when placing, and on the recheck after
+    // placing. On the recheck the importer has moved things aside and the new release's own archive
+    // has taken the target's name.
+    const reading = fs.lstat.bind(fs);
+    let reads = 0;
+    const lstat = vi.spyOn(fs, "lstat").mockImplementation((async (
+      p: Parameters<typeof fs.lstat>[0]
+    ) => {
+      if (String(p) === library && ++reads === 3) {
+        await fs.rm(target);
+        await fs.writeFile(target, "the new release's only copy");
+        await write("library/PC/Minecraft/a.zip", "release 2, replaced after placing");
+      }
+      return reading(p);
+    }) as typeof fs.lstat);
+    const warn = vi.spyOn(logger, "warn");
+    requestGameVaultSyncAfterImport(game());
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining("Left a GameVault")
+      )
+    );
+    expect(await fs.readFile(target, "utf8")).toBe("the new release's only copy");
+    expect(safeFetchMock).not.toHaveBeenCalled();
+    lstat.mockRestore();
+    warn.mockRestore();
+  });
+
+  it("leaves a file in place that took the name right after the link", async () => {
+    configure({ placement: "hardlink" });
+    await write("library/PC/Minecraft/a.zip", "release 1");
+    safeFetchMock.mockResolvedValue(json([]));
+    const target = path.join(files, "Minecraft (v1.12) (2011).zip");
+    const linking = fs.link.bind(fs);
+    const spy = vi.spyOn(fs, "link").mockImplementationOnce(async (...args) => {
+      await linking(...args);
+      // Another file takes the name before its identity is recorded, and the source changes too.
+      await fs.rm(target);
+      await fs.writeFile(target, "the new release's only copy");
+      await write("library/PC/Minecraft/a.zip", "release 2, replaced after placing");
+    });
+    const warn = vi.spyOn(logger, "warn");
+    requestGameVaultSyncAfterImport(game());
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining("Left a GameVault")
+      )
+    );
+    expect(await fs.readFile(target, "utf8")).toBe("the new release's only copy");
+    expect(safeFetchMock).not.toHaveBeenCalled();
+    spy.mockRestore();
+    warn.mockRestore();
+  });
+
+  it("reads placed-file identities with exact (bigint) numbers", async () => {
+    configure({ placement: "hardlink" });
+    await write("library/PC/Minecraft/a.zip", "release 1");
+    safeFetchMock.mockResolvedValue(json([]));
+    const reading = fs.lstat.bind(fs);
+    const calls: unknown[] = [];
+    const lstat = vi.spyOn(fs, "lstat").mockImplementation(((
+      p: Parameters<typeof fs.lstat>[0],
+      options?: unknown
+    ) => {
+      if (String(p).startsWith(files)) calls.push(options);
+      return (reading as (...a: unknown[]) => unknown)(p, options);
+    }) as unknown as typeof fs.lstat);
+    requestGameVaultSyncAfterImport(game());
+    await vi.waitFor(() => expect(safeFetchMock).toHaveBeenCalled());
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((o) => (o as { bigint?: boolean } | undefined)?.bigint === true)).toBe(true);
+    lstat.mockRestore();
+  });
+
+  it("leaves a placed file in place when its identity cannot be read", async () => {
+    configure({ placement: "hardlink" });
+    await write("library/PC/Minecraft/a.zip", "release 1");
+    safeFetchMock.mockResolvedValue(json([]));
+    const target = path.join(files, "Minecraft (v1.12) (2011).zip");
+    const reading = fs.lstat.bind(fs);
+    const lstat = vi
+      .spyOn(fs, "lstat")
+      .mockImplementation(((p: Parameters<typeof fs.lstat>[0]) =>
+        String(p) === target ? Promise.reject(new Error("EIO")) : reading(p)) as typeof fs.lstat);
+    const linking = fs.link.bind(fs);
+    const spy = vi.spyOn(fs, "link").mockImplementationOnce(async (...args) => {
+      await linking(...args);
+      await write("library/PC/Minecraft/a.zip", "release 2, replaced after placing");
+    });
+    const warn = vi.spyOn(logger, "warn");
+    requestGameVaultSyncAfterImport(game());
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining("Left a GameVault")
+      )
+    );
+    expect(await fs.readdir(files)).toEqual(["Minecraft (v1.12) (2011).zip"]);
+    expect(safeFetchMock).not.toHaveBeenCalled();
+    lstat.mockRestore();
+    spy.mockRestore();
+    warn.mockRestore();
+  });
+
+  it("publishes a re-import when an earlier copy in the files folder cannot be read", async () => {
+    const inside = path.join(library, "vault");
+    await fs.mkdir(inside, { recursive: true });
+    configure({ filesFolder: inside });
+    await write("library/PC/Minecraft/vault/Minecraft (v1.11) (2011).zip", "old copy");
+    await write("library/PC/Minecraft/a.zip", "release 2");
+    safeFetchMock.mockResolvedValue(json([]));
+    const reading = fs.stat.bind(fs);
+    const stat = vi
+      .spyOn(fs, "stat")
+      .mockImplementation(((p: Parameters<typeof fs.stat>[0]) =>
+        String(p).endsWith("(v1.11) (2011).zip")
+          ? Promise.reject(new Error("ENOENT"))
+          : reading(p)) as typeof fs.stat);
+    requestGameVaultSyncAfterImport(game());
+    await vi.waitFor(() => expect(safeFetchMock).toHaveBeenCalled());
+    stat.mockRestore();
+    expect(await fs.readdir(inside)).toContain("Minecraft (v1.12) (2011).zip");
   });
 
   it("never throws when GameVault is down", async () => {

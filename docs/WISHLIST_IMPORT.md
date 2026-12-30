@@ -5,8 +5,7 @@ description: "Add the games on your GOG wishlist, a list of titles or a Watcharr
 
 # Import a store wishlist
 
-Questarr can fill your wishlist from a store wishlist or from a plain list of titles. It only adds games: it
-does not download anything and never removes a game.
+Questarr can fill your wishlist from a store wishlist or from a plain list of titles. It only adds games and never removes one. Added games are Wanted, so with auto-search and auto-download on, Questarr can later download releases for them.
 
 Open **Wishlist** and choose **Import**. The dialog has three tabs: **GOG profile**, **Paste or file** and **Watcharr**.
 

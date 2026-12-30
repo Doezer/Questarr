@@ -23,7 +23,7 @@ The import runs on the server, like the [Steam import](STEAM_LIBRARY.md). The pr
 ## How games are matched
 
 - itch.io has no IGDB ids, so Questarr matches by title. A game is added only when its title (ignoring case, accents and punctuation) is exactly the title of one IGDB game, and a published year more than one year apart rules a candidate out. A bundle title such as `A | B` does not match `A` alone.
-- When several IGDB games fit equally well, Questarr picks none. Games that do not match, or that your content filters hide, are skipped. A wrong game is never added.
+- When several IGDB games fit equally well, Questarr picks none. A single candidate is accepted, so two different games with the same title and year can match the wrong one. Check the preview before you import. Games that do not match, or that your content filters hide, are skipped.
 - New games are added as **Owned**. A game already in your library keeps its status, rating, journal and files.
 
 This is a manual import: it does not re-sync on a schedule and does not claim that a game is installed.

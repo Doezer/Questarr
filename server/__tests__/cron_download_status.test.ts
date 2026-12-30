@@ -98,9 +98,15 @@ vi.mock("../xrel.js", () => ({
 }));
 
 const mockAppriseSend = vi.fn();
+const mockEmitWebhookEvent = vi.fn();
 
 vi.mock("../apprise.js", () => ({
   appriseClient: { send: mockAppriseSend },
+}));
+
+vi.mock("../webhooks.js", () => ({
+  emitWebhookEvent: mockEmitWebhookEvent,
+  purgeWebhookDeliveries: vi.fn(),
 }));
 
 const { checkDownloadStatus, resetDownloadStatusTracking } = await import("../cron.js");
@@ -1290,13 +1296,18 @@ describe("Cron - checkDownloadStatus", () => {
     expect(mockNotifyUser.mock.calls.filter(([event]) => event === "notification")).toEqual([]);
   });
 
-  it("still checks the other downloads when the completion notification cannot be saved", async () => {
-    const second = { ...baseDownload, id: "dl-second", downloadHash: "SABnzbd_nzo_def456" };
-    mockGetDownloadingGameDownloads.mockResolvedValue([baseDownload, second]);
+  it("still checks the other downloads when completion settings lookup rejects", async () => {
+    const first = { ...baseDownload, id: "dl-settings-rejected" };
+    const second = {
+      ...baseDownload,
+      id: "dl-after-settings-rejection",
+      downloadHash: "SABnzbd_nzo_def456",
+    };
+    mockGetDownloadingGameDownloads.mockResolvedValue([first, second]);
     mockGetDownloader.mockResolvedValue(baseDownloader);
-    mockAddNotification.mockRejectedValueOnce(new Error("notification store down"));
+    mockGetUserSettings.mockRejectedValueOnce(new Error("settings store down"));
     mockGetAllDownloads.mockResolvedValue(
-      [baseDownload, second].map((download) => ({
+      [first, second].map((download) => ({
         id: download.downloadHash,
         name: "Test Game",
         status: "completed",
@@ -1307,6 +1318,59 @@ describe("Cron - checkDownloadStatus", () => {
 
     await checkDownloadStatus();
 
-    expect(mockAddNotification).toHaveBeenCalledTimes(2);
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      first.id,
+      "completed",
+      undefined,
+      undefined
+    );
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      second.id,
+      "completed",
+      undefined,
+      undefined
+    );
+    expect(mockGetUserSettings).toHaveBeenCalledTimes(2);
+    expect(mockAddNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it("still checks the other downloads when the completion webhook throws", async () => {
+    const first = { ...baseDownload, id: "dl-webhook-throws" };
+    const second = {
+      ...baseDownload,
+      id: "dl-after-webhook-throws",
+      downloadHash: "SABnzbd_nzo_def456",
+    };
+    mockGetDownloadingGameDownloads.mockResolvedValue([first, second]);
+    mockGetDownloader.mockResolvedValue(baseDownloader);
+    mockEmitWebhookEvent.mockImplementationOnce(() => {
+      throw new Error("webhook unavailable");
+    });
+    mockGetAllDownloads.mockResolvedValue(
+      [first, second].map((download) => ({
+        id: download.downloadHash,
+        name: "Test Game",
+        status: "completed",
+        progress: 100,
+        downloadType: "usenet",
+      }))
+    );
+
+    await checkDownloadStatus();
+
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      first.id,
+      "completed",
+      undefined,
+      undefined
+    );
+    expect(mockUpdateGameDownloadStatus).toHaveBeenCalledWith(
+      second.id,
+      "completed",
+      undefined,
+      undefined
+    );
+    expect(mockGetUserSettings).toHaveBeenCalledTimes(1);
+    expect(mockAddNotification).toHaveBeenCalledTimes(1);
   });
 });

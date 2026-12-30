@@ -2031,16 +2031,24 @@ async function handleCompletedDownload(
     shouldSendCompletionNotification &&
     (dlPrefs.downloadCompleted.inApp || dlPrefs.downloadCompleted.apprise)
   ) {
-    const notification = await storage.addNotification({
-      type: "success",
-      title: "Download Completed",
-      message,
-      link: `/games/${encodeURIComponent(download.gameId)}`,
-      userId: game?.userId ?? undefined,
-    });
-    if (dlPrefs.downloadCompleted.inApp)
-      notifyUser("notification", notification, notification.userId);
-    if (dlPrefs.downloadCompleted.apprise) void appriseClient.send(notification);
+    // A failing notification must not skip the rest of this downloader's status pass.
+    try {
+      const notification = await storage.addNotification({
+        type: "success",
+        title: "Download Completed",
+        message,
+        link: `/games/${encodeURIComponent(download.gameId)}`,
+        userId: game?.userId ?? undefined,
+      });
+      if (dlPrefs.downloadCompleted.inApp)
+        notifyUser("notification", notification, notification.userId);
+      if (dlPrefs.downloadCompleted.apprise) void appriseClient.send(notification);
+    } catch (notifyError) {
+      igdbLogger.warn(
+        { err: notifyError, downloadId: download.id },
+        "Failed to send download completed notification"
+      );
+    }
   }
 }
 

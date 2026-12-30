@@ -1289,4 +1289,24 @@ describe("Cron - checkDownloadStatus", () => {
     expect(mockAppriseSend).toHaveBeenCalledTimes(1);
     expect(mockNotifyUser.mock.calls.filter(([event]) => event === "notification")).toEqual([]);
   });
+
+  it("still checks the other downloads when the completion notification cannot be saved", async () => {
+    const second = { ...baseDownload, id: "dl-second", downloadHash: "SABnzbd_nzo_def456" };
+    mockGetDownloadingGameDownloads.mockResolvedValue([baseDownload, second]);
+    mockGetDownloader.mockResolvedValue(baseDownloader);
+    mockAddNotification.mockRejectedValueOnce(new Error("notification store down"));
+    mockGetAllDownloads.mockResolvedValue(
+      [baseDownload, second].map((download) => ({
+        id: download.downloadHash,
+        name: "Test Game",
+        status: "completed",
+        progress: 100,
+        downloadType: "usenet",
+      }))
+    );
+
+    await checkDownloadStatus();
+
+    expect(mockAddNotification).toHaveBeenCalledTimes(2);
+  });
 });

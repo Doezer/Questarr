@@ -116,7 +116,7 @@ All notable changes to this project will be documented in this file.
 
 ### Dependencies
 
-- Dependency updates: #1546, #1547, #1548, #1549, #1558, #1579, #1580, #1581, #1586, #1598.
+- Dependency updates: #1546, #1547, #1548, #1549, #1558, #1579, #1580, #1581, #1586, #1598, #1679, #1683.
 
 ### Vulnerabilities Addressed
 
@@ -127,6 +127,7 @@ All notable changes to this project will be documented in this file.
 #### Production dependencies
 
 - **axios** 1.21.1 → 1.22.0 — fixes **CVE-2026-144616** (MODERATE, CWE-918, server-side request forgery): `allowAbsoluteUrls` could be bypassed to redirect requests from a slash-only base URL.
+- **node-forge** 1.4.4 → 1.5.0 — fixes **29 advisories** (13 HIGH, 9 MODERATE, 7 LOW), among them **CVE-2026-161284** and **CVE-2026-161286** (TLS certificate verification bypasses), **CVE-2026-161318** and **CVE-2026-159117** (certificate name constraint bypasses), and **CVE-2026-161312** (prototype pollution in `forge.form.serialize()`). The main weakness classes are CWE-295 (improper certificate validation), CWE-400 (resource exhaustion), CWE-20 (input validation) and CWE-347 (signature verification). The server uses it to read certificates for the SSL check in `server/ssl.ts`.
 
 #### Development dependencies
 

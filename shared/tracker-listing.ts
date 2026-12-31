@@ -25,8 +25,7 @@ const BRACKETED = /\(([^()]*)\)/g;
 // A number that is a size ("4.2 GB", "4.2.GB") rather than a version.
 export const NOT_A_SIZE = String.raw`(?![\s._-]*(?:[kmgt]i?b|[кмгт]б)(?![a-zа-я]))`;
 // Without a "v" a version needs a dot.
-const VERSION_NUMBER = String.raw`(?:v\s?(\d+(?:\.\d+)*)|(\d+(?:\.\d+)+))`;
-const VERSION = String.raw`${VERSION_NUMBER}(?![\w.])${NOT_A_SIZE}`;
+const VERSION = String.raw`(?:v\s?(\d+(?:\.\d+)*)|(\d+(?:\.\d+)+))(?![\w.])${NOT_A_SIZE}`;
 const RANGE = String.raw`\s*(?:to|[-–]>?|→)\s*`;
 // The version leads its group ("(1.2.3 + 2 DLC)"); a range ("(v1.0 to v1.2)") leads to its far end.
 const LISTED_VERSION = new RegExp(String.raw`^\s*${VERSION}(?:${RANGE}${VERSION})?`, "i");
@@ -35,13 +34,15 @@ const LISTED_BUILD = new RegExp(
   "i"
 );
 // After "Update" or "Patch" dots and underscores separate words too ("Update.v1.0.to.v1.2"). The
-// last group is a further end ("1.0 to 1.2 to 2.0"), which leaves the target unknown.
-const UPDATE_NUMBER_END = String.raw`(?![a-z0-9]|\.\d)${NOT_A_SIZE}`;
+// last group is a further end ("1.0 to 1.2 to 2.0"), which leaves the target unknown. Only a bare
+// number can be a size: in "v1.2.GB" or "Build.1200.GB" the "GB" is another tag.
+const UPDATE_NUMBER_END = String.raw`(?![a-z0-9]|\.\d)`;
+const UPDATE_NUMBER = String.raw`(?:v\s?(\d+(?:\.\d+)*)|(\d+(?:\.\d+)+)(?!\d|\.\d)${NOT_A_SIZE})${UPDATE_NUMBER_END}`;
 const UPDATE_RANGE = String.raw`[\s._]*(?:to|[-–]>?|→)[\s._]*`;
-const UPDATE_VERSION_END = `${UPDATE_RANGE}${VERSION_NUMBER}${UPDATE_NUMBER_END}`;
-const UPDATE_BUILD_END = String.raw`${UPDATE_RANGE}(?:build[\s._-]?)?(\d+)${UPDATE_NUMBER_END}`;
+const UPDATE_VERSION_END = `${UPDATE_RANGE}${UPDATE_NUMBER}`;
+const UPDATE_BUILD_END = String.raw`${UPDATE_RANGE}(?:build[\s._-]?|(?=\d+(?!\d)${NOT_A_SIZE}))(\d+)${UPDATE_NUMBER_END}`;
 const UPDATE_VERSIONS = new RegExp(
-  `^${VERSION_NUMBER}${UPDATE_NUMBER_END}(?:${UPDATE_VERSION_END})?(${UPDATE_VERSION_END})?`,
+  `^${UPDATE_NUMBER}(?:${UPDATE_VERSION_END})?(${UPDATE_VERSION_END})?`,
   "i"
 );
 const UPDATE_BUILDS = new RegExp(

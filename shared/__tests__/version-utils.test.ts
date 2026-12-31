@@ -52,6 +52,11 @@ describe("extractVersionFromReleaseName", () => {
     ["[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) [Update] (v1.0 to v1.2)", "v1.2"],
     ["[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) [Update] [4.25 GB]", "v1.2"], // a size
     ["[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) [Update] [4.25.GB]", "v1.2"],
+    ["[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) (Update.v1.0.to.v1.2.GB)", "v1.2"], // a tag
+    [
+      "[DL] Game [P] [ENG] (2024, RPG) (Build 1000 - 1200) (Update.Build.1000.to.Build.1200.GB)",
+      "Build 1200",
+    ],
     [
       "[DL] Game [P] [ENG] (2024, RPG) (Build 1000 - 1200) (Update.Build.1000.to.Build.1200)",
       "Build 1200",
@@ -100,6 +105,7 @@ describe("extractVersionFromReleaseName", () => {
     "[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) (Update.v2.0.to.v2.1)",
     "[DL] Game [P] [ENG] (2024, RPG) (Build 1000 - 1200) [Update] (Build 2000 to 2100)",
     "[DL] Game [P] [ENG] (2024, RPG) (Build 1000 - 1200) (Update.Build.1000.to.Build.1200.50)",
+    "[DL] Game [P] [ENG] (2024, RPG) (Build 1000 - 1200) (Update Build 1000 to 1200 MB)",
     // a further end after the range
     "[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) (Update v1.0 to v1.2 to v2.0)",
     "[DL] Game [P] [ENG] (2024, RPG) (Build 1000 - 1200) (Update Build 1000 to 1200 to 1300)",

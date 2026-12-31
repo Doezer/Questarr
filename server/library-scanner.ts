@@ -673,22 +673,12 @@ const AMBIGUOUS_MANUAL_MATCH = Symbol("ambiguous-manual-match");
 
 let adoptionQueue: Promise<void> = Promise.resolve();
 
-async function lookupGameForIgdbMatch(igdb: IGDBGame, igdbId: number, userId: string) {
-  const byId = await storage.getGameByIgdbId(igdbId);
-  if (byId) return byId;
-  const wanted = manualTitleKey(igdb.name);
-  // An empty key (a title with no letters or digits) never identifies a game.
-  if (!wanted) return undefined;
-  const userGames = await storage.getUserGames(userId, true);
-  const candidates = userGames.filter(
-    (g) => g.igdbId == null && manualTitleKey(g.title) === wanted
-  );
-  if (candidates.length === 0) return undefined;
-  // Adopt only an unambiguous match; with several candidates the caller leaves the folder for review.
-  if (candidates.length > 1) return AMBIGUOUS_MANUAL_MATCH;
-  const manual = candidates[0]!;
-  // Adopt the IGDB identity and fill in metadata the manual entry lacks, keeping typed values.
-  const meta = igdbToInsertGame(igdb, userId);
+/** Adopts the IGDB identity and fills in metadata the manual entry lacks, keeping typed values. */
+function buildManualAdoptionFill(
+  manual: Game,
+  meta: ReturnType<typeof igdbToInsertGame>,
+  igdbId: number
+): Partial<Game> {
   const fill: Partial<Game> = { igdbId };
   if (!manual.summary && meta.summary) fill.summary = meta.summary;
   if (!manual.coverUrl && meta.coverUrl) fill.coverUrl = meta.coverUrl;
@@ -707,6 +697,24 @@ async function lookupGameForIgdbMatch(igdb: IGDBGame, igdbId: number, userId: st
   ] as const) {
     if (!manual[key]?.length && meta[key]?.length) Object.assign(fill, { [key]: meta[key] });
   }
+  return fill;
+}
+
+async function lookupGameForIgdbMatch(igdb: IGDBGame, igdbId: number, userId: string) {
+  const byId = await storage.getGameByIgdbId(igdbId);
+  if (byId) return byId;
+  const wanted = manualTitleKey(igdb.name);
+  // An empty key (a title with no letters or digits) never identifies a game.
+  if (!wanted) return undefined;
+  const userGames = await storage.getUserGames(userId, true);
+  const candidates = userGames.filter(
+    (g) => g.igdbId == null && manualTitleKey(g.title) === wanted
+  );
+  if (candidates.length === 0) return undefined;
+  // Adopt only an unambiguous match; with several candidates the caller leaves the folder for review.
+  if (candidates.length > 1) return AMBIGUOUS_MANUAL_MATCH;
+  const manual = candidates[0]!;
+  const fill = buildManualAdoptionFill(manual, igdbToInsertGame(igdb, userId), igdbId);
   return (await storage.updateGame(manual.id, fill)) ?? manual;
 }
 

@@ -512,6 +512,18 @@ function assertRedirectOriginAllowed(
   return isSameHostHttpsUpgrade;
 }
 
+function assertHttpsPolicy(url: URL, requireHttps: boolean, httpsOnly: boolean): void {
+  if (url.protocol === "https:") return;
+  if (requireHttps) {
+    throw new Error(
+      `Refusing to send a credential-bearing request over a non-HTTPS connection: ${url.origin}`
+    );
+  }
+  if (httpsOnly) {
+    throw new Error(`Refusing to fetch over a non-HTTPS connection: ${url.origin}`);
+  }
+}
+
 /**
  * Fetches a URL while validating each request target against SSRF risks and DNS rebinding.
  *
@@ -550,15 +562,7 @@ export async function safeFetch(urlStr: string, options: SafeFetchOptions = {}):
     // keeps credentials in the request (a query string, an XML-RPC body) and stays within
     // this loop rather than going through a fresh safeFetch call, so the initial check alone
     // wouldn't catch a compromised or MITM'd server redirecting to a plaintext endpoint.
-    if (requireHttps && currentUrl.protocol !== "https:") {
-      throw new Error(
-        `Refusing to send a credential-bearing request over a non-HTTPS connection: ${currentUrl.origin}`
-      );
-    }
-
-    if (httpsOnly && currentUrl.protocol !== "https:") {
-      throw new Error(`Refusing to fetch over a non-HTTPS connection: ${currentUrl.origin}`);
-    }
+    assertHttpsPolicy(currentUrl, requireHttps, httpsOnly);
 
     const response = await fetchValidatedOnce(
       currentUrl,

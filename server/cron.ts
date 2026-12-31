@@ -2027,7 +2027,10 @@ async function handleCompletedDownload(
   emitDownloadCompleted(download, gameTitle, game?.userId);
   const dlSettings = await storage.getUserSettings(game?.userId ?? "");
   const dlPrefs = resolvePrefs(dlSettings);
-  if (shouldSendCompletionNotification && dlPrefs.downloadCompleted.inApp) {
+  if (
+    shouldSendCompletionNotification &&
+    (dlPrefs.downloadCompleted.inApp || dlPrefs.downloadCompleted.apprise)
+  ) {
     const notification = await storage.addNotification({
       type: "success",
       title: "Download Completed",
@@ -2035,7 +2038,8 @@ async function handleCompletedDownload(
       link: `/games/${encodeURIComponent(download.gameId)}`,
       userId: game?.userId ?? undefined,
     });
-    notifyUser("notification", notification, notification.userId);
+    if (dlPrefs.downloadCompleted.inApp)
+      notifyUser("notification", notification, notification.userId);
     if (dlPrefs.downloadCompleted.apprise) void appriseClient.send(notification);
   }
 }
@@ -2587,7 +2591,7 @@ async function notifyGrabStarted(
   title: string,
   message: string
 ): Promise<void> {
-  if (!prefs.autoDownload.inApp) return;
+  if (!prefs.autoDownload.inApp && !prefs.autoDownload.apprise) return;
   try {
     const notification = await storage.addNotification({
       userId,
@@ -2596,7 +2600,7 @@ async function notifyGrabStarted(
       message,
       link: `/games/${encodeURIComponent(game.id)}`,
     });
-    notifyUser("notification", notification, notification.userId);
+    if (prefs.autoDownload.inApp) notifyUser("notification", notification, notification.userId);
     if (prefs.autoDownload.apprise) void appriseClient.send(notification);
   } catch (error) {
     igdbLogger.warn({ gameTitle: game.title, error }, "Failed to notify about the upgrade");
@@ -3090,7 +3094,7 @@ export async function checkAutoSearch() {
 
                           // Notify success
                           const groupSuffix = item.group ? ` [${item.group}]` : "";
-                          if (prefs.autoDownload.inApp) {
+                          if (prefs.autoDownload.inApp || prefs.autoDownload.apprise) {
                             // The download is started and tracked: a failed notification must
                             // neither report otherwise nor skip the matching update below.
                             try {
@@ -3101,7 +3105,8 @@ export async function checkAutoSearch() {
                                 message: `Started downloading ${game.title}${groupSuffix} via ${item.downloadType === "usenet" ? "Usenet" : "Torrent"}`,
                                 link: `/games/${encodeURIComponent(game.id)}`,
                               });
-                              notifyUser("notification", notification, notification.userId);
+                              if (prefs.autoDownload.inApp)
+                                notifyUser("notification", notification, notification.userId);
                               if (prefs.autoDownload.apprise) void appriseClient.send(notification);
                             } catch (error) {
                               igdbLogger.warn(
@@ -3169,7 +3174,7 @@ export async function checkAutoSearch() {
                 }
               } else {
                 // Just notify about availability (only on the false→true transition)
-                if (!wasAvailable && prefs.gameAvailable.inApp) {
+                if (!wasAvailable && (prefs.gameAvailable.inApp || prefs.gameAvailable.apprise)) {
                   const notification = await storage.addNotification({
                     userId,
                     type: "success",
@@ -3177,11 +3182,16 @@ export async function checkAutoSearch() {
                     message: `${game.title} is now available for download`,
                     link: `modal:game:${game.id}`,
                   });
-                  notifyUser("notification", notification, notification.userId);
+                  if (prefs.gameAvailable.inApp)
+                    notifyUser("notification", notification, notification.userId);
                   if (prefs.gameAvailable.apprise) void appriseClient.send(notification);
                 }
               }
-            } else if (mainItems.length === 1 && !wasAvailable && prefs.gameAvailable.inApp) {
+            } else if (
+              mainItems.length === 1 &&
+              !wasAvailable &&
+              (prefs.gameAvailable.inApp || prefs.gameAvailable.apprise)
+            ) {
               // a lone ambiguous match: nothing is taken, but the game does have a result
               const notification = await storage.addNotification({
                 userId,
@@ -3190,12 +3200,13 @@ export async function checkAutoSearch() {
                 message: `${game.title} is now available for download`,
                 link: `modal:game:${game.id}`,
               });
-              notifyUser("notification", notification, notification.userId);
+              if (prefs.gameAvailable.inApp)
+                notifyUser("notification", notification, notification.userId);
               if (prefs.gameAvailable.apprise) void appriseClient.send(notification);
             } else if (
               mainItems.length > 1 &&
               (!wasAvailable || exhaustedSignature !== undefined) &&
-              prefs.multipleResults.inApp
+              (prefs.multipleResults.inApp || prefs.multipleResults.apprise)
             ) {
               // Multiple results found, notify user to choose
               const notification = await storage.addNotification({
@@ -3209,7 +3220,8 @@ export async function checkAutoSearch() {
               if (exhaustedSignature !== undefined) {
                 exhaustedPicks.set(game.id, exhaustedSignature);
               }
-              notifyUser("notification", notification, notification.userId);
+              if (prefs.multipleResults.inApp)
+                notifyUser("notification", notification, notification.userId);
               if (prefs.multipleResults.apprise) void appriseClient.send(notification);
             }
           } catch (error) {
@@ -3348,7 +3360,7 @@ export async function checkAutoSearch() {
               !upgraded &&
               updateItems.length > 0 &&
               !wasUpdateAvailable &&
-              prefs.gameUpdates.inApp
+              (prefs.gameUpdates.inApp || prefs.gameUpdates.apprise)
             ) {
               const notification = await storage.addNotification({
                 userId,
@@ -3357,11 +3369,16 @@ export async function checkAutoSearch() {
                 message: `${updateItems.length} update(s) found for ${game.title}`,
                 link: `modal:game:${game.id}`,
               });
-              notifyUser("notification", notification, notification.userId);
+              if (prefs.gameUpdates.inApp)
+                notifyUser("notification", notification, notification.userId);
               if (prefs.gameUpdates.apprise) void appriseClient.send(notification);
             }
 
-            if (packsItems.length > 0 && !wasPacksAvailable && prefs.gameUpdates.inApp) {
+            if (
+              packsItems.length > 0 &&
+              !wasPacksAvailable &&
+              (prefs.gameUpdates.inApp || prefs.gameUpdates.apprise)
+            ) {
               const notification = await storage.addNotification({
                 userId,
                 type: "info",
@@ -3369,7 +3386,8 @@ export async function checkAutoSearch() {
                 message: `${packsItems.length} pack/add-on result(s) found for ${game.title}`,
                 link: `modal:game:${game.id}`,
               });
-              notifyUser("notification", notification, notification.userId);
+              if (prefs.gameUpdates.inApp)
+                notifyUser("notification", notification, notification.userId);
               if (prefs.gameUpdates.apprise) void appriseClient.send(notification);
             }
           } catch (error) {

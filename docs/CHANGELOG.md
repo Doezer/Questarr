@@ -128,6 +128,8 @@ All notable changes to this project will be documented in this file.
 
 - **axios** 1.21.1 → 1.22.0 — fixes **CVE-2026-144616** (MODERATE, CWE-918, server-side request forgery): `allowAbsoluteUrls` could be bypassed to redirect requests from a slash-only base URL.
 - **node-forge** 1.4.4 → 1.5.0 — fixes **29 advisories** (13 HIGH, 9 MODERATE, 7 LOW), among them **CVE-2026-161284** and **CVE-2026-161286** (TLS certificate verification bypasses), **CVE-2026-161318** and **CVE-2026-159117** (certificate name constraint bypasses), and **CVE-2026-161312** (prototype pollution in `forge.form.serialize()`). The main weakness classes are CWE-295 (improper certificate validation), CWE-400 (resource exhaustion), CWE-20 (input validation) and CWE-347 (signature verification). The server uses it to read certificates for the SSL check in `server/ssl.ts`.
+- **ws** 8.23.1 → 8.23.4 — fixes four HIGH advisories: **CVE-2026-162250** (CWE-409, decompression continued after the payload limit), **CVE-2026-162251** (event loop blocked while parsing frames), **CVE-2026-162252** (uncaught TypeError while parsing frames) and **CVE-2026-162253** (memory exhaustion from retained buffers). The realtime Socket.io server uses it.
+- **minimatch** 11.0.12 → 11.0.28 and **@isaacs/nonrecursive-glob-match** 1.1.0 → 1.1.14 — fix **CVE-2026-162207** (superlinear compile-time CPU use), **CVE-2026-162208** (cache eviction bypass, excess memory retention) and **CVE-2026-162209** (cache weight ignores row expansion, heap exhaustion) (MODERATE). The backup archiver reaches minimatch through `readdir-glob`.
 
 #### Development dependencies
 

@@ -23,14 +23,29 @@ export interface TrackerListing {
 const YEAR_AND_GENRE = /\((?:19|20)\d\d,[^()]*\)/;
 const BRACKETED = /\(([^()]*)\)/g;
 // A number that is a size ("4.2 GB") rather than a version.
-const NOT_A_SIZE = String.raw`(?![\s_-]*(?:[kmgt]i?b|[кмгт]б)(?![a-zа-я]))`;
+export const NOT_A_SIZE = String.raw`(?![\s_-]*(?:[kmgt]i?b|[кмгт]б)(?![a-zа-я]))`;
 // Without a "v" a version needs a dot.
-const VERSION = String.raw`(?:v\s?(\d+(?:\.\d+)*)|(\d+(?:\.\d+)+))(?![\w.])${NOT_A_SIZE}`;
+const VERSION_NUMBER = String.raw`(?:v\s?(\d+(?:\.\d+)*)|(\d+(?:\.\d+)+))`;
+const VERSION = String.raw`${VERSION_NUMBER}(?![\w.])${NOT_A_SIZE}`;
 const RANGE = String.raw`\s*(?:to|[-–]>?|→)\s*`;
 // The version leads its group ("(1.2.3 + 2 DLC)"); a range ("(v1.0 to v1.2)") leads to its far end.
 const LISTED_VERSION = new RegExp(String.raw`^\s*${VERSION}(?:${RANGE}${VERSION})?`, "i");
 const LISTED_BUILD = new RegExp(
   String.raw`^\s*build[\s._-]?(\d+)(?![\w.])${NOT_A_SIZE}(?:${RANGE}(?:build[\s._-]?)?(\d+)(?![\w.])${NOT_A_SIZE})?`,
+  "i"
+);
+// After "Update" or "Patch" dots and underscores separate words too ("Update.v1.0.to.v1.2"). The
+// last group is a further end ("1.0 to 1.2 to 2.0"), which leaves the target unknown.
+const UPDATE_NUMBER_END = String.raw`(?![a-z0-9]|\.\d)${NOT_A_SIZE}`;
+const UPDATE_RANGE = String.raw`[\s._]*(?:to|[-–]>?|→)[\s._]*`;
+const UPDATE_VERSION_END = `${UPDATE_RANGE}${VERSION_NUMBER}${UPDATE_NUMBER_END}`;
+const UPDATE_BUILD_END = String.raw`${UPDATE_RANGE}(?:build[\s._-]?)?(\d+)${UPDATE_NUMBER_END}`;
+const UPDATE_VERSIONS = new RegExp(
+  `^${VERSION_NUMBER}${UPDATE_NUMBER_END}(?:${UPDATE_VERSION_END})?(${UPDATE_VERSION_END})?`,
+  "i"
+);
+const UPDATE_BUILDS = new RegExp(
+  String.raw`^build[\s._-]?(\d+)${UPDATE_NUMBER_END}(?:${UPDATE_BUILD_END})?(${UPDATE_BUILD_END})?`,
   "i"
 );
 // "Hades [II]", "Dishonored [2]": a sequel number in brackets is part of the title, not a tag.
@@ -40,17 +55,19 @@ const UNCLOSED_BRACKET = /\[[^\]]*$/;
 type ListedVersion = Pick<TrackerListing, "version" | "baseVersion">;
 
 /** Reads the version, build or range that `text` starts with, or returns null. */
-export function parseLeadingVersion(text: string): ListedVersion | null {
-  const version = LISTED_VERSION.exec(text);
+function parseLeadingVersion(text: string, versions: RegExp, builds: RegExp): ListedVersion | null {
+  const version = versions.exec(text);
   if (version) {
+    if (version[5]) return null;
     const first = `v${version[1] ?? version[2]}`;
     const target = version[3] ?? version[4];
     return target
       ? { version: `v${target}`, baseVersion: first }
       : { version: first, baseVersion: null };
   }
-  const build = LISTED_BUILD.exec(text);
+  const build = builds.exec(text);
   if (build) {
+    if (build[3]) return null;
     const first = `Build ${build[1]}`;
     return build[2]
       ? { version: `Build ${build[2]}`, baseVersion: first }
@@ -59,9 +76,14 @@ export function parseLeadingVersion(text: string): ListedVersion | null {
   return null;
 }
 
+/** Reads what follows "Update" or "Patch"; null when it names no version or more than two. */
+export function parseUpdateVersion(text: string): ListedVersion | null {
+  return parseLeadingVersion(text, UPDATE_VERSIONS, UPDATE_BUILDS);
+}
+
 function listedVersion(text: string): ListedVersion {
   for (const match of joinSpacedVersions(text).matchAll(BRACKETED)) {
-    const listed = parseLeadingVersion(match[1] ?? "");
+    const listed = parseLeadingVersion(match[1] ?? "", LISTED_VERSION, LISTED_BUILD);
     if (listed) return listed;
   }
   return { version: null, baseVersion: null };

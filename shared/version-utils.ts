@@ -1,8 +1,9 @@
 import { categorizeDownload, type DownloadCategory } from "./download-categorizer.js";
 import { joinSpacedVersions } from "./spaced-version.js";
 import {
-  parseLeadingVersion,
+  NOT_A_SIZE,
   parseTrackerListing,
+  parseUpdateVersion,
   type TrackerListing,
 } from "./tracker-listing.js";
 import type { ReleaseType } from "./typesafe-types.js";
@@ -84,9 +85,10 @@ const BUILD_RANGE_TARGET_ALL = new RegExp(
   String.raw`${NOT_PRECEDED_BY_ALNUM}to[\s._-](?:build[\s._-]?)?(\d+)${VERSION_END}`,
   "gi"
 );
-// "Update " or "Patch " right before a version or a build.
+// "Update " or "Patch " right before a version or a build, also when brackets separate them
+// ("[Update] (v2.0 to v2.1)"). A size there ("[Update] [4.2 GB]") is not a version.
 const NUMBERED_UPDATE_ALL = new RegExp(
-  String.raw`${NOT_PRECEDED_BY_ALNUM}(?:update|patch)[\s._-]+(?=v\s?\d|\d+\.\d|build[\s._-]?\d)`,
+  String.raw`${NOT_PRECEDED_BY_ALNUM}(?:update|patch)[\s._()[\]-]+(?=v\s?\d|build[\s._-]?\d|\d+(?:\.\d+)+(?!\d|\.\d)${NOT_A_SIZE})`,
   "gi"
 );
 const UPDATE_MARKER = new RegExp(
@@ -144,7 +146,7 @@ export function extractVersionFromReleaseName(rawName: string): string | null {
  */
 function contradictsListedRange(releaseName: string, listing: TrackerListing): boolean {
   return Array.from(releaseName.matchAll(NUMBERED_UPDATE_ALL)).some((match) => {
-    const update = parseLeadingVersion(releaseName.slice(match.index + match[0].length));
+    const update = parseUpdateVersion(releaseName.slice(match.index + match[0].length));
     if (!update || compareVersions(update.version, listing.version) !== 0) return true;
     return (
       update.baseVersion !== null && compareVersions(update.baseVersion, listing.baseVersion) !== 0

@@ -223,7 +223,7 @@
     "qs": "^6.17.1",
     "minimatch": "^10.2.6",
     "readdir-glob": {
-      "minimatch": "11.0.12"
+      "minimatch": "11.0.28"
     },
     "ip-address": "^10.7.5",
     "node-gyp": {
@@ -235,7 +235,7 @@
     "fast-copy": "^4.1.0",
     "postcss-selector-parser": "^7.2.1",
     "body-parser": "^2.4.0",
-    "ws": "^8.23.0",
+    "ws": "^8.23.4",
     "es-toolkit": "^1.53.1"
   },
   "allowScripts": {

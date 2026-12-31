@@ -51,6 +51,7 @@ describe("extractVersionFromReleaseName", () => {
     ["[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) (Update_v1.0_to_v1.2)", "v1.2"],
     ["[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) [Update] (v1.0 to v1.2)", "v1.2"],
     ["[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) [Update] [4.25 GB]", "v1.2"], // a size
+    ["[DL] Game [P] [ENG] (2024, RPG) (1.0 - 1.2) [Update] [4.25.GB]", "v1.2"],
     [
       "[DL] Game [P] [ENG] (2024, RPG) (Build 1000 - 1200) (Update.Build.1000.to.Build.1200)",
       "Build 1200",

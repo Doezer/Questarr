@@ -22,8 +22,8 @@ export interface TrackerListing {
 
 const YEAR_AND_GENRE = /\((?:19|20)\d\d,[^()]*\)/;
 const BRACKETED = /\(([^()]*)\)/g;
-// A number that is a size ("4.2 GB") rather than a version.
-export const NOT_A_SIZE = String.raw`(?![\s_-]*(?:[kmgt]i?b|[кмгт]б)(?![a-zа-я]))`;
+// A number that is a size ("4.2 GB", "4.2.GB") rather than a version.
+export const NOT_A_SIZE = String.raw`(?![\s._-]*(?:[kmgt]i?b|[кмгт]б)(?![a-zа-я]))`;
 // Without a "v" a version needs a dot.
 const VERSION_NUMBER = String.raw`(?:v\s?(\d+(?:\.\d+)*)|(\d+(?:\.\d+)+))`;
 const VERSION = String.raw`${VERSION_NUMBER}(?![\w.])${NOT_A_SIZE}`;

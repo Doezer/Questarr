@@ -603,6 +603,27 @@ describe("Cron - checkAutoSearch", () => {
     });
   });
 
+  it("still searches for other users when the lookup of one user's owned games fails", async () => {
+    const game = { ...baseGame, status: "owned" as const };
+    mockGetWantedGamesGroupedByUser.mockResolvedValue(new Map());
+    mockGetAllUsers.mockResolvedValue([{ id: "failing-user" }, { id: userId }]);
+    mockGetUserGames.mockImplementation(async (id: string) => {
+      if (id === "failing-user") throw new Error("query failed");
+      return [game];
+    });
+    mockSearchAllIndexers.mockResolvedValue({ items: [UPDATE_ITEM], errors: [], total: 1 });
+
+    await checkAutoSearch();
+
+    expect(mockAddNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ userId, title: "Game Updates Available" })
+    );
+    expect(mockUpdateUserSettings).toHaveBeenCalledTimes(1);
+    expect(mockUpdateUserSettings).toHaveBeenCalledWith(userId, {
+      lastAutoSearch: expect.any(Date),
+    });
+  });
+
   it("does not start the search interval of a user without wanted or owned games", async () => {
     mockGetWantedGamesGroupedByUser.mockResolvedValue(new Map());
     mockGetAllUsers.mockResolvedValue([{ id: userId }]);

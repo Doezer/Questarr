@@ -2775,10 +2775,16 @@ export async function checkAutoSearch() {
 
     // Users who want nothing right now still need their owned games checked for updates.
     // Users without either are left out, so their search interval does not start running.
+    // One query per user is fine for the few users of a self-hosted install.
     for (const { id } of await storage.getAllUsers()) {
       if (gamesByUser.has(id)) continue;
-      const ownedGames = await storage.getUserGames(id, false, Array.from(OWNED_STATUSES));
-      if (ownedGames.length > 0) gamesByUser.set(id, []);
+      try {
+        const ownedGames = await storage.getUserGames(id, false, Array.from(OWNED_STATUSES));
+        if (ownedGames.length > 0) gamesByUser.set(id, []);
+      } catch (error) {
+        usersFailed++;
+        igdbLogger.error({ userId: id, error }, "Error looking up owned games for user");
+      }
     }
 
     // Build an indexer-priority map once for the whole run so duplicate releases from

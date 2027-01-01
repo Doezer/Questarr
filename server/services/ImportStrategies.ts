@@ -560,6 +560,23 @@ async function collectStaleLinks(
   return staleLinks;
 }
 
+// Only the entries this merge completed: the one that failed cleaned up after itself.
+// A link that an earlier run had already placed is put back by this attempt and kept: it
+// pointed at the source before and does so after.
+async function removePlacedEntries(
+  placedNow: string[],
+  hardlinkOnly: boolean | undefined,
+  staleLinkSet: Set<string>
+): Promise<void> {
+  await Promise.all(
+    placedNow
+      // Only a hardlink-only attempt puts the link back as a link; any other mode may have
+      // copied it, and a copy would make the retry refuse the destination.
+      .filter((file) => !(hardlinkOnly && staleLinkSet.has(file)))
+      .map((file) => fs.remove(file).catch(() => undefined))
+  );
+}
+
 // Hardlinks can't target a directory as one call, and excluding specific
 // files (e.g. a raw archive whose contents were already extracted straight
 // to the destination) requires acting per-file rather than on the
@@ -626,16 +643,7 @@ async function transferDirectoryPerFile(
     // A merge into an existing folder leaves no half-placed files behind: they would make the
     // retry refuse to overwrite them. A move already took them from the source, so they stay.
     if (cleanupOnFailure && mode !== "move") {
-      // Only the entries this merge completed: the one that failed cleaned up after itself.
-      // A link that an earlier run had already placed is put back by this attempt and kept: it
-      // pointed at the source before and does so after.
-      await Promise.all(
-        placedNow
-          // Only a hardlink-only attempt puts the link back as a link; any other mode may have
-          // copied it, and a copy would make the retry refuse the destination.
-          .filter((file) => !(hardlinkOnly && staleLinkSet.has(file)))
-          .map((file) => fs.remove(file).catch(() => undefined))
-      );
+      await removePlacedEntries(placedNow, hardlinkOnly, staleLinkSet);
     }
     throw err;
   }
@@ -811,11 +819,13 @@ export function categorizeRelativeFiles(relFiles: string[]): FileCategoryEntry[]
       // where it is. Inside a wrapper ("Game/DLC/") it gets that folder's category,
       // so it is moved into the matching category folder like any other item.
       const reserved = item.toLowerCase();
-      category = SORT_EXTRAS_RESERVED_DIRS.has(reserved)
-        ? depth === 0
-          ? "main"
-          : (reserved as DownloadCategory)
-        : categorizeItemName(item);
+      if (!SORT_EXTRAS_RESERVED_DIRS.has(reserved)) {
+        category = categorizeItemName(item);
+      } else if (depth === 0) {
+        category = "main";
+      } else {
+        category = reserved as DownloadCategory;
+      }
       categoryByItem.set(item, category);
     }
     return { name, category };

@@ -4,17 +4,139 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.8.0] - 2027-01-03
+
 ### Added
 
-- **LANCommander integration**: a LANCommander card under Settings → Import. After an import, Questarr uploads the game's `.zip` to the LANCommander game with the same title (chunked upload, then attaches it as the imported version). LANCommander cannot create games through its API, so the game must already exist. (mgmt #28)
-- **GameVault integration**: a GameVault card under Settings → Import. After an import, Questarr hardlinks (or copies) the game's archive into GameVault's files folder as `Title (v1.2) (2011).zip` and asks GameVault to reindex. The import hook now passes the imported game to the library targets. (mgmt #26)
-- **Gaseous integration**: a Gaseous card under Settings → Import. After an import, Questarr signs in to Gaseous with a dedicated administrator account and starts a library scan. (mgmt #24)
-- **Hydra catalogs as a search source**: add an indexer with the new **Hydra catalog** protocol and the HTTPS address of a Hydra-format JSON file, and its magnet links show up in search next to your Torznab and Newznab results. Questarr ships no catalog; the file is cached for an hour and searched locally. (Questarr-mgmt#41, #336)
-- **TorBox usenet**: a TorBox downloader now also takes NZBs. Questarr uploads the NZB, tracks the download as `nzb<id>`, and copies or links the finished files like a torrent. (mgmt #116)
-- **Retrom integration**: a Retrom card under Settings → Import. After an import, Questarr asks Retrom to update its library. With the default naming pattern, imports already use the one-folder-per-platform layout Retrom reads, so you add your Questarr library folder to Retrom (a pattern must begin with `{Platform}/`). Shared "library target" notifier so Gaseous, GameVault and LANCommander can follow. (mgmt #23)
-- **Playnite extension package**: every stable release now attaches a ready-to-install `Questarr_Integration_<version>.pext` (open it in Playnite instead of copying a folder) and an installer manifest.
-- **Your year in gaming (Questarr Wrapped)**: a swipeable yearly recap at `/wrapped` (play time, top games, genres, streaks, library and achievements) with a player type and per-card "Save as image". Linked from the Statistics page. It opens full-screen like a story with game covers as backgrounds, and has an optional background music button (off by default). The music is AI-generated and labelled as such.
-- **Hardlink only**: a new option under Settings → Import (Hardlink mode) that makes a file that cannot be hardlinked fail the import, instead of being copied. The links the attempt made are removed and the source stays in place, so you can fix your mounts and retry. (#1564)
+**Library and import**
+
+- **Library integrity checker**: **Settings → System → Maintenance → Check File Integrity** checks the files of every game for silent corruption and incomplete archives. It uses a checksum file next to the file (`.sfv`, `.md5`, `.sha1`, `.sha256`), an archive check (a missing volume of a split archive, a truncated `.zip` or `.7z`) or a recorded SHA-256 baseline, never changes a file, and reads at a limited speed (50 MB/s by default) so a NAS is not saturated. It is off by default; **Check Now** runs it on demand, and a game that turns corrupted, incomplete or missing raises one notification with a **Search for a new copy** action (Questarr-mgmt#122, #1557). See [Library integrity checker](INTEGRITY.md).
+- **Change a game's platform and move its files**: changing the **Automatic download target** of an imported game offers to move its files to the new platform's folder and update the stored path, with a **Move files**, **Change platform only** or **Cancel** choice. A move that cannot be done safely changes nothing (Questarr-mgmt#139, #1553). See [Library import](LIBRARY_IMPORT.md#change-the-platform-of-an-imported-game).
+- **Linux support filter**: a **Linux** filter in the Library, and a compact one in Wishlist and Discover, keeps games IGDB lists for Linux or SteamOS (**Native Linux only**), or those plus games with no platform data (**Native Linux or unknown**) (Questarr-mgmt#127, #1554). A **Native or Proton-playable** filter mode, Native/ProtonDB/Steam Deck badges on the game page and a setting that skips games not playable on Linux during auto-search add Proton and Steam Deck compatibility (#1560). See [Discover](DISCOVER.md#linux-support-filter).
+- **itch.io library import**: save an itch.io API key in **Settings → Connections**, preview the games you own (purchases, claimed bundles and free keys) and import the selected ones as **Owned**. It runs on the server like the Steam import and can be retried (Questarr-mgmt#118, #1556). See [itch.io library import](ITCH_LIBRARY.md).
+- **Release markers in the download dialog**: search results show **Downloaded**, **Downloading**, **Grabbed** or **Aborted** for releases already grabbed for the game, and **Newer** or **Maybe newer** for releases ahead of the installed version (#1562, thanks to @MrHoroX). See [Updates](UPDATES.md#release-markers-in-the-download-dialog).
+
+**Discover and wishlist**
+
+- **Manual game entry**: when IGDB has no match or is not configured, the Add Game dialog offers **Add "<title>" manually** with a title, an optional platform and an optional release date. The game is saved without an IGDB id, and a duplicate title is refused with a warning (Questarr-mgmt#151, #1643). Covers cannot be added yet.
+- **Store wishlist import**: **Wishlist → Import** adds the games on a public GOG wishlist (by username) or a pasted or loaded list of titles (Epic Games or any store, `.txt` or `.csv`, up to 200 at a time) as **Wanted**. Games already in your library are left untouched and nothing is ever removed. The same import is available to scripts at `POST /api/integration/wishlist/import` (Questarr-mgmt#123, #1559). See [Import a store wishlist](WISHLIST_IMPORT.md).
+- **Watcharr import**: **Wishlist → Import → Watcharr** reads your `watcharr-export.json` in the browser, keeps only the games and adds them with a matching status (planned: Wanted, watching: Playing, finished: Completed, on hold or dropped: Shelved) and your rating. Games already in your library are left untouched and nothing is removed (Questarr-mgmt#117, #1592). See [Import a store wishlist](WISHLIST_IMPORT.md#watcharr-export).
+- **Same franchise**: a game's page lists the other games of its IGDB franchises and collections, with a per-game **Add** menu and **Add all missing** (Questarr-mgmt#140, #1555). See [Discover](DISCOVER.md#same-franchise).
+
+- **Top of the year, birth year and quiz**: Discover opens with **Top of <year>** (switchable to all-time popular games), a birth-year row once you set your year in Discovery Settings, and a **Find your next game** quiz. Game pages also list **Same developer / publisher** games (Questarr-mgmt#9, #1610).
+- **Discover redesign**: a sticky jump bar, a hero card with the top recommendation and compact quiz and birth-year cards. No new endpoints or database changes (Questarr-mgmt#9, #1620).
+
+**Statistics and import**
+
+- **Your year in gaming (Questarr Wrapped)**: a swipeable yearly recap at `/wrapped` (play time, top games, genres, streaks, library and achievements) with a player type and per-card "Save as image". Linked from the Statistics page. It opens full-screen like a story with game covers as backgrounds, and has an optional background music button (off by default). The music is AI-generated and labelled as such. (Questarr-mgmt#145, #1583). See [Play time](PLAY_TIME.md).
+- **Hardlink only**: a new option under Settings → Import (Hardlink mode) that makes a file that cannot be hardlinked fail the import, instead of being copied. The links the attempt made are removed and the source stays in place, so you can fix your mounts and retry. (#1564, #1582). See [Library import](LIBRARY_IMPORT.md).
+
+- **Play time growth chart**: the Statistics page has a **Play time growth** area chart of cumulative play time over the selected range, following the range selector. Undated imports (Steam and Playnite imports) are left out of the curve (Questarr-mgmt#135, #1612). See [Play time](PLAY_TIME.md).
+
+**Hardware Reality Check**
+
+- **Steam system requirements**: Questarr now reads the minimum and recommended requirements (OS, CPU, GPU, RAM, VRAM when stated, disk) that Steam lists for games with a Steam app id, and keeps them with the game. A daily task refreshes them (30-day freshness, a few dozen games at a time, never overwriting good data when Steam fails), and `POST /api/games/:id/requirements/refresh` refreshes one game. Its results are shown in the next entry (Questarr-mgmt#121, #1587).
+- **Hardware profiles**: **Settings → Hardware** lets you describe the PCs and handhelds you play on (CPU, GPU, RAM, VRAM, free disk, OS). A preset for Steam Deck (LCD and OLED), ROG Ally or Legion Go fills in the hardware values, and one profile can be the default library filter. Profiles stay on your server (Questarr-mgmt#121, #1594). See [API](API.md#hardware-profiles).
+- **Will it run?**: each game page has a panel with a verdict for every hardware profile, and library covers show a badge for the default profile (or the first one). The verdict compares the game's Steam requirements with the GPU, CPU and memory of the profile, using a render benchmark as a rough proxy, and says **unknown** rather than guess when a model is missing from the data. Steam Deck profiles use the game's Deck status. Scores are not game benchmarks (Questarr-mgmt#121, #1599). See [API](API.md#hardware-profiles).
+- **Library filter and sort by hardware fit**: **Filters → Hardware fit** keeps games that should run on, or meet the recommended specs of, the chosen profile (games Questarr cannot judge are hidden), **Filters → Hardware profile** picks the profile, and **Sort → Hardware Fit** puts the best fit first. They appear once a profile exists. See [Hardware check](HARDWARE_CHECK.md) (Questarr-mgmt#121, #1601).
+
+- **Steam app ids**: a missing Steam app id is filled in from IGDB when it has exactly one Steam match, and Playnite syncs store the Steam app id the extension sends when the title matches a single game (Questarr-mgmt#121, #1626, #1629).
+
+**Soundtrack**
+
+- **Soundtrack jukebox (phase 1)**: a **Soundtrack** section on a game page lists the original soundtrack files found in the game's folder (from Soundtrack, OST, Music, BGM or Audio folders), and a mini-player above the mobile navigation plays them while you browse. It has play and pause, previous and next, seek, volume and close, and it keeps playing when you move between pages. A music server adds the rest: **Settings → Connections → Music server** can play the soundtrack from a Navidrome or Subsonic server or from Jellyfin when the game folder has none, with a Test button and the album remembered per game. **Spotify** is a third source for games with neither, and needs your own Spotify developer app and Premium. A **Radio** button on the Library page shuffles soundtracks across your games, filtered by status or genre. As a last fallback, a game page can play a YouTube video or playlist you paste (shown in a player only after you click, and never in the radio or the mini-player) (Questarr-mgmt#137, #1593, #1595, #1602, #1604, #1605). Track titles, artists and albums come from the file tags, a Settings switch turns soundtracks off entirely, and an optional mouse-over preview plays a track without leaving the page (Questarr-mgmt#137, #1625). See [Soundtracks](SOUNDTRACK.md).
+
+**Library targets and search**
+
+- **Retrom integration**: a Retrom card under **Settings → Import**. After an import, Questarr asks Retrom to rescan its library. Add your Questarr library folder to Retrom as a content directory; the default naming pattern already produces the one-folder-per-platform layout Retrom reads. An optional sync marks the wanted games that Retrom already has as owned, every six hours or with a button; it is off by default and never changes games you are playing, have shelved or have completed (Questarr-mgmt#23, #1608, #1654).
+- **Title filter on search**: the Search page has a **Title contains** field that keeps releases whose title contains any of a comma-separated list of terms, for example `nsp, xci`. It matches the release title only and combines with the date filter (#1606).
+- **Hydra catalogs**: add an indexer with the **Hydra catalog** protocol and the HTTPS address of a Hydra-format JSON file, and its magnet and HTTPS torrent links join the search results. Every query word must match the release title (Questarr-mgmt#41, #1613).
+- **TorBox usenet**: a TorBox downloader now also takes NZBs. Questarr fetches the NZB itself, so TorBox never sees the indexer link, and tracks the download with the usenet status (Questarr-mgmt#116, #1614). NZB URLs with credentials are refused over plain HTTP. It is not yet tested with a real TorBox account, so please report problems.
+
+- **Gaseous library target**: a Gaseous card under **Settings → Import**. After an import, Questarr signs in to Gaseous with a dedicated administrator account and starts a library scan. It is one of the library targets that share the post-import notifier. An optional sync marks the wanted games that Gaseous already has as owned, matched by IGDB id, every six hours or with a button; it is off by default (Questarr-mgmt#24, #1622, #1654).
+- **GameVault library target**: a GameVault card under **Settings → Import**. When sync is on, eligible imported archives or installers are linked or copied to GameVault's files folder and GameVault is asked to reindex. Publishes run one at a time, and a newer import replaces an older one that is still in progress. A sync problem never interrupts the import (Questarr-mgmt#26, #1623, #1676).
+
+- **LANCommander library target**: a LANCommander card under **Settings → Import**. When enabled, an imported game's ZIP archive is uploaded to the LANCommander game with the same title, only when there is exactly one ZIP and one match. An upload problem never interrupts the import (Questarr-mgmt#28, #1624).
+- **Plex and Jellyfin rescan after soundtrack imports**: when an import brings a soundtrack, Questarr can ask Plex and Jellyfin to rescan so the album appears without a manual scan. Off by default; a Test button checks the connection without starting a scan (Questarr-mgmt#142, #1652).
+- **Platform filter on Discover**: a platform selector at the top of Discover filters the rows to one platform and is remembered between visits. Cards show a platform badge (#1636, #1644).
+
+**Game page and calendar**
+
+- **PDF manuals and booklet viewer**: each game page has a **Manuals** block to upload, rename and delete PDF manuals (40 MB limit). Uploads are checked by their content, not their name, and the viewer shows two-page spreads on wide screens and one page at a time on phones. Manuals are kept with the game's screenshots, so backup, restore and game deletion cover them (Questarr-mgmt#129, #1627). The **Find manual** button searches the Internet Archive and imports the PDFs it has (Questarr-mgmt#129). See [Backups](BACKUPS.md).
+- **Generated game booklet**: the Manuals block starts with a **Game booklet** built from the game's own data: a cover, the story, screenshots and a **Player notes** page. Notes are private to you, save automatically as you type, and are kept in the database so backups include them. A stale tab cannot overwrite newer notes: the editor offers **Keep mine** or **Use theirs** (Questarr-mgmt#129, #155, #1632, #1641).
+- **Flippable case cover**: the cover on a game page can be flipped like a physical case. The back shows the summary, up to three screenshots, game modes, genres and platforms from data Questarr already has (sections without data are hidden). PEGI and ESRB age ratings are shown on the back (#1618). Controller icons come in a later phase (Questarr-mgmt#129, #1607, #1618).
+- **Solo session planner**: plan a gaming session on a library game from the Calendar, see it in the Month and Week views, and download it as an `.ics` file. Invitees are free-text names for now, and each session can send a reminder (none, 15 minutes, 1 hour, 3 hours or 1 day before) through in-app and Apprise notifications, and a co-op or multiplayer filter narrows the game picker (Questarr-mgmt#73, #1611, #1617).
+
+**Shelf view**
+
+- **Library shelf view**: the Library has a **Shelf View** option that stands the game cases upright on shelves, like a physical collection. Each case links to its game page, and motion follows the reduced-motion setting (Questarr-mgmt#129, #1621).
+
+**Achievements and import**
+
+- **GOG and Epic achievements**: GOG achievements are read directly after you sign in to GOG once. GOG and Epic achievements also come through the Playnite extension, which sends the progress that the SuccessStory extension already holds, and never talks to GOG or Epic itself. The first total of a game is a baseline, and only a later increase raises the unlock notification. Growth reported by both the direct GOG sync and the Playnite upload notifies once (Questarr-mgmt#78, #1609, #1637).
+- **GOG library import**: a GOG tab in the library import previews the games you own on GOG and imports them as **Owned**, using the GOG sign-in of the achievements card. Soundtracks, art books and other extras are skipped (Questarr-mgmt#149, #1609).
+
+**Settings and interface**
+
+- **Compact settings pages**: the General, Search & Downloads, Release Scoring, Notifications and Connections settings use collapsible rows, one open at a time, with a one-line summary per row. Unsaved edits survive opening another row (#1619, #1628).
+
+**Packaging**
+
+- **TrueNAS**: Questarr is in the TrueNAS community app catalog (needs v1.7.1 or later). See [Installation](INSTALLATION.md) and [Home server apps](HOME_SERVER_APPS.md) (#1551).
+- **Playnite extension package**: every stable release now attaches a ready-to-install `Questarr_Integration_<version>.pext` (open it in Playnite instead of copying a folder) and an installer manifest that lists every released version, so Playnite can offer updates (#1615). Questarr is not yet in Playnite's add-on browser; submissions wait for its new portal.
+
+### Fixed
+
+- **rTorrent path mapping**: a remote rTorrent path with doubled or trailing slashes, or a mapping typed with a trailing slash, now matches. When no mapping matches, the import error names the path the client reported (#1640).
+- **Playnite in-flight marker**: the marker survives a queue-lock timeout, and stale markers from earlier sessions are cleaned up at startup (#1585).
+- **Download client readings**: SABnzbd reports speed in KB/s and its average age in days, NZBGet's documented statuses such as repairing, unpacking and moving are shown correctly, a refused Synology create call returns a failure instead of an error, Transmission returns the info hash, and qBittorrent's moving and forced metadata states are no longer shown as paused or completed (Questarr-mgmt#157 to #162, #1646).
+- **Steam achievement percentages**: they are always numbers from 0 to 100, including values sent as decimal strings. Missing or invalid values show as unknown (#1656, thanks to @shi1720).
+- **Backups and PDF manuals**: a backup that a restore would refuse now fails before copying, with a message about turning off screenshots and manuals. A PDF whose delete failed is retried later instead of being left behind (Questarr-mgmt#152, #153, #1638).
+- **TorBox from the game dialog**: a download sent from the game dialog is tracked against its game, and a link-only download no longer moves the installed version baseline, so the upgrade loop does not jump to a release you never fetched (Questarr-mgmt#146, #147, #167, #1639, #1677). The dialog warns when a download could not be tracked, and a download removed from the Downloads page is not settled by a later background check.
+- **Link-only downloads**: a completed link-only download on the Downloads page now says it is ready at your provider and that Questarr does not save the files, so use **Download** or **Copy link** (Questarr-mgmt#156, #1661).
+- **Faster large libraries**: the library grid and list views render only the rows on screen from 100 games up, and the Wrapped recap loads faster (Questarr-mgmt#163, #164, #1650).
+- **Unknown seeder counts**: torrent results from sources that do not report seeders (the built-in FitGirl source and Hydra catalogs) showed a red **0 seeds** and were dropped by any minimum seeders setting. They now show **?** (or **Seeds unknown** on mobile). A reported 0 still shows as 0 (#1633).
+- **RAR extraction on arm64**: the Docker image shipped an x64 `unrar` that could not run on a Raspberry Pi or other arm64 hosts. The image now builds `unrar` from the checksummed RARLAB source release, so every architecture gets a native binary (Questarr-mgmt#144, #1576).
+- **Clean shutdown in Docker**: `docker stop` ended with a forced kill because Questarr ignored SIGTERM. It now lets running scheduled tasks finish, closes the web server, WebSocket connections and the database, and exits cleanly, with a hard 8-second deadline (Questarr-mgmt#143, #1576).
+- **Playnite play time**: on Playnite 10.67 the start and stop hooks failed with "Cannot index into a null array", so no session reached Questarr. The extension now re-creates its start map when it is missing (#1571, thanks to @MrHoroX).
+- **Apprise alerts with in-app notifications off**: a download that a client aborted (or that failed in a usenet client) sent no Apprise alert, and neither did Game Available, Multiple Results Found, Game Updates Available, Game Packs Available, Download Started, Download Completed or Version replaced. Apprise now gets them whenever it is on, whatever the in-app setting (#1591, #1675).
+
+### Security
+
+- **Database values in logs (CWE-532)**: a failed database write logged the values it was writing (profile details, and for other tables possibly personal data or hashes). The logger and the automatic error report now keep the SQL placeholders and the cause and replace the values with `[redacted]`, for every table. A database's own error text can still quote one bad value (#1596).
+- **Docker image on Node.js 26.15.1**: the image was built on Node.js 26.7.0, which is affected by the critical `JSON.parse()` advisory CVE-2026-143945 (Node.js 26.x up to 26.15.0). Both stages of the `Dockerfile` now use `node:26.15.1-alpine`. If you run the 1.7.2 image, update to 1.8.0 or later. (#1574, reported in #1568)
+
+- **Symlinked libraries on delete (CWE-22, CWE-59)**: deleting a game with the delete-files option compared path strings only, so a library path could reach files outside the library through a symlink. Deletion now resolves symlinks, blocks any that leave the allowed platform folder, and removes a symlinked game folder as a link only (Questarr-mgmt#165, #1651).
+- **Screenshot file paths (CWE-200)**: the game screenshot API no longer returns the absolute path of each file on the server. The `url` field is unchanged (Questarr-mgmt#160, #1648).
+
+- **HTTPS requests pinned to the checked address**: outgoing HTTPS requests were not pinned to the address that passed the private-network check, so a hostname could resolve to another address before the connection. The connection now goes to the validated address, with certificate checks unchanged (#1642).
+
+### Dependencies
+
+- Dependency updates: #1546, #1547, #1548, #1549, #1558, #1579, #1580, #1581, #1586, #1598, #1679, #1683.
+
+### Vulnerabilities Addressed
+
+#### Runtime
+
+- **Node.js** 26.7.0 → 26.15.1 (Docker base image) — fixes **CVE-2026-143945** (critical): `JSON.parse()` advisory affecting Node.js 26.x up to 26.15.0 (#1574).
+
+#### Production dependencies
+
+- **axios** 1.21.1 → 1.22.0 — fixes **CVE-2026-144616** (MODERATE, CWE-918, server-side request forgery): `allowAbsoluteUrls` could be bypassed to redirect requests from a slash-only base URL.
+- **node-forge** 1.4.4 → 1.5.0 — fixes **29 advisories** (13 HIGH, 9 MODERATE, 7 LOW), among them **CVE-2026-161284** and **CVE-2026-161286** (TLS certificate verification bypasses), **CVE-2026-161318** and **CVE-2026-159117** (certificate name constraint bypasses), and **CVE-2026-161312** (prototype pollution in `forge.form.serialize()`). The main weakness classes are CWE-295 (improper certificate validation), CWE-400 (resource exhaustion), CWE-20 (input validation) and CWE-347 (signature verification). The server uses it to read certificates for the SSL check in `server/ssl.ts`.
+- **ws** 8.23.1 → 8.23.4 — fixes four HIGH advisories: **CVE-2026-162250** (CWE-409, decompression continued after the payload limit), **CVE-2026-162251** (event loop blocked while parsing frames), **CVE-2026-162252** (uncaught TypeError while parsing frames) and **CVE-2026-162253** (memory exhaustion from retained buffers). The realtime Socket.io server uses it.
+- **minimatch** 11.0.12 → 11.0.28 and **@isaacs/nonrecursive-glob-match** 1.1.0 → 1.1.14 — fix **CVE-2026-162207** (superlinear compile-time CPU use), **CVE-2026-162208** (cache eviction bypass, excess memory retention) and **CVE-2026-162209** (cache weight ignores row expansion, heap exhaustion) (MODERATE). The backup archiver reaches minimatch through `readdir-glob`.
+
+#### Development dependencies
+
+- **postcss-selector-parser** 7.1.6 → 7.2.1 — fixes **CVE-2026-144684** (MODERATE, CWE-407, CWE-1333): quadratic complexity in selector parsing could exhaust the CPU. Build and test tooling only, not shipped to users.
+
+#### First-party
+
+- **Symlinks on game deletion** — fixes **CWE-22** (path traversal) and **CWE-59** (improper link resolution before file access) (#1651).
+- **Screenshot file paths in API responses** — fixes **CWE-200** (information exposure) (#1648).
+- **Outgoing HTTPS requests** — fixes **CWE-367** (time-of-check to time-of-use: the address was checked, then resolved again before connecting, so DNS rebinding could reach a private address) and **CWE-918** (server-side request forgery) (#1642).
 
 ## [1.7.3] - 2026-12-25
 
@@ -29,6 +151,12 @@ All notable changes to this project will be documented in this file.
 - **IGDB name search**: the exact-name lookup used an operator IGDB rejects, so it always failed and searches fell back to looser matching. (#1563)
 - **Update badge**: owned games are no longer flagged "update available" because of hotfix releases for versions older than the installed one. (#1550)
 - **Security**: updated the `minimatch` dependency used by `readdir-glob` for GHSA-3924-r96c-gp9w (low severity). (#1552)
+
+### Vulnerabilities Addressed
+
+#### Production dependencies
+
+- **minimatch** 10.2.6/11.0.9 → 10.2.6/11.0.12 (npm `overrides` pin, because `readdir-glob` still resolved 11.0.9) — fixes **CVE-2026-141514** (LOW, CWE-1321): a prototype key bypasses cache-key weighting in minimatch's shared matcher cache (#1552).
 
 ## [1.7.1] - 2026-12-13
 

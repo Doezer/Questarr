@@ -167,6 +167,47 @@ async function baseMatchesInstall(
   return !!installed && compareVersions(base, installed) === 0;
 }
 
+type DownloadRow = Awaited<ReturnType<IStorage["getDownloadsByGameId"]>>[number];
+
+async function filterFetchedPatches(
+  storage: VersionStorage,
+  candidates: DownloadRow[]
+): Promise<DownloadRow[]> {
+  const waiting: DownloadRow[] = [];
+  for (const patch of candidates) {
+    // A manually imported patch has its files on disk, whatever the downloader's mode.
+    if (patch.status === "imported" || !(await isLinkOnlyRow(storage, patch))) waiting.push(patch);
+  }
+  return waiting;
+}
+
+async function recordPatchChain(
+  storage: VersionStorage,
+  gameId: string,
+  waiting: DownloadRow[]
+): Promise<void> {
+  let pending = waiting;
+  let progressed = true;
+  while (pending.length > 0 && progressed) {
+    progressed = false;
+    const skipped: typeof pending = [];
+    for (const patch of pending) {
+      if (!(await baseMatchesInstall(storage, gameId, patch.downloadTitle ?? ""))) {
+        skipped.push(patch);
+        continue;
+      }
+      await recordVersionFromCompletedDownload(
+        storage,
+        gameId,
+        patch.downloadTitle,
+        patch.category ?? null
+      );
+      progressed = true;
+    }
+    pending = skipped;
+  }
+}
+
 /**
  * Records the versions of delivered patches that waited for a base. Nothing happens while a main
  * release is still in flight; without a delivered main the game must already have its base (a
@@ -187,11 +228,7 @@ async function replayPatchVersions(
   );
   // A patch that was only made available through a link was never fetched: it must not move
   // the installed version.
-  const waiting: typeof candidates = [];
-  for (const patch of candidates) {
-    // A manually imported patch has its files on disk, whatever the downloader's mode.
-    if (patch.status === "imported" || !(await isLinkOnlyRow(storage, patch))) waiting.push(patch);
-  }
+  const waiting = await filterFetchedPatches(storage, candidates);
   if (waiting.length === 0) return;
   if (!mainDelivered && !mains.some((d) => DELIVERED.has(d.status))) {
     const game = await storage.getGame(download.gameId);
@@ -200,26 +237,7 @@ async function replayPatchVersions(
   // A patch that names its base only describes the install when that base is the one on disk.
   // Passes repeat while one applies, so a chain (1.0 to 1.1, then 1.1 to 1.2) lands in order
   // whatever order the rows come in.
-  let pending = waiting;
-  let progressed = true;
-  while (pending.length > 0 && progressed) {
-    progressed = false;
-    const skipped: typeof pending = [];
-    for (const patch of pending) {
-      if (!(await baseMatchesInstall(storage, download.gameId, patch.downloadTitle ?? ""))) {
-        skipped.push(patch);
-        continue;
-      }
-      await recordVersionFromCompletedDownload(
-        storage,
-        download.gameId,
-        patch.downloadTitle,
-        patch.category ?? null
-      );
-      progressed = true;
-    }
-    pending = skipped;
-  }
+  await recordPatchChain(storage, download.gameId, waiting);
 }
 
 /**

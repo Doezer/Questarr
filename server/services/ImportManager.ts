@@ -1071,17 +1071,33 @@ export class ImportManager {
       );
     }
 
-    let versions = "";
+    const versions = await this.describeVersionChange(game);
+    const message = `Replaced the installed version${versions}: ${outcome}.`;
+
+    await this.recordReplacementEvent(download, game, userId, message);
+    await this.notifyReplacement(download, game, userId, message, failed);
+  }
+
+  private async describeVersionChange(
+    game: NonNullable<Awaited<ReturnType<IStorage["getGame"]>>>
+  ): Promise<string> {
     try {
       const after = await this.storage.getGame(game.id);
       const from = game.installedVersion;
       const to = after?.installedVersion;
-      if (from && to && from !== to) versions = ` (${from} to ${to})`;
+      if (from && to && from !== to) return ` (${from} to ${to})`;
     } catch (error) {
       logger.debug({ error }, "[ImportManager] Could not read the new installed version");
     }
-    const message = `Replaced the installed version${versions}: ${outcome}.`;
+    return "";
+  }
 
+  private async recordReplacementEvent(
+    download: NonNullable<Awaited<ReturnType<IStorage["getGameDownload"]>>>,
+    game: NonNullable<Awaited<ReturnType<IStorage["getGame"]>>>,
+    userId: string,
+    message: string
+  ): Promise<void> {
     try {
       await this.storage.addDownloadEvent({
         userId,
@@ -1095,7 +1111,15 @@ export class ImportManager {
     } catch (error) {
       logger.warn({ error, downloadId: download.id }, "[ImportManager] Replacement not recorded");
     }
+  }
 
+  private async notifyReplacement(
+    download: NonNullable<Awaited<ReturnType<IStorage["getGameDownload"]>>>,
+    game: NonNullable<Awaited<ReturnType<IStorage["getGame"]>>>,
+    userId: string,
+    message: string,
+    failed: boolean
+  ): Promise<void> {
     try {
       const prefs = resolvePrefs(await this.storage.getUserSettings(userId));
       if (prefs.downloadCompleted.inApp || prefs.downloadCompleted.apprise) {

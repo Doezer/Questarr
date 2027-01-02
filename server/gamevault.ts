@@ -155,7 +155,7 @@ const IGNORED_EXTENSIONS: readonly string[] = [
 ];
 /** Metadata files the operating system adds to a folder; they have no extension to match. */
 const IGNORED_NAMES: readonly string[] = [".ds_store", "thumbs.db", "desktop.ini"];
-const MULTIPART = /\.(?:part0*\d+\.rar|7z\.\d{3}|zip\.\d{3}|z\d{2}|r\d{2})$/i;
+const MULTIPART = /\.(?:part\d+\.rar|7z\.\d{3}|zip\.\d{3}|z\d{2}|r\d{2})$/i;
 const COMPOUND_EXTENSIONS = [".tar.gz", ".tar.bz2", ".tar.xz"] as const;
 
 export interface ImportedGame {
@@ -469,6 +469,9 @@ async function call(
   if (!credentials.url || !credentials.username || !credentials.password) {
     throw new GameVaultError("GameVault URL, username and password are required");
   }
+  const basicToken = Buffer.from(`${credentials.username}:${credentials.password}`).toString(
+    "base64"
+  );
   let response: Response;
   try {
     response = await safeFetch(`${credentials.url}${apiPath}`, {
@@ -479,7 +482,7 @@ async function call(
       timeoutMs,
       headers: {
         Accept: "application/json",
-        Authorization: `Basic ${Buffer.from(`${credentials.username}:${credentials.password}`).toString("base64")}`,
+        Authorization: `Basic ${basicToken}`,
       },
     });
   } catch (error) {

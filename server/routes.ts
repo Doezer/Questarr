@@ -1451,6 +1451,95 @@ async function findOrphanedLibraryPaths(
   return orphaned;
 }
 
+type FileDeletionResult =
+  | { deleted: true; path: string | null }
+  | { deleted: false; reason: "outside-library-root" | "delete-failed"; path: string };
+
+async function deleteGameLibraryFiles(game: Game, id: string): Promise<FileDeletionResult> {
+  if (game.libraryPath) {
+    const config = await storage.getImportConfig(game.userId ?? undefined);
+    const resolvedRoot = path.resolve(config.libraryRoot);
+    const resolvedTarget = path.resolve(game.libraryPath);
+    // Strictly inside: a libraryPath that IS the library root (e.g. a
+    // manual import confirmed straight into it) must never let one
+    // game's deletion wipe every other game's files with it.
+    const insideRoot =
+      isStrictlyInside(resolvedRoot, resolvedTarget) &&
+      (await deletionStaysInRoot(resolvedRoot, resolvedTarget));
+    // Games discovered by the root-folder scanner live outside the
+    // configured library root by design. Allow deleting their files
+    // too, but only when the user has explicitly opted that specific
+    // root folder in to deletion — discovery itself never does.
+    const canDelete = insideRoot || (await isWithinDeletableRootFolder(resolvedTarget));
+
+    if (canDelete) {
+      try {
+        await fsExtra.remove(resolvedTarget);
+        return { deleted: true, path: game.libraryPath };
+      } catch (fileError) {
+        routesLogger.warn(
+          { fileError, gameId: id, libraryPath: game.libraryPath },
+          "failed to delete library files for game"
+        );
+        return { deleted: false, reason: "delete-failed", path: game.libraryPath };
+      }
+    } else {
+      routesLogger.warn(
+        { gameId: id, libraryPath: game.libraryPath },
+        "skipped deleting library files: path outside configured library root"
+      );
+      return {
+        deleted: false,
+        reason: "outside-library-root",
+        path: game.libraryPath,
+      };
+    }
+  }
+  return { deleted: true, path: null };
+}
+
+async function removeGameAndMedia(
+  id: string
+): Promise<{ success: boolean; mediaCleanupFailed: boolean }> {
+  return withGameMediaLock(id, async () => {
+    const mediaDir = screenshotDirForGame(id);
+    const trashDir = `${mediaDir}.deleting-${randomUUID()}`;
+    let movedAside = false;
+    try {
+      await fs.promises.rename(mediaDir, trashDir);
+      movedAside = true;
+    } catch (renameError) {
+      if ((renameError as NodeJS.ErrnoException).code !== "ENOENT") throw renameError;
+    }
+    let success = false;
+    try {
+      success = await storage.removeGame(id);
+    } finally {
+      if (movedAside && !success) {
+        await fs.promises.rename(trashDir, mediaDir).catch((restoreError: unknown) => {
+          routesLogger.error(
+            { error: restoreError, gameId: id, trashDir },
+            "failed to restore game media after a failed deletion"
+          );
+        });
+      }
+    }
+    let mediaCleanupFailed = false;
+    if (movedAside && success) {
+      // The row is already gone, so the answer must stay "deleted". A leftover folder is
+      // logged and flagged in the response instead of turning the request into a failure.
+      await fs.promises.rm(trashDir, { recursive: true, force: true }).catch((rmError) => {
+        mediaCleanupFailed = true;
+        routesLogger.error(
+          { error: rmError, gameId: id, trashDir },
+          "failed to discard game media after deletion; files remain on disk"
+        );
+      });
+    }
+    return { success, mediaCleanupFailed };
+  });
+}
+
 export async function registerRoutes(app: Express): Promise<Server> {
   // Express 5 parses `req.query` simply by default and re-parses it on every access, so
   // express-validator sanitizers (toInt/toBoolean) would write to a throwaway object. Keep the
@@ -3309,10 +3398,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
   );
 
   // Remove game from collection
-  type FileDeletionResult =
-    | { deleted: true; path: string | null }
-    | { deleted: false; reason: "outside-library-root" | "delete-failed"; path: string };
-
   app.delete(
     "/api/games/:id",
     sensitiveEndpointLimiter,
@@ -3327,94 +3412,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const game = await resolveOwnedGame(id, userId, res);
         if (!game) return;
 
-        let fileDeletion: FileDeletionResult | null = null;
-
-        if (deleteFiles) {
-          if (game.libraryPath) {
-            const config = await storage.getImportConfig(game.userId ?? undefined);
-            const resolvedRoot = path.resolve(config.libraryRoot);
-            const resolvedTarget = path.resolve(game.libraryPath);
-            // Strictly inside: a libraryPath that IS the library root (e.g. a
-            // manual import confirmed straight into it) must never let one
-            // game's deletion wipe every other game's files with it.
-            const insideRoot =
-              isStrictlyInside(resolvedRoot, resolvedTarget) &&
-              (await deletionStaysInRoot(resolvedRoot, resolvedTarget));
-            // Games discovered by the root-folder scanner live outside the
-            // configured library root by design. Allow deleting their files
-            // too, but only when the user has explicitly opted that specific
-            // root folder in to deletion — discovery itself never does.
-            const canDelete = insideRoot || (await isWithinDeletableRootFolder(resolvedTarget));
-
-            if (canDelete) {
-              try {
-                await fsExtra.remove(resolvedTarget);
-                fileDeletion = { deleted: true, path: game.libraryPath };
-              } catch (fileError) {
-                routesLogger.warn(
-                  { fileError, gameId: id, libraryPath: game.libraryPath },
-                  "failed to delete library files for game"
-                );
-                fileDeletion = { deleted: false, reason: "delete-failed", path: game.libraryPath };
-              }
-            } else {
-              routesLogger.warn(
-                { gameId: id, libraryPath: game.libraryPath },
-                "skipped deleting library files: path outside configured library root"
-              );
-              fileDeletion = {
-                deleted: false,
-                reason: "outside-library-root",
-                path: game.libraryPath,
-              };
-            }
-          } else {
-            fileDeletion = { deleted: true, path: null };
-          }
-        }
+        const fileDeletion = deleteFiles ? await deleteGameLibraryFiles(game, id) : null;
 
         // Journal screenshots and manuals aren't part of the library/download files handled
         // above. Under the game's media lock (so no in-flight upload can recreate the folder),
         // move the folder aside, delete the game row, then discard the folder. If the move fails
         // the request answers 500 and can be retried; if the row delete fails the folder is put
         // back, so keeping the game never loses its media.
-        const removed = await withGameMediaLock(id, async () => {
-          const mediaDir = screenshotDirForGame(id);
-          const trashDir = `${mediaDir}.deleting-${randomUUID()}`;
-          let movedAside = false;
-          try {
-            await fs.promises.rename(mediaDir, trashDir);
-            movedAside = true;
-          } catch (renameError) {
-            if ((renameError as NodeJS.ErrnoException).code !== "ENOENT") throw renameError;
-          }
-          let success = false;
-          try {
-            success = await storage.removeGame(id);
-          } finally {
-            if (movedAside && !success) {
-              await fs.promises.rename(trashDir, mediaDir).catch((restoreError: unknown) => {
-                routesLogger.error(
-                  { error: restoreError, gameId: id, trashDir },
-                  "failed to restore game media after a failed deletion"
-                );
-              });
-            }
-          }
-          let mediaCleanupFailed = false;
-          if (movedAside && success) {
-            // The row is already gone, so the answer must stay "deleted". A leftover folder is
-            // logged and flagged in the response instead of turning the request into a failure.
-            await fs.promises.rm(trashDir, { recursive: true, force: true }).catch((rmError) => {
-              mediaCleanupFailed = true;
-              routesLogger.error(
-                { error: rmError, gameId: id, trashDir },
-                "failed to discard game media after deletion; files remain on disk"
-              );
-            });
-          }
-          return { success, mediaCleanupFailed };
-        });
+        const removed = await removeGameAndMedia(id);
 
         if (!removed.success) {
           return res.status(404).json({ error: "Game not found" });

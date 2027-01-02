@@ -1,4 +1,5 @@
 import type { DownloadCategory } from "./download-categorizer.js";
+import { parseTrackerListing } from "./tracker-listing.js";
 import { compareVersions, extractVersionFromReleaseName, parseVersion } from "./version-utils.js";
 
 /**
@@ -104,6 +105,9 @@ const DOTTED_BUILD = /(?<![a-z0-9])build[\s._-]?\d+\.\d/i;
  * "Update.Build.1000.to.1200" -> "Build 1000"), or null when the name gives no range.
  */
 export function extractPatchBaseVersion(releaseName: string): string | null {
+  // In a tracker topic title the range has its own brackets, so a dash is accepted there too.
+  const listing = parseTrackerListing(releaseName);
+  if (listing?.baseVersion) return listing.baseVersion;
   // A dotted build ("Build.1491.50") reads as no version, and none of its parts is one either.
   if (DOTTED_BUILD.test(releaseName)) return null;
   const range = VERSION_RANGE.exec(releaseName);

@@ -1,4 +1,11 @@
 import { categorizeDownload, type DownloadCategory } from "./download-categorizer.js";
+import { joinSpacedVersions } from "./spaced-version.js";
+import {
+  NOT_A_SIZE,
+  parseTrackerListing,
+  parseUpdateVersion,
+  type TrackerListing,
+} from "./tracker-listing.js";
 import type { ReleaseType } from "./typesafe-types.js";
 
 /**
@@ -78,26 +85,16 @@ const BUILD_RANGE_TARGET_ALL = new RegExp(
   String.raw`${NOT_PRECEDED_BY_ALNUM}to[\s._-](?:build[\s._-]?)?(\d+)${VERSION_END}`,
   "gi"
 );
+// "Update " or "Patch " right before a version or a build, also when brackets separate them
+// ("[Update] (v2.0 to v2.1)"). A size there ("[Update] [4.2 GB]") is not a version.
+const NUMBERED_UPDATE_ALL = new RegExp(
+  String.raw`${NOT_PRECEDED_BY_ALNUM}(?:update|patch)[\s._()[\]-]+(?=v\s?\d|build[\s._-]?\d|\d+(?:\.\d+)+(?!\d|\.\d)${NOT_A_SIZE})`,
+  "gi"
+);
 const UPDATE_MARKER = new RegExp(
   `${NOT_PRECEDED_BY_ALNUM}(?:update|patch)${NOT_FOLLOWED_BY_ALNUM}`,
   "i"
 );
-
-// "v7 1" / "v7_1_2": some indexers write spaces or underscores where the release has dots. Only
-// short digit groups directly after a "v<number>" token are joined, so a build id or a size
-// that follows ("v8 0 772884", "v1 5 GB") is left alone. The joined digits must end the name, meet
-// a "-" (the release group) or a bracket, with an optional space before it, or precede a long build id: a word after them
-// ("2 DLCs", "64-bit", "5 GiB Repack") means they are not part of the version.
-const SPACED_VERSION = new RegExp(
-  String.raw`${NOT_PRECEDED_BY_ALNUM}(v\s?\d+(?:\.\d+)*)((?:[ _]\d{1,3}(?![a-z0-9]|[.,]\d)(?![ _]\d{3}[ _]?-?[ _]?[kmgt]i?b(?![a-z]))(?![ _]?-?[ _]?(?:bit|[kmgt]i?b)(?![a-z])))+)(?=$|[ _]?[\-()\[\]]|[ _]\d{4,}|[ _]to[ _]v?\s?\d|[ _]\d{1,4}(?:[.,]\d+)?[ _]?-?[ _]?[kmgt]i?b(?![a-z]))`,
-  "gi"
-);
-function joinSpacedVersions(name: string): string {
-  return name.replace(
-    SPACED_VERSION,
-    (_whole, head: string, tail: string) => `${head}${tail.replace(/[ _]/g, ".")}`
-  );
-}
 
 /**
  * Finds a version in a release name and returns it in display form ("v1.2.3" or
@@ -106,6 +103,12 @@ function joinSpacedVersions(name: string): string {
 export function extractVersionFromReleaseName(rawName: string): string | null {
   const releaseName = joinSpacedVersions(rawName);
   if (QUALIFIED_VERSION.test(releaseName)) return null;
+  // Tracker topic titles give the version in its own brackets, usually without a "v". A range there
+  // names its target, unless the text after "Update" names another one.
+  const listing = parseTrackerListing(rawName);
+  if (listing?.baseVersion) {
+    return contradictsListedRange(releaseName, listing) ? null : listing.version;
+  }
   // An update names the version it brings the game to, so what follows "Update" wins over the
   // base version before it ("Game.v1.0.Update.v1.1"), and its highest version wins over its
   // starting one ("Game.Update.v1.0.to.v1.1").
@@ -120,6 +123,8 @@ export function extractVersionFromReleaseName(rawName: string): string | null {
   // Likewise for builds: "Update.Build.1000.to.Build.1200" brings the game to Build 1200.
   const updateBuild = UPDATE_BUILD_VERSION.exec(releaseName);
   if (updateBuild) return highestBuild(releaseName.slice(updateBuild.index));
+  // In a tracker topic "Update" or "Patch" counts only outside the game's title ("Patch Quest").
+  if (listing?.version && !UPDATE_MARKER.test(listing.tags)) return listing.version;
   // An update or patch with no target named carries the base game's version at most
   // ("Game.v1.2.Update"), which says nothing about where it leads; only a range does
   // ("Game.v1.0.to.v1.1.Patch", "Patch.Build.1000.to.Build.1200").
@@ -133,6 +138,20 @@ export function extractVersionFromReleaseName(rawName: string): string | null {
   }
   // Otherwise the highest of the versions named, then of the builds.
   return highestVVersion(releaseName, null) ?? highestBuild(releaseName);
+}
+
+/**
+ * Whether a version after "Update" or "Patch" disagrees with the range a tracker topic lists
+ * ("(1.0 - 1.2) (Update 2.0 to 2.1)"). Which of them the patch applies to is then unknown.
+ */
+function contradictsListedRange(releaseName: string, listing: TrackerListing): boolean {
+  return Array.from(releaseName.matchAll(NUMBERED_UPDATE_ALL)).some((match) => {
+    const update = parseUpdateVersion(releaseName.slice(match.index + match[0].length));
+    if (!update || compareVersions(update.version, listing.version) !== 0) return true;
+    return (
+      update.baseVersion !== null && compareVersions(update.baseVersion, listing.baseVersion) !== 0
+    );
+  });
 }
 
 function countMatches(text: string, pattern: RegExp): number {

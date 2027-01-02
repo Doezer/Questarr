@@ -5,6 +5,8 @@
  * and release names (from xREL, Indexers, etc.)
  */
 
+import { parseTrackerListing } from "./tracker-listing.js";
+
 /**
  * Normalizes a title by removing special characters, multiple spaces, and converting to lowercase.
  */
@@ -523,7 +525,8 @@ export function parseReleaseMetadata(releaseName: string): ReleaseMetadata {
   // 2. Extract Version
   // Handles v1.0, v1 0, v1-0, build.123, etc.
   const versionMatch = cleaned.match(/\b(v\d+([.\s-]\d+)*|build[.\s-]\d+)\b/i);
-  const version = versionMatch ? versionMatch[0].replace(/[\s-]/g, ".") : undefined;
+  const version =
+    parseTrackerListing(releaseName)?.version ?? versionMatch?.[0].replace(/[\s-]/g, ".");
 
   // 3. Extract Languages
   const languages = RELEASE_LANGUAGE_PATTERNS.filter(({ pattern }) => pattern.test(cleaned)).map(

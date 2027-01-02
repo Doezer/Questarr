@@ -22,6 +22,7 @@ import {
   withoutStopWords,
   type ReleaseMetadata,
 } from "./title-utils.js";
+import { parseTrackerListing } from "./tracker-listing.js";
 import type { ReleaseType } from "./typesafe-types.js";
 
 // ---------------------------------------------------------------------------
@@ -574,7 +575,8 @@ function releaseGroup(releaseName: string): string | undefined {
   const { group } = parseReleaseMetadata(releaseName);
   if (!group) return undefined;
   const dash = releaseName.lastIndexOf("-");
-  if (dash === -1) return group; // a [GROUP] prefix
+  // a [GROUP] prefix, unless it is the section tag of a tracker topic ("[DL] Game [P] ...")
+  if (dash === -1) return parseTrackerListing(releaseName) ? undefined : group;
   return KNOWN_RELEASE_GROUPS.has(group.toLowerCase()) ? group : undefined;
 }
 
@@ -588,6 +590,23 @@ function releaseMetadata(releaseName: string): ReleaseMetadata {
   return { ...metadata, isScene: metadata.isScene && group !== undefined };
 }
 
+/** Best match between the names a tracker topic lists and the titles of the wanted game. */
+function classifyListedTitles(
+  listedTitles: readonly string[],
+  gameTitles: readonly string[],
+  remakeIsMetadata: boolean
+): TitleMatch {
+  let best: TitleMatch = "mismatch";
+  for (const listed of listedTitles) {
+    for (const title of gameTitles) {
+      if (!title) continue;
+      const match = classifyAgainstTitle(listed, title, undefined, remakeIsMetadata);
+      if (TITLE_MATCH_RANK[match] > TITLE_MATCH_RANK[best]) best = match;
+    }
+  }
+  return best;
+}
+
 /**
  * Classifies how a release name relates to the wanted game, trying the main title and any
  * alternative titles and keeping the best result.
@@ -599,6 +618,11 @@ export function classifyTitleMatch(
   hasOwnRemake?: boolean
 ): TitleMatch {
   const remakeIsMetadata = hasOwnRemake === false;
+  const listing = parseTrackerListing(releaseName);
+  if (listing) {
+    const gameTitles = [gameTitle, ...alternativeTitles];
+    return classifyListedTitles(listing.titles, gameTitles, remakeIsMetadata);
+  }
   const name = withoutTrailingTags(releaseName);
   const group = releaseGroup(name);
   let best: TitleMatch = "mismatch";

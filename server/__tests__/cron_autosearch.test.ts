@@ -508,6 +508,31 @@ describe("Cron - checkAutoSearch", () => {
     });
   });
 
+  it("does not search updates of an unreleased owned game when unreleased games are off", async () => {
+    const game = { ...baseGame, status: "owned" as const, releaseStatus: "upcoming" as const };
+    mockGetWantedGamesGroupedByUser.mockResolvedValue(new Map([[userId, []]]));
+    mockGetUserGames.mockResolvedValue([game]);
+
+    await checkAutoSearch();
+
+    expect(mockSearchAllIndexers).not.toHaveBeenCalled();
+    expect(mockUpdateGameSearchResultsByCategory).not.toHaveBeenCalled();
+  });
+
+  it("publishes nothing when the owned game is opted out while the search runs", async () => {
+    const game = { ...baseGame, status: "owned" as const };
+    mockGetWantedGamesGroupedByUser.mockResolvedValue(new Map([[userId, []]]));
+    mockGetUserGames.mockResolvedValue([game]);
+    mockGetGame.mockResolvedValueOnce({ ...game, upgradePolicy: "off" });
+    mockSearchAllIndexers.mockResolvedValue({ items: [UPDATE_ITEM], errors: [], total: 1 });
+
+    await checkAutoSearch();
+
+    expect(mockSearchAllIndexers).toHaveBeenCalled();
+    expect(mockUpdateGameSearchResultsByCategory).not.toHaveBeenCalled();
+    expect(mockAddNotification).not.toHaveBeenCalled();
+  });
+
   it("lets a game policy of notify override an account default of off", async () => {
     const game = {
       ...baseGame,

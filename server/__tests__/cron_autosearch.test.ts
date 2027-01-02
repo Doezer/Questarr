@@ -23,6 +23,7 @@ vi.mock("../logger.js", () => ({
 
 // Mock storage
 const mockGetWantedGamesGroupedByUser = vi.fn();
+const mockGetAllUsers = vi.fn();
 const mockGetUserGames = vi.fn();
 const mockGetUserSettings = vi.fn();
 // Mirrors the games the test seeds through getUserGames, as the cron re-reads a game before publishing.
@@ -49,6 +50,7 @@ const mockGetDownloadsByGameId = vi.fn().mockResolvedValue([]);
 vi.mock("../storage.js", () => ({
   storage: {
     getWantedGamesGroupedByUser: mockGetWantedGamesGroupedByUser,
+    getAllUsers: mockGetAllUsers,
     getUserGames: mockGetUserGames,
     getGame: mockGetGame,
     getUserSettings: mockGetUserSettings,
@@ -236,6 +238,7 @@ describe("Cron - checkAutoSearch", () => {
     // - 1 user with 1 wanted game (released)
     // - User has auto search enabled
     mockGetWantedGamesGroupedByUser.mockResolvedValue(new Map([[userId, [baseGame]]]));
+    mockGetAllUsers.mockResolvedValue([]);
     mockGetUserGames.mockResolvedValue([]);
     mockGetUserSettings.mockResolvedValue(baseSettings);
     mockSearchAllIndexers.mockResolvedValue({ items: [], errors: [], total: 0 });
@@ -582,6 +585,54 @@ describe("Cron - checkAutoSearch", () => {
       }
     }
   );
+
+  it("checks owned games of a user who has no wanted games", async () => {
+    const game = { ...baseGame, status: "owned" as const };
+    mockGetWantedGamesGroupedByUser.mockResolvedValue(new Map());
+    mockGetAllUsers.mockResolvedValue([{ id: userId }]);
+    mockGetUserGames.mockResolvedValue([game]);
+    mockSearchAllIndexers.mockResolvedValue({ items: [UPDATE_ITEM], errors: [], total: 1 });
+
+    await checkAutoSearch();
+
+    expect(mockAddNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ userId, title: "Game Updates Available" })
+    );
+    expect(mockUpdateUserSettings).toHaveBeenCalledWith(userId, {
+      lastAutoSearch: expect.any(Date),
+    });
+  });
+
+  it("still searches for other users when the lookup of one user's owned games fails", async () => {
+    const game = { ...baseGame, status: "owned" as const };
+    mockGetWantedGamesGroupedByUser.mockResolvedValue(new Map());
+    mockGetAllUsers.mockResolvedValue([{ id: "failing-user" }, { id: userId }]);
+    mockGetUserGames.mockImplementation(async (id: string) => {
+      if (id === "failing-user") throw new Error("query failed");
+      return [game];
+    });
+    mockSearchAllIndexers.mockResolvedValue({ items: [UPDATE_ITEM], errors: [], total: 1 });
+
+    await checkAutoSearch();
+
+    expect(mockAddNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ userId, title: "Game Updates Available" })
+    );
+    expect(mockUpdateUserSettings).toHaveBeenCalledTimes(1);
+    expect(mockUpdateUserSettings).toHaveBeenCalledWith(userId, {
+      lastAutoSearch: expect.any(Date),
+    });
+  });
+
+  it("does not start the search interval of a user without wanted or owned games", async () => {
+    mockGetWantedGamesGroupedByUser.mockResolvedValue(new Map());
+    mockGetAllUsers.mockResolvedValue([{ id: userId }]);
+
+    await checkAutoSearch();
+
+    expect(mockSearchAllIndexers).not.toHaveBeenCalled();
+    expect(mockUpdateUserSettings).not.toHaveBeenCalled();
+  });
 
   it.each([
     ["gameAvailable", "Game Available", "wanted", ["Test Game"]],

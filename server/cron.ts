@@ -2023,24 +2023,32 @@ async function handleCompletedDownload(
 
   // Send notification
   const message = `Download finished for ${gameTitle}`;
-  // The webhook means "finished in the client": it does not depend on the in-app flag.
-  emitDownloadCompleted(download, gameTitle, game?.userId);
-  const dlSettings = await storage.getUserSettings(game?.userId ?? "");
-  const dlPrefs = resolvePrefs(dlSettings);
-  if (
-    shouldSendCompletionNotification &&
-    (dlPrefs.downloadCompleted.inApp || dlPrefs.downloadCompleted.apprise)
-  ) {
-    const notification = await storage.addNotification({
-      type: "success",
-      title: "Download Completed",
-      message,
-      link: `/games/${encodeURIComponent(download.gameId)}`,
-      userId: game?.userId ?? undefined,
-    });
-    if (dlPrefs.downloadCompleted.inApp)
-      notifyUser("notification", notification, notification.userId);
-    if (dlPrefs.downloadCompleted.apprise) void appriseClient.send(notification);
+  try {
+    // The webhook means "finished in the client": it does not depend on the in-app flag.
+    emitDownloadCompleted(download, gameTitle, game?.userId);
+    const dlSettings = await storage.getUserSettings(game?.userId ?? "");
+    const dlPrefs = resolvePrefs(dlSettings);
+    if (
+      shouldSendCompletionNotification &&
+      (dlPrefs.downloadCompleted.inApp || dlPrefs.downloadCompleted.apprise)
+    ) {
+      const notification = await storage.addNotification({
+        type: "success",
+        title: "Download Completed",
+        message,
+        link: `/games/${encodeURIComponent(download.gameId)}`,
+        userId: game?.userId ?? undefined,
+      });
+      if (dlPrefs.downloadCompleted.inApp)
+        notifyUser("notification", notification, notification.userId);
+      if (dlPrefs.downloadCompleted.apprise) void appriseClient.send(notification);
+    }
+  } catch (notifyError) {
+    // Notification delivery failures must not skip the rest of this downloader's status pass.
+    igdbLogger.warn(
+      { err: notifyError, downloadId: download.id },
+      "Failed to send download completed notification"
+    );
   }
 }
 

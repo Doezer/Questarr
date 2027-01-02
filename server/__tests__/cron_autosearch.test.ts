@@ -661,6 +661,30 @@ describe("Cron - checkAutoSearch", () => {
     );
   });
 
+  it.each([
+    ["a newer full release", "Test.Game.v1.2-CODEX", "1.0", true],
+    ["a full release of the installed version", "Test.Game.v1.0-CODEX", "1.0", false],
+    ["a full release without a version", "Test.Game-CODEX", "1.0", false],
+    ["a full release when the installed version is unknown", "Test.Game.v1.2-CODEX", null, false],
+  ])("handles %s of an owned game", async (_label, title, installedVersion, notified) => {
+    const game = { ...baseGame, status: "owned" as const, installedVersion };
+    mockGetWantedGamesGroupedByUser.mockResolvedValue(new Map([[userId, []]]));
+    mockGetUserGames.mockResolvedValue([game]);
+    mockSearchAllIndexers.mockResolvedValue({
+      items: [{ ...UPDATE_ITEM, title }],
+      errors: [],
+      total: 1,
+    });
+
+    await checkAutoSearch();
+
+    expect(mockUpdateGameSearchResultsByCategory).toHaveBeenCalledWith(game.id, {
+      updates: notified,
+      packs: false,
+    });
+    expect(mockAddNotification).toHaveBeenCalledTimes(notified ? 1 : 0);
+  });
+
   it("should still notify game availability for wanted games when main results exist", async () => {
     const game = { ...baseGame, status: "wanted" as const, releaseStatus: "released" as const };
     const settings = { ...baseSettings, notifyUpdates: true, autoDownloadEnabled: false };

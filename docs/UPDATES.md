@@ -17,6 +17,8 @@ Turn on **Enable Auto-Search** first: when it is off, the default policy control
 | **Off**                    | Ignores newer releases of that game.                                        |
 | **Download automatically** | Downloads a release only when it can prove the release is newer. See below. |
 
+**Notify me** covers update patches, unless their name shows a version you already have, and full releases whose name shows a version newer than the installed one. Set the game's **Installed version** to hear about full releases.
+
 Automatic mode needs a [release scoring](RELEASE_CLASSIFICATION.md) profile, because it ranks the candidates before it picks one.
 
 ## What counts as an upgrade

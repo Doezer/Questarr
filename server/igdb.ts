@@ -2119,14 +2119,16 @@ class IGDBClient {
       // 5 portable console, 6 computer.
       const primary = await fetchAllPlatforms("platform_type = (1, 4, 5, 6)");
       if (primary.length > 0) {
-        return (this.lastGoodPlatforms = processPlatforms(primary));
+        this.lastGoodPlatforms = processPlatforms(primary);
+        return this.lastGoodPlatforms;
       }
 
       // Fallback query without category filter in case upstream schema/filter behavior changed.
       const broadFallback = await fetchAllPlatforms("name != null");
 
       if (broadFallback.length > 0) {
-        return (this.lastGoodPlatforms = processPlatforms(broadFallback));
+        this.lastGoodPlatforms = processPlatforms(broadFallback);
+        return this.lastGoodPlatforms;
       }
 
       return this.lastGoodPlatforms ?? FALLBACK_PLATFORMS;
